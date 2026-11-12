@@ -1,0 +1,9 @@
+/build/
+/build-*/
+*.actual.pbm
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+*.swp
+.DS_Store
