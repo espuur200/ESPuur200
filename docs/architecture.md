@@ -1,0 +1,157 @@
+# Architecture
+
+This document describes the parts that exist and the direction for the parts
+that do not. It is updated as decisions are made.
+
+## Goals
+
+- **Instant and offline first.** Editing, Japanese input and the calculator
+  work with no network. Network features add to them and never block them.
+- **Keyboard driven.** Every function is reachable from the keyboard.
+- **Portable core.** The apps are plain C and run unchanged on the desktop
+  simulator and on the device.
+- **Swappable display.** The final panel is not chosen. Nothing above the
+  display driver depends on a resolution.
+
+## Layers
+
+```
+apps            editor, terminal, calculator        (planned)
+UI toolkit      layout regions, status bar, key bar (first version)
+text            cell grid, fonts, UTF-8
+framebuffer     1 bit per pixel
+hardware layer  display, keyboard, clock, storage, network
+target          desktop simulator (SDL2) | device (planned)
+```
+
+Everything above the hardware layer lives in `core/`. A target provides one
+implementation of `core/include/e200/hal.h`.
+
+## Hardware layer
+
+| Area | Interface |
+|---|---|
+| Display | The target reports a display profile and shows the framebuffer on request. It receives the changed rectangle with each flush. |
+| Keyboard | The core waits for key events. An event is a logical key, an optional Unicode character and modifier flags. |
+| Clock | Milliseconds since start, and wall-clock time when known. |
+| Storage | The target names a root directory. The core uses the C standard library for files beneath it. |
+| Network | The target reports link state. The core uses BSD sockets. |
+
+Storage and network deliberately reuse standard interfaces. ESP-IDF provides
+the C file functions through its virtual file system and BSD sockets through
+lwIP, so the same core code runs on the desktop and on the device.
+
+## Framebuffer
+
+- One bit per pixel. A set bit is ink.
+- Rows run top to bottom with the most significant bit on the left. This is
+  also the layout of a binary PBM image, which keeps test images trivial.
+- The caller owns the memory. The core does not allocate.
+- Drawing calls record a dirty rectangle. A driver for a slow panel can use
+  it to refresh only what changed.
+
+A colour or greyscale development board is driven the same way: its driver
+maps ink and paper to two colours.
+
+## Text
+
+### Cell grid
+
+Layout is done in character cells, never in pixels. One cell holds one
+half-width character. A full-width character, such as a kanji, takes two
+cells. The grid size follows from the panel and the font:
+
+| Panel | Font | Grid |
+|---|---|---|
+| 640×200 | 16-dot | 80 × 12 |
+| 640×200 | 12-dot | 106 × 16 |
+| 640×480 | 16-dot | 80 × 30 |
+| 792×272 | 16-dot | 99 × 17 |
+| 640×172 | 14-dot | 91 × 12 |
+| 400×300 | 16-dot | 50 × 18 |
+
+Pixels left over after fitting whole cells are split evenly as a margin.
+
+A full-width character is never split at the edge of a field. If one cell
+remains, it is left blank.
+
+### Fonts
+
+The built-in fonts are Shinonome 12, 14 and 16-dot, which are in the public
+domain. `tools/bdf2c.py` converts them to C arrays at build time:
+
+- Half-width: ISO 8859-1 (U+0020 to U+00FF) and half-width katakana
+  (U+FF61 to U+FF9F).
+- Full-width: JIS X 0208, mapped to Unicode.
+- Code points are stored sorted and found by binary search.
+
+Characters present in both sets, such as `×` and `°`, are drawn half-width at
+their shared code point. A few common alternative code points (for example
+U+FF5E for the wave dash) are added as aliases.
+
+Only the Basic Multilingual Plane is covered. A character the font lacks is
+drawn as a hollow box of the right width.
+
+### Attributes
+
+Text can be normal, inverse, bold, underlined or dimmed, in any combination.
+
+Dimming removes every third pixel along diagonals. On a 1-bit display this is
+lossy: at small sizes, single-pixel details such as the dots of a colon can
+disappear. Whether it is good enough for de-emphasised Markdown markup is an
+open question for the editor work.
+
+## Layout
+
+The screen is divided into docked regions measured in cells: a status row at
+the top, a function-key bar at the bottom and a content area between them.
+Current rules:
+
+- With 14 rows or more, the screen has a status row and a key bar.
+- With fewer rows, the status row is dropped to give the content more room.
+  On a grid of at least 80 columns the key bar gives its right-hand 16 cells
+  to an info field.
+- With fewer than 64 columns, the key bar takes two rows of five keys.
+- Otherwise key slots are at least 8 cells wide, with as many as fit, up to
+  ten.
+- The smallest supported grid is 40 × 10.
+
+These rules are a first version and are expected to change once the editor
+exists.
+
+## Display profiles
+
+A profile names a panel: its size in pixels, a default font and flags such as
+"slow refresh" for e-paper. Built-in profiles cover the panels under
+consideration and the development boards used to try layouts. The simulator
+also accepts any `WIDTHxHEIGHT`.
+
+## Testing
+
+- Unit tests cover the core's building blocks.
+- Rendering tests draw a fixed screen for each profile and compare it byte
+  for byte with a reference image. A layout that breaks at one size fails
+  the build.
+- The simulator has a smoke test that runs without a display.
+
+## Direction
+
+Planned, in rough order:
+
+1. **Editor.** Markdown files in a folder, links between notes that can be
+   followed, a file browser and a quick switcher. Markdown is edited as
+   source with light styling.
+2. **Text completion.** Suggestions from an LLM shown as ghost text, fetched
+   through a small proxy server so that the device holds no API key.
+3. **Japanese input.** Romaji to kana, then phrase-level kana-kanji
+   conversion with an on-device dictionary. An LLM can supply a better
+   whole-sentence conversion when online.
+4. **SSH terminal** with UTF-8 and double-width characters.
+5. **RPN calculator** using decimal arithmetic, later with an equation
+   solver.
+6. **File sync** through a server-side file interface.
+7. **Device port** to an ESP32-S3 board.
+
+Candidate panels are a 640×480 reflective memory-in-pixel LCD and a 792×272
+e-paper strip. The target is 640 pixels of width or more, so that a terminal
+can show 80 columns.

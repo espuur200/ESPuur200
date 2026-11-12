@@ -1,0 +1,20 @@
+/* Desktop simulator: an SDL2 implementation of the hardware layer. */
+#ifndef E200_SIM_H
+#define E200_SIM_H
+
+#include <stdbool.h>
+
+#include "e200/profile.h"
+
+typedef struct {
+    e200_display_profile profile;
+    int scale;              /* window pixels per panel pixel */
+    const char *root;       /* storage root directory */
+    int exit_after_ms;      /* > 0: post a quit after this long (test aid) */
+} sim_config;
+
+/* Open the window. Returns false and prints a message on failure. */
+bool sim_init(const sim_config *cfg);
+void sim_shutdown(void);
+
+#endif

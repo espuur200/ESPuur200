@@ -1,0 +1,237 @@
+#include "sim.h"
+
+#include <SDL.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#include "e200/hal.h"
+#include "e200/utf8.h"
+
+#define PAPER_ARGB 0xFFC8D0BCu
+#define INK_ARGB   0xFF202A24u
+#define QUEUE_LEN  64
+
+static sim_config cfg;
+static SDL_Window *window;
+static SDL_Renderer *renderer;
+static SDL_Texture *texture;
+
+static e200_key_event queue[QUEUE_LEN];
+static int q_head, q_count;
+
+static void push(e200_key key, uint32_t ch, uint8_t mods)
+{
+    if (q_count == QUEUE_LEN) return; /* drop when full */
+    queue[(q_head + q_count) % QUEUE_LEN] = (e200_key_event){key, ch, mods};
+    q_count++;
+}
+
+static bool pop(e200_key_event *ev)
+{
+    if (q_count == 0) return false;
+    *ev = queue[q_head];
+    q_head = (q_head + 1) % QUEUE_LEN;
+    q_count--;
+    return true;
+}
+
+static void present(void)
+{
+    SDL_RenderClear(renderer);
+    SDL_RenderCopy(renderer, texture, NULL, NULL);
+    SDL_RenderPresent(renderer);
+}
+
+bool sim_init(const sim_config *config)
+{
+    cfg = *config;
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) {
+        fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+        return false;
+    }
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0"); /* nearest neighbour */
+
+    char title[96];
+    snprintf(title, sizeof title, "ESP200 simulator - %ux%u", (unsigned)cfg.profile.width,
+             (unsigned)cfg.profile.height);
+    window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                              cfg.profile.width * cfg.scale, cfg.profile.height * cfg.scale, 0);
+    if (!window) {
+        fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
+        return false;
+    }
+    renderer = SDL_CreateRenderer(window, -1, 0);
+    if (!renderer) {
+        fprintf(stderr, "SDL_CreateRenderer failed: %s\n", SDL_GetError());
+        return false;
+    }
+    texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                cfg.profile.width, cfg.profile.height);
+    if (!texture) {
+        fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError());
+        return false;
+    }
+    SDL_StartTextInput();
+    return true;
+}
+
+void sim_shutdown(void)
+{
+    if (texture) SDL_DestroyTexture(texture);
+    if (renderer) SDL_DestroyRenderer(renderer);
+    if (window) SDL_DestroyWindow(window);
+    texture = NULL;
+    renderer = NULL;
+    window = NULL;
+    SDL_Quit();
+}
+
+/* ---- Display ---------------------------------------------------------- */
+
+const e200_display_profile *e200_hal_display_profile(void)
+{
+    return &cfg.profile;
+}
+
+void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
+{
+    (void)dirty; /* the simulator redraws the whole window */
+    void *pixels;
+    int pitch;
+    if (SDL_LockTexture(texture, NULL, &pixels, &pitch) != 0) return;
+    for (int y = 0; y < fb->height; y++) {
+        uint32_t *dst = (uint32_t *)((uint8_t *)pixels + (size_t)y * (size_t)pitch);
+        const uint8_t *src = fb->bits + (size_t)y * fb->stride;
+        for (int x = 0; x < fb->width; x++)
+            dst[x] = ((src[x >> 3] >> (7 - (x & 7))) & 1) ? INK_ARGB : PAPER_ARGB;
+    }
+    SDL_UnlockTexture(texture);
+    present();
+}
+
+/* ---- Keyboard --------------------------------------------------------- */
+
+static uint8_t mods_from_sdl(Uint16 m)
+{
+    uint8_t out = 0;
+    if (m & KMOD_SHIFT) out |= E200_MOD_SHIFT;
+    if (m & KMOD_CTRL) out |= E200_MOD_CTRL;
+    if (m & KMOD_ALT) out |= E200_MOD_ALT;
+    return out;
+}
+
+static e200_key special_from_sdl(SDL_Keycode sym)
+{
+    switch (sym) {
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER: return E200_KEY_ENTER;
+    case SDLK_ESCAPE: return E200_KEY_ESC;
+    case SDLK_BACKSPACE: return E200_KEY_BACKSPACE;
+    case SDLK_TAB: return E200_KEY_TAB;
+    case SDLK_DELETE: return E200_KEY_DELETE;
+    case SDLK_INSERT: return E200_KEY_INSERT;
+    case SDLK_UP: return E200_KEY_UP;
+    case SDLK_DOWN: return E200_KEY_DOWN;
+    case SDLK_LEFT: return E200_KEY_LEFT;
+    case SDLK_RIGHT: return E200_KEY_RIGHT;
+    case SDLK_HOME: return E200_KEY_HOME;
+    case SDLK_END: return E200_KEY_END;
+    case SDLK_PAGEUP: return E200_KEY_PAGE_UP;
+    case SDLK_PAGEDOWN: return E200_KEY_PAGE_DOWN;
+    case SDLK_APPLICATION:
+    case SDLK_MENU: return E200_KEY_MENU;
+    case SDLK_F1: return E200_KEY_F1;
+    case SDLK_F2: return E200_KEY_F2;
+    case SDLK_F3: return E200_KEY_F3;
+    case SDLK_F4: return E200_KEY_F4;
+    case SDLK_F5: return E200_KEY_F5;
+    case SDLK_F6: return E200_KEY_F6;
+    case SDLK_F7: return E200_KEY_F7;
+    case SDLK_F8: return E200_KEY_F8;
+    case SDLK_F9: return E200_KEY_F9;
+    case SDLK_F10: return E200_KEY_F10;
+    default: return E200_KEY_NONE;
+    }
+}
+
+static void handle_event(const SDL_Event *e)
+{
+    switch (e->type) {
+    case SDL_QUIT:
+        push(E200_KEY_QUIT, 0, 0);
+        break;
+    case SDL_WINDOWEVENT:
+        if (e->window.event == SDL_WINDOWEVENT_EXPOSED) present();
+        break;
+    case SDL_TEXTINPUT: {
+        /* Plain typing arrives here, already translated by the host layout. */
+        const char *p = e->text.text, *end = p + strlen(p);
+        while (p < end) {
+            uint32_t cp = e200_utf8_next(&p, end);
+            if (cp >= 0x20 && cp != E200_REPLACEMENT_CHAR) push(E200_KEY_CHAR, cp, 0);
+        }
+        break;
+    }
+    case SDL_KEYDOWN: {
+        uint8_t mods = mods_from_sdl(e->key.keysym.mod);
+        SDL_Keycode sym = e->key.keysym.sym;
+        e200_key special = special_from_sdl(sym);
+        if (special != E200_KEY_NONE) {
+            push(special, 0, mods);
+        } else if ((mods & (E200_MOD_CTRL | E200_MOD_ALT)) && sym >= 0x20 && sym <= 0x7E) {
+            /* Ctrl and Alt chords produce no text input, so report them here. */
+            push(E200_KEY_CHAR, (uint32_t)sym, mods);
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
+{
+    Uint64 start = SDL_GetTicks64();
+    for (;;) {
+        if (pop(ev)) return true;
+        if (cfg.exit_after_ms > 0 && SDL_GetTicks64() >= (Uint64)cfg.exit_after_ms) {
+            *ev = (e200_key_event){E200_KEY_QUIT, 0, 0};
+            return true;
+        }
+        int wait = 50;
+        if (timeout_ms >= 0) {
+            Uint64 elapsed = SDL_GetTicks64() - start;
+            if (elapsed >= (Uint64)timeout_ms) return false;
+            Uint64 left = (Uint64)timeout_ms - elapsed;
+            if (left < (Uint64)wait) wait = (int)left;
+        }
+        SDL_Event e;
+        if (SDL_WaitEventTimeout(&e, wait)) {
+            handle_event(&e);
+            while (SDL_PollEvent(&e)) handle_event(&e);
+        }
+    }
+}
+
+/* ---- Clock, storage, network ------------------------------------------ */
+
+uint64_t e200_hal_millis(void)
+{
+    return SDL_GetTicks64();
+}
+
+int64_t e200_hal_unix_time(void)
+{
+    return (int64_t)time(NULL);
+}
+
+const char *e200_hal_storage_root(void)
+{
+    return cfg.root ? cfg.root : ".";
+}
+
+e200_net_state e200_hal_net_state(void)
+{
+    return E200_NET_UP; /* the simulator uses the host's network */
+}

@@ -1,0 +1,135 @@
+#include "e200/grid.h"
+
+#include <limits.h>
+#include <string.h>
+
+#include "e200/utf8.h"
+
+int e200_grid_init(e200_grid *g, e200_fb *fb, const e200_font *font)
+{
+    if (!g || !fb || !font || font->cell_w == 0 || font->cell_h == 0) return -1;
+    g->fb = fb;
+    g->font = font;
+    g->cols = (uint16_t)(fb->width / font->cell_w);
+    g->rows = (uint16_t)(fb->height / font->cell_h);
+    g->origin_x = (int16_t)((fb->width - g->cols * font->cell_w) / 2);
+    g->origin_y = (int16_t)((fb->height - g->rows * font->cell_h) / 2);
+    return 0;
+}
+
+e200_rect e200_grid_rect(const e200_grid *g, int col, int row, int ncols, int nrows)
+{
+    e200_rect r;
+    r.x = (int16_t)(g->origin_x + col * g->font->cell_w);
+    r.y = (int16_t)(g->origin_y + row * g->font->cell_h);
+    r.w = (int16_t)(ncols * g->font->cell_w);
+    r.h = (int16_t)(nrows * g->font->cell_h);
+    return r;
+}
+
+/* Clamp a block of cells to the grid. Returns 0 if nothing is left. */
+static int clamp_cells(const e200_grid *g, int *col, int *row, int *ncols, int *nrows)
+{
+    int c0 = *col, r0 = *row, c1 = *col + *ncols, r1 = *row + *nrows;
+    if (c0 < 0) c0 = 0;
+    if (r0 < 0) r0 = 0;
+    if (c1 > g->cols) c1 = g->cols;
+    if (r1 > g->rows) r1 = g->rows;
+    if (c1 <= c0 || r1 <= r0) return 0;
+    *col = c0;
+    *row = r0;
+    *ncols = c1 - c0;
+    *nrows = r1 - r0;
+    return 1;
+}
+
+void e200_grid_fill(const e200_grid *g, int col, int row, int ncols, int nrows, unsigned attrs)
+{
+    if (!clamp_cells(g, &col, &row, &ncols, &nrows)) return;
+    e200_fb_fill_rect(g->fb, e200_grid_rect(g, col, row, ncols, nrows),
+                      (attrs & E200_ATTR_INVERSE) ? E200_FILL_INK : E200_FILL_PAPER);
+}
+
+static const char *text_end(const char *s)
+{
+    return s + strlen(s);
+}
+
+int e200_text_cells(const e200_font *font, const char *utf8)
+{
+    if (!utf8) return 0;
+    const char *p = utf8, *end = text_end(utf8);
+    int total = 0;
+    while (p < end) {
+        uint32_t cp = e200_utf8_next(&p, end);
+        if (cp == '\n') break;
+        total += e200_font_cells(font, cp);
+    }
+    return total;
+}
+
+/* A hollow box for a character the font does not have. */
+static void draw_missing(const e200_grid *g, e200_rect cell, unsigned attrs)
+{
+    int inverse = (attrs & E200_ATTR_INVERSE) != 0;
+    e200_fb_fill_rect(g->fb, cell, inverse ? E200_FILL_INK : E200_FILL_PAPER);
+    e200_rect box = {(int16_t)(cell.x + 1), (int16_t)(cell.y + 2), (int16_t)(cell.w - 2),
+                     (int16_t)(cell.h - 4)};
+    if (box.w < 2 || box.h < 2) return;
+    if (inverse) {
+        e200_fb_hline(g->fb, box.x, box.y, box.w, 0);
+        e200_fb_hline(g->fb, box.x, box.y + box.h - 1, box.w, 0);
+        e200_fb_vline(g->fb, box.x, box.y, box.h, 0);
+        e200_fb_vline(g->fb, box.x + box.w - 1, box.y, box.h, 0);
+    } else {
+        e200_fb_frame_rect(g->fb, box);
+    }
+}
+
+int e200_grid_put(const e200_grid *g, int col, int row, const char *utf8, int max_cells,
+                  unsigned attrs)
+{
+    if (!g || !utf8 || row < 0 || row >= g->rows || col < 0 || col >= g->cols) return 0;
+    int limit = g->cols - col;
+    if (max_cells >= 0 && max_cells < limit) limit = max_cells;
+
+    unsigned blit = 0;
+    if (attrs & E200_ATTR_INVERSE) blit |= E200_BLIT_INVERSE;
+    if (attrs & E200_ATTR_DIM) blit |= E200_BLIT_DIM;
+    if (attrs & E200_ATTR_BOLD) blit |= E200_BLIT_BOLD;
+
+    const char *p = utf8, *end = text_end(utf8);
+    int used = 0;
+    while (p < end && used < limit) {
+        uint32_t cp = e200_utf8_next(&p, end);
+        if (cp == '\n') break;
+        int cells = e200_font_cells(g->font, cp);
+        if (cells == 0) continue;
+        if (used + cells > limit) {
+            /* A full-width character with one cell left: blank the cell. */
+            e200_grid_fill(g, col + used, row, limit - used, 1, attrs);
+            used = limit;
+            break;
+        }
+        e200_rect cell = e200_grid_rect(g, col + used, row, cells, 1);
+        int glyph_cells = 0, stride = 0;
+        const uint8_t *bits = e200_font_glyph(g->font, cp, &glyph_cells, &stride);
+        if (bits)
+            e200_fb_blit(g->fb, cell.x, cell.y, bits, cell.w, cell.h, stride, blit);
+        else
+            draw_missing(g, cell, attrs);
+        if (attrs & E200_ATTR_UNDERLINE)
+            e200_fb_hline(g->fb, cell.x, cell.y + cell.h - 1, cell.w,
+                          (attrs & E200_ATTR_INVERSE) ? 0 : 1);
+        used += cells;
+    }
+    return used;
+}
+
+void e200_grid_put_field(const e200_grid *g, int col, int row, int width, const char *utf8,
+                         unsigned attrs)
+{
+    if (!g || width <= 0) return;
+    e200_grid_fill(g, col, row, width, 1, attrs);
+    if (utf8) e200_grid_put(g, col, row, utf8, width, attrs);
+}

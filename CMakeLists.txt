@@ -1,0 +1,104 @@
+cmake_minimum_required(VERSION 3.16)
+project(esp200 C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+
+option(E200_BUILD_SIM "Build the SDL2 desktop simulator" ON)
+option(E200_BUILD_TESTS "Build the tests" ON)
+option(E200_WERROR "Treat compiler warnings as errors" OFF)
+
+set(E200_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion)
+if(E200_WERROR)
+  list(APPEND E200_WARNINGS -Werror)
+endif()
+
+# ---- Fonts: generate C sources from the Shinonome BDF files ----------------
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+set(E200_BDF_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/shinonome/bdf)
+set(E200_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen)
+file(MAKE_DIRECTORY ${E200_GEN_DIR})
+
+function(e200_font px latin kana kanji)
+  set(out ${E200_GEN_DIR}/font_shinonome${px}.c)
+  add_custom_command(
+    OUTPUT ${out}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/bdf2c.py
+            --latin ${E200_BDF_DIR}/${latin}
+            --kana ${E200_BDF_DIR}/${kana}
+            --kanji ${E200_BDF_DIR}/${kanji}
+            --name e200_font_shinonome${px}
+            --output ${out}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/bdf2c.py
+            ${E200_BDF_DIR}/${latin} ${E200_BDF_DIR}/${kana} ${E200_BDF_DIR}/${kanji}
+    COMMENT "Generating the ${px}-dot font"
+    VERBATIM)
+  set(E200_FONT_SOURCES ${E200_FONT_SOURCES} ${out} PARENT_SCOPE)
+endfunction()
+
+e200_font(12 shnm6x12a.bdf shnm6x12r.bdf shnmk12.bdf)
+e200_font(14 shnm7x14a.bdf shnm7x14r.bdf shnmk14.bdf)
+e200_font(16 shnm8x16a.bdf shnm8x16r.bdf shnmk16.bdf)
+
+# ---- Portable core ----------------------------------------------------------
+
+add_library(e200core STATIC
+  core/src/demo_render.c
+  core/src/demo_run.c
+  core/src/fb.c
+  core/src/font.c
+  core/src/grid.c
+  core/src/keys.c
+  core/src/layout.c
+  core/src/profile.c
+  core/src/utf8.c
+  ${E200_FONT_SOURCES})
+target_include_directories(e200core PUBLIC core/include)
+target_compile_options(e200core PRIVATE ${E200_WARNINGS})
+
+# ---- Desktop simulator ------------------------------------------------------
+
+set(E200_HAVE_SIM OFF)
+if(E200_BUILD_SIM)
+  find_package(SDL2 QUIET)
+  if(TARGET SDL2::SDL2)
+    add_executable(esp200-sim sim/main.c sim/sim_hal.c)
+    target_link_libraries(esp200-sim PRIVATE e200core SDL2::SDL2)
+    target_compile_options(esp200-sim PRIVATE ${E200_WARNINGS})
+    set(E200_HAVE_SIM ON)
+  else()
+    message(WARNING "SDL2 was not found, so the simulator will not be built. "
+                    "On Ubuntu: sudo apt install libsdl2-dev")
+  endif()
+endif()
+
+# ---- Tests ------------------------------------------------------------------
+
+if(E200_BUILD_TESTS)
+  enable_testing()
+
+  add_executable(test_core tests/test_core.c)
+  target_link_libraries(test_core PRIVATE e200core)
+  target_compile_options(test_core PRIVATE ${E200_WARNINGS})
+  add_test(NAME core COMMAND test_core)
+
+  add_executable(test_render tests/test_render.c)
+  target_link_libraries(test_render PRIVATE e200core)
+  target_compile_options(test_render PRIVATE ${E200_WARNINGS})
+  target_compile_definitions(test_render PRIVATE
+    E200_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden")
+  add_test(NAME render COMMAND test_render)
+
+  if(E200_HAVE_SIM)
+    # Opens a window on SDL's dummy video driver, so it needs no display.
+    add_test(NAME sim_smoke COMMAND esp200-sim --exit-after-ms 200)
+    set_tests_properties(sim_smoke PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy" TIMEOUT 20)
+  endif()
+endif()
