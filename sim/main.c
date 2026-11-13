@@ -17,7 +17,8 @@ static void usage(const char *argv0)
            "  --display NAME|WxH   panel to simulate (default 640x200)\n"
            "  --font 12|14|16      font size, overriding the panel's default\n"
            "  --scale N            window pixels per panel pixel, 1-8 (default 2)\n"
-           "  --root DIR           storage root directory (default .)\n"
+           "  --root DIR           vault folder: links, the file browser and the\n"
+           "                       quick switcher work inside it (default .)\n"
            "  --demo               show the display demo instead of the editor\n"
            "  --screenshot OUT     write the first frame as a PBM image and exit;\n"
            "                       opens no window\n"
@@ -33,7 +34,13 @@ static void usage(const char *argv0)
            "  Ctrl+Z, Ctrl+Y       undo, redo\n"
            "  Ctrl+X, C, V, A      cut, copy, paste, select all\n"
            "  F3                   change the font size\n"
-           "  Ctrl+Q or F8         quit\n",
+           "  F4                   file browser (N or F2 there makes a new note)\n"
+           "  Ctrl+O or F5         quick switcher: type part of a note's name\n"
+           "  Ctrl+Enter or F6     follow the link under the cursor\n"
+           "  Alt+Left or F7       back; Alt+Right goes forward again\n"
+           "  Ctrl+Q or F8         quit\n"
+           "\n"
+           "Moving to another note saves the current one first.\n",
            argv0);
 }
 
@@ -65,7 +72,7 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         e200_demo_state_init(&st, &cfg->profile);
         e200_demo_render(&fb, &cfg->profile, &st);
     } else {
-        if (!e200_app_open(&app, &cfg->profile, file)) {
+        if (!e200_app_open(&app, &cfg->profile, cfg->root, file)) {
             fprintf(stderr, "%s: %s\n", file, app.msg);
             free(storage);
             return 1;

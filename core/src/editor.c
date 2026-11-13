@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "e200/markdown.h"
 #include "e200/utf8.h"
 
 #define UNDO_MAX_BYTES (256u * 1024u)
@@ -555,6 +556,59 @@ void e200_editor_scroll_to_cursor(e200_editor *e, const e200_edit_view *v)
     }
 }
 
+/* Lines longer than this are drawn without Markdown styling. */
+#define STYLE_MAX_LINE 16384
+
+/* Whether position line_start lies inside a fenced code block, found by
+ * counting the fence lines above it. */
+static bool fenced_before(const e200_editor *e, size_t line_start)
+{
+    bool fenced = false;
+    size_t p = 0;
+    while (p < line_start) {
+        char head[8];
+        size_t end = e200_buf_line_end(&e->buf, p);
+        size_t n = e200_buf_copy(&e->buf, p, end - p < sizeof head ? end - p : sizeof head, head);
+        if (e200_md_is_fence(head, n)) fenced = !fenced;
+        p = end + 1;
+    }
+    return fenced;
+}
+
+/* Styling state carried down the screen while drawing. */
+typedef struct {
+    char *scratch;      /* line text followed by its attributes */
+    size_t scratch_cap;
+    const uint8_t *attrs; /* attributes of the current line, or NULL */
+    size_t line_start;
+    bool fenced;        /* inside a fenced block before the current line */
+    bool line_is_fence;
+} style_state;
+
+static void style_line(const e200_editor *e, style_state *st, size_t line_start)
+{
+    size_t end = e200_buf_line_end(&e->buf, line_start);
+    size_t len = end - line_start;
+    st->line_start = line_start;
+    st->attrs = NULL;
+
+    char head[8];
+    size_t n = e200_buf_copy(&e->buf, line_start, len < sizeof head ? len : sizeof head, head);
+    st->line_is_fence = e200_md_is_fence(head, n);
+    if (len == 0 || len > STYLE_MAX_LINE) return;
+
+    if (st->scratch_cap < len * 2) {
+        char *p = realloc(st->scratch, len * 2);
+        if (!p) return; /* draw this line plain */
+        st->scratch = p;
+        st->scratch_cap = len * 2;
+    }
+    e200_buf_copy(&e->buf, line_start, len, st->scratch);
+    uint8_t *attrs = (uint8_t *)st->scratch + len;
+    e200_md_style_line(st->scratch, len, st->fenced || st->line_is_fence, attrs);
+    st->attrs = attrs;
+}
+
 void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region region)
 {
     e200_edit_view v = {g->font, region.cols, region.rows};
@@ -569,18 +623,34 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
 
     e200_row r;
     e200_editor_row_from(e, &v, e->top <= len ? e->top : len, &r);
+
+    style_state st = {0};
+    bool new_line = true; /* the next row starts a logical line to style */
+    if (e->markdown) {
+        size_t ls = e200_buf_line_start(&e->buf, r.start);
+        st.fenced = fenced_before(e, ls);
+        style_line(e, &st, ls);
+        new_line = false;
+    }
+
     for (int y = 0; y < region.rows; y++) {
+        if (e->markdown && new_line) {
+            if (st.line_is_fence) st.fenced = !st.fenced;
+            style_line(e, &st, r.start);
+            new_line = false;
+        }
         int col = 0;
         size_t p = r.start;
         while (p < r.end) {
             size_t nx;
             uint32_t cp = e200_buf_decode(&e->buf, p, &nx);
             int w = char_cells(g->font, cp, col);
-            unsigned attrs = (has_sel && p >= sel_from && p < sel_to) ? E200_ATTR_INVERSE
-                                                                     : E200_ATTR_NORMAL;
+            bool selected = has_sel && p >= sel_from && p < sel_to;
+            unsigned attrs = selected ? E200_ATTR_INVERSE : E200_ATTR_NORMAL;
             if (cp == '\t') {
                 e200_grid_fill(g, region.col + col, region.row + y, w, 1, attrs);
             } else {
+                if (st.attrs) attrs |= st.attrs[p - st.line_start];
                 char enc[5] = {0};
                 uint32_t shown = (cp < 0x20 || cp == 0x7F) ? E200_REPLACEMENT_CHAR : cp;
                 if (e200_utf8_encode(shown, enc) > 0)
@@ -605,10 +675,12 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
                 cursor_row = y;
                 cursor_w = 1;
             }
+            new_line = true;
         }
         if (r.next == E200_NO_ROW) break;
         e200_editor_row_from(e, &v, r.next, &r);
     }
+    free(st.scratch);
 
     if (cursor_seen && cursor_col < region.cols) {
         if (cursor_col + cursor_w > region.cols) cursor_w = region.cols - cursor_col;

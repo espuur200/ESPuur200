@@ -174,6 +174,45 @@ typing merges into one step per word. The history is capped at 256 KB and
 - The line number is found by counting from the start of the document on
   each key press.
 
+## Notes and links
+
+### Markdown
+
+Markdown is edited as source. Nothing is hidden: the editor only changes how
+characters are drawn, so the cursor always sits on real text. Headings and
+`**bold**` are drawn bold, emphasis and link text are underlined, and the
+markers around them are dimmed. Code spans and fenced code blocks are left
+as typed. Styling works a line at a time; the only state carried between
+lines is whether a fenced block is open, found by counting fence lines from
+the start of the document.
+
+### Vault
+
+A vault is a folder of notes. Paths shown to the user are relative to it, and
+the editor will not follow a link that leads outside it.
+
+- `[[Note]]` is looked up by name: first as a path from the vault root, then
+  as a file name anywhere in the vault, ignoring letter case. The shortest
+  matching path wins. `[[Note#heading]]` and `[[Note|shown]]` open `Note`.
+- `[text](path)` is a path relative to the note that contains it.
+  Percent-escapes are decoded. Web links are recognised and not followed.
+- A link to a note that does not exist offers to create it.
+
+The note index is built by walking the folder when it is needed (for a
+`[[link]]` or the quick switcher) and released afterwards, so it is never
+stale and costs no memory while writing. It stops at 5,000 notes or eight
+folders deep. Names that start with a dot are skipped.
+
+Moving to another note saves the current one first. A history of visited
+notes, with the cursor position in each, gives back and forward.
+
+### Known limits
+
+- Jumping to a `#heading` is not done yet; the note opens at the top.
+- There are no backlinks and no search across notes yet.
+- The switcher matches words anywhere in the path. It does not rank results.
+- A paragraph longer than 16 KB is drawn without styling.
+
 ## Display profiles
 
 A profile names a panel: its size in pixels, a default font and flags such as
@@ -184,6 +223,8 @@ also accepts any `WIDTHxHEIGHT`.
 ## Testing
 
 - Unit tests cover the core's building blocks.
+- App tests drive the editor with key presses on a small vault created on
+  disk, and check which note is open and what was saved.
 - Rendering tests draw a fixed screen for each profile and compare it byte
   for byte with a reference image. A layout that breaks at one size fails
   the build.
@@ -193,11 +234,10 @@ also accepts any `WIDTHxHEIGHT`.
 
 Planned, in rough order:
 
-1. **Editor features.** Links between notes that can be followed, a file
-   browser and a quick switcher. Markdown is edited as source with light
-   styling. Search within a note.
-2. **Text completion.** Suggestions from an LLM shown as ghost text, fetched
-   through a small proxy server so that the device holds no API key.
+1. **Text completion.** Suggestions from an LLM shown as ghost text. Models
+   are reached through OpenRouter, so the model is a setting.
+2. **More editor features.** Search within a note and across the vault,
+   backlinks, jumping to headings.
 3. **Japanese input.** Romaji to kana, then phrase-level kana-kanji
    conversion with an on-device dictionary. An LLM can supply a better
    whole-sentence conversion when online.

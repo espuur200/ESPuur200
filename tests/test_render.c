@@ -3,8 +3,12 @@
  *
  * To accept new output as the reference, run with E200_UPDATE_GOLDEN=1 and
  * review the changed images before committing them. */
+#define _POSIX_C_SOURCE 200809L
+
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "check.h"
 #include "e200/app.h"
@@ -20,7 +24,7 @@ static uint8_t storage[(1024 / 8) * 768];
 static uint8_t actual[MAX_IMAGE];
 static uint8_t expected[MAX_IMAGE + 1];
 
-typedef enum { SCREEN_DEMO, SCREEN_EDITOR } screen;
+typedef enum { SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
 {
@@ -48,6 +52,13 @@ static const char editor_text[] =
     "- [x] 完了した項目\n"
     "\tindented with a tab\n"
     "\n"
+    "Text can be **bold**, *emphasised* or `code`; see [[Projects|the plan]] and "
+    "[a file](notes/todo.md).\n"
+    "> 引用: **太字**も使えます。\n"
+    "```\n"
+    "code is **not** styled\n"
+    "```\n"
+    "\n"
     "A very long word: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa end.\n";
 
@@ -57,7 +68,7 @@ static bool render_editor(e200_fb *fb, const e200_display_profile *p, int font_p
     e200_display_profile profile = *p;
     profile.default_font_px = (uint8_t)font_px;
     /* The path is never written: the document comes from editor_text. */
-    if (!e200_app_open(&app, &profile, "render-fixture-not-on-disk.md")) return false;
+    if (!e200_app_open(&app, &profile, ".", "render-fixture-not-on-disk.md")) return false;
     app.msg[0] = '\0';
     if (!e200_editor_insert(&app.ed, editor_text, sizeof editor_text - 1)) return false;
 
@@ -79,6 +90,56 @@ static bool render_editor(e200_fb *fb, const e200_display_profile *p, int font_p
     return true;
 }
 
+/* A small vault on disk for the list screens. */
+#define RV "tr_vault"
+static const char *const rv_files[] = {
+    RV "/Home.md", RV "/Projects.md", RV "/買い物リスト.md", RV "/notes/todo.md",
+    RV "/notes/Reading list.md", RV "/notes/sketch.txt", RV "/journal/2026-01-05.md",
+};
+
+static void rv_remove(void)
+{
+    for (size_t i = 0; i < sizeof rv_files / sizeof rv_files[0]; i++) remove(rv_files[i]);
+    rmdir(RV "/notes");
+    rmdir(RV "/journal");
+    rmdir(RV);
+}
+
+static bool render_lists(e200_fb *fb, const e200_display_profile *p, int font_px, screen kind)
+{
+    static e200_app app;
+    e200_display_profile profile = *p;
+    profile.default_font_px = (uint8_t)font_px;
+
+    rv_remove();
+    mkdir(RV, 0777);
+    mkdir(RV "/notes", 0777);
+    mkdir(RV "/journal", 0777);
+    for (size_t i = 0; i < sizeof rv_files / sizeof rv_files[0]; i++) {
+        FILE *f = fopen(rv_files[i], "wb");
+        if (!f) return false;
+        fputs("x\n", f);
+        fclose(f);
+    }
+
+    if (!e200_app_open(&app, &profile, RV, RV "/Home.md")) return false;
+    e200_key_event ev = {kind == SCREEN_BROWSER ? E200_KEY_F4 : E200_KEY_F5, 0, 0};
+    e200_app_handle_key(&app, &ev);
+    if (kind == SCREEN_SWITCHER) {
+        for (const char *c = "no"; *c; c++) {
+            ev = (e200_key_event){E200_KEY_CHAR, (uint32_t)*c, 0};
+            e200_app_handle_key(&app, &ev);
+        }
+        ev = (e200_key_event){E200_KEY_DOWN, 0, 0};
+        e200_app_handle_key(&app, &ev);
+    }
+    bool ok = app.mode == (kind == SCREEN_BROWSER ? E200_APP_BROWSER : E200_APP_SWITCHER);
+    e200_app_render(&app, fb);
+    e200_app_close(&app);
+    rv_remove();
+    return ok;
+}
+
 static size_t render(screen kind, const char *display, int font_px)
 {
     e200_display_profile p;
@@ -88,7 +149,9 @@ static size_t render(screen kind, const char *display, int font_px)
 
     if (kind == SCREEN_DEMO)
         render_demo(&fb, &p, font_px);
-    else if (!render_editor(&fb, &p, font_px))
+    else if (kind == SCREEN_EDITOR) {
+        if (!render_editor(&fb, &p, font_px)) return 0;
+    } else if (!render_lists(&fb, &p, font_px, kind))
         return 0;
 
     int n = snprintf((char *)actual, 32, "P4\n%u %u\n", (unsigned)fb.width, (unsigned)fb.height);
@@ -117,13 +180,16 @@ int main(void)
         {SCREEN_DEMO, "640x172", 14},   {SCREEN_DEMO, "400x300", 16},
         {SCREEN_EDITOR, "640x200", 16}, {SCREEN_EDITOR, "640x480", 16},
         {SCREEN_EDITOR, "400x300", 16}, {SCREEN_EDITOR, "640x200", 12},
+        {SCREEN_EDITOR, "640x480", 12}, {SCREEN_BROWSER, "640x200", 16},
+        {SCREEN_SWITCHER, "640x200", 16}, {SCREEN_BROWSER, "400x300", 16},
     };
+    static const char *const kind_names[] = {"demo", "editor", "files", "switcher"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         char name[64], golden[512], out[128];
         snprintf(name, sizeof name, "%s_%s_%d",
-                 cases[i].kind == SCREEN_DEMO ? "demo" : "editor", cases[i].display,
+                 kind_names[cases[i].kind], cases[i].display,
                  cases[i].font_px);
         snprintf(golden, sizeof golden, "%s/%s.pbm", E200_GOLDEN_DIR, name);
         snprintf(out, sizeof out, "%s.actual.pbm", name);

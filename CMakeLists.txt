@@ -61,8 +61,10 @@ add_library(e200core STATIC
   core/src/grid.c
   core/src/keys.c
   core/src/layout.c
+  core/src/markdown.c
   core/src/profile.c
   core/src/utf8.c
+  core/src/vault.c
   ${E200_FONT_SOURCES})
 target_include_directories(e200core PUBLIC core/include)
 target_compile_options(e200core PRIVATE ${E200_WARNINGS})
@@ -97,6 +99,11 @@ if(E200_BUILD_TESTS)
   target_link_libraries(test_editor PRIVATE e200core)
   target_compile_options(test_editor PRIVATE ${E200_WARNINGS})
   add_test(NAME editor COMMAND test_editor)
+
+  add_executable(test_vault tests/test_vault.c)
+  target_link_libraries(test_vault PRIVATE e200core)
+  target_compile_options(test_vault PRIVATE ${E200_WARNINGS})
+  add_test(NAME vault COMMAND test_vault)
 
   add_executable(test_render tests/test_render.c)
   target_link_libraries(test_render PRIVATE e200core)

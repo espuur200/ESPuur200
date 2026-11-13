@@ -20,13 +20,15 @@ Early development. There is no hardware yet. What exists today:
   clock, storage and network.
 - A desktop simulator (SDL2) that implements that interface, so the software
   can be developed and tested on a PC.
-- A plain-text editor: soft wrapping for English and Japanese, selection,
+- A text editor: soft wrapping for English and Japanese, selection,
   cut/copy/paste, undo and redo, and safe saving.
+- Notes in a folder (a "vault"): Markdown shown as source with light styling,
+  links between notes that can be followed, back and forward, a file browser
+  and a quick switcher that finds a note by name.
 - A demo screen that shows English and Japanese text on any supported panel
   size.
 
-Planned next: Markdown styling and note links in the editor, a file browser,
-LLM text completion, Japanese input, an SSH terminal and an RPN calculator.
+Planned next: LLM text completion, Japanese input, an SSH terminal and an RPN calculator.
 See [docs/architecture.md](docs/architecture.md).
 
 ## Building
@@ -48,6 +50,7 @@ still build.
 ./build/esp200-sim notes.md                     # edit a file on a 640x200 panel
 ./build/esp200-sim --display 640x480 notes.md   # another built-in panel
 ./build/esp200-sim --display 800x480 --font 12 notes.md
+./build/esp200-sim --root vault vault/Home.md    # a note inside a vault folder
 ./build/esp200-sim                              # edit untitled.md
 ./build/esp200-sim --demo                       # display demo instead of the editor
 ./build/esp200-sim --list                       # list the built-in panels
@@ -66,7 +69,17 @@ A file that does not exist yet is created when you first save.
 | Ctrl+X, Ctrl+C, Ctrl+V | Cut, copy, paste |
 | Ctrl+A | Select all |
 | F3 | Change the font size |
+| F4 | File browser. Enter opens, Backspace goes up a folder, N makes a new note. |
+| Ctrl+O or F5 | Quick switcher: type part of a note's name, Enter opens it |
+| Ctrl+Enter or F6 | Follow the link under the cursor |
+| Alt+Left or F7, Alt+Right | Back and forward through the notes you visited |
 | Ctrl+Q or F8 | Quit. Asks first if there are unsaved changes. |
+
+Links are `[[Note]]`, `[[folder/Note|shown text]]` and `[text](path.md)`.
+A `[[Note]]` link finds the note by name anywhere in the vault; following a
+link to a note that does not exist offers to create it. Moving to another
+note saves the current one first. Links that lead outside the vault, and web
+links, are not followed.
 
 The clipboard is the editor's own and is not shared with the desktop.
 
@@ -84,7 +97,10 @@ ctest --test-dir build --output-on-failure
 - `editor` checks the text buffer, file loading and saving, wrapping, cursor
   movement, editing, undo and the editor's key handling. Parts of it run
   random editing sessions and check them against simple invariants.
-- `render` draws the demo and editor screens for several panels and compares
+- `vault` checks Markdown styling, link parsing, path handling, folder
+  listing, the note index, and the app's link, history, browser and switcher
+  behaviour on a small vault it creates on disk.
+- `render` draws the demo, editor, file browser and switcher screens for several panels and compares
   each result with a reference image in `tests/golden`.
 - `sim_smoke` and `sim_smoke_demo` start the simulator on SDL's dummy video
   driver.
@@ -102,7 +118,7 @@ The images are binary PBM files, which most image viewers open.
 
 | Path | Contents |
 |---|---|
-| `core/` | Portable C code. No operating system or hardware dependencies beyond the hardware layer. |
+| `core/` | Portable C code. Depends only on the hardware layer, the C library and POSIX file and folder calls. |
 | `core/include/e200/hal.h` | The hardware layer interface. |
 | `sim/` | Desktop simulator: the hardware layer on SDL2. |
 | `tools/bdf2c.py` | Converts BDF fonts to C sources at build time. |

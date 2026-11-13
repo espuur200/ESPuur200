@@ -19,13 +19,13 @@ int e200_app_run(const char *path)
         e200_fb_init(&fb, fb_storage, sizeof fb_storage, profile->width, profile->height) != 0)
         return 1;
 
-    char fallback[512];
+    const char *root = e200_hal_storage_root();
+    char fallback[E200_PATH_MAX];
     if (!path) {
-        int n = snprintf(fallback, sizeof fallback, "%s/untitled.md", e200_hal_storage_root());
-        if (n < 0 || (size_t)n >= sizeof fallback) return 1;
+        if (!e200_path_join(fallback, sizeof fallback, root, "untitled.md")) return 1;
         path = fallback;
     }
-    if (!e200_app_open(&app, profile, path)) {
+    if (!e200_app_open(&app, profile, root, path)) {
         fprintf(stderr, "%s: %s\n", path, app.msg);
         return 1;
     }

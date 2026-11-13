@@ -690,7 +690,7 @@ static void test_app(void)
     CHECK_EQ(e200_fb_init(&fb, storage, sizeof storage, 640, 200), 0);
 
     remove(path);
-    CHECK(e200_app_open(&app, profile, path));
+    CHECK(e200_app_open(&app, profile, ".", path));
     CHECK(strcmp(app.msg, "New file") == 0);
     CHECK(strcmp(app.name, "test_app_tmp.md") == 0);
     CHECK(!app.ed.modified);
@@ -732,7 +732,7 @@ static void test_app(void)
     e200_app_close(&app);
 
     /* Reopen, edit, quit with Y: saved. */
-    CHECK(e200_app_open(&app, profile, path));
+    CHECK(e200_app_open(&app, profile, ".", path));
     CHECK_EQ(app.msg[0], '\0');
     CHECK(text_is(&app.ed, "Hi" KANJI_NI "\n\tx"));
     CHECK(press(&app, E200_KEY_END, 0, E200_MOD_CTRL));
@@ -743,7 +743,7 @@ static void test_app(void)
     e200_app_close(&app);
 
     /* Shortcuts reach the editor. */
-    CHECK(e200_app_open(&app, profile, path));
+    CHECK(e200_app_open(&app, profile, ".", path));
     CHECK(press(&app, E200_KEY_CHAR, 'a', E200_MOD_CTRL));
     CHECK(press(&app, E200_KEY_CHAR, 'x', E200_MOD_CTRL));
     CHECK(text_is(&app.ed, ""));
@@ -769,7 +769,7 @@ static void test_app(void)
 
     /* A path that exists but cannot be read as a file is refused, so that a
      * later save cannot overwrite something that was never loaded. */
-    CHECK(!e200_app_open(&app, profile, "."));
+    CHECK(!e200_app_open(&app, profile, ".", "."));
     CHECK(app.msg[0] != '\0');
 }
 

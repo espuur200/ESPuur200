@@ -56,6 +56,7 @@ typedef struct {
     int goal_col;    /* column kept while moving up and down; -1 when unset */
     bool modified;   /* changed since the last load or save */
     bool crlf;       /* the file used CR LF line ends */
+    bool markdown;   /* draw with Markdown styling; set by the owner */
     e200_undo_stack undo, redo;
     unsigned group_counter;
     bool typing_run; /* the last edit was typing that may still be merged */

@@ -1,11 +1,17 @@
 #include "e200/app.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "e200/grid.h"
 #include "e200/layout.h"
+#include "e200/markdown.h"
 #include "e200/utf8.h"
+
+#define LINK_LINE_MAX 16384
+
+/* ---- Small helpers ------------------------------------------------------ */
 
 static void set_msg(e200_app *app, const char *text)
 {
@@ -58,38 +64,43 @@ static const char *base_name(const char *path)
     return slash ? slash + 1 : path;
 }
 
-bool e200_app_open(e200_app *app, const e200_display_profile *profile, const char *path)
+/* The path as shown to the user: relative to the vault when inside it. */
+static const char *shown_path(const e200_app *app, const char *path)
 {
-    memset(app, 0, sizeof *app);
-    e200_editor_init(&app->ed);
-    app->profile = *profile;
-    app->font_px = e200_font_by_px(profile->default_font_px) ? profile->default_font_px : 16;
-    app->mode = E200_APP_EDIT;
-
-    if (!path || strlen(path) >= sizeof app->path) {
-        set_msg(app, "Bad path");
-        return false;
-    }
-    strcpy(app->path, path);
-    copy_fitting(app->name, sizeof app->name, base_name(path));
-
-    switch (e200_editor_load(&app->ed, app->path)) {
-    case E200_BUF_OK: return true;
-    case E200_BUF_NOT_FOUND:
-        set_msg(app, "New file");
-        return true;
-    case E200_BUF_TOO_LARGE: set_msg(app, "File too large"); break;
-    case E200_BUF_NO_MEMORY: set_msg(app, "Out of memory"); break;
-    default: set_msg(app, "Cannot read"); break;
-    }
-    e200_editor_free(&app->ed);
-    return false;
+    const char *rel = e200_path_inside(app->root, path);
+    return (rel && *rel) ? rel : path;
 }
 
-void e200_app_close(e200_app *app)
+static void check(e200_app *app, bool ok)
 {
-    e200_editor_free(&app->ed);
+    if (!ok) set_msg(app, "Out of memory");
 }
+
+/* ---- History ------------------------------------------------------------ */
+
+static void nav_clear(e200_nav_stack *s)
+{
+    for (int i = 0; i < s->count; i++) free(s->items[i].path);
+    s->count = 0;
+}
+
+static void nav_push(e200_nav_stack *s, const char *path, size_t cursor)
+{
+    size_t n = strlen(path) + 1;
+    char *copy = malloc(n);
+    if (!copy) return; /* history is a convenience: drop the entry */
+    memcpy(copy, path, n);
+    if (s->count == E200_APP_HISTORY) {
+        free(s->items[0].path);
+        memmove(s->items, s->items + 1, (E200_APP_HISTORY - 1) * sizeof s->items[0]);
+        s->count--;
+    }
+    s->items[s->count].path = copy;
+    s->items[s->count].cursor = cursor;
+    s->count++;
+}
+
+/* ---- Documents ---------------------------------------------------------- */
 
 static bool save(e200_app *app)
 {
@@ -101,6 +112,547 @@ static bool save(e200_app *app)
     return false;
 }
 
+static void set_document_path(e200_app *app, const char *path)
+{
+    if (path != app->path) {
+        size_t n = strlen(path);
+        memmove(app->path, path, n + 1);
+    }
+    copy_fitting(app->name, sizeof app->name, shown_path(app, app->path));
+    app->ed.markdown = e200_path_is_note(app->path);
+}
+
+/* Replace the note on screen with the one at `path`. The current note is
+ * saved first if it has changes. The new note is loaded before the old one
+ * is let go, so a failure leaves the screen as it was. */
+static bool load_document(e200_app *app, const char *path, bool allow_new, size_t cursor)
+{
+    if (strlen(path) >= sizeof app->path) {
+        set_msg(app, "Bad path");
+        return false;
+    }
+    if (app->ed.modified && !save(app)) return false;
+
+    e200_editor fresh;
+    e200_editor_init(&fresh);
+    e200_buf_status st = e200_editor_load(&fresh, path);
+    if (st == E200_BUF_NOT_FOUND && !allow_new) st = E200_BUF_IO_ERROR;
+    if (st != E200_BUF_OK && st != E200_BUF_NOT_FOUND) {
+        e200_editor_free(&fresh);
+        set_msg(app, st == E200_BUF_TOO_LARGE   ? "File too large"
+                     : st == E200_BUF_NO_MEMORY ? "Out of memory"
+                                                : "Cannot read");
+        return false;
+    }
+
+    /* The clipboard travels with the user from note to note. */
+    fresh.clip = app->ed.clip;
+    fresh.clip_len = app->ed.clip_len;
+    app->ed.clip = NULL;
+    app->ed.clip_len = 0;
+    e200_editor_free(&app->ed);
+    app->ed = fresh;
+    set_document_path(app, path);
+
+    /* Restore the cursor on a character boundary of whatever is there now. */
+    size_t len = e200_buf_len(&app->ed.buf);
+    if (cursor > len) cursor = len;
+    size_t p = e200_buf_line_start(&app->ed.buf, cursor);
+    while (p < cursor) p = e200_buf_next(&app->ed.buf, p);
+    app->ed.cursor = p;
+
+    app->msg[0] = '\0';
+    if (st == E200_BUF_NOT_FOUND) set_msg(app, "New file");
+    return true;
+}
+
+/* Move to another note, recording where we came from. */
+static bool go_to(e200_app *app, const char *path, bool allow_new)
+{
+    char from[E200_PATH_MAX];
+    strcpy(from, app->path);
+    size_t cursor = app->ed.cursor;
+    if (strcmp(from, path) == 0) return true; /* already here */
+    if (!load_document(app, path, allow_new, 0)) return false;
+    nav_push(&app->back, from, cursor);
+    nav_clear(&app->forward);
+    return true;
+}
+
+static void go_history(e200_app *app, e200_nav_stack *from, e200_nav_stack *to)
+{
+    if (from->count == 0) {
+        set_msg(app, "No history");
+        return;
+    }
+    e200_nav_entry entry = from->items[--from->count];
+    char here[E200_PATH_MAX];
+    strcpy(here, app->path);
+    size_t cursor = app->ed.cursor;
+    if (load_document(app, entry.path, false, entry.cursor)) nav_push(to, here, cursor);
+    free(entry.path);
+}
+
+/* Create the note at `path` and move to it. */
+static bool create_note(e200_app *app, const char *path)
+{
+    char dir[E200_PATH_MAX];
+    e200_path_dir(path, dir, sizeof dir);
+    if (e200_path_stat(dir) != E200_PATH_DIR) {
+        set_msg(app, "No such folder");
+        return false;
+    }
+    if (!go_to(app, path, true)) return false;
+    /* Write it now, so the note exists for links, the browser and sync. */
+    if (e200_editor_save(&app->ed, app->path) != E200_BUF_OK) {
+        set_msg(app, "Save failed");
+        return false;
+    }
+    set_msg(app, "Created");
+    return true;
+}
+
+/* ---- Links -------------------------------------------------------------- */
+
+static int hex_value(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+/* Decode %XX escapes in place. */
+static void percent_decode(char *s)
+{
+    char *out = s;
+    for (; *s; s++) {
+        int hi, lo;
+        if (*s == '%' && (hi = hex_value(s[1])) >= 0 && (lo = hex_value(s[2])) >= 0 &&
+            (hi || lo)) {
+            *out++ = (char)(hi * 16 + lo);
+            s += 2;
+        } else {
+            *out++ = *s;
+        }
+    }
+    *out = '\0';
+}
+
+/* Ask whether to create the note at app->pending. */
+static void ask_create(e200_app *app)
+{
+    if (!e200_path_normalize(app->pending) || !e200_path_inside(app->root, app->pending)) {
+        set_msg(app, "Outside vault");
+        return;
+    }
+    app->mode = E200_APP_CONFIRM_CREATE;
+    set_msg(app, "Create? Y/N");
+}
+
+static void follow_wiki(e200_app *app, const char *target, size_t len)
+{
+    if (len == 0) {
+        set_msg(app, "No link here"); /* [[#heading]] points into this note */
+        return;
+    }
+    e200_vault_index index;
+    if (!e200_vault_scan(app->root, &index)) {
+        set_msg(app, "Cannot read");
+        return;
+    }
+    long found = e200_vault_find(&index, target, len);
+    char path[E200_PATH_MAX];
+    bool fits = true;
+    if (found >= 0) {
+        fits = e200_path_join(path, sizeof path, app->root, index.paths[found]);
+    } else {
+        /* A missing note is offered at the vault root, as Obsidian does. */
+        char name[E200_PATH_MAX];
+        fits = len + 4 < sizeof name;
+        if (fits) {
+            memcpy(name, target, len);
+            name[len] = '\0';
+            if (!e200_path_is_note(name)) strcat(name, ".md");
+            fits = e200_path_join(path, sizeof path, app->root, name);
+        }
+    }
+    e200_vault_index_free(&index);
+    if (!fits) {
+        set_msg(app, "Bad link");
+    } else if (found >= 0) {
+        go_to(app, path, false);
+    } else {
+        strcpy(app->pending, path);
+        ask_create(app);
+    }
+}
+
+static void follow_inline(e200_app *app, const char *target, size_t len)
+{
+    char dest[E200_PATH_MAX];
+    if (len >= sizeof dest) {
+        set_msg(app, "Bad link");
+        return;
+    }
+    memcpy(dest, target, len);
+    dest[len] = '\0';
+    if (strstr(dest, "://") || strncmp(dest, "mailto:", 7) == 0) {
+        set_msg(app, "Web link"); /* nothing on the device opens these */
+        return;
+    }
+    char *hash = strchr(dest, '#');
+    if (hash) *hash = '\0';
+    percent_decode(dest);
+    if (dest[0] == '\0') {
+        set_msg(app, "No link here"); /* a link to a heading in this note */
+        return;
+    }
+
+    /* Relative links start from the folder of the current note. */
+    char dir[E200_PATH_MAX], path[E200_PATH_MAX];
+    e200_path_dir(app->path, dir, sizeof dir);
+    const char *rel = dest[0] == '/' ? dest + 1 : dest;
+    if (!e200_path_join(path, sizeof path, dest[0] == '/' ? app->root : dir, rel)) {
+        set_msg(app, "Bad link");
+        return;
+    }
+    if (!e200_path_normalize(path) || !e200_path_inside(app->root, path)) {
+        set_msg(app, "Outside vault");
+        return;
+    }
+    switch (e200_path_stat(path)) {
+    case E200_PATH_FILE:
+        go_to(app, path, false);
+        break;
+    case E200_PATH_MISSING:
+        if (e200_path_is_note(path)) {
+            strcpy(app->pending, path);
+            ask_create(app);
+        } else {
+            set_msg(app, "Not found");
+        }
+        break;
+    default:
+        set_msg(app, "Not a note");
+        break;
+    }
+}
+
+static void follow_link(e200_app *app)
+{
+    const e200_buf *b = &app->ed.buf;
+    size_t ls = e200_buf_line_start(b, app->ed.cursor);
+    size_t len = e200_buf_line_end(b, app->ed.cursor) - ls;
+    size_t pos = app->ed.cursor - ls;
+    char *line = (len > 0 && len <= LINK_LINE_MAX) ? malloc(len) : NULL;
+    if (!line) {
+        set_msg(app, "No link here");
+        return;
+    }
+    e200_buf_copy(b, ls, len, line);
+
+    e200_md_link link;
+    bool found = e200_md_link_at(line, len, pos, &link);
+    /* A cursor resting just after a link still means that link. */
+    if (!found && pos > 0) found = e200_md_link_at(line, len, pos - 1, &link);
+    if (!found)
+        set_msg(app, "No link here");
+    else if (link.kind == E200_MD_LINK_WIKI)
+        follow_wiki(app, line + link.target, link.target_len);
+    else
+        follow_inline(app, line + link.target, link.target_len);
+    free(line);
+}
+
+/* ---- Text input for the browser and the switcher ------------------------ */
+
+static void input_clear(e200_app *app)
+{
+    app->input_len = 0;
+    app->input[0] = '\0';
+}
+
+static bool input_key(e200_app *app, const e200_key_event *ev)
+{
+    if (ev->key == E200_KEY_BACKSPACE) {
+        while (app->input_len > 0) {
+            unsigned char c = (unsigned char)app->input[--app->input_len];
+            if ((c & 0xC0u) != 0x80u) break;
+        }
+        app->input[app->input_len] = '\0';
+        return true;
+    }
+    if (ev->key == E200_KEY_CHAR && !(ev->mods & (E200_MOD_CTRL | E200_MOD_ALT)) &&
+        ev->ch >= 0x20) {
+        char enc[4];
+        int n = e200_utf8_encode(ev->ch, enc);
+        if (n > 0 && app->input_len + (size_t)n < sizeof app->input) {
+            memcpy(app->input + app->input_len, enc, (size_t)n);
+            app->input_len += (size_t)n;
+            app->input[app->input_len] = '\0';
+        }
+        return true;
+    }
+    return false;
+}
+
+/* Move the selection in a list of `count` items. Returns true if the key
+ * was a list movement. */
+static bool list_key(e200_app *app, const e200_key_event *ev, size_t count, int page)
+{
+    size_t last = count ? count - 1 : 0;
+    size_t step = page > 0 ? (size_t)page : 1;
+    switch (ev->key) {
+    case E200_KEY_UP:
+        if (app->sel > 0) app->sel--;
+        return true;
+    case E200_KEY_DOWN:
+        if (app->sel < last) app->sel++;
+        return true;
+    case E200_KEY_PAGE_UP:
+        app->sel = app->sel > step ? app->sel - step : 0;
+        return true;
+    case E200_KEY_PAGE_DOWN:
+        app->sel = app->sel + step < last ? app->sel + step : last;
+        return true;
+    case E200_KEY_HOME:
+        app->sel = 0;
+        return true;
+    case E200_KEY_END:
+        app->sel = last;
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* ---- File browser ------------------------------------------------------- */
+
+/* Show folder `dir`, selecting the entry called `select` if it is there. */
+static bool browser_show(e200_app *app, const char *dir, const char *select)
+{
+    e200_dir_list list;
+    if (!e200_dir_read(dir, &list)) {
+        set_msg(app, "Cannot read");
+        return false;
+    }
+    e200_dir_free(&app->list);
+    app->list = list;
+    if (dir != app->dir) strcpy(app->dir, dir);
+    app->sel = 0;
+    app->scroll = 0;
+    for (size_t i = 0; select && i < list.count; i++)
+        if (strcmp(list.items[i].name, select) == 0) app->sel = i;
+    return true;
+}
+
+static void browser_open(e200_app *app)
+{
+    char dir[E200_PATH_MAX];
+    e200_path_dir(app->path, dir, sizeof dir);
+    /* Start beside the current note, or at the vault root if it is elsewhere. */
+    bool inside = strcmp(dir, app->root) == 0 || e200_path_inside(app->root, dir) != NULL;
+    if (browser_show(app, inside ? dir : app->root, base_name(app->path)))
+        app->mode = E200_APP_BROWSER;
+}
+
+static void browser_parent(e200_app *app)
+{
+    if (strcmp(app->dir, app->root) == 0) return; /* never leave the vault */
+    char parent[E200_PATH_MAX], child[E200_PATH_MAX];
+    strcpy(child, base_name(app->dir));
+    e200_path_dir(app->dir, parent, sizeof parent);
+    browser_show(app, parent, child);
+}
+
+static void browser_enter(e200_app *app)
+{
+    if (app->sel >= app->list.count) return;
+    const e200_dir_entry *entry = &app->list.items[app->sel];
+    char path[E200_PATH_MAX];
+    if (!e200_path_join(path, sizeof path, app->dir, entry->name)) {
+        set_msg(app, "Bad path");
+        return;
+    }
+    if (entry->is_dir)
+        browser_show(app, path, NULL);
+    else if (go_to(app, path, false))
+        app->mode = E200_APP_EDIT;
+}
+
+/* Create or open the note named in the input field. */
+static void browser_new(e200_app *app)
+{
+    char name[E200_APP_INPUT_MAX + 4], path[E200_PATH_MAX];
+    strcpy(name, app->input);
+    if (name[0] == '\0' || name[0] == '.' || strchr(name, '/')) {
+        set_msg(app, "Bad name");
+        return;
+    }
+    if (!strchr(name, '.')) strcat(name, ".md");
+    if (!e200_path_join(path, sizeof path, app->dir, name)) {
+        set_msg(app, "Bad name");
+        return;
+    }
+    bool ok;
+    switch (e200_path_stat(path)) {
+    case E200_PATH_MISSING: ok = create_note(app, path); break;
+    case E200_PATH_FILE: ok = go_to(app, path, false); break;
+    default:
+        set_msg(app, "Bad name");
+        return;
+    }
+    if (ok) app->mode = E200_APP_EDIT;
+}
+
+static void handle_browser(e200_app *app, const e200_key_event *ev, int page)
+{
+    if (list_key(app, ev, app->list.count, page)) return;
+    switch (ev->key) {
+    case E200_KEY_ENTER:
+    case E200_KEY_RIGHT:
+        browser_enter(app);
+        break;
+    case E200_KEY_BACKSPACE:
+    case E200_KEY_LEFT:
+    case E200_KEY_F7:
+        browser_parent(app);
+        break;
+    case E200_KEY_F2:
+        input_clear(app);
+        app->mode = E200_APP_NEW_NAME;
+        break;
+    case E200_KEY_ESC:
+    case E200_KEY_F8:
+        app->mode = E200_APP_EDIT;
+        break;
+    case E200_KEY_CHAR:
+        if (!(ev->mods & (E200_MOD_CTRL | E200_MOD_ALT)) && (ev->ch == 'n' || ev->ch == 'N')) {
+            input_clear(app);
+            app->mode = E200_APP_NEW_NAME;
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static void handle_new_name(e200_app *app, const e200_key_event *ev)
+{
+    if (input_key(app, ev)) return;
+    if (ev->key == E200_KEY_ENTER)
+        browser_new(app);
+    else if (ev->key == E200_KEY_ESC || ev->key == E200_KEY_F8)
+        app->mode = E200_APP_BROWSER;
+}
+
+/* ---- Quick switcher ----------------------------------------------------- */
+
+static void switcher_close(e200_app *app)
+{
+    e200_vault_index_free(&app->index);
+    free(app->matches);
+    app->matches = NULL;
+    app->match_count = 0;
+    app->mode = E200_APP_EDIT;
+}
+
+static void switcher_filter(e200_app *app)
+{
+    app->match_count = 0;
+    for (size_t i = 0; i < app->index.count; i++)
+        if (e200_vault_match(app->index.paths[i], app->input)) app->matches[app->match_count++] = i;
+    app->sel = 0;
+    app->scroll = 0;
+}
+
+static void switcher_open(e200_app *app)
+{
+    e200_vault_index index;
+    if (!e200_vault_scan(app->root, &index)) {
+        set_msg(app, "Cannot read");
+        return;
+    }
+    size_t *matches = malloc((index.count ? index.count : 1) * sizeof *matches);
+    if (!matches) {
+        e200_vault_index_free(&index);
+        set_msg(app, "Out of memory");
+        return;
+    }
+    e200_vault_index_free(&app->index);
+    free(app->matches);
+    app->index = index;
+    app->matches = matches;
+    input_clear(app);
+    switcher_filter(app);
+    app->mode = E200_APP_SWITCHER;
+    if (index.truncated) set_msg(app, "Too many files");
+}
+
+static void handle_switcher(e200_app *app, const e200_key_event *ev, int page)
+{
+    if (list_key(app, ev, app->match_count, page)) return;
+    if (input_key(app, ev)) {
+        switcher_filter(app);
+        return;
+    }
+    if (ev->key == E200_KEY_ESC || ev->key == E200_KEY_F8) {
+        switcher_close(app);
+    } else if (ev->key == E200_KEY_ENTER && app->sel < app->match_count) {
+        char path[E200_PATH_MAX];
+        if (!e200_path_join(path, sizeof path, app->root,
+                            app->index.paths[app->matches[app->sel]])) {
+            set_msg(app, "Bad path");
+            return;
+        }
+        if (go_to(app, path, false)) switcher_close(app);
+    }
+}
+
+/* ---- Lifetime ----------------------------------------------------------- */
+
+bool e200_app_open(e200_app *app, const e200_display_profile *profile, const char *root,
+                   const char *path)
+{
+    memset(app, 0, sizeof *app);
+    e200_editor_init(&app->ed);
+    app->profile = *profile;
+    app->font_px = e200_font_by_px(profile->default_font_px) ? profile->default_font_px : 16;
+    app->mode = E200_APP_EDIT;
+
+    char start[E200_PATH_MAX];
+    if (!root || !path || strlen(root) >= sizeof app->root || strlen(path) >= sizeof start) {
+        set_msg(app, "Bad path");
+        return false;
+    }
+    strcpy(app->root, root);
+    strcpy(start, path);
+    if (!e200_path_normalize(app->root) || !e200_path_normalize(start)) {
+        set_msg(app, "Bad path");
+        return false;
+    }
+    if (!load_document(app, start, true, 0)) {
+        e200_editor_free(&app->ed);
+        return false;
+    }
+    return true;
+}
+
+void e200_app_close(e200_app *app)
+{
+    e200_editor_free(&app->ed);
+    nav_clear(&app->back);
+    nav_clear(&app->forward);
+    e200_dir_free(&app->list);
+    e200_vault_index_free(&app->index);
+    free(app->matches);
+    app->matches = NULL;
+    app->match_count = 0;
+}
+
+/* ---- Keys --------------------------------------------------------------- */
+
 /* Returns false when the app should exit now. */
 static bool request_quit(e200_app *app)
 {
@@ -110,14 +662,20 @@ static bool request_quit(e200_app *app)
     return true;
 }
 
-static bool handle_confirm(e200_app *app, const e200_key_event *ev)
+static bool is_char(const e200_key_event *ev, char lower_case)
 {
-    if (ev->key == E200_KEY_CHAR && (ev->ch == 'y' || ev->ch == 'Y')) {
+    return ev->key == E200_KEY_CHAR &&
+           (ev->ch == (uint32_t)lower_case || ev->ch == (uint32_t)(lower_case - 'a' + 'A'));
+}
+
+static bool handle_confirm_quit(e200_app *app, const e200_key_event *ev)
+{
+    if (is_char(ev, 'y')) {
         if (save(app)) return false;
         app->mode = E200_APP_EDIT; /* stay, with "Save failed" showing */
         return true;
     }
-    if (ev->key == E200_KEY_CHAR && (ev->ch == 'n' || ev->ch == 'N')) return false;
+    if (is_char(ev, 'n')) return false;
     if (ev->key == E200_KEY_ESC) {
         app->mode = E200_APP_EDIT;
         app->msg[0] = '\0';
@@ -127,21 +685,25 @@ static bool handle_confirm(e200_app *app, const e200_key_event *ev)
     return true;
 }
 
-static void check(e200_app *app, bool ok)
+static void handle_confirm_create(e200_app *app, const e200_key_event *ev)
 {
-    if (!ok) set_msg(app, "Out of memory");
+    if (is_char(ev, 'y')) {
+        app->mode = E200_APP_EDIT;
+        create_note(app, app->pending);
+    } else if (is_char(ev, 'n') || ev->key == E200_KEY_ESC) {
+        app->mode = E200_APP_EDIT;
+        app->msg[0] = '\0';
+    } else {
+        set_msg(app, "Create? Y/N");
+    }
 }
 
-bool e200_app_handle_key(e200_app *app, const e200_key_event *ev)
+static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit_view *v)
 {
-    if (app->mode == E200_APP_CONFIRM_QUIT) return handle_confirm(app, ev);
-
-    app->msg[0] = '\0';
     e200_editor *ed = &app->ed;
-    e200_edit_view v;
-    app_view(app, &v);
     bool shift = (ev->mods & E200_MOD_SHIFT) != 0;
     bool ctrl = (ev->mods & E200_MOD_CTRL) != 0;
+    bool alt = (ev->mods & E200_MOD_ALT) != 0;
 
     switch (ev->key) {
     case E200_KEY_QUIT:
@@ -153,11 +715,24 @@ bool e200_app_handle_key(e200_app *app, const e200_key_event *ev)
     case E200_KEY_F3:
         app->font_px = app->font_px == 16 ? 14 : app->font_px == 14 ? 12 : 16;
         break;
+    case E200_KEY_F4:
+        browser_open(app);
+        break;
+    case E200_KEY_F5:
+        switcher_open(app);
+        break;
+    case E200_KEY_F6:
+        follow_link(app);
+        break;
+    case E200_KEY_F7:
+        go_history(app, &app->back, &app->forward);
+        break;
     case E200_KEY_CHAR:
         if (ctrl) {
             switch (ev->ch) {
             case 'q': case 'Q': return request_quit(app);
             case 's': case 'S': save(app); break;
+            case 'o': case 'O': switcher_open(app); break;
             case 'z': case 'Z':
                 if (!e200_editor_undo(ed)) set_msg(app, "No more undo");
                 break;
@@ -172,32 +747,166 @@ bool e200_app_handle_key(e200_app *app, const e200_key_event *ev)
             case 'v': case 'V': check(app, e200_editor_paste(ed)); break;
             default: break;
             }
-        } else if (!(ev->mods & E200_MOD_ALT) && ev->ch >= 0x20) {
+        } else if (!alt && ev->ch >= 0x20) {
             char enc[4];
             int n = e200_utf8_encode(ev->ch, enc);
             if (n > 0) check(app, e200_editor_insert(ed, enc, (size_t)n));
         }
         break;
-    case E200_KEY_ENTER: check(app, e200_editor_insert(ed, "\n", 1)); break;
+    case E200_KEY_ENTER:
+        if (ctrl)
+            follow_link(app);
+        else
+            check(app, e200_editor_insert(ed, "\n", 1));
+        break;
     case E200_KEY_TAB: check(app, e200_editor_insert(ed, "\t", 1)); break;
     case E200_KEY_BACKSPACE: check(app, e200_editor_backspace(ed)); break;
     case E200_KEY_DELETE: check(app, e200_editor_delete(ed)); break;
-    case E200_KEY_LEFT: e200_editor_move(ed, &v, E200_MOVE_LEFT, shift); break;
-    case E200_KEY_RIGHT: e200_editor_move(ed, &v, E200_MOVE_RIGHT, shift); break;
-    case E200_KEY_UP: e200_editor_move(ed, &v, E200_MOVE_UP, shift); break;
-    case E200_KEY_DOWN: e200_editor_move(ed, &v, E200_MOVE_DOWN, shift); break;
-    case E200_KEY_PAGE_UP: e200_editor_move(ed, &v, E200_MOVE_PAGE_UP, shift); break;
-    case E200_KEY_PAGE_DOWN: e200_editor_move(ed, &v, E200_MOVE_PAGE_DOWN, shift); break;
+    case E200_KEY_LEFT:
+        if (alt)
+            go_history(app, &app->back, &app->forward);
+        else
+            e200_editor_move(ed, v, E200_MOVE_LEFT, shift);
+        break;
+    case E200_KEY_RIGHT:
+        if (alt)
+            go_history(app, &app->forward, &app->back);
+        else
+            e200_editor_move(ed, v, E200_MOVE_RIGHT, shift);
+        break;
+    case E200_KEY_UP: e200_editor_move(ed, v, E200_MOVE_UP, shift); break;
+    case E200_KEY_DOWN: e200_editor_move(ed, v, E200_MOVE_DOWN, shift); break;
+    case E200_KEY_PAGE_UP: e200_editor_move(ed, v, E200_MOVE_PAGE_UP, shift); break;
+    case E200_KEY_PAGE_DOWN: e200_editor_move(ed, v, E200_MOVE_PAGE_DOWN, shift); break;
     case E200_KEY_HOME:
-        e200_editor_move(ed, &v, ctrl ? E200_MOVE_DOC_START : E200_MOVE_LINE_START, shift);
+        e200_editor_move(ed, v, ctrl ? E200_MOVE_DOC_START : E200_MOVE_LINE_START, shift);
         break;
     case E200_KEY_END:
-        e200_editor_move(ed, &v, ctrl ? E200_MOVE_DOC_END : E200_MOVE_LINE_END, shift);
+        e200_editor_move(ed, v, ctrl ? E200_MOVE_DOC_END : E200_MOVE_LINE_END, shift);
         break;
     default:
         break;
     }
     return true;
+}
+
+bool e200_app_handle_key(e200_app *app, const e200_key_event *ev)
+{
+    if (app->mode == E200_APP_CONFIRM_QUIT) return handle_confirm_quit(app, ev);
+
+    e200_edit_view v;
+    app_view(app, &v);
+    int page = v.rows > 2 ? v.rows - 2 : 1; /* list rows, less the header */
+
+    /* Closing the window always goes through the editor's quit handling. */
+    if (ev->key == E200_KEY_QUIT && app->mode != E200_APP_EDIT) {
+        if (app->mode == E200_APP_SWITCHER) switcher_close(app);
+        app->mode = E200_APP_EDIT;
+    }
+
+    app->msg[0] = '\0';
+    switch (app->mode) {
+    case E200_APP_CONFIRM_CREATE:
+        handle_confirm_create(app, ev);
+        return true;
+    case E200_APP_BROWSER:
+        handle_browser(app, ev, page);
+        return true;
+    case E200_APP_NEW_NAME:
+        handle_new_name(app, ev);
+        return true;
+    case E200_APP_SWITCHER:
+        handle_switcher(app, ev, page);
+        return true;
+    default:
+        return handle_edit(app, ev, &v);
+    }
+}
+
+/* ---- Drawing ------------------------------------------------------------ */
+
+static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *l)
+{
+    e200_edit_view v = {g->font, l->content.cols, l->content.rows};
+    e200_editor_scroll_to_cursor(&app->ed, &v);
+    e200_editor_draw(&app->ed, g, l->content);
+
+    /* The title is hidden on short screens, so the info field carries the
+     * modified mark there. */
+    char title[80], info[32];
+    snprintf(title, sizeof title, "%s%s", app->name, app->ed.modified ? " *" : "");
+    if (app->msg[0]) {
+        snprintf(info, sizeof info, "%s", app->msg);
+    } else {
+        size_t line;
+        int col;
+        e200_editor_position(&app->ed, g->font, &line, &col);
+        if (l->status.rows > 0)
+            snprintf(info, sizeof info, "Ln %lu Col %d", (unsigned long)line, col);
+        else
+            snprintf(info, sizeof info, "%sL%lu C%d", app->ed.modified ? "*" : "",
+                     (unsigned long)line, col);
+    }
+    e200_status_draw(g, l, title, info);
+
+    static const char *const labels[E200_KEYBAR_MAX_KEYS] = {
+        "", "Save", "Font", "Files", "Open", "Link", "Back", "Quit", "", "",
+    };
+    e200_keybar_draw(g, l, labels);
+}
+
+/* A header row with an optional text field, then a scrolling list. */
+static void render_list(e200_app *app, const e200_grid *g, const e200_layout *l,
+                        const char *title, const char *prompt, const char *field,
+                        size_t count, const char *const labels[E200_KEYBAR_MAX_KEYS])
+{
+    const e200_region c = l->content;
+    e200_grid_fill(g, c.col, c.row, c.cols, c.rows, E200_ATTR_NORMAL);
+
+    int used = e200_grid_put(g, c.col, c.row, prompt, c.cols, E200_ATTR_BOLD);
+    if (field) {
+        /* Show the tail of the field when it is longer than the row. */
+        int avail = c.cols - used - 1;
+        const char *p = field, *end = field + strlen(field);
+        int total = e200_text_cells(g->font, field);
+        while (total > avail && p < end) {
+            uint32_t cp = e200_utf8_next(&p, end);
+            total -= e200_font_cells(g->font, cp);
+        }
+        if (avail > 0) used += e200_grid_put(g, c.col + used, c.row, p, avail, E200_ATTR_NORMAL);
+        if (used < c.cols) e200_grid_put(g, c.col + used, c.row, " ", 1, E200_ATTR_INVERSE);
+    }
+
+    size_t rows = c.rows > 1 ? (size_t)c.rows - 1 : 0;
+    if (app->sel >= count) app->sel = count ? count - 1 : 0;
+    if (app->sel < app->scroll) app->scroll = app->sel;
+    if (rows > 0 && app->sel >= app->scroll + rows) app->scroll = app->sel - rows + 1;
+
+    for (size_t i = 0; i < rows && app->scroll + i < count; i++) {
+        size_t item = app->scroll + i;
+        char text[E200_PATH_MAX + 2];
+        if (app->mode == E200_APP_SWITCHER) {
+            snprintf(text, sizeof text, "%s", app->index.paths[app->matches[item]]);
+        } else {
+            const e200_dir_entry *entry = &app->list.items[item];
+            snprintf(text, sizeof text, "%s%s", entry->name, entry->is_dir ? "/" : "");
+        }
+        unsigned attrs = item == app->sel ? E200_ATTR_INVERSE : E200_ATTR_NORMAL;
+        int row = c.row + 1 + (int)i;
+        e200_grid_fill(g, c.col, row, c.cols, 1, attrs);
+        e200_grid_put(g, c.col + 1, row, text, c.cols - 2, attrs);
+    }
+    if (count == 0 && rows > 0)
+        e200_grid_put(g, c.col + 1, c.row + 1, "(nothing here)", c.cols - 2, E200_ATTR_NORMAL);
+
+    char info[32];
+    if (app->msg[0])
+        snprintf(info, sizeof info, "%s", app->msg);
+    else
+        snprintf(info, sizeof info, "%lu/%lu", (unsigned long)(count ? app->sel + 1 : 0),
+                 (unsigned long)count);
+    e200_status_draw(g, l, title, info);
+    e200_keybar_draw(g, l, labels);
 }
 
 void e200_app_render(e200_app *app, e200_fb *fb)
@@ -213,30 +922,33 @@ void e200_app_render(e200_app *app, e200_fb *fb)
         return;
     }
 
-    e200_edit_view v = {font, l.content.cols, l.content.rows};
-    e200_editor_scroll_to_cursor(&app->ed, &v);
-    e200_editor_draw(&app->ed, &g, l.content);
-
-    /* The title is hidden on short screens, so the info field carries the
-     * modified mark there. */
-    char title[80], info[32];
-    snprintf(title, sizeof title, "%s%s", app->name, app->ed.modified ? " *" : "");
-    if (app->msg[0]) {
-        snprintf(info, sizeof info, "%s", app->msg);
-    } else {
-        size_t line;
-        int col;
-        e200_editor_position(&app->ed, font, &line, &col);
-        if (l.status.rows > 0)
-            snprintf(info, sizeof info, "Ln %lu Col %d", (unsigned long)line, col);
-        else
-            snprintf(info, sizeof info, "%sL%lu C%d", app->ed.modified ? "*" : "",
-                     (unsigned long)line, col);
-    }
-    e200_status_draw(&g, &l, title, info);
-
-    static const char *const labels[E200_KEYBAR_MAX_KEYS] = {
-        "", "Save", "Font", "", "", "", "", "Quit", "", "",
+    static const char *const browser_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "New", "", "", "", "", "Up", "Close", "", "",
     };
-    e200_keybar_draw(&g, &l, labels);
+    static const char *const input_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "Close", "", "",
+    };
+
+    char prompt[E200_PATH_MAX + 16];
+    switch (app->mode) {
+    case E200_APP_BROWSER: {
+        const char *rel = strcmp(app->dir, app->root) == 0
+                              ? ""
+                              : e200_path_inside(app->root, app->dir);
+        snprintf(prompt, sizeof prompt, "Files: /%s", rel ? rel : "");
+        render_list(app, &g, &l, "Files", prompt, NULL, app->list.count, browser_keys);
+        break;
+    }
+    case E200_APP_NEW_NAME:
+        render_list(app, &g, &l, "New note", "New note: ", app->input, app->list.count,
+                    input_keys);
+        break;
+    case E200_APP_SWITCHER:
+        render_list(app, &g, &l, "Open note", "Open: ", app->input, app->match_count,
+                    input_keys);
+        break;
+    default:
+        render_editor(app, &g, &l);
+        break;
+    }
 }
