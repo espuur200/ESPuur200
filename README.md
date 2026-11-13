@@ -90,6 +90,8 @@ The images are binary PBM files, which most image viewers open.
 
 ## Licence
 
-No licence has been chosen for this project's own code yet. The Shinonome
-fonts in `third_party/shinonome` are in the public domain; see the files in
-that directory.
+This project's own code is released under the MIT License; see
+[LICENSE](LICENSE).
+
+The Shinonome fonts in `third_party/shinonome` are in the public domain; see
+the files in that directory.
