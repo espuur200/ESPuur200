@@ -1,0 +1,136 @@
+/* Text editor engine: one document, a cursor, a selection, undo history and
+ * a soft-wrapped view of it. It knows nothing about files' names, keys or
+ * menus; app_editor.c supplies those. */
+#ifndef E200_EDITOR_H
+#define E200_EDITOR_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "e200/buf.h"
+#include "e200/font.h"
+#include "e200/grid.h"
+#include "e200/layout.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define E200_TAB_WIDTH 4
+#define E200_NO_ROW ((size_t)-1)
+
+/* The window the text is wrapped to. */
+typedef struct {
+    const e200_font *font;
+    int cols, rows;
+} e200_edit_view;
+
+/* One visual row of wrapped text. */
+typedef struct {
+    size_t start;   /* first character of the row */
+    size_t end;     /* one past the last character shown on the row */
+    size_t next;    /* start of the following row, or E200_NO_ROW at the end */
+    bool ends_line; /* the row is the last of its logical line */
+} e200_row;
+
+typedef struct {
+    unsigned char kind; /* 0 = insert, 1 = delete */
+    size_t pos;
+    char *text;
+    size_t len;
+    size_t cursor_before;
+    unsigned group; /* records with the same group undo together */
+} e200_undo_rec;
+
+typedef struct {
+    e200_undo_rec *recs;
+    size_t count, cap, bytes;
+} e200_undo_stack;
+
+typedef struct {
+    e200_buf buf;
+    size_t cursor;
+    size_t anchor;   /* other end of the selection */
+    bool selecting;
+    size_t top;      /* start of the first visible row */
+    int goal_col;    /* column kept while moving up and down; -1 when unset */
+    bool modified;   /* changed since the last load or save */
+    bool crlf;       /* the file used CR LF line ends */
+    e200_undo_stack undo, redo;
+    unsigned group_counter;
+    bool typing_run; /* the last edit was typing that may still be merged */
+    char *clip;
+    size_t clip_len;
+} e200_editor;
+
+typedef enum {
+    E200_MOVE_LEFT,
+    E200_MOVE_RIGHT,
+    E200_MOVE_UP,
+    E200_MOVE_DOWN,
+    E200_MOVE_LINE_START, /* start of the logical line (paragraph) */
+    E200_MOVE_LINE_END,
+    E200_MOVE_DOC_START,
+    E200_MOVE_DOC_END,
+    E200_MOVE_PAGE_UP,
+    E200_MOVE_PAGE_DOWN
+} e200_move;
+
+void e200_editor_init(e200_editor *e);
+void e200_editor_free(e200_editor *e);
+
+/* Replace the document. Clears the selection and the undo history. */
+e200_buf_status e200_editor_load(e200_editor *e, const char *path);
+e200_buf_status e200_editor_save(e200_editor *e, const char *path);
+
+/* ---- Editing. Each returns false, changing nothing, if memory ran out. -- */
+
+/* Insert text at the cursor, replacing the selection if there is one. */
+bool e200_editor_insert(e200_editor *e, const char *utf8, size_t n);
+/* Delete the selection, or else the character before or after the cursor. */
+bool e200_editor_backspace(e200_editor *e);
+bool e200_editor_delete(e200_editor *e);
+
+bool e200_editor_undo(e200_editor *e); /* false if there is nothing to undo */
+bool e200_editor_redo(e200_editor *e);
+
+/* The clipboard is private to the editor. Copy and cut return false if
+ * nothing is selected or memory ran out. */
+bool e200_editor_copy(e200_editor *e);
+bool e200_editor_cut(e200_editor *e);
+bool e200_editor_paste(e200_editor *e);
+
+/* ---- Cursor and selection ---------------------------------------------- */
+
+/* Move the cursor. With extend, the selection grows from where the cursor
+ * was; without it, any selection is dropped. */
+void e200_editor_move(e200_editor *e, const e200_edit_view *v, e200_move m, bool extend);
+void e200_editor_select_all(e200_editor *e);
+
+/* The selected range [*from, *to). Returns false if nothing is selected. */
+bool e200_editor_selection(const e200_editor *e, size_t *from, size_t *to);
+
+/* Logical line number and cell column of the cursor, both starting at 1. */
+void e200_editor_position(const e200_editor *e, const e200_font *font, size_t *line, int *col);
+
+/* ---- View --------------------------------------------------------------- */
+
+/* The row that starts at `start`, which must be a row start. */
+void e200_editor_row_from(const e200_editor *e, const e200_edit_view *v, size_t start,
+                          e200_row *out);
+/* The row that shows position pos. */
+void e200_editor_row_of(const e200_editor *e, const e200_edit_view *v, size_t pos,
+                        e200_row *out);
+
+/* Scroll the least amount that brings the cursor into the window. */
+void e200_editor_scroll_to_cursor(e200_editor *e, const e200_edit_view *v);
+
+/* Draw the window into a region of the grid. Call
+ * e200_editor_scroll_to_cursor first. */
+void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region region);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

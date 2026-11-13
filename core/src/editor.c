@@ -1,0 +1,622 @@
+#include "e200/editor.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "e200/utf8.h"
+
+#define UNDO_MAX_BYTES (256u * 1024u)
+#define UNDO_MAX_RECS 2000u
+#define TYPING_RUN_MAX 64u
+
+/* ---- Undo stacks -------------------------------------------------------- */
+
+static void stack_clear(e200_undo_stack *s)
+{
+    for (size_t i = 0; i < s->count; i++) free(s->recs[i].text);
+    s->count = 0;
+    s->bytes = 0;
+}
+
+static void stack_free(e200_undo_stack *s)
+{
+    stack_clear(s);
+    free(s->recs);
+    s->recs = NULL;
+    s->cap = 0;
+}
+
+static bool stack_reserve(e200_undo_stack *s)
+{
+    if (s->count < s->cap) return true;
+    size_t cap = s->cap ? s->cap * 2 : 32;
+    e200_undo_rec *p = realloc(s->recs, cap * sizeof *p);
+    if (!p) return false;
+    s->recs = p;
+    s->cap = cap;
+    return true;
+}
+
+/* Drop the oldest whole groups until the stack is within its limits. The
+ * newest group is always kept. */
+static void stack_trim(e200_undo_stack *s)
+{
+    while (s->count > 0 && (s->bytes > UNDO_MAX_BYTES || s->count > UNDO_MAX_RECS)) {
+        unsigned group = s->recs[0].group;
+        if (s->recs[s->count - 1].group == group) break;
+        size_t n = 0;
+        while (n < s->count && s->recs[n].group == group) {
+            s->bytes -= s->recs[n].len;
+            free(s->recs[n].text);
+            n++;
+        }
+        memmove(s->recs, s->recs + n, (s->count - n) * sizeof *s->recs);
+        s->count -= n;
+    }
+}
+
+/* ---- Lifetime ----------------------------------------------------------- */
+
+void e200_editor_init(e200_editor *e)
+{
+    memset(e, 0, sizeof *e);
+    e200_buf_init(&e->buf);
+    e->goal_col = -1;
+}
+
+void e200_editor_free(e200_editor *e)
+{
+    e200_buf_free(&e->buf);
+    stack_free(&e->undo);
+    stack_free(&e->redo);
+    free(e->clip);
+    e200_editor_init(e);
+}
+
+static void reset_state(e200_editor *e)
+{
+    stack_clear(&e->undo);
+    stack_clear(&e->redo);
+    e->cursor = 0;
+    e->anchor = 0;
+    e->selecting = false;
+    e->top = 0;
+    e->goal_col = -1;
+    e->modified = false;
+    e->typing_run = false;
+}
+
+e200_buf_status e200_editor_load(e200_editor *e, const char *path)
+{
+    bool crlf = false;
+    e200_buf_status st = e200_buf_load(&e->buf, path, &crlf);
+    reset_state(e);
+    e->crlf = (st == E200_BUF_OK) && crlf;
+    return st;
+}
+
+e200_buf_status e200_editor_save(e200_editor *e, const char *path)
+{
+    e200_buf_status st = e200_buf_save(&e->buf, path, e->crlf);
+    if (st == E200_BUF_OK) {
+        e->modified = false;
+        e->typing_run = false;
+    }
+    return st;
+}
+
+/* ---- Wrapping ----------------------------------------------------------- */
+
+static int char_cells(const e200_font *font, uint32_t cp, int col)
+{
+    if (cp == '\t') return E200_TAB_WIDTH - (col % E200_TAB_WIDTH);
+    int c = e200_font_cells(font, cp);
+    return c > 0 ? c : 1; /* control characters are shown as a one-cell box */
+}
+
+void e200_editor_row_from(const e200_editor *e, const e200_edit_view *v, size_t start,
+                          e200_row *r)
+{
+    const e200_buf *b = &e->buf;
+    size_t len = e200_buf_len(b);
+    size_t pos = start, brk = 0;
+    bool have_brk = false;
+    int col = 0;
+    int cols = v->cols > 0 ? v->cols : 1;
+
+    r->start = start;
+    for (;;) {
+        if (pos >= len || e200_buf_at(b, pos) == '\n') {
+            if (col >= cols && pos > start) {
+                /* The row is full. The line end goes on a row of its own, so
+                 * that a cursor sitting there has a cell to be drawn in. */
+                r->end = pos;
+                r->next = pos;
+                r->ends_line = false;
+            } else {
+                r->end = pos;
+                r->next = pos < len ? pos + 1 : E200_NO_ROW;
+                r->ends_line = true;
+            }
+            return;
+        }
+        size_t nx;
+        uint32_t cp = e200_buf_decode(b, pos, &nx);
+        int w = char_cells(v->font, cp, col);
+        bool wide = (w == 2 && cp != '\t');
+        if (wide && pos > start) {
+            brk = pos; /* a line may break before a full-width character */
+            have_brk = true;
+        }
+        if (col + w > cols && pos > start) {
+            size_t cut = have_brk ? brk : pos;
+            r->end = cut;
+            r->next = cut;
+            r->ends_line = false;
+            return;
+        }
+        col += w;
+        pos = nx;
+        if (cp == ' ' || cp == '\t' || wide) {
+            brk = pos; /* and after a space or a full-width character */
+            have_brk = true;
+        }
+    }
+}
+
+void e200_editor_row_of(const e200_editor *e, const e200_edit_view *v, size_t pos, e200_row *r)
+{
+    size_t len = e200_buf_len(&e->buf);
+    if (pos > len) pos = len;
+    size_t s = e200_buf_line_start(&e->buf, pos);
+    for (;;) {
+        e200_editor_row_from(e, v, s, r);
+        if (r->ends_line || pos < r->end) return;
+        s = r->next;
+    }
+}
+
+/* The row before the one starting at `start`. Returns false at the top. */
+static bool row_before(const e200_editor *e, const e200_edit_view *v, size_t start, e200_row *r)
+{
+    if (start == 0) return false;
+    size_t ls = e200_buf_line_start(&e->buf, start);
+    if (ls == start) {
+        /* First row of its line: take the last row of the previous line. */
+        size_t s = e200_buf_line_start(&e->buf, start - 1);
+        for (;;) {
+            e200_editor_row_from(e, v, s, r);
+            if (r->ends_line) return true;
+            s = r->next;
+        }
+    }
+    size_t s = ls;
+    for (;;) {
+        e200_editor_row_from(e, v, s, r);
+        if (r->next == start || r->ends_line) return true;
+        s = r->next;
+    }
+}
+
+static int col_in_row(const e200_editor *e, const e200_edit_view *v, const e200_row *r,
+                      size_t pos)
+{
+    int col = 0;
+    size_t p = r->start;
+    while (p < pos && p < r->end) {
+        size_t nx;
+        uint32_t cp = e200_buf_decode(&e->buf, p, &nx);
+        col += char_cells(v->font, cp, col);
+        p = nx;
+    }
+    return col;
+}
+
+/* The position in row r whose cell range contains column `goal`, or the
+ * last position of the row if the row is shorter. */
+static size_t pos_at_col(const e200_editor *e, const e200_edit_view *v, const e200_row *r,
+                         int goal)
+{
+    int col = 0;
+    size_t p = r->start, last = r->start;
+    while (p < r->end) {
+        size_t nx;
+        uint32_t cp = e200_buf_decode(&e->buf, p, &nx);
+        int w = char_cells(v->font, cp, col);
+        if (col + w > goal) return p;
+        col += w;
+        last = p;
+        p = nx;
+    }
+    /* Past the last character. On a wrapped row that position belongs to the
+     * next row, so stay on the last character instead. */
+    return r->ends_line ? r->end : last;
+}
+
+/* ---- Cursor and selection ----------------------------------------------- */
+
+bool e200_editor_selection(const e200_editor *e, size_t *from, size_t *to)
+{
+    if (!e->selecting || e->anchor == e->cursor) return false;
+    size_t a = e->anchor < e->cursor ? e->anchor : e->cursor;
+    size_t b = e->anchor < e->cursor ? e->cursor : e->anchor;
+    if (from) *from = a;
+    if (to) *to = b;
+    return true;
+}
+
+void e200_editor_select_all(e200_editor *e)
+{
+    e->anchor = 0;
+    e->cursor = e200_buf_len(&e->buf);
+    e->selecting = true;
+    e->goal_col = -1;
+    e->typing_run = false;
+}
+
+static void move_rows(e200_editor *e, const e200_edit_view *v, int count)
+{
+    e200_row r;
+    e200_editor_row_of(e, v, e->cursor, &r);
+    if (e->goal_col < 0) e->goal_col = col_in_row(e, v, &r, e->cursor);
+    for (; count < 0; count++) {
+        e200_row up;
+        if (!row_before(e, v, r.start, &up)) break;
+        r = up;
+    }
+    for (; count > 0; count--) {
+        if (r.next == E200_NO_ROW) break;
+        e200_editor_row_from(e, v, r.next, &r);
+    }
+    e->cursor = pos_at_col(e, v, &r, e->goal_col);
+}
+
+void e200_editor_move(e200_editor *e, const e200_edit_view *v, e200_move m, bool extend)
+{
+    if (extend) {
+        if (!e->selecting) {
+            e->anchor = e->cursor;
+            e->selecting = true;
+        }
+    } else {
+        e->selecting = false;
+    }
+    e->typing_run = false;
+
+    int page = v->rows > 1 ? v->rows - 1 : 1;
+    switch (m) {
+    case E200_MOVE_LEFT: e->cursor = e200_buf_prev(&e->buf, e->cursor); break;
+    case E200_MOVE_RIGHT: e->cursor = e200_buf_next(&e->buf, e->cursor); break;
+    case E200_MOVE_LINE_START: e->cursor = e200_buf_line_start(&e->buf, e->cursor); break;
+    case E200_MOVE_LINE_END: e->cursor = e200_buf_line_end(&e->buf, e->cursor); break;
+    case E200_MOVE_DOC_START: e->cursor = 0; break;
+    case E200_MOVE_DOC_END: e->cursor = e200_buf_len(&e->buf); break;
+    case E200_MOVE_UP: move_rows(e, v, -1); return;
+    case E200_MOVE_DOWN: move_rows(e, v, 1); return;
+    case E200_MOVE_PAGE_UP: move_rows(e, v, -page); return;
+    case E200_MOVE_PAGE_DOWN: move_rows(e, v, page); return;
+    }
+    e->goal_col = -1; /* horizontal moves forget the remembered column */
+}
+
+void e200_editor_position(const e200_editor *e, const e200_font *font, size_t *line, int *col)
+{
+    size_t ls = e200_buf_line_start(&e->buf, e->cursor);
+    if (line) *line = e200_buf_count(&e->buf, 0, e->cursor, '\n') + 1;
+    if (col) {
+        int c = 0;
+        size_t p = ls;
+        while (p < e->cursor) {
+            size_t nx;
+            uint32_t cp = e200_buf_decode(&e->buf, p, &nx);
+            c += char_cells(font, cp, c);
+            p = nx;
+        }
+        *col = c + 1;
+    }
+}
+
+/* ---- Editing ------------------------------------------------------------ */
+
+/* Record an edit on the undo stack. Takes ownership of text on success. */
+static bool record(e200_editor *e, unsigned char kind, size_t pos, char *text, size_t len,
+                   size_t cursor_before, unsigned group)
+{
+    if (!stack_reserve(&e->undo)) return false;
+    e->undo.recs[e->undo.count++] = (e200_undo_rec){kind, pos, text, len, cursor_before, group};
+    e->undo.bytes += len;
+    stack_clear(&e->redo);
+    return true;
+}
+
+/* Delete [pos, pos + n) as part of `group`. */
+static bool do_delete(e200_editor *e, size_t pos, size_t n, unsigned group)
+{
+    if (n == 0) return true;
+    char *text = malloc(n);
+    if (!text) return false;
+    e200_buf_copy(&e->buf, pos, n, text);
+    if (!record(e, 1, pos, text, n, e->cursor, group)) {
+        free(text);
+        return false;
+    }
+    e200_buf_delete(&e->buf, pos, n);
+    e->cursor = pos;
+    e->modified = true;
+    return true;
+}
+
+static bool do_insert(e200_editor *e, size_t pos, const char *bytes, size_t n, unsigned group)
+{
+    if (n == 0) return true;
+    char *text = malloc(n);
+    if (!text) return false;
+    memcpy(text, bytes, n);
+    if (!stack_reserve(&e->undo)) {
+        free(text);
+        return false;
+    }
+    if (!e200_buf_insert(&e->buf, pos, bytes, n)) {
+        free(text);
+        return false;
+    }
+    record(e, 0, pos, text, n, e->cursor, group); /* cannot fail: space reserved */
+    e->cursor = pos + n;
+    e->modified = true;
+    return true;
+}
+
+static bool is_space(char c)
+{
+    return c == ' ' || c == '\t' || c == '\n';
+}
+
+/* Try to add typed text to the previous undo record, so that a run of
+ * typing undoes as one step. Runs end at word boundaries. */
+static bool merge_typing(e200_editor *e, const char *bytes, size_t n)
+{
+    if (!e->typing_run || e->undo.count == 0) return false;
+    e200_undo_rec *r = &e->undo.recs[e->undo.count - 1];
+    if (r->kind != 0 || r->pos + r->len != e->cursor) return false;
+    if (r->len + n > TYPING_RUN_MAX) return false;
+    if (bytes[0] == '\n' || r->text[r->len - 1] == '\n') return false;
+    if (is_space(bytes[0]) && !is_space(r->text[r->len - 1])) return false;
+
+    char *text = realloc(r->text, r->len + n);
+    if (!text) return false;
+    r->text = text;
+    if (!e200_buf_insert(&e->buf, e->cursor, bytes, n)) return false;
+    memcpy(r->text + r->len, bytes, n);
+    r->len += n;
+    e->undo.bytes += n;
+    stack_clear(&e->redo);
+    e->cursor += n;
+    e->modified = true;
+    return true;
+}
+
+static void after_edit(e200_editor *e)
+{
+    e->selecting = false;
+    e->goal_col = -1;
+    stack_trim(&e->undo);
+}
+
+bool e200_editor_insert(e200_editor *e, const char *utf8, size_t n)
+{
+    if (n == 0) return true;
+    size_t from, to;
+    bool had_selection = e200_editor_selection(e, &from, &to);
+    if (!had_selection && merge_typing(e, utf8, n)) {
+        after_edit(e);
+        return true;
+    }
+    unsigned group = ++e->group_counter;
+    if (had_selection && !do_delete(e, from, to - from, group)) return false;
+    if (!do_insert(e, e->cursor, utf8, n, group)) {
+        /* Put back what the selection delete removed. */
+        if (had_selection) e200_editor_undo(e);
+        return false;
+    }
+    e->typing_run = !had_selection;
+    after_edit(e);
+    return true;
+}
+
+static bool delete_range_or_char(e200_editor *e, bool forward)
+{
+    size_t from, to;
+    if (!e200_editor_selection(e, &from, &to)) {
+        if (forward) {
+            from = e->cursor;
+            to = e200_buf_next(&e->buf, e->cursor);
+        } else {
+            from = e200_buf_prev(&e->buf, e->cursor);
+            to = e->cursor;
+        }
+    }
+    e->typing_run = false;
+    if (from == to) {
+        e->selecting = false;
+        return true;
+    }
+    if (!do_delete(e, from, to - from, ++e->group_counter)) return false;
+    after_edit(e);
+    return true;
+}
+
+bool e200_editor_backspace(e200_editor *e)
+{
+    return delete_range_or_char(e, false);
+}
+
+bool e200_editor_delete(e200_editor *e)
+{
+    return delete_range_or_char(e, true);
+}
+
+/* Move the newest group from one stack to the other, applying each record
+ * with `invert` deciding the direction. */
+static bool replay(e200_editor *e, e200_undo_stack *from, e200_undo_stack *to, bool invert)
+{
+    if (from->count == 0) return false;
+    unsigned group = from->recs[from->count - 1].group;
+    while (from->count > 0 && from->recs[from->count - 1].group == group) {
+        e200_undo_rec r = from->recs[from->count - 1];
+        if (!stack_reserve(to)) return false;
+        bool remove = invert ? (r.kind == 0) : (r.kind == 1);
+        if (remove) {
+            e200_buf_delete(&e->buf, r.pos, r.len);
+            e->cursor = invert ? r.cursor_before : r.pos;
+        } else {
+            if (!e200_buf_insert(&e->buf, r.pos, r.text, r.len)) return false;
+            e->cursor = invert ? r.cursor_before : r.pos + r.len;
+        }
+        from->count--;
+        from->bytes -= r.len;
+        to->recs[to->count++] = r;
+        to->bytes += r.len;
+    }
+    e->selecting = false;
+    e->goal_col = -1;
+    e->typing_run = false;
+    e->modified = true;
+    return true;
+}
+
+bool e200_editor_undo(e200_editor *e)
+{
+    return replay(e, &e->undo, &e->redo, true);
+}
+
+bool e200_editor_redo(e200_editor *e)
+{
+    return replay(e, &e->redo, &e->undo, false);
+}
+
+bool e200_editor_copy(e200_editor *e)
+{
+    size_t from, to;
+    if (!e200_editor_selection(e, &from, &to)) return false;
+    char *clip = malloc(to - from);
+    if (!clip) return false;
+    e200_buf_copy(&e->buf, from, to - from, clip);
+    free(e->clip);
+    e->clip = clip;
+    e->clip_len = to - from;
+    return true;
+}
+
+bool e200_editor_cut(e200_editor *e)
+{
+    if (!e200_editor_copy(e)) return false;
+    return delete_range_or_char(e, false);
+}
+
+bool e200_editor_paste(e200_editor *e)
+{
+    if (!e->clip || e->clip_len == 0) return true;
+    e->typing_run = false;
+    bool ok = e200_editor_insert(e, e->clip, e->clip_len);
+    e->typing_run = false;
+    return ok;
+}
+
+/* ---- View --------------------------------------------------------------- */
+
+void e200_editor_scroll_to_cursor(e200_editor *e, const e200_edit_view *v)
+{
+    size_t len = e200_buf_len(&e->buf);
+    if (e->cursor > len) e->cursor = len;
+    if (e->top > len) e->top = len;
+
+    /* After an edit or a resize, top may no longer be a row start. */
+    e200_row r, cr;
+    e200_editor_row_of(e, v, e->top, &r);
+    e->top = r.start;
+
+    e200_editor_row_of(e, v, e->cursor, &cr);
+    if (cr.start < e->top) {
+        e->top = cr.start;
+        return;
+    }
+    int rows = v->rows > 0 ? v->rows : 1;
+    for (int i = 0; i < rows; i++) {
+        if (r.start == cr.start) return; /* already visible */
+        if (r.next == E200_NO_ROW) return;
+        e200_editor_row_from(e, v, r.next, &r);
+    }
+    /* Below the window: make the cursor's row the last visible one. */
+    e->top = cr.start;
+    for (int i = 0; i < rows - 1; i++) {
+        e200_row up;
+        if (!row_before(e, v, e->top, &up)) break;
+        e->top = up.start;
+    }
+}
+
+void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region region)
+{
+    e200_edit_view v = {g->font, region.cols, region.rows};
+    size_t len = e200_buf_len(&e->buf);
+    size_t sel_from = 0, sel_to = 0;
+    bool has_sel = e200_editor_selection(e, &sel_from, &sel_to);
+
+    e200_grid_fill(g, region.col, region.row, region.cols, region.rows, E200_ATTR_NORMAL);
+
+    bool cursor_seen = false;
+    int cursor_col = 0, cursor_row = 0, cursor_w = 1;
+
+    e200_row r;
+    e200_editor_row_from(e, &v, e->top <= len ? e->top : len, &r);
+    for (int y = 0; y < region.rows; y++) {
+        int col = 0;
+        size_t p = r.start;
+        while (p < r.end) {
+            size_t nx;
+            uint32_t cp = e200_buf_decode(&e->buf, p, &nx);
+            int w = char_cells(g->font, cp, col);
+            unsigned attrs = (has_sel && p >= sel_from && p < sel_to) ? E200_ATTR_INVERSE
+                                                                     : E200_ATTR_NORMAL;
+            if (cp == '\t') {
+                e200_grid_fill(g, region.col + col, region.row + y, w, 1, attrs);
+            } else {
+                char enc[5] = {0};
+                uint32_t shown = (cp < 0x20 || cp == 0x7F) ? E200_REPLACEMENT_CHAR : cp;
+                if (e200_utf8_encode(shown, enc) > 0)
+                    e200_grid_put(g, region.col + col, region.row + y, enc, w, attrs);
+            }
+            if (p == e->cursor) {
+                cursor_seen = true;
+                cursor_col = col;
+                cursor_row = y;
+                cursor_w = w;
+            }
+            col += w;
+            p = nx;
+        }
+        if (r.ends_line) {
+            /* Show a selected line end as one inverse cell. */
+            if (has_sel && r.end >= sel_from && r.end < sel_to && col < region.cols)
+                e200_grid_fill(g, region.col + col, region.row + y, 1, 1, E200_ATTR_INVERSE);
+            if (e->cursor == r.end) {
+                cursor_seen = true;
+                cursor_col = col;
+                cursor_row = y;
+                cursor_w = 1;
+            }
+        }
+        if (r.next == E200_NO_ROW) break;
+        e200_editor_row_from(e, &v, r.next, &r);
+    }
+
+    if (cursor_seen && cursor_col < region.cols) {
+        if (cursor_col + cursor_w > region.cols) cursor_w = region.cols - cursor_col;
+        e200_rect cell = e200_grid_rect(g, region.col + cursor_col, region.row + cursor_row,
+                                        cursor_w, 1);
+        /* A block cursor would be indistinguishable from the end of a
+         * selection, so while selecting the cursor is a thin bar. */
+        if (has_sel) cell.w = 2;
+        e200_fb_fill_rect(g->fb, cell, E200_FILL_INVERT);
+    }
+}

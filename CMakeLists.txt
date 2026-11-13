@@ -50,6 +50,10 @@ e200_font(16 shnm8x16a.bdf shnm8x16r.bdf shnmk16.bdf)
 # ---- Portable core ----------------------------------------------------------
 
 add_library(e200core STATIC
+  core/src/app_editor.c
+  core/src/app_run.c
+  core/src/buf.c
+  core/src/editor.c
   core/src/demo_render.c
   core/src/demo_run.c
   core/src/fb.c
@@ -89,6 +93,11 @@ if(E200_BUILD_TESTS)
   target_compile_options(test_core PRIVATE ${E200_WARNINGS})
   add_test(NAME core COMMAND test_core)
 
+  add_executable(test_editor tests/test_editor.c)
+  target_link_libraries(test_editor PRIVATE e200core)
+  target_compile_options(test_editor PRIVATE ${E200_WARNINGS})
+  add_test(NAME editor COMMAND test_editor)
+
   add_executable(test_render tests/test_render.c)
   target_link_libraries(test_render PRIVATE e200core)
   target_compile_options(test_render PRIVATE ${E200_WARNINGS})
@@ -99,6 +108,8 @@ if(E200_BUILD_TESTS)
   if(E200_HAVE_SIM)
     # Opens a window on SDL's dummy video driver, so it needs no display.
     add_test(NAME sim_smoke COMMAND esp200-sim --exit-after-ms 200)
-    set_tests_properties(sim_smoke PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy" TIMEOUT 20)
+    add_test(NAME sim_smoke_demo COMMAND esp200-sim --demo --exit-after-ms 200)
+    set_tests_properties(sim_smoke sim_smoke_demo PROPERTIES
+      ENVIRONMENT "SDL_VIDEODRIVER=dummy" TIMEOUT 20)
   endif()
 endif()

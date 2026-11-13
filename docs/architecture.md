@@ -16,7 +16,7 @@ that do not. It is updated as decisions are made.
 ## Layers
 
 ```
-apps            editor, terminal, calculator        (planned)
+apps            editor | terminal, calculator       (editor exists; rest planned)
 UI toolkit      layout regions, status bar, key bar (first version)
 text            cell grid, fonts, UTF-8
 framebuffer     1 bit per pixel
@@ -119,6 +119,61 @@ Current rules:
 These rules are a first version and are expected to change once the editor
 exists.
 
+## Editor
+
+### Text buffer
+
+The document is UTF-8 bytes in a gap buffer. Positions are byte offsets kept
+on character boundaries. The buffer stores whatever bytes a file contains, so
+a file that is not valid UTF-8 loads and saves unchanged; each malformed byte
+acts as one character and is shown as a box.
+
+Files up to 4 MB load. CR LF line ends are edited as LF and written back as
+CR LF. Saving writes a temporary file beside the target and then renames it
+over the target, so a failed save leaves the previous file intact.
+
+Unlike the rest of the core, the buffer, the undo history and the clipboard
+allocate memory.
+
+### Wrapping
+
+Text is soft-wrapped to the width of the window:
+
+- A row may break after a space or tab, and before or after any full-width
+  character. Japanese line-breaking rules (kinsoku) are not applied yet.
+- A word longer than the row is cut where it runs out.
+- A full-width character is never split.
+- When a row is exactly full, the end of the line goes on a row of its own.
+  This guarantees every cursor position has a cell to be drawn in.
+- A tab advances to the next multiple of four cells.
+
+Rows are computed from the start of the logical line each time they are
+needed. Nothing is cached.
+
+### Cursor and selection
+
+- Up and down move by visual row and remember the column.
+- Home and End go to the ends of the logical line, which is the whole
+  paragraph when it wraps. Whether they should go to the ends of the visual
+  row instead is open.
+- The cursor is a block. While a selection exists it becomes a thin bar,
+  because a block would be indistinguishable from the end of the selection.
+
+### Undo
+
+Every edit is recorded as an insert or a delete. Edits that belong together,
+such as typing over a selection, share a group and undo as one step. A run of
+typing merges into one step per word. The history is capped at 256 KB and
+2,000 records, dropping the oldest steps first.
+
+### Known limits
+
+- The whole screen is redrawn after each key. That is fine for an LCD and
+  wasteful for e-paper.
+- "Modified" stays set after undoing back to the saved text.
+- The line number is found by counting from the start of the document on
+  each key press.
+
 ## Display profiles
 
 A profile names a panel: its size in pixels, a default font and flags such as
@@ -138,9 +193,9 @@ also accepts any `WIDTHxHEIGHT`.
 
 Planned, in rough order:
 
-1. **Editor.** Markdown files in a folder, links between notes that can be
-   followed, a file browser and a quick switcher. Markdown is edited as
-   source with light styling.
+1. **Editor features.** Links between notes that can be followed, a file
+   browser and a quick switcher. Markdown is edited as source with light
+   styling. Search within a note.
 2. **Text completion.** Suggestions from an LLM shown as ghost text, fetched
    through a small proxy server so that the device holds no API key.
 3. **Japanese input.** Romaji to kana, then phrase-level kana-kanji

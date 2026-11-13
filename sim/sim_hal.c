@@ -196,6 +196,7 @@ bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
     for (;;) {
         if (pop(ev)) return true;
         if (cfg.exit_after_ms > 0 && SDL_GetTicks64() >= (Uint64)cfg.exit_after_ms) {
+            cfg.exit_after_ms = 0; /* ask once, like closing the window */
             *ev = (e200_key_event){E200_KEY_QUIT, 0, 0};
             return true;
         }
