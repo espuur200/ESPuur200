@@ -79,6 +79,6 @@ Public identifiers use the `e200_` / `E200_` prefix; headers live in `core/inclu
 ## Notes
 
 - `reference/` is git-ignored and holds reference material that is not redistributed, such as `HP200LX_User_Guide.pdf` (the HP 200LX User's Guide, the primary source for how the original apps behave).
-- Text completion (the next step) calls OpenRouter directly from the device with an API key and a model name held as settings; the first model is `openai/gpt-6-luna`. Never write a real key into a tracked file, a test or a commit.
+- Text completion (the next step) calls OpenRouter directly from the device with an API key and a model name held as settings; the first model for all LLM work is `openai/gpt-6-luna`. The design is under "Settings and the API key" in `docs/architecture.md`. On this machine the real key is in `~/.config/esp200/settings.env`: do not print that file or the `OPENROUTER_API_KEY` variable, and never write a real key into a tracked file, a test or a commit. Tests use a fake key and a local stub server.
 - `notes.md` in the repository root is an untracked scratch file used when trying the simulator; it is not part of the project.
 - Leave the host's input method off when typing into the simulator (the device will have its own Japanese input).

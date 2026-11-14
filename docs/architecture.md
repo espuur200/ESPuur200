@@ -246,20 +246,58 @@ also accepts any `WIDTHxHEIGHT`.
 Planned, in rough order:
 
 1. **Text completion.** Suggestions from an LLM shown as ghost text. Models
-   are reached through OpenRouter, so the model is a setting. The device holds the
-   API key and calls the OpenRouter endpoint directly; the first model is
-   `openai/gpt-6-luna`. A proxy that keeps the key off the device is a
-   later option.
+   are reached through OpenRouter, so the model is a setting. The device holds
+   the API key and calls the OpenRouter endpoint directly; the first model
+   is `openai/gpt-6-luna`. A proxy that keeps the key off the device is a
+   later option. See "Settings and the API key" below.
 2. **More editor features.** Search within a note and across the vault,
    backlinks, jumping to headings.
 3. **Japanese input.** Romaji to kana, then phrase-level kana-kanji
    conversion with an on-device dictionary. An LLM can supply a better
-   whole-sentence conversion when online.
+   whole-sentence conversion when online, to start with through the same
+   model and key as completion.
 4. **SSH terminal** with UTF-8 and double-width characters.
 5. **RPN calculator** using decimal arithmetic, later with an equation
    solver.
 6. **File sync** through a server-side file interface.
 7. **Device port** to an ESP32-S3 board.
+
+### Settings and the API key
+
+Planned with text completion; none of this exists yet.
+
+Settings are `KEY=value` lines in a text file, with `#` for comments, the
+same form as a `.env` file:
+
+```
+OPENROUTER_API_KEY=sk-or-...
+E200_MODEL=openai/gpt-6-luna
+```
+
+The file is kept apart from the notes. The vault is synced to other
+machines, so a key stored in it would travel with the notes.
+
+| Target | Location |
+|---|---|
+| Simulator | `~/.config/esp200/settings.env`, readable by the user only (mode 600). A `--config FILE` option names another file. |
+| Device | A small partition on internal flash, separate from the storage that holds the vault. |
+
+- The hardware layer gains one call: the target names a settings directory,
+  as it already names the vault root. The core reads the file with the C
+  standard library, so one parser serves both targets.
+- On the simulator, `OPENROUTER_API_KEY` in the environment takes
+  precedence over the file.
+- The key is never logged and never drawn in full. A settings screen or an
+  error message shows the last four characters at most.
+- Tests use a made-up key and a stub server on the local machine. They
+  never contact OpenRouter.
+- The key should be one made for this device alone, with a spending limit,
+  so that a lost device costs little and the key can be revoked by itself.
+- On hardware, flash encryption protects the partition. How the key is
+  entered on the device (a settings screen, or a copy over USB) is not
+  decided.
+
+### Display
 
 Candidate panels are a 640×480 reflective memory-in-pixel LCD and a 792×272
 e-paper strip. The target is 640 pixels of width or more, so that a terminal
