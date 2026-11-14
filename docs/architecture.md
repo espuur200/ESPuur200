@@ -438,3 +438,9 @@ problem; the endpoint URL is already a setting.
 Candidate panels are a 640×480 reflective memory-in-pixel LCD and a 792×272
 e-paper strip. The target is 640 pixels of width or more, so that a terminal
 can show 80 columns.
+
+The first port goes to a development board with a 5 inch 800×480 colour
+LCD (the `800x480` profile: 100 × 30 cells at 16 dots, 133 × 40 at 12). It
+is backlit and is not the final panel; its driver will expand the 1-bit
+framebuffer to black and white pixels. A second board carries the 792×272
+e-paper panel, for trying how fast partial update can follow typing.

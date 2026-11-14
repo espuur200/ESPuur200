@@ -228,6 +228,8 @@ int main(void)
         {SCREEN_DEMO, "640x200", 10},   {SCREEN_EDITOR, "640x200", 10},
         {SCREEN_BROWSER, "640x200", 10}, {SCREEN_SWITCHER, "640x200", 10},
         {SCREEN_GHOST, "640x200", 10},
+        {SCREEN_DEMO, "800x480", 16},   {SCREEN_EDITOR, "800x480", 16},
+        {SCREEN_EDITOR, "800x480", 12},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;

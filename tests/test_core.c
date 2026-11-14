@@ -350,13 +350,18 @@ static void test_grid_and_layout(void)
 static void test_profiles(void)
 {
     e200_display_profile p;
-    CHECK(e200_profile_count() >= 5);
+    CHECK(e200_profile_count() >= 6);
     CHECK(e200_profile_find("640x200") != NULL);
     CHECK(e200_profile_find("nope") == NULL);
     CHECK(e200_profile_parse("792x272", &p));
     CHECK(p.flags & E200_DISPLAY_SLOW_REFRESH);
+    CHECK(e200_profile_find("800x480") != NULL);
     CHECK(e200_profile_parse("800x480", &p));
     CHECK(p.width == 800 && p.height == 480 && p.default_font_px == 16 && p.flags == 0);
+    CHECK(strcmp(p.name, "800x480") == 0);
+    CHECK(e200_profile_parse("1024x600", &p));
+    CHECK(p.width == 1024 && p.height == 600 && p.default_font_px == 16 && p.flags == 0);
+    CHECK(strcmp(p.name, "custom") == 0);
     CHECK(!e200_profile_parse("800", &p));
     CHECK(!e200_profile_parse("800x", &p));
     CHECK(!e200_profile_parse("x480", &p));

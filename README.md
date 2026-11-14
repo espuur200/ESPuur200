@@ -52,7 +52,9 @@ simulator is built with no https and cannot reach OpenRouter.
 ```sh
 ./build/esp200-sim notes.md                     # edit a file on a 640x200 panel
 ./build/esp200-sim --display 640x480 notes.md   # another built-in panel
-./build/esp200-sim --display 800x480 --font 12 notes.md
+./build/esp200-sim --display 800x480 notes.md   # the 5 inch test board: 100 x 30 cells
+./build/esp200-sim --display 800x480 --font 12 notes.md   # 133 x 40 cells
+./build/esp200-sim --display 1024x600 notes.md  # any WIDTHxHEIGHT works
 ./build/esp200-sim --font 10 notes.md            # 10-dot font: 128 x 20 cells on 640x200
 ./build/esp200-sim --font 8 notes.md             # 8-dot font: 160 x 25 cells
 ./build/esp200-sim --root vault vault/Home.md    # a note inside a vault folder
