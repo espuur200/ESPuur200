@@ -98,8 +98,9 @@ Text can be normal, inverse, bold, underlined or dimmed, in any combination.
 
 Dimming removes every third pixel along diagonals. On a 1-bit display this is
 lossy: at small sizes, single-pixel details such as the dots of a colon can
-disappear. Whether it is good enough for de-emphasised Markdown markup is an
-open question for the editor work.
+disappear. In the editor it turned out to work for Markdown punctuation
+(`#`, `**`, brackets), but it made link targets and code fences unreadable
+with the 12-dot font, so those are drawn plain.
 
 ## Layout
 
@@ -116,8 +117,11 @@ Current rules:
   ten.
 - The smallest supported grid is 40 × 10.
 
-These rules are a first version and are expected to change once the editor
-exists.
+On 640×200 with the 16-dot font (80 × 12) this leaves 11 text rows and eight
+key slots beside the info field. The editor's messages are kept to the 14
+usable cells of that field so that they fit on this panel.
+
+These rules are a first version and are open to review.
 
 ## Editor
 
@@ -217,6 +221,8 @@ notes, with the cursor position in each, gives back and forward.
 - There are no backlinks and no search across notes yet.
 - The switcher matches words anywhere in the path. It does not rank results.
 - A paragraph longer than 16 KB is drawn without styling.
+- Walking the folder for each `[[link]]` and each switcher open is fast on a
+  PC. It has not been measured on an SD card with a large vault.
 
 ## Display profiles
 
@@ -240,7 +246,10 @@ also accepts any `WIDTHxHEIGHT`.
 Planned, in rough order:
 
 1. **Text completion.** Suggestions from an LLM shown as ghost text. Models
-   are reached through OpenRouter, so the model is a setting.
+   are reached through OpenRouter, so the model is a setting. The device holds the
+   API key and calls the OpenRouter endpoint directly; the first model is
+   `openai/gpt-6-luna`. A proxy that keeps the key off the device is a
+   later option.
 2. **More editor features.** Search within a note and across the vault,
    backlinks, jumping to headings.
 3. **Japanese input.** Romaji to kana, then phrase-level kana-kanji

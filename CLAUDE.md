@@ -6,6 +6,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ESP200 is a pocket writing device (HP 200LX style, ESP32-S3) for English and Japanese text. There is no hardware yet: all code is a portable C11 core plus an SDL2 desktop simulator. `README.md` is the user-facing reference (key bindings, simulator flags) and `docs/architecture.md` holds the design decisions, wrapping rules, known limits and roadmap. Read `docs/architecture.md` before changing behaviour, and update both documents when behaviour changes.
 
+`docs/project_brief.md` is the plan for the whole project: decisions, the server and sync design, hardware candidates, the build order with the state of each step, open questions and risks. Read it before starting a new step, and update its decisions table, step states and open questions when one is settled. It is git-ignored until the personal details in it are removed, so it exists only on the dev machine: do not link to it from tracked files, and do not force-add it.
+
+## Repository rules
+
+- The repository is private now and will be made public. Put nothing personal (names, hostnames, addresses, keys) into files or commit messages.
+- Do not put a Claude session link in commit messages.
+
 ## Commands
 
 ```sh
@@ -71,5 +78,7 @@ Public identifiers use the `e200_` / `E200_` prefix; headers live in `core/inclu
 
 ## Notes
 
+- `reference/` is git-ignored and holds reference material that is not redistributed, such as `HP200LX_User_Guide.pdf` (the HP 200LX User's Guide, the primary source for how the original apps behave).
+- Text completion (the next step) calls OpenRouter directly from the device with an API key and a model name held as settings; the first model is `openai/gpt-6-luna`. Never write a real key into a tracked file, a test or a commit.
 - `notes.md` in the repository root is an untracked scratch file used when trying the simulator; it is not part of the project.
 - Leave the host's input method off when typing into the simulator (the device will have its own Japanese input).
