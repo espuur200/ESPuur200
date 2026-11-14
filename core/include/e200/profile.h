@@ -18,7 +18,7 @@ extern "C" {
 typedef struct {
     const char *name;
     uint16_t width, height; /* pixels */
-    uint8_t default_font_px; /* 12, 14 or 16 */
+    uint8_t default_font_px; /* 8, 10, 12, 14 or 16 */
     uint32_t flags;
 } e200_display_profile;
 

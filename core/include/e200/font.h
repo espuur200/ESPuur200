@@ -19,13 +19,20 @@ typedef struct {
     const uint8_t *full_bits;  /* n_full glyphs of cell_h rows, 2 * cell_w pixels wide */
 } e200_font;
 
-/* Built-in fonts generated from Shinonome at build time. */
+/* Built-in fonts generated at build time: Misaki (8-dot, 4 x 8 cells),
+ * Naga10 (10-dot, 5 x 10 cells) and Shinonome (12, 14 and 16-dot). */
+extern const e200_font e200_font_misaki8;
+extern const e200_font e200_font_naga10;
 extern const e200_font e200_font_shinonome12;
 extern const e200_font e200_font_shinonome14;
 extern const e200_font e200_font_shinonome16;
 
-/* Built-in font with the given cell height (12, 14 or 16), or NULL. */
+/* Built-in font with the given cell height (8, 10, 12, 14 or 16), or NULL. */
 const e200_font *e200_font_by_px(int px);
+
+/* The size F3 switches to after px: 16, 14, 12, 10, 8, then 16 again. Any other
+ * value gives 16. */
+int e200_font_next_px(int px);
 
 /* Glyph bitmap for a code point, or NULL if the font lacks it. On success
  * *cells is 1 or 2 and *stride is the number of bytes per bitmap row. */

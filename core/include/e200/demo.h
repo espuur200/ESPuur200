@@ -17,7 +17,7 @@ extern "C" {
 #endif
 
 typedef struct {
-    int font_px;          /* 12, 14 or 16 */
+    int font_px;          /* 8, 10, 12, 14 or 16 */
     char typed[256];      /* UTF-8 text typed so far, NUL-terminated */
     size_t typed_len;
     bool have_last_key;

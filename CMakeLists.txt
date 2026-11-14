@@ -47,6 +47,34 @@ e200_font(12 shnm6x12a.bdf shnm6x12r.bdf shnmk12.bdf)
 e200_font(14 shnm7x14a.bdf shnm7x14r.bdf shnmk14.bdf)
 e200_font(16 shnm8x16a.bdf shnm8x16r.bdf shnmk16.bdf)
 
+# The 10-dot font: Naga10, in the same three encodings as Shinonome. It has
+# its own licence terms; see third_party/naga10/README.md.
+set(out ${E200_GEN_DIR}/font_naga10.c)
+set(E200_NAGA_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/naga10/knj10-1.1)
+add_custom_command(
+  OUTPUT ${out}
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/bdf2c.py
+          --latin ${E200_NAGA_DIR}/5x10a.bdf --kana ${E200_NAGA_DIR}/5x10rk.bdf
+          --kanji ${E200_NAGA_DIR}/knj10.bdf
+          --name e200_font_naga10 --output ${out}
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/bdf2c.py ${E200_NAGA_DIR}/5x10a.bdf
+          ${E200_NAGA_DIR}/5x10rk.bdf ${E200_NAGA_DIR}/knj10.bdf
+  COMMENT "Generating the 10-dot font"
+  VERBATIM)
+list(APPEND E200_FONT_SOURCES ${out})
+
+# The 8-dot font: Misaki Gothic 2nd, one Unicode BDF file holding both widths.
+set(out ${E200_GEN_DIR}/font_misaki8.c)
+set(E200_MISAKI_BDF ${CMAKE_CURRENT_SOURCE_DIR}/third_party/misaki/misaki_gothic_2nd.bdf)
+add_custom_command(
+  OUTPUT ${out}
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/bdf2c.py
+          --unicode ${E200_MISAKI_BDF} --name e200_font_misaki8 --output ${out}
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/bdf2c.py ${E200_MISAKI_BDF}
+  COMMENT "Generating the 8-dot font"
+  VERBATIM)
+list(APPEND E200_FONT_SOURCES ${out})
+
 # ---- Portable core ----------------------------------------------------------
 
 add_library(e200core STATIC

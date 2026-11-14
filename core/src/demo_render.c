@@ -24,7 +24,7 @@ bool e200_demo_handle_key(e200_demo_state *st, const e200_key_event *ev)
     case E200_KEY_F8:
         return false;
     case E200_KEY_F2:
-        st->font_px = st->font_px == 16 ? 14 : st->font_px == 14 ? 12 : 16;
+        st->font_px = e200_font_next_px(st->font_px);
         break;
     case E200_KEY_ENTER:
         st->typed_len = 0;

@@ -147,8 +147,15 @@ static void test_fb(void)
 static void test_font(void)
 {
     CHECK(e200_font_by_px(13) == NULL);
-    static const int sizes[] = {12, 14, 16};
-    for (size_t i = 0; i < 3; i++) {
+    CHECK(e200_font_by_px(9) == NULL);
+    CHECK_EQ(e200_font_next_px(8), 16);
+    CHECK_EQ(e200_font_next_px(12), 10);
+    CHECK_EQ(e200_font_next_px(10), 8);
+    CHECK_EQ(e200_font_next_px(16), 14);
+    CHECK_EQ(e200_font_next_px(14), 12);
+    CHECK_EQ(e200_font_next_px(99), 16);
+    static const int sizes[] = {8, 10, 12, 14, 16};
+    for (size_t i = 0; i < 5; i++) {
         const e200_font *f = e200_font_by_px(sizes[i]);
         CHECK(f != NULL);
         if (!f) continue;
@@ -161,7 +168,7 @@ static void test_font(void)
         CHECK_EQ(stride, 1);
         CHECK(e200_font_glyph(f, 0x3042, &cells, &stride) != NULL); /* hiragana a */
         CHECK_EQ(cells, 2);
-        CHECK_EQ(stride, 2);
+        CHECK_EQ(stride, (sizes[i] + 7) / 8); /* a full-width glyph is cell_h pixels wide */
         CHECK(e200_font_glyph(f, 0x6F22, &cells, NULL) != NULL); /* kanji "kan" */
         CHECK_EQ(cells, 2);
         CHECK(e200_font_glyph(f, 0xFF76, &cells, NULL) != NULL); /* half-width katakana ka */
@@ -205,6 +212,52 @@ static void test_font(void)
     CHECK(a_bits != 0);
 }
 
+/* A tiny font made by hand, with 8 x 8 cells: it checks that nothing in the
+ * grid or the layout assumes the built-in fonts' sizes. */
+static void test_small_font(void)
+{
+    static const uint16_t half_cp[] = {'A'};
+    static const uint8_t half_bits[8] = {0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01};
+    static const uint16_t full_cp[] = {0x3042};
+    static const uint8_t full_bits[16] = {0xFF, 0xFF, 0x80, 0x01, 0x80, 0x01, 0x80, 0x01,
+                                          0x80, 0x01, 0x80, 0x01, 0xFF, 0xFF, 0x00, 0x00};
+    static const e200_font tiny = {8, 8, 1, 1, half_cp, half_bits, full_cp, full_bits};
+
+    static uint8_t storage[(640 / 8) * 200];
+    e200_fb fb;
+    e200_grid g;
+    e200_layout l;
+    CHECK_EQ(e200_fb_init(&fb, storage, sizeof storage, 640, 200), 0);
+    CHECK_EQ(e200_grid_init(&g, &fb, &tiny), 0);
+    CHECK_EQ(g.cols, 80);
+    CHECK_EQ(g.rows, 25);
+    CHECK(e200_layout_compute(&g, &l));
+    CHECK_EQ(l.status.rows, 1);
+    CHECK_EQ(l.keys.rows, 1);
+    CHECK_EQ(l.status.rows + l.content.rows + l.keys.rows, 25);
+
+    /* 'A' then a full-width character: the diagonal, then a 16-pixel box. */
+    e200_fb_clear(&fb);
+    int used = e200_grid_put(&g, 0, 0, "A\xE3\x81\x82", -1, E200_ATTR_NORMAL);
+    CHECK_EQ(used, 3);
+    CHECK_EQ(e200_fb_get_pixel(&fb, 0, 0), 1);
+    CHECK_EQ(e200_fb_get_pixel(&fb, 7, 7), 1);
+    CHECK_EQ(e200_fb_get_pixel(&fb, 1, 0), 0);
+    CHECK_EQ(e200_fb_get_pixel(&fb, 8, 0), 1);   /* top edge of the full-width glyph */
+    CHECK_EQ(e200_fb_get_pixel(&fb, 23, 0), 1);
+    CHECK_EQ(e200_fb_get_pixel(&fb, 8, 3), 1);   /* left edge */
+    CHECK_EQ(e200_fb_get_pixel(&fb, 12, 3), 0);  /* inside */
+    CHECK_EQ(e200_fb_get_pixel(&fb, 12, 7), 0);  /* blank last row */
+    /* Dimmed text is drawn plain in a font this small. */
+    static uint8_t plain[(640 / 8) * 200];
+    memcpy(plain, storage, sizeof plain);
+    e200_fb_clear(&fb);
+    e200_grid_put(&g, 0, 0, "A\xE3\x81\x82", -1, E200_ATTR_DIM);
+    CHECK(memcmp(plain, storage, sizeof plain) == 0);
+    CHECK_EQ(e200_font_cells(&tiny, 'B'), 1); /* missing: narrow */
+    CHECK_EQ(e200_font_cells(&tiny, 0x3042), 2);
+}
+
 static void test_grid_and_layout(void)
 {
     static uint8_t storage[(1024 / 8) * 768];
@@ -213,6 +266,9 @@ static void test_grid_and_layout(void)
     } cases[] = {
         {640, 200, 16, 80, 12, 0, 1, 8, 8, 16},
         {640, 200, 12, 106, 16, 1, 1, 10, 10, 0},
+        {640, 200, 10, 128, 20, 1, 1, 10, 12, 0},
+        {640, 200, 8, 160, 25, 1, 1, 10, 16, 0},
+        {400, 300, 8, 100, 37, 1, 1, 10, 10, 0},
         {640, 480, 16, 80, 30, 1, 1, 10, 8, 0},
         {792, 272, 16, 99, 17, 1, 1, 10, 9, 0},
         {640, 172, 14, 91, 12, 0, 1, 9, 8, 16},
@@ -350,6 +406,10 @@ static void test_demo_keys(void)
     key(&st, E200_KEY_F2, 0, 0, true);
     CHECK_EQ(st.font_px, 12);
     key(&st, E200_KEY_F2, 0, 0, true);
+    CHECK_EQ(st.font_px, 10);
+    key(&st, E200_KEY_F2, 0, 0, true);
+    CHECK_EQ(st.font_px, 8);
+    key(&st, E200_KEY_F2, 0, 0, true);
     CHECK_EQ(st.font_px, 16);
 
     key(&st, E200_KEY_CHAR, 'x', E200_MOD_CTRL, true); /* other chords are ignored */
@@ -364,6 +424,7 @@ int main(void)
     test_utf8();
     test_fb();
     test_font();
+    test_small_font();
     test_grid_and_layout();
     test_profiles();
     test_demo_keys();

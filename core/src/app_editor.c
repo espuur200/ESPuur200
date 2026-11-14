@@ -997,7 +997,7 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
         save(app);
         break;
     case E200_KEY_F3:
-        app->font_px = app->font_px == 16 ? 14 : app->font_px == 14 ? 12 : 16;
+        app->font_px = e200_font_next_px(app->font_px);
         break;
     case E200_KEY_F4:
         browser_open(app);

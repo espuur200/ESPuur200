@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
-"""Convert Shinonome BDF bitmap fonts into a C source file for the e200 core.
+"""Convert BDF bitmap fonts into a C source file for the e200 core.
 
-One output file holds one font size. It combines three BDF inputs:
+One output file holds one font size. It is made in one of two ways.
+
+From one Unicode BDF file (Misaki):
+
+  --unicode  ISO 10646-1 font holding both widths. A glyph whose advance
+             (DWIDTH) is half the font box is half-width; one that fills the
+             box is full-width.
+
+From three BDF inputs in the older encodings (Shinonome):
 
   --latin  ISO 8859-1 half-width font (U+0020..U+00FF)
   --kana   JIS X 0201 half-width font (only the katakana half is used,
@@ -30,8 +38,11 @@ ALIASES = {
 }
 
 
-def parse_bdf(path):
-    """Return (bbox, {encoding: [row_int, ...]}) with rows fitted to the font box."""
+def parse_bdf(path, widths=None):
+    """Return (bbox, {encoding: [row_int, ...]}) with rows fitted to the font box.
+
+    With widths (a dict to fill), each glyph is fitted to a box as wide as its
+    own advance instead, and widths[encoding] records that advance."""
     with open(path, "rb") as f:
         lines = f.read().decode("latin-1").splitlines()
 
@@ -51,12 +62,15 @@ def parse_bdf(path):
                 raise ValueError(f"{path}: STARTCHAR before FONTBOUNDINGBOX")
             enc = None
             bbx = None
+            dwidth = None
             rows = []
             i += 1
             while i < n and lines[i].strip() != "ENDCHAR":
                 p = lines[i].split()
                 if p and p[0] == "ENCODING":
                     enc = int(p[1])
+                elif p and p[0] == "DWIDTH":
+                    dwidth = int(p[1])
                 elif p and p[0] == "BBX":
                     bbx = tuple(int(v) for v in p[1:5])
                 elif p and p[0] == "BITMAP":
@@ -67,7 +81,13 @@ def parse_bdf(path):
                     break
                 i += 1
             if enc is not None and enc >= 0 and bbx is not None:
-                glyphs[enc] = fit_to_cell(rows, bbx, fbb, path, enc)
+                box = fbb
+                if widths is not None:
+                    if dwidth is None:
+                        raise ValueError(f"{path}: glyph {enc} has no DWIDTH")
+                    widths[enc] = dwidth
+                    box = (dwidth,) + fbb[1:]
+                glyphs[enc] = fit_to_cell(rows, bbx, box, path, enc)
         i += 1
     if fbb is None:
         raise ValueError(f"{path}: no FONTBOUNDINGBOX")
@@ -116,15 +136,30 @@ def emit_table(out, name, cps, glyphs, width, height):
     out.write("};\n\n")
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--latin", required=True)
-    ap.add_argument("--kana", required=True)
-    ap.add_argument("--kanji", required=True)
-    ap.add_argument("--name", required=True, help="C identifier of the font object")
-    ap.add_argument("--output", required=True)
-    args = ap.parse_args()
+def load_unicode(path):
+    """Return (cell_w, cell_h, half, full) from one ISO 10646-1 BDF file."""
+    widths = {}
+    bb, glyphs = parse_bdf(path, widths)
+    if bb[0] % 2:
+        sys.exit("error: the font box is not an even number of pixels wide")
+    cell_w, cell_h = bb[0] // 2, bb[1]
+    half, full = {}, {}
+    for cp, rows in glyphs.items():
+        if cp < 0x20 or cp > 0xFFFF:
+            continue
+        if widths[cp] == cell_w:
+            half[cp] = rows
+        elif widths[cp] == cell_w * 2:
+            full[cp] = rows
+        else:
+            sys.exit(f"error: glyph U+{cp:04X} is {widths[cp]} pixels wide")
+    for alias, source in ALIASES.items():
+        if source in full and alias not in half and alias not in full:
+            full[alias] = full[source]
+    return cell_w, cell_h, half, full
 
+
+def load_legacy(args):
     latin_bb, latin = parse_bdf(args.latin)
     kana_bb, kana = parse_bdf(args.kana)
     kanji_bb, kanji = parse_bdf(args.kanji)
@@ -156,11 +191,33 @@ def main():
         if source in by_unicode and alias not in half and alias not in full:
             full[alias] = by_unicode[source]
 
+    return cell_w, cell_h, half, full
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--unicode")
+    ap.add_argument("--latin")
+    ap.add_argument("--kana")
+    ap.add_argument("--kanji")
+    ap.add_argument("--name", required=True, help="C identifier of the font object")
+    ap.add_argument("--output", required=True)
+    args = ap.parse_args()
+
+    if args.unicode:
+        if args.latin or args.kana or args.kanji:
+            ap.error("--unicode cannot be combined with --latin, --kana or --kanji")
+        cell_w, cell_h, half, full = load_unicode(args.unicode)
+    elif args.latin and args.kana and args.kanji:
+        cell_w, cell_h, half, full = load_legacy(args)
+    else:
+        ap.error("give --unicode, or all of --latin, --kana and --kanji")
+
     half_cps = sorted(half)
     full_cps = sorted(full)
 
     with open(args.output, "w", encoding="ascii", newline="\n") as out:
-        out.write("/* Generated by tools/bdf2c.py from the Shinonome fonts (public domain).\n")
+        out.write("/* Generated by tools/bdf2c.py from a font in third_party.\n")
         out.write(" * Do not edit. Change the tool or its inputs and rebuild. */\n\n")
         out.write('#include "e200/font.h"\n\n')
         emit_table(out, f"{args.name}_half", half_cps, half, cell_w, cell_h)

@@ -53,6 +53,8 @@ simulator is built with no https and cannot reach OpenRouter.
 ./build/esp200-sim notes.md                     # edit a file on a 640x200 panel
 ./build/esp200-sim --display 640x480 notes.md   # another built-in panel
 ./build/esp200-sim --display 800x480 --font 12 notes.md
+./build/esp200-sim --font 10 notes.md            # 10-dot font: 128 x 20 cells on 640x200
+./build/esp200-sim --font 8 notes.md             # 8-dot font: 160 x 25 cells
 ./build/esp200-sim --root vault vault/Home.md    # a note inside a vault folder
 ./build/esp200-sim                              # edit untitled.md
 ./build/esp200-sim --demo                       # display demo instead of the editor
@@ -90,7 +92,7 @@ A file that does not exist yet is created when you first save.
 | Tab | Accept the suggestion shown after the cursor (otherwise a tab) |
 | Ctrl+Right | Accept the next word of the suggestion |
 | Esc | Dismiss the suggestion. Any other key does too. |
-| F3 | Change the font size |
+| F3 | Change the font size (16, 14, 12, 10, 8 dot) |
 | F4 | File browser. Enter opens, Backspace goes up a folder, N makes a new note; a name like `trip/Day 1` puts it in a folder, created after a Y/N question if it is missing. |
 | Ctrl+O or F5 | Quick switcher: type part of a note's name, Enter opens it |
 | Ctrl+Enter or F6 | Follow the link under the cursor |
@@ -190,6 +192,8 @@ The images are binary PBM files, which most image viewers open.
 | `tools/bdf2c.py` | Converts BDF fonts to C sources at build time. |
 | `tests/` | Unit tests and reference images. |
 | `third_party/shinonome/` | Shinonome bitmap fonts (public domain). |
+| `third_party/misaki/` | Misaki 8-dot bitmap font (free to use, change and distribute). |
+| `third_party/naga10/` | Naga10 10-dot bitmap font, the complete upstream archive (its own terms; see below). |
 | `docs/` | Design notes. |
 
 ## Licence
@@ -197,5 +201,14 @@ The images are binary PBM files, which most image viewers open.
 This project's own code is released under the MIT License; see
 [LICENSE](LICENSE).
 
-The Shinonome fonts in `third_party/shinonome` are in the public domain; see
-the files in that directory.
+The Shinonome fonts in `third_party/shinonome` are in the public domain, and
+the Misaki font in `third_party/misaki` may be used, copied and distributed
+freely, changed or not; see the files in those directories.
+
+The Naga10 font in `third_party/naga10` (ESP200 uses Naga10, ナガ10を使用しました)
+is under its own terms, which are not the MIT terms: non-commercial use is
+unrestricted, commercial use requires consulting its author first, and it may
+only be redistributed as the complete archive, or in converted form together
+with its README and the same conditions. A binary built from this project
+contains the font in converted form, so those conditions apply to anyone
+distributing one. See [third_party/naga10/README.md](third_party/naga10/README.md).

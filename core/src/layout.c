@@ -80,7 +80,13 @@ void e200_keybar_draw(const e200_grid *g, const e200_layout *l,
         /* The label fills the slot except for a one-cell gap on the right. */
         int label_w = l->key_slot_w - nw - 1;
         const char *label = labels ? labels[i] : NULL;
-        if (label_w > 0 && label && *label)
-            e200_grid_put_field(g, col + nw, row, label_w, label, E200_ATTR_INVERSE);
+        if (label_w > 0 && label && *label) {
+            /* A wide slot starts the label one cell in, so that a glyph with
+             * no left margin does not merge with the key number. */
+            int pad = l->key_slot_w >= 12 ? 1 : 0;
+            if (pad) e200_grid_fill(g, col + nw, row, 1, 1, E200_ATTR_INVERSE);
+            e200_grid_put_field(g, col + nw + pad, row, label_w - pad, label,
+                                E200_ATTR_INVERSE);
+        }
     }
 }

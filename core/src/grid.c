@@ -95,8 +95,17 @@ int e200_grid_put(const e200_grid *g, int col, int row, const char *utf8, int ma
 
     unsigned blit = 0;
     if (attrs & E200_ATTR_INVERSE) blit |= E200_BLIT_INVERSE;
-    if (attrs & E200_ATTR_DIM) blit |= E200_BLIT_DIM;
-    if (attrs & E200_ATTR_BOLD) blit |= E200_BLIT_BOLD;
+    /* Dimming takes out every third pixel, which leaves nothing readable in a
+     * font under 12 dots high: there dimmed text is drawn plain. */
+    if ((attrs & E200_ATTR_DIM) && g->font->cell_h >= 12) blit |= E200_BLIT_DIM;
+    /* Bold inks each pixel's right neighbour, which fills in the glyphs of a
+     * font with cells under 6 pixels wide: there bold text is underlined. */
+    if (attrs & E200_ATTR_BOLD) {
+        if (g->font->cell_w >= 6)
+            blit |= E200_BLIT_BOLD;
+        else
+            attrs |= E200_ATTR_UNDERLINE;
+    }
 
     const char *p = utf8, *end = text_end(utf8);
     int used = 0;

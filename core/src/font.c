@@ -3,10 +3,23 @@
 const e200_font *e200_font_by_px(int px)
 {
     switch (px) {
+    case 8: return &e200_font_misaki8;
+    case 10: return &e200_font_naga10;
     case 12: return &e200_font_shinonome12;
     case 14: return &e200_font_shinonome14;
     case 16: return &e200_font_shinonome16;
     default: return NULL;
+    }
+}
+
+int e200_font_next_px(int px)
+{
+    switch (px) {
+    case 16: return 14;
+    case 14: return 12;
+    case 12: return 10;
+    case 10: return 8;
+    default: return 16;
     }
 }
 

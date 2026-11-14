@@ -71,6 +71,8 @@ cells. The grid size follows from the panel and the font:
 |---|---|---|
 | 640×200 | 16-dot | 80 × 12 |
 | 640×200 | 12-dot | 106 × 16 |
+| 640×200 | 10-dot | 128 × 20 |
+| 640×200 | 8-dot | 160 × 25 |
 | 640×480 | 16-dot | 80 × 30 |
 | 792×272 | 16-dot | 99 × 17 |
 | 640×172 | 14-dot | 91 × 12 |
@@ -84,7 +86,25 @@ remains, it is left blank.
 ### Fonts
 
 The built-in fonts are Shinonome 12, 14 and 16-dot, which are in the public
-domain. `tools/bdf2c.py` converts them to C arrays at build time:
+domain, Naga10 10-dot, and Misaki Gothic 2nd 8-dot, which may be used, changed
+and distributed freely. `tools/bdf2c.py` converts them to C arrays at build
+time.
+
+Naga10 has its own licence terms (non-commercial use unrestricted, the author
+to be consulted before commercial use, redistribution only as the whole
+archive or converted with its README and terms), so its complete archive is
+checked in unmodified and a distributed binary must carry those terms; see
+`third_party/naga10/README.md`. It comes as three files like Shinonome, with
+5 × 10 half-width cells, and its glyphs stay inside 9 × 9.
+
+Misaki is one Unicode BDF file holding both widths; a glyph's advance says
+which it is. Its half-width cell is 4 × 8 pixels and its full-width glyphs are
+8 × 8, so 640×200 holds 160 × 25 cells (80 full-width characters a line).
+Nearly all glyphs stay inside 7 × 7, so lines do not touch and the last row
+is free for an underline. It has only a few Latin-1 characters half-width;
+the others JIS has (such as `×`) are full-width.
+
+Shinonome and Naga10 come as three files per size:
 
 - Half-width: ISO 8859-1 (U+0020 to U+00FF) and half-width katakana
   (U+FF61 to U+FF9F).
@@ -98,9 +118,15 @@ U+FF5E for the wave dash) are added as aliases.
 Only the Basic Multilingual Plane is covered. A character the font lacks is
 drawn as a hollow box of the right width.
 
+
 ### Attributes
 
 Text can be normal, inverse, bold, underlined or dimmed, in any combination.
+
+Two attributes change with the font, because small glyphs do not survive
+them: in a font under 12 dots high dimmed text is drawn plain, and in a font
+whose cells are under 6 pixels wide bold text is underlined instead (bold
+inks each pixel's right neighbour, which fills a 3-pixel glyph in).
 
 Dimming removes every third pixel along diagonals. On a 1-bit display this is
 lossy: at small sizes, single-pixel details such as the dots of a colon can
@@ -120,7 +146,7 @@ Current rules:
   to an info field.
 - With fewer than 64 columns, the key bar takes two rows of five keys.
 - Otherwise key slots are at least 8 cells wide, with as many as fit, up to
-  ten.
+  ten. In a slot of 12 cells or more the label starts one cell in.
 - The smallest supported grid is 40 × 10.
 
 On 640×200 with the 16-dot font (80 × 12) this leaves 11 text rows and eight
@@ -254,7 +280,8 @@ into the text buffer at the cursor, draws, and takes it out again; the undo
 history and the modified flag never see it. This makes it wrap, and push
 later lines down, exactly as it will once accepted. It is drawn dimmed and
 without Markdown styling. The 12-dot font is unreadable when dimmed, so
-there the suggestion is underlined instead. The character under the cursor
+there the suggestion is underlined instead (as it is with every font below
+14 dots). The character under the cursor
 block is drawn plain.
 
 - Tab accepts the whole suggestion as one undo step, and the next one is

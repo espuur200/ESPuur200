@@ -22,7 +22,7 @@ static void usage(const char *argv0)
            "storage root. A file that does not exist is created on first save.\n"
            "\n"
            "  --display NAME|WxH   panel to simulate (default 640x200)\n"
-           "  --font 12|14|16      font size, overriding the panel's default\n"
+           "  --font 8|10|12|14|16 font size, overriding the panel's default\n"
            "  --scale N            window pixels per panel pixel, 1-8 (default 2)\n"
            "  --root DIR           vault folder: links, the file browser and the\n"
            "                       quick switcher work inside it (default .)\n"
@@ -376,7 +376,7 @@ int main(int argc, char **argv)
             i++;
         } else if (strcmp(a, "--font") == 0 && v) {
             if (!parse_int(v, &font_px) || !e200_font_by_px(font_px)) {
-                fprintf(stderr, "--font must be 12, 14 or 16\n");
+                fprintf(stderr, "--font must be 8, 10, 12, 14 or 16\n");
                 return 2;
             }
             i++;
