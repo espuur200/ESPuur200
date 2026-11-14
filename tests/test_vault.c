@@ -235,12 +235,17 @@ static bool file_is(const char *path, const char *expect)
 static const char *const vault_files[] = {
     V "/Home.md", V "/Projects.md", V "/Zeta.md", V "/apple.md", V "/Missing.md", V "/idea.md",
     V "/sub/Deep Note.md", V "/sub/Other.markdown", V "/sub/data.txt", V "/sub/Zeta.md",
-    V "/.hidden/secret.md", "tv_outside.md",
+    V "/.hidden/secret.md", "tv_outside.md", V "/new/deep/Note.md", V "/sub/more/Leaf.md",
+    V "/Zeta.md/x/Note.md", V "/a/b.md", V "/sub/in.md",
 };
 
 static void vault_remove(void)
 {
     for (size_t i = 0; i < sizeof vault_files / sizeof vault_files[0]; i++) remove(vault_files[i]);
+    rmdir(V "/a");
+    rmdir(V "/new/deep");
+    rmdir(V "/new");
+    rmdir(V "/sub/more");
     rmdir(V "/sub");
     rmdir(V "/.hidden");
     rmdir(V);
@@ -251,7 +256,8 @@ static void vault_remove(void)
     "\n"                                                                  \
     "See [[Projects]] and [[sub/Deep Note]] and [[Missing]].\n"           \
     "A [file link](sub/Deep%20Note.md), a [web link](https://example.com)," \
-    " [up](../tv_outside.md), [gone](sub/nope.txt).\n"
+    " [up](../tv_outside.md), [gone](sub/nope.txt).\n"                     \
+    "New: [[new/deep/Note]], [leaf](sub/more/Leaf.md), [[Zeta.md/x/Note]].\n"
 
 static void vault_create(void)
 {
@@ -449,6 +455,44 @@ static void test_app_links(void)
     press(E200_KEY_F7, 0, 0);
     CHECK(at_note(V "/Home.md"));
 
+    /* A link into a folder that does not exist says so, and Y makes the
+     * folders as well as the note. */
+    cursor_in("[[new/deep/Note]]");
+    press(E200_KEY_F6, 0, 0);
+    CHECK_EQ(app.mode, E200_APP_CONFIRM_CREATE);
+    CHECK(strcmp(app.msg, "+Folder? Y/N") == 0);
+    press(E200_KEY_CHAR, 'x', 0); /* not an answer */
+    CHECK(strcmp(app.msg, "+Folder? Y/N") == 0);
+    press(E200_KEY_CHAR, 'n', 0);
+    CHECK(at_note(V "/Home.md"));
+    CHECK_EQ(e200_path_stat(V "/new"), E200_PATH_MISSING);
+    press(E200_KEY_F6, 0, 0);
+    press(E200_KEY_CHAR, 'y', 0);
+    CHECK(at_note(V "/new/deep/Note.md"));
+    CHECK(strcmp(app.msg, "Created") == 0);
+    CHECK_EQ(e200_path_stat(V "/new/deep"), E200_PATH_DIR);
+    CHECK_EQ(e200_path_stat(V "/new/deep/Note.md"), E200_PATH_FILE);
+    press(E200_KEY_F7, 0, 0);
+    CHECK(at_note(V "/Home.md"));
+
+    /* The same for a path link, below a folder that is already there. */
+    cursor_in("[leaf]");
+    press(E200_KEY_F6, 0, 0);
+    CHECK(strcmp(app.msg, "+Folder? Y/N") == 0);
+    press(E200_KEY_CHAR, 'y', 0);
+    CHECK(at_note(V "/sub/more/Leaf.md"));
+    CHECK_EQ(e200_path_stat(V "/sub/more/Leaf.md"), E200_PATH_FILE);
+    press(E200_KEY_F7, 0, 0);
+    CHECK(at_note(V "/Home.md"));
+
+    /* A file where the folder should be: nothing is created. */
+    cursor_in("[[Zeta.md/x/Note]]");
+    press(E200_KEY_F6, 0, 0);
+    press(E200_KEY_CHAR, 'y', 0);
+    CHECK(strcmp(app.msg, "Folder failed") == 0);
+    CHECK(at_note(V "/Home.md"));
+    CHECK_EQ(e200_path_stat(V "/Zeta.md"), E200_PATH_FILE);
+
     /* Leaving a changed note saves it. The clipboard comes along. */
     press(E200_KEY_HOME, 0, E200_MOD_CTRL);
     press(E200_KEY_RIGHT, 0, E200_MOD_SHIFT);
@@ -528,9 +572,50 @@ static void test_app_browser_and_switcher(void)
     CHECK(strcmp(app.msg, "Bad name") == 0);
     press(E200_KEY_BACKSPACE, 0, 0);
     press(E200_KEY_BACKSPACE, 0, 0);
+    static const char *const bad[] = {"/a", "a/", "a//b", "a/.b", "../x", "a/../b"};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        type(bad[i]);
+        press(E200_KEY_ENTER, 0, 0);
+        CHECK(strcmp(app.msg, "Bad name") == 0);
+        CHECK_EQ(app.mode, E200_APP_NEW_NAME);
+        while (app.input_len > 0) press(E200_KEY_BACKSPACE, 0, 0);
+    }
+
+    /* A name with a folder that does not exist asks first. No returns to
+     * the name field with the name still there; Yes makes both. */
     type("a/b");
     press(E200_KEY_ENTER, 0, 0);
-    CHECK(strcmp(app.msg, "Bad name") == 0);
+    CHECK_EQ(app.mode, E200_APP_CONFIRM_CREATE);
+    CHECK(strcmp(app.msg, "+Folder? Y/N") == 0);
+    press(E200_KEY_CHAR, 'n', 0);
+    CHECK_EQ(app.mode, E200_APP_NEW_NAME);
+    CHECK(strcmp(app.input, "a/b") == 0);
+    CHECK_EQ(e200_path_stat(V "/a"), E200_PATH_MISSING);
+    press(E200_KEY_ENTER, 0, 0);
+    press(E200_KEY_CHAR, 'y', 0);
+    CHECK_EQ(app.mode, E200_APP_EDIT);
+    CHECK(at_note(V "/a/b.md"));
+    CHECK_EQ(e200_path_stat(V "/a/b.md"), E200_PATH_FILE);
+
+    /* A file in the way: back to the name field with the reason. */
+    press(E200_KEY_F4, 0, 0);
+    press(E200_KEY_BACKSPACE, 0, 0);
+    press(E200_KEY_F2, 0, 0);
+    type("Zeta.md/x");
+    press(E200_KEY_ENTER, 0, 0);
+    press(E200_KEY_CHAR, 'y', 0);
+    CHECK(strcmp(app.msg, "Folder failed") == 0);
+    CHECK_EQ(app.mode, E200_APP_NEW_NAME);
+    while (app.input_len > 0) press(E200_KEY_BACKSPACE, 0, 0);
+
+    /* A folder that is already there needs no question. */
+    type("sub/in");
+    press(E200_KEY_ENTER, 0, 0);
+    CHECK(at_note(V "/sub/in.md"));
+    CHECK_EQ(e200_path_stat(V "/sub/in.md"), E200_PATH_FILE);
+    press(E200_KEY_F4, 0, 0);
+    press(E200_KEY_BACKSPACE, 0, 0);
+    press(E200_KEY_F2, 0, 0);
     press(E200_KEY_ESC, 0, 0);
     CHECK_EQ(app.mode, E200_APP_BROWSER);
     press(E200_KEY_F2, 0, 0);
@@ -552,14 +637,14 @@ static void test_app_browser_and_switcher(void)
     /* The switcher lists every note and narrows as you type. */
     press(E200_KEY_CHAR, 'o', E200_MOD_CTRL);
     CHECK_EQ(app.mode, E200_APP_SWITCHER);
-    CHECK_EQ(app.index.count, 8);
-    CHECK_EQ(app.match_count, 8);
+    CHECK_EQ(app.index.count, 10);
+    CHECK_EQ(app.match_count, 10);
     type("zzz");
     CHECK_EQ(app.match_count, 0);
     press(E200_KEY_ENTER, 0, 0); /* nothing selected: stays open */
     CHECK_EQ(app.mode, E200_APP_SWITCHER);
     for (int i = 0; i < 3; i++) press(E200_KEY_BACKSPACE, 0, 0);
-    CHECK_EQ(app.match_count, 8);
+    CHECK_EQ(app.match_count, 10);
     type("ZETA");
     CHECK_EQ(app.match_count, 2); /* sub/Zeta.md and Zeta.md */
     press(E200_KEY_DOWN, 0, 0);

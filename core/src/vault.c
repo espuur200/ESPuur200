@@ -141,6 +141,28 @@ e200_path_kind e200_path_stat(const char *path)
     return E200_PATH_OTHER;
 }
 
+bool e200_path_make_dirs(const char *path)
+{
+    char part[E200_PATH_MAX];
+    size_t n = strlen(path);
+    if (n == 0 || n >= sizeof part) return false;
+    memcpy(part, path, n + 1);
+    /* Cut the path at each '/' in turn, so parents are made before children. */
+    for (size_t i = 1; i <= n; i++) {
+        if (part[i] != '/' && part[i] != '\0') continue;
+        char keep = part[i];
+        part[i] = '\0';
+        e200_path_kind kind = e200_path_stat(part);
+        if (kind == E200_PATH_MISSING) {
+            if (mkdir(part, 0777) != 0) return false;
+        } else if (kind != E200_PATH_DIR) {
+            return false; /* a file is in the way */
+        }
+        part[i] = keep;
+    }
+    return true;
+}
+
 /* ---- Directory listing -------------------------------------------------- */
 
 static int cmp_entries(const void *pa, const void *pb)

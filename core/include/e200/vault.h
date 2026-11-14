@@ -2,7 +2,7 @@
  * index of all notes, and link resolution.
  *
  * Paths use '/' as the separator. This module uses the POSIX directory
- * calls (opendir, readdir, stat), which ESP-IDF also provides. */
+ * calls (opendir, readdir, stat, mkdir), which ESP-IDF also provides. */
 #ifndef E200_VAULT_H
 #define E200_VAULT_H
 
@@ -38,6 +38,10 @@ bool e200_path_is_note(const char *name);
 
 typedef enum { E200_PATH_MISSING, E200_PATH_FILE, E200_PATH_DIR, E200_PATH_OTHER } e200_path_kind;
 e200_path_kind e200_path_stat(const char *path);
+
+/* Create the folder at path, and any folders above it that are missing.
+ * Returns true if the folder exists afterwards. */
+bool e200_path_make_dirs(const char *path);
 
 /* ---- Directory listing -------------------------------------------------- */
 

@@ -193,13 +193,25 @@ static void go_history(e200_app *app, e200_nav_stack *from, e200_nav_stack *to)
     free(entry.path);
 }
 
-/* Create the note at `path` and move to it. */
+/* True if the folder that would hold `path` is not there yet. */
+static bool needs_folder(const char *path)
+{
+    char dir[E200_PATH_MAX];
+    e200_path_dir(path, dir, sizeof dir);
+    return e200_path_stat(dir) != E200_PATH_DIR;
+}
+
+/* Create the note at `path` and move to it. Folders on the way that are
+ * missing are created too; the caller has checked that `path` is inside
+ * the vault. */
 static bool create_note(e200_app *app, const char *path)
 {
     char dir[E200_PATH_MAX];
     e200_path_dir(path, dir, sizeof dir);
-    if (e200_path_stat(dir) != E200_PATH_DIR) {
-        set_msg(app, "No such folder");
+    /* Save first: if that fails we stay here, and should leave no folders. */
+    if (app->ed.modified && !save(app)) return false;
+    if (!e200_path_make_dirs(dir)) {
+        set_msg(app, "Folder failed");
         return false;
     }
     if (!go_to(app, path, true)) return false;
@@ -239,15 +251,23 @@ static void percent_decode(char *s)
     *out = '\0';
 }
 
-/* Ask whether to create the note at app->pending. */
-static void ask_create(e200_app *app)
+/* The question for app->pending. It says so when a folder is made as well. */
+static const char *create_question(const e200_app *app)
+{
+    return needs_folder(app->pending) ? "+Folder? Y/N" : "Create? Y/N";
+}
+
+/* Ask whether to create the note at app->pending. `resume` is the mode to
+ * return to if the answer is no or the note cannot be made. */
+static void ask_create(e200_app *app, e200_app_mode resume)
 {
     if (!e200_path_normalize(app->pending) || !e200_path_inside(app->root, app->pending)) {
         set_msg(app, "Outside vault");
         return;
     }
+    app->resume = resume;
     app->mode = E200_APP_CONFIRM_CREATE;
-    set_msg(app, "Create? Y/N");
+    set_msg(app, create_question(app));
 }
 
 static void follow_wiki(e200_app *app, const char *target, size_t len)
@@ -284,7 +304,7 @@ static void follow_wiki(e200_app *app, const char *target, size_t len)
         go_to(app, path, false);
     } else {
         strcpy(app->pending, path);
-        ask_create(app);
+        ask_create(app, E200_APP_EDIT);
     }
 }
 
@@ -328,7 +348,7 @@ static void follow_inline(e200_app *app, const char *target, size_t len)
     case E200_PATH_MISSING:
         if (e200_path_is_note(path)) {
             strcpy(app->pending, path);
-            ask_create(app);
+            ask_create(app, E200_APP_EDIT);
         } else {
             set_msg(app, "Not found");
         }
@@ -481,23 +501,44 @@ static void browser_enter(e200_app *app)
         app->mode = E200_APP_EDIT;
 }
 
-/* Create or open the note named in the input field. */
+/* True if every '/'-separated part of `name` is a usable file or folder
+ * name: not empty and not starting with '.' (which also rules out ".."). */
+static bool name_parts_ok(const char *name)
+{
+    bool start = true; /* at the first character of a part */
+    for (const char *p = name; *p; p++) {
+        if (start && (*p == '/' || *p == '.')) return false;
+        start = *p == '/';
+    }
+    return !start; /* neither empty nor ending in '/' */
+}
+
+/* Create or open the note named in the input field. The name may include
+ * folders ("trip/Day 1"), counted from the folder being shown; missing
+ * ones are created after a confirmation. */
 static void browser_new(e200_app *app)
 {
     char name[E200_APP_INPUT_MAX + 4], path[E200_PATH_MAX];
     strcpy(name, app->input);
-    if (name[0] == '\0' || name[0] == '.' || strchr(name, '/')) {
+    if (!name_parts_ok(name)) {
         set_msg(app, "Bad name");
         return;
     }
-    if (!strchr(name, '.')) strcat(name, ".md");
+    if (!strchr(base_name(name), '.')) strcat(name, ".md");
     if (!e200_path_join(path, sizeof path, app->dir, name)) {
         set_msg(app, "Bad name");
         return;
     }
     bool ok;
     switch (e200_path_stat(path)) {
-    case E200_PATH_MISSING: ok = create_note(app, path); break;
+    case E200_PATH_MISSING:
+        if (needs_folder(path)) {
+            strcpy(app->pending, path);
+            ask_create(app, E200_APP_NEW_NAME);
+            return;
+        }
+        ok = create_note(app, path);
+        break;
     case E200_PATH_FILE: ok = go_to(app, path, false); break;
     default:
         set_msg(app, "Bad name");
@@ -688,13 +729,12 @@ static bool handle_confirm_quit(e200_app *app, const e200_key_event *ev)
 static void handle_confirm_create(e200_app *app, const e200_key_event *ev)
 {
     if (is_char(ev, 'y')) {
-        app->mode = E200_APP_EDIT;
-        create_note(app, app->pending);
+        app->mode = create_note(app, app->pending) ? E200_APP_EDIT : app->resume;
     } else if (is_char(ev, 'n') || ev->key == E200_KEY_ESC) {
-        app->mode = E200_APP_EDIT;
+        app->mode = app->resume;
         app->msg[0] = '\0';
     } else {
-        set_msg(app, "Create? Y/N");
+        set_msg(app, create_question(app));
     }
 }
 
@@ -929,8 +969,12 @@ void e200_app_render(e200_app *app, e200_fb *fb)
         "", "", "", "", "", "", "", "Close", "", "",
     };
 
+    /* A question asked from the new-note field stays on that screen. */
+    e200_app_mode screen = app->mode;
+    if (screen == E200_APP_CONFIRM_CREATE) screen = app->resume;
+
     char prompt[E200_PATH_MAX + 16];
-    switch (app->mode) {
+    switch (screen) {
     case E200_APP_BROWSER: {
         const char *rel = strcmp(app->dir, app->root) == 0
                               ? ""

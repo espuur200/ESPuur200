@@ -84,7 +84,7 @@ A file that does not exist yet is created when you first save.
 | Ctrl+X, Ctrl+C, Ctrl+V | Cut, copy, paste |
 | Ctrl+A | Select all |
 | F3 | Change the font size |
-| F4 | File browser. Enter opens, Backspace goes up a folder, N makes a new note. |
+| F4 | File browser. Enter opens, Backspace goes up a folder, N makes a new note; a name like `trip/Day 1` puts it in a folder, created after a Y/N question if it is missing. |
 | Ctrl+O or F5 | Quick switcher: type part of a note's name, Enter opens it |
 | Ctrl+Enter or F6 | Follow the link under the cursor |
 | Alt+Left or F7, Alt+Right | Back and forward through the notes you visited |
@@ -92,7 +92,8 @@ A file that does not exist yet is created when you first save.
 
 Links are `[[Note]]`, `[[folder/Note|shown text]]` and `[text](path.md)`.
 A `[[Note]]` link finds the note by name anywhere in the vault; following a
-link to a note that does not exist offers to create it. Moving to another
+link to a note that does not exist offers to create it, together with any
+folders in the link that are missing (the question then reads `+Folder? Y/N`). Moving to another
 note saves the current one first. Links that lead outside the vault, and web
 links, are not followed.
 

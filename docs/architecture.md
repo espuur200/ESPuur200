@@ -196,7 +196,12 @@ the editor will not follow a link that leads outside it.
   matching path wins. `[[Note#heading]]` and `[[Note|shown]]` open `Note`.
 - `[text](path)` is a path relative to the note that contains it.
   Percent-escapes are decoded. Web links are recognised and not followed.
-- A link to a note that does not exist offers to create it.
+- A link to a note that does not exist offers to create it. If the link
+  names folders that do not exist either (`[[folder/Note]]`), the question
+  reads `+Folder? Y/N` and answering Y creates them along with the note.
+  The file browser's new-note field does the same for a name with folders
+  in it (`trip/Day 1`), counted from the folder being shown; answering N
+  returns to the field. Folders are only ever created inside the vault.
 
 The note index is built by walking the folder when it is needed (for a
 `[[link]]` or the quick switcher) and released afterwards, so it is never

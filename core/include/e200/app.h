@@ -25,7 +25,7 @@ extern "C" {
 typedef enum {
     E200_APP_EDIT,
     E200_APP_CONFIRM_QUIT,   /* unsaved changes: waiting for Y, N or Esc */
-    E200_APP_CONFIRM_CREATE, /* a link to a missing note: waiting for Y or N */
+    E200_APP_CONFIRM_CREATE, /* a note or folder to be made: waiting for Y or N */
     E200_APP_BROWSER,        /* file browser */
     E200_APP_NEW_NAME,       /* file browser, typing the name of a new note */
     E200_APP_SWITCHER        /* quick switcher */
@@ -53,6 +53,7 @@ typedef struct {
 
     e200_nav_stack back, forward;
     char pending[E200_PATH_MAX]; /* note waiting for a create confirmation */
+    e200_app_mode resume;        /* where to return if the answer is no */
 
     /* File browser. */
     char dir[E200_PATH_MAX];
