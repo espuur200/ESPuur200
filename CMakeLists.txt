@@ -118,5 +118,15 @@ if(E200_BUILD_TESTS)
     add_test(NAME sim_smoke_demo COMMAND esp200-sim --demo --exit-after-ms 200)
     set_tests_properties(sim_smoke sim_smoke_demo PROPERTIES
       ENVIRONMENT "SDL_VIDEODRIVER=dummy" TIMEOUT 20)
+
+    # Key scripts: a good one writes an image, a bad one is refused.
+    add_test(NAME sim_keys COMMAND esp200-sim
+      --root ${CMAKE_CURRENT_BINARY_DIR}
+      --screenshot ${CMAKE_CURRENT_BINARY_DIR}/sim_keys.pbm
+      --keys "\"some text\" Enter a Space Shift+Left*3 Ctrl+A F4 Down*2"
+      ${CMAKE_CURRENT_BINARY_DIR}/sim_keys_missing.md)
+    add_test(NAME sim_keys_bad COMMAND esp200-sim
+      --screenshot ${CMAKE_CURRENT_BINARY_DIR}/sim_keys.pbm --keys "F4 Bogus")
+    set_tests_properties(sim_keys_bad PROPERTIES WILL_FAIL TRUE)
   endif()
 endif()

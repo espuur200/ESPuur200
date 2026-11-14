@@ -57,6 +57,21 @@ still build.
 ./build/esp200-sim --help
 ```
 
+To capture a screen without opening a window, use `--screenshot`. Add
+`--keys` to press keys first and capture the screen that results:
+
+```sh
+./build/esp200-sim --screenshot shot.pbm notes.md
+./build/esp200-sim --screenshot shot.pbm --keys 'F4 Down Enter' --root vault vault/Home.md
+./build/esp200-sim --screenshot shot.pbm --keys 'Ctrl+End "some text" Enter Shift+Left*4' notes.md
+```
+
+A key script is words separated by spaces: a key name (`F4`, `Enter`,
+`PgDn`), a key with modifiers (`Ctrl+S`, `Shift+Down`), one character (`a`,
+`Space`), text in double quotes, or any of these followed by `*N` to repeat
+it. The keys act for real, so a script that saves, or that moves to another
+note after editing, writes to the file.
+
 A file that does not exist yet is created when you first save.
 
 | Keys | Action |
@@ -104,6 +119,8 @@ ctest --test-dir build --output-on-failure
   each result with a reference image in `tests/golden`.
 - `sim_smoke` and `sim_smoke_demo` start the simulator on SDL's dummy video
   driver.
+- `sim_keys` and `sim_keys_bad` check that a key script is accepted or
+  refused.
 
 If a rendering change is intended, regenerate the reference images and review
 them before committing:

@@ -5,6 +5,7 @@
 #include "e200/app.h"
 #include "e200/demo.h"
 #include "e200/font.h"
+#include "e200/utf8.h"
 #include "sim.h"
 
 static void usage(const char *argv0)
@@ -22,6 +23,15 @@ static void usage(const char *argv0)
            "  --demo               show the display demo instead of the editor\n"
            "  --screenshot OUT     write the first frame as a PBM image and exit;\n"
            "                       opens no window\n"
+           "  --keys SCRIPT        with --screenshot: press these keys first, then\n"
+           "                       write the frame that results. SCRIPT is words\n"
+           "                       separated by spaces:\n"
+           "                         F4, Enter, PgDn...   a key, named as in --help\n"
+           "                         Ctrl+S, Shift+Down   a key with modifiers\n"
+           "                         a, Space             one character\n"
+           "                         \"some text\"          a run of characters\n"
+           "                         Down*5               the same key five times\n"
+           "                       The keys act for real: saving writes the file.\n"
            "  --exit-after-ms N    quit after N milliseconds (for automated tests)\n"
            "  --list               list the built-in panels\n"
            "  --help               show this help\n"
@@ -54,7 +64,143 @@ static void list_profiles(void)
     }
 }
 
-static int screenshot(const sim_config *cfg, bool demo, const char *file, const char *out)
+/* ---- Key scripts for --keys ------------------------------------------- */
+
+typedef struct {
+    e200_key_event *items;
+    size_t count, cap;
+} key_list;
+
+static bool key_list_add(key_list *l, e200_key_event ev, long times)
+{
+    for (long i = 0; i < times; i++) {
+        if (l->count == l->cap) {
+            size_t cap = l->cap ? l->cap * 2 : 64;
+            e200_key_event *items = realloc(l->items, cap * sizeof *items);
+            if (!items) return false;
+            l->items = items;
+            l->cap = cap;
+        }
+        l->items[l->count++] = ev;
+    }
+    return true;
+}
+
+static char lower(char c)
+{
+    return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+}
+
+/* True if the n bytes at s are `word`, ignoring ASCII letter case. */
+static bool word_is(const char *s, size_t n, const char *word)
+{
+    if (strlen(word) != n) return false;
+    for (size_t i = 0; i < n; i++)
+        if (lower(s[i]) != lower(word[i])) return false;
+    return true;
+}
+
+static e200_key key_by_name(const char *s, size_t n)
+{
+    static const struct {
+        const char *name;
+        e200_key key;
+    } aliases[] = {
+        {"Return", E200_KEY_ENTER},      {"Escape", E200_KEY_ESC},
+        {"Del", E200_KEY_DELETE},        {"Ins", E200_KEY_INSERT},
+        {"PageUp", E200_KEY_PAGE_UP},    {"PageDown", E200_KEY_PAGE_DOWN},
+    };
+    for (int k = E200_KEY_ENTER; k <= E200_KEY_F10; k++)
+        if (word_is(s, n, e200_key_name((e200_key)k))) return (e200_key)k;
+    for (size_t i = 0; i < sizeof aliases / sizeof aliases[0]; i++)
+        if (word_is(s, n, aliases[i].name)) return aliases[i].key;
+    return E200_KEY_NONE;
+}
+
+/* Parse one word of a key script, such as "Ctrl+S", "F4" or "Down*5". */
+static bool parse_key_word(const char *s, size_t n, key_list *out)
+{
+    static const struct {
+        const char *name;
+        uint8_t mod;
+    } mods[] = {{"Shift", E200_MOD_SHIFT}, {"Ctrl", E200_MOD_CTRL},
+                {"Alt", E200_MOD_ALT},     {"Fn", E200_MOD_FN}};
+
+    /* A trailing *N repeats the key. A lone "*" is the character itself. */
+    long times = 1;
+    size_t digits = 0;
+    while (digits < n && s[n - 1 - digits] >= '0' && s[n - 1 - digits] <= '9') digits++;
+    if (digits > 0 && digits <= 4 && n >= digits + 2 && s[n - 1 - digits] == '*') {
+        times = strtol(s + n - digits, NULL, 10);
+        n -= digits + 1;
+    }
+
+    e200_key_event ev = {E200_KEY_NONE, 0, 0};
+    for (bool found = true; found;) {
+        found = false;
+        for (size_t i = 0; i < sizeof mods / sizeof mods[0]; i++) {
+            size_t len = strlen(mods[i].name);
+            if (n > len + 1 && s[len] == '+' && word_is(s, len, mods[i].name)) {
+                ev.mods |= mods[i].mod;
+                s += len + 1;
+                n -= len + 1;
+                found = true;
+                break;
+            }
+        }
+    }
+
+    ev.key = key_by_name(s, n);
+    if (ev.key == E200_KEY_NONE) {
+        const char *p = s;
+        uint32_t cp = word_is(s, n, "Space") ? ' ' : e200_utf8_next(&p, s + n);
+        if (cp == ' ') p = s + n;
+        if (p != s + n || cp < 0x20 || cp == E200_REPLACEMENT_CHAR) return false;
+        /* The simulator reports Ctrl and Alt chords in lower case. */
+        if ((ev.mods & (E200_MOD_CTRL | E200_MOD_ALT)) && cp < 0x80) cp = (uint32_t)lower((char)cp);
+        ev.key = E200_KEY_CHAR;
+        ev.ch = cp;
+    }
+    return key_list_add(out, ev, times);
+}
+
+/* Parse a whole key script. Prints a message and returns false on error. */
+static bool parse_keys(const char *script, key_list *out)
+{
+    const char *p = script;
+    for (;;) {
+        while (*p == ' ' || *p == '\t' || *p == '\n') p++;
+        if (!*p) return true;
+
+        if (*p == '"') {
+            const char *end = strchr(p + 1, '"');
+            if (!end) {
+                fprintf(stderr, "--keys: missing closing quote\n");
+                return false;
+            }
+            for (const char *t = p + 1; t < end;) {
+                uint32_t cp = e200_utf8_next(&t, end);
+                if (cp < 0x20 || cp == E200_REPLACEMENT_CHAR) {
+                    fprintf(stderr, "--keys: quoted text must be printable UTF-8\n");
+                    return false;
+                }
+                if (!key_list_add(out, (e200_key_event){E200_KEY_CHAR, cp, 0}, 1)) return false;
+            }
+            p = end + 1;
+            continue;
+        }
+
+        size_t n = strcspn(p, " \t\n");
+        if (!parse_key_word(p, n, out)) {
+            fprintf(stderr, "--keys: cannot understand '%.*s'\n", (int)n, p);
+            return false;
+        }
+        p += n;
+    }
+}
+
+static int screenshot(const sim_config *cfg, bool demo, const char *file, const char *out,
+                      const key_list *keys)
 {
     static e200_app app;
     size_t need = e200_fb_storage_size(cfg->profile.width, cfg->profile.height);
@@ -70,6 +216,10 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
     if (demo) {
         e200_demo_state st;
         e200_demo_state_init(&st, &cfg->profile);
+        size_t done = 0;
+        while (done < keys->count && e200_demo_handle_key(&st, &keys->items[done])) done++;
+        if (done < keys->count)
+            fprintf(stderr, "note: the demo quit at key %zu of %zu\n", done + 1, keys->count);
         e200_demo_render(&fb, &cfg->profile, &st);
     } else {
         if (!e200_app_open(&app, &cfg->profile, cfg->root, file)) {
@@ -77,6 +227,10 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
             free(storage);
             return 1;
         }
+        size_t done = 0;
+        while (done < keys->count && e200_app_handle_key(&app, &keys->items[done])) done++;
+        if (done < keys->count)
+            fprintf(stderr, "note: the editor quit at key %zu of %zu\n", done + 1, keys->count);
         e200_app_render(&app, &fb);
         e200_app_close(&app);
     }
@@ -109,6 +263,7 @@ int main(int argc, char **argv)
     sim_config cfg = {.scale = 2, .root = ".", .exit_after_ms = 0};
     const char *display = "640x200";
     const char *shot = NULL;
+    const char *script = NULL;
     const char *file = NULL;
     bool demo = false;
     int font_px = 0;
@@ -144,6 +299,9 @@ int main(int argc, char **argv)
             i++;
         } else if (strcmp(a, "--screenshot") == 0 && v) {
             shot = v;
+            i++;
+        } else if (strcmp(a, "--keys") == 0 && v) {
+            script = v;
             i++;
         } else if (strcmp(a, "--exit-after-ms") == 0 && v) {
             if (!parse_int(v, &cfg.exit_after_ms) || cfg.exit_after_ms < 1) {
@@ -184,7 +342,20 @@ int main(int argc, char **argv)
         file = fallback;
     }
 
-    if (shot) return screenshot(&cfg, demo, file, shot);
+    if (script && !shot) {
+        fprintf(stderr, "--keys needs --screenshot\n");
+        return 2;
+    }
+    if (shot) {
+        key_list keys = {0};
+        if (script && !parse_keys(script, &keys)) {
+            free(keys.items);
+            return 2;
+        }
+        int rc = screenshot(&cfg, demo, file, shot, &keys);
+        free(keys.items);
+        return rc;
+    }
 
     if (!sim_init(&cfg)) {
         sim_shutdown();
