@@ -651,6 +651,239 @@ static void handle_switcher(e200_app *app, const e200_key_event *ev, int page)
     }
 }
 
+/* ---- Completion --------------------------------------------------------- */
+
+#define AI_RETRY_MS 30000u
+
+static void ghost_clear(e200_app *app)
+{
+    app->ghost_len = 0;
+    app->ghost_skip = 0;
+    app->ghost[0] = '\0';
+}
+
+/* Drop the suggestion and any request for one. */
+static void ai_reset(e200_app *app)
+{
+    if (app->ai && app->ai_busy) e200_complete_cancel(app->ai);
+    app->ai_busy = false;
+    app->ai_armed = false;
+    ghost_clear(app);
+}
+
+/* The first n bytes of the suggestion are now in the text. */
+static void ghost_consume(e200_app *app, size_t n)
+{
+    memmove(app->ghost, app->ghost + n, app->ghost_len - n + 1);
+    app->ghost_len -= n;
+    app->ghost_skip += n;
+    if (app->ghost_len == 0 && !app->ai_busy) {
+        /* All of it was taken: offer what follows after the next pause. */
+        ghost_clear(app);
+        app->ai_armed = true;
+    }
+}
+
+/* Accept the first n bytes of the suggestion as one undo step. */
+static void ghost_take(e200_app *app, size_t n)
+{
+    e200_editor *ed = &app->ed;
+    ed->typing_run = false;
+    bool ok = e200_editor_insert(ed, app->ghost, n);
+    ed->typing_run = false;
+    if (ok) {
+        ghost_consume(app, n);
+    } else {
+        ai_reset(app);
+        set_msg(app, "Out of memory");
+    }
+}
+
+/* Script of a character, for cutting Japanese text into word-like pieces. */
+static int char_kind(uint32_t cp)
+{
+    if (cp == 0x3005 || (cp >= 0x3400 && cp <= 0x9FFF) || (cp >= 0xF900 && cp <= 0xFAFF))
+        return 3; /* kanji */
+    if (cp >= 0x3040 && cp <= 0x309F) return 1; /* hiragana */
+    if (cp >= 0x30A0 && cp <= 0x30FF) return 2; /* katakana */
+    if ((cp >= 0x3000 && cp <= 0x303F) || (cp >= 0xFF00 && cp <= 0xFFEF)) return 4; /* signs */
+    return 0;
+}
+
+/* Length of the next word of the suggestion, with the spaces before it.
+ * Text without spaces is cut where the script changes: kanji or katakana
+ * with the hiragana that follow, and a closing sign, make one piece. */
+static size_t ghost_word(const e200_app *app)
+{
+    const char *p = app->ghost, *end = p + app->ghost_len;
+    while (p < end && *p == ' ') p++;
+    int kind = -1;
+    while (p < end) {
+        const char *at = p;
+        uint32_t cp = e200_utf8_next(&p, end);
+        int k = char_kind(cp);
+        bool joins = kind < 0 || k == kind || k == 4 || (k == 1 && (kind == 2 || kind == 3));
+        if (cp == ' ' || !joins) {
+            p = at;
+            break;
+        }
+        if (k == 4 && kind >= 0) break; /* a sign ends the piece it follows */
+        kind = k;
+    }
+    return (size_t)(p - app->ghost);
+}
+
+/* Keys that act on a suggestion while one is shown. Returns true if the
+ * key was used up. */
+static bool ghost_key(e200_app *app, const e200_key_event *ev)
+{
+    if (app->ghost_len == 0) return false;
+    bool plain = (ev->mods & (E200_MOD_CTRL | E200_MOD_ALT)) == 0;
+    app->msg[0] = '\0';
+    if (ev->key == E200_KEY_TAB && plain) {
+        ghost_take(app, app->ghost_len);
+        return true;
+    }
+    if (ev->key == E200_KEY_RIGHT && ev->mods == E200_MOD_CTRL) {
+        ghost_take(app, ghost_word(app));
+        return true;
+    }
+    if (ev->key == E200_KEY_ESC) {
+        ai_reset(app);
+        return true;
+    }
+    if (ev->key == E200_KEY_CHAR && plain && ev->ch >= 0x20) {
+        /* Typing what the suggestion says keeps the rest of it. */
+        char enc[4];
+        int n = e200_utf8_encode(ev->ch, enc);
+        if (n > 0 && (size_t)n <= app->ghost_len && memcmp(app->ghost, enc, (size_t)n) == 0 &&
+            e200_editor_insert(&app->ed, enc, (size_t)n)) {
+            ghost_consume(app, (size_t)n);
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Ask for a suggestion at the cursor, if this is a place for one. */
+static void ai_request(e200_app *app)
+{
+    const e200_editor *ed = &app->ed;
+    const e200_buf *b = &ed->buf;
+    size_t cur = ed->cursor;
+    if (app->mode != E200_APP_EDIT || e200_editor_selection(ed, NULL, NULL)) return;
+    /* Only at the end of a line: the model is not shown what follows. */
+    if (cur != e200_buf_line_end(b, cur)) return;
+
+    size_t from = cur > E200_COMPLETE_CONTEXT_MAX ? cur - E200_COMPLETE_CONTEXT_MAX : 0;
+    while (from < cur && ((unsigned char)e200_buf_at(b, from) & 0xC0u) == 0x80u) from++;
+    size_t n = cur - from;
+    char *text = n ? malloc(n) : NULL;
+    if (!text) return;
+    e200_buf_copy(b, from, n, text);
+
+    bool any = false; /* there must be something to continue */
+    for (size_t i = 0; i < n && !any; i++)
+        any = text[i] != ' ' && text[i] != '\t' && text[i] != '\n';
+    if (any && e200_complete_start(app->ai, text, n)) {
+        size_t keep = n < sizeof app->ai_tail ? n : sizeof app->ai_tail;
+        memcpy(app->ai_tail, text + n - keep, keep);
+        app->ai_tail_len = keep;
+        app->ai_busy = true;
+        ghost_clear(app);
+    }
+    free(text);
+}
+
+/* Pick up what has arrived of the answer. Returns true if the screen
+ * changed. */
+static bool ai_collect(e200_app *app, uint64_t now_ms)
+{
+    char raw[E200_COMPLETE_TEXT_MAX], clean[E200_APP_GHOST_MAX];
+    size_t raw_len = 0;
+    e200_complete_error err = E200_COMPLETE_OK;
+    int status = 0;
+    e200_complete_state state =
+        e200_complete_poll(app->ai, raw, sizeof raw, &raw_len, &err, &status);
+
+    if (state == E200_COMPLETE_IDLE) {
+        app->ai_busy = false;
+        return false;
+    }
+    if (state == E200_COMPLETE_FAILED) {
+        app->ai_busy = false;
+        ghost_clear(app);
+        app->ai_retry_at = now_ms + AI_RETRY_MS;
+        char text[E200_APP_MSG_MAX];
+        if (err == E200_COMPLETE_ERR_CONNECT)
+            set_msg(app, "AI offline");
+        else if (err == E200_COMPLETE_ERR_TIMEOUT)
+            set_msg(app, "AI timeout");
+        else if (err == E200_COMPLETE_ERR_PROTOCOL)
+            set_msg(app, "AI bad reply");
+        else if (status == 401 || status == 403)
+            set_msg(app, "AI key refused");
+        else if (status == 402)
+            set_msg(app, "AI no credit");
+        else if (status == 429)
+            set_msg(app, "AI busy");
+        else {
+            snprintf(text, sizeof text, "AI error %d", status % 1000);
+            set_msg(app, text);
+        }
+        return true;
+    }
+
+    bool done = state == E200_COMPLETE_DONE;
+    size_t n = e200_complete_clean(raw, raw_len, app->ai_tail, app->ai_tail_len, done, clean,
+                                   sizeof clean);
+    size_t skip = app->ghost_skip < n ? app->ghost_skip : n;
+    size_t len = n - skip;
+    bool changed = len != app->ghost_len || memcmp(app->ghost, clean + skip, len) != 0;
+    memcpy(app->ghost, clean + skip, len);
+    app->ghost[len] = '\0';
+    app->ghost_len = len;
+    if (done) {
+        app->ai_busy = false;
+        if (len == 0) {
+            /* Nothing left to show. If that is because all of it was taken
+             * while it arrived, go on from there. */
+            app->ai_armed = app->ghost_skip > 0;
+            ghost_clear(app);
+        }
+    }
+    return changed;
+}
+
+void e200_app_set_completion(e200_app *app, e200_complete *client, int delay_ms)
+{
+    ai_reset(app);
+    app->ai = client;
+    app->ai_on = client != NULL;
+    app->ai_delay_ms = delay_ms > 0 ? delay_ms : 0;
+    app->ai_retry_at = 0;
+}
+
+bool e200_app_wants_tick(const e200_app *app)
+{
+    return app->ai && (app->ai_busy || app->ai_armed || app->ai_touched);
+}
+
+bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
+{
+    if (app->ai_touched) {
+        app->ai_touched = false;
+        app->ai_idle_from = now_ms;
+    }
+    if (!app->ai) return false;
+    if (app->ai_busy) return ai_collect(app, now_ms);
+    if (app->ai_armed && now_ms - app->ai_idle_from >= (uint64_t)app->ai_delay_ms) {
+        app->ai_armed = false;
+        if (app->ai_on && online && now_ms >= app->ai_retry_at) ai_request(app);
+    }
+    return false;
+}
+
 /* ---- Lifetime ----------------------------------------------------------- */
 
 bool e200_app_open(e200_app *app, const e200_display_profile *profile, const char *root,
@@ -682,6 +915,8 @@ bool e200_app_open(e200_app *app, const e200_display_profile *profile, const cha
 
 void e200_app_close(e200_app *app)
 {
+    ai_reset(app);
+    app->ai = NULL;
     e200_editor_free(&app->ed);
     nav_clear(&app->back);
     nav_clear(&app->forward);
@@ -749,6 +984,15 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
     case E200_KEY_QUIT:
     case E200_KEY_F8:
         return request_quit(app);
+    case E200_KEY_F1:
+        if (!app->ai) {
+            set_msg(app, "AI not set up");
+        } else {
+            app->ai_on = !app->ai_on;
+            app->ai_retry_at = 0;
+            set_msg(app, app->ai_on ? "AI on" : "AI off");
+        }
+        break;
     case E200_KEY_F2:
         save(app);
         break;
@@ -830,7 +1074,7 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
     return true;
 }
 
-bool e200_app_handle_key(e200_app *app, const e200_key_event *ev)
+static bool handle_key(e200_app *app, const e200_key_event *ev)
 {
     if (app->mode == E200_APP_CONFIRM_QUIT) return handle_confirm_quit(app, ev);
 
@@ -863,13 +1107,35 @@ bool e200_app_handle_key(e200_app *app, const e200_key_event *ev)
     }
 }
 
+bool e200_app_handle_key(e200_app *app, const e200_key_event *ev)
+{
+    app->ai_touched = true;
+    if (app->mode == E200_APP_EDIT && ghost_key(app, ev)) return true;
+
+    /* Any other key withdraws the suggestion. A new one is asked for after
+     * a pause, and only if this key changed the text. */
+    ai_reset(app);
+    unsigned long edits = app->ed.edits;
+    bool stay = handle_key(app, ev);
+    app->ai_armed = app->ai_on && app->mode == E200_APP_EDIT && app->ed.edits > edits;
+    return stay;
+}
+
 /* ---- Drawing ------------------------------------------------------------ */
 
 static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *l)
 {
     e200_edit_view v = {g->font, l->content.cols, l->content.rows};
-    e200_editor_scroll_to_cursor(&app->ed, &v);
-    e200_editor_draw(&app->ed, g, l->content);
+    e200_editor *ed = &app->ed;
+    /* A suggestion is put into the text for the length of the draw, so that
+     * it wraps and is styled exactly as it will be once accepted. */
+    bool ghost = app->ghost_len > 0 &&
+                 e200_buf_insert(&ed->buf, ed->cursor, app->ghost, app->ghost_len);
+    ed->ghost_len = ghost ? app->ghost_len : 0;
+    e200_editor_scroll_to_cursor(ed, &v);
+    e200_editor_draw(ed, g, l->content);
+    if (ghost) e200_buf_delete(&ed->buf, ed->cursor, app->ghost_len);
+    ed->ghost_len = 0;
 
     /* The title is hidden on short screens, so the info field carries the
      * modified mark there. */
@@ -890,7 +1156,7 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
     e200_status_draw(g, l, title, info);
 
     static const char *const labels[E200_KEYBAR_MAX_KEYS] = {
-        "", "Save", "Font", "Files", "Open", "Link", "Back", "Quit", "", "",
+        "AI", "Save", "Font", "Files", "Open", "Link", "Back", "Quit", "", "",
     };
     e200_keybar_draw(g, l, labels);
 }

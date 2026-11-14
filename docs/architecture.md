@@ -17,6 +17,7 @@ that do not. It is updated as decisions are made.
 
 ```
 apps            editor | terminal, calculator       (editor exists; rest planned)
+completion      request, answer stream, worker thread
 UI toolkit      layout regions, status bar, key bar (first version)
 text            cell grid, fonts, UTF-8
 framebuffer     1 bit per pixel
@@ -35,11 +36,16 @@ implementation of `core/include/e200/hal.h`.
 | Keyboard | The core waits for key events. An event is a logical key, an optional Unicode character and modifier flags. |
 | Clock | Milliseconds since start, and wall-clock time when known. |
 | Storage | The target names a root directory. The core uses the C standard library for files beneath it. |
+| Settings | The target names the settings file, which is kept apart from the storage root. |
 | Network | The target reports link state. The core uses BSD sockets. |
+| TLS | The target supplies a handshake, read, write and close over a socket that the core has connected. |
 
 Storage and network deliberately reuse standard interfaces. ESP-IDF provides
 the C file functions through its virtual file system and BSD sockets through
-lwIP, so the same core code runs on the desktop and on the device.
+lwIP, so the same core code runs on the desktop and on the device. TLS is
+the exception, because no standard interface offers it: the simulator
+implements it with OpenSSL and the device will with mbedTLS. The core makes
+the TCP connection itself, so a target's TLS code is small.
 
 ## Framebuffer
 
@@ -137,7 +143,7 @@ CR LF. Saving writes a temporary file beside the target and then renames it
 over the target, so a failed save leaves the previous file intact.
 
 Unlike the rest of the core, the buffer, the undo history and the clipboard
-allocate memory.
+allocate memory. So do the vault's lists and the completion client.
 
 ### Wrapping
 
@@ -224,6 +230,134 @@ notes, with the cursor position in each, gives back and forward.
 - Walking the folder for each `[[link]]` and each switcher open is fast on a
   PC. It has not been measured on an SD card with a large vault.
 
+## Text completion
+
+After a pause in typing, the editor asks a chat model for the words that
+come next and shows them after the cursor as ghost text.
+
+### When a suggestion is asked for
+
+- Only after a key that changed the text, once 400 ms (a setting) have
+  passed without another key. Moving the cursor, undo and redo ask for
+  nothing.
+- Only with the cursor at the end of a line and nothing selected. The model
+  is shown the text before the cursor, not what follows it.
+- Not while completion is switched off (F1), the network is down, or for
+  30 seconds after a request failed. A failure shows once in the info
+  field (`AI offline`, `AI key refused`, `AI no credit` and so on).
+- Any key cancels a request in flight.
+
+### Ghost text
+
+The suggestion is not part of the document. To draw it, the app inserts it
+into the text buffer at the cursor, draws, and takes it out again; the undo
+history and the modified flag never see it. This makes it wrap, and push
+later lines down, exactly as it will once accepted. It is drawn dimmed and
+without Markdown styling. The 12-dot font is unreadable when dimmed, so
+there the suggestion is underlined instead. The character under the cursor
+block is drawn plain.
+
+- Tab accepts the whole suggestion as one undo step, and the next one is
+  asked for after the usual pause.
+- Ctrl+Right accepts the next word. Japanese has no spaces, so there a word
+  is a run of kanji or katakana with the hiragana that follow it, up to a
+  closing sign.
+- Typing the characters of the suggestion keeps the rest of it.
+- Esc dismisses it, and so does any other key. Tab and Esc go back to their
+  usual meaning when no suggestion is showing.
+- A suggestion that is still arriving can be accepted as far as it has
+  come; the rest keeps coming.
+
+### Request
+
+The request goes to OpenRouter's chat completions endpoint (any OpenAI-style
+endpoint works; the URL is a setting) with `stream` set, 80 tokens at most,
+and the last 3,000 bytes before the cursor as the user message. Reasoning
+effort is set to `none`: a reasoning model otherwise spends the token limit
+on thinking, and the suggestion arrives late and cut short.
+
+A chat model does not reliably say whether a space belongs between the note
+and its reply. So the prompt, and four worked examples sent as earlier
+turns, ask it to begin by repeating the last word of the note. The device
+takes the repeat off, and what remains is spaced as the model wrote it:
+after `is`, the reply `is that...` gives ` that...`; after `resched`, the
+reply `rescheduled` gives `uled`. If the model repeats nothing, a space is
+put between two words that would otherwise run together. A reply that only
+repeats the end of the note is not shown. Only the first line of the reply
+is used; a reply that starts on a new line, or starts a new list item while
+the cursor is on one, means the line is complete and nothing is offered.
+
+### Client
+
+All network work happens on one worker thread (POSIX threads, which ESP-IDF
+provides), because connecting, the TLS handshake and name lookup block. The
+app only starts a request, polls for the text so far and cancels; a tick
+function called from the main loop does the timing, so key handling and
+drawing still need no hardware layer and no clock of their own.
+
+- One connection is kept open and reused. A TLS handshake takes about a
+  second on an ESP32, so it must not happen for every suggestion. If the
+  server has closed an idle connection, the request is retried once on a
+  new one.
+- A cancelled answer is read to its end, so that the connection stays
+  usable. If a newer request has waited a second for that, the connection
+  is dropped instead.
+- The response is decoded as it arrives: HTTP/1.1 with chunked transfer
+  encoding, then server-sent events, then the `choices[0].delta.content`
+  string of each event. Lines over 64 KB (reasoning data) are skipped.
+- An answer has 20 seconds to arrive.
+
+Measured on the simulator with `openai/gpt-6-luna`: a suggestion is complete
+about 1 to 1.5 seconds after the pause ends, including a new connection.
+
+### Known limits
+
+- The text after the cursor is not sent, so nothing is suggested in the
+  middle of a line.
+- Text of linked notes is not added to the request yet.
+- A suggestion that runs past the bottom of the window is cut off there.
+- The model may still answer the note instead of continuing it. What it
+  sends is shown as it is, apart from the clean-up above.
+- A model that does not repeat the last word and stops inside a word gets a
+  space it should not have.
+- The worker thread's stack size and the memory used by TLS have not been
+  measured on the device.
+
+## Settings and the API key
+
+Settings are `KEY=value` lines in a text file, with `#` for comments, the
+same form as a `.env` file:
+
+```
+OPENROUTER_API_KEY=sk-or-...
+E200_MODEL=openai/gpt-6-luna
+```
+
+The other names (`E200_COMPLETE`, `E200_COMPLETE_DELAY_MS`,
+`E200_REASONING`, `E200_API_URL`) are listed in the README. Lines that
+cannot be understood are skipped.
+
+The file is kept apart from the notes. The vault is synced to other
+machines, so a key stored in it would travel with the notes.
+
+| Target | Location |
+|---|---|
+| Simulator | `~/.config/esp200/settings.env` (or under `XDG_CONFIG_HOME`), readable by the user only (mode 600); the simulator warns if others can read it. `--config FILE` names another file and `--no-config` reads none. |
+| Device | Planned: a small partition on internal flash. |
+
+- The hardware layer names the file, as it names the vault root. The core
+  reads it with the C standard library, so one parser serves both targets.
+- `OPENROUTER_API_KEY` in the environment takes precedence over the file.
+- The key is never logged and never drawn. It is held by the completion
+  client only, and wiped from memory when the client is freed.
+- With an `http://` endpoint the key travels unencrypted. That is meant for
+  the tests and for a proxy inside a private network.
+- Tests use a made-up key and a stub server on the local machine. They
+  never contact OpenRouter, and the simulator's own tests run with
+  `--no-config`.
+- The key should be one made for this device alone, with a spending limit,
+  so that a lost device costs little and the key can be revoked by itself.
+
 ## Display profiles
 
 A profile names a panel: its size in pixels, a default font and flags such as
@@ -239,63 +373,38 @@ also accepts any `WIDTHxHEIGHT`.
 - Rendering tests draw a fixed screen for each profile and compare it byte
   for byte with a reference image. A layout that breaks at one size fails
   the build.
+- Completion tests run the real client against a stub server started on
+  the local machine, with a made-up key. They cover the request, the
+  streamed answer cut at awkward places, connection reuse, cancelling and
+  failures, and drive the editor's ghost text with key presses.
 - The simulator has a smoke test that runs without a display.
 
 ## Direction
 
 Planned, in rough order:
 
-1. **Text completion.** Suggestions from an LLM shown as ghost text. Models
-   are reached through OpenRouter, so the model is a setting. The device holds
-   the API key and calls the OpenRouter endpoint directly; the first model
-   is `openai/gpt-6-luna`. A proxy that keeps the key off the device is a
-   later option. See "Settings and the API key" below.
-2. **More editor features.** Search within a note and across the vault,
-   backlinks, jumping to headings.
-3. **Japanese input.** Romaji to kana, then phrase-level kana-kanji
+1. **More editor features.** Search within a note and across the vault,
+   backlinks, jumping to headings. For completion: the text of linked
+   notes in the request, and suggestions in the middle of a line.
+2. **Japanese input.** Romaji to kana, then phrase-level kana-kanji
    conversion with an on-device dictionary. An LLM can supply a better
    whole-sentence conversion when online, to start with through the same
    model and key as completion.
-4. **SSH terminal** with UTF-8 and double-width characters.
-5. **RPN calculator** using decimal arithmetic, later with an equation
+3. **SSH terminal** with UTF-8 and double-width characters.
+4. **RPN calculator** using decimal arithmetic, later with an equation
    solver.
-6. **File sync** through a server-side file interface.
-7. **Device port** to an ESP32-S3 board.
+5. **File sync** through a server-side file interface.
+6. **Device port** to an ESP32-S3 board.
 
-### Settings and the API key
+### Device port: settings and the key
 
-Planned with text completion; none of this exists yet.
-
-Settings are `KEY=value` lines in a text file, with `#` for comments, the
-same form as a `.env` file:
-
-```
-OPENROUTER_API_KEY=sk-or-...
-E200_MODEL=openai/gpt-6-luna
-```
-
-The file is kept apart from the notes. The vault is synced to other
-machines, so a key stored in it would travel with the notes.
-
-| Target | Location |
-|---|---|
-| Simulator | `~/.config/esp200/settings.env`, readable by the user only (mode 600). A `--config FILE` option names another file. |
-| Device | A small partition on internal flash, separate from the storage that holds the vault. |
-
-- The hardware layer gains one call: the target names a settings directory,
-  as it already names the vault root. The core reads the file with the C
-  standard library, so one parser serves both targets.
-- On the simulator, `OPENROUTER_API_KEY` in the environment takes
-  precedence over the file.
-- The key is never logged and never drawn in full. A settings screen or an
-  error message shows the last four characters at most.
-- Tests use a made-up key and a stub server on the local machine. They
-  never contact OpenRouter.
-- The key should be one made for this device alone, with a spending limit,
-  so that a lost device costs little and the key can be revoked by itself.
-- On hardware, flash encryption protects the partition. How the key is
-  entered on the device (a settings screen, or a copy over USB) is not
-  decided.
+On hardware the settings file will live in a small partition on internal
+flash, separate from the storage that holds the vault, protected by flash
+encryption. How the key is entered on the device (a settings screen, or a
+copy over USB) is not decided. A proxy on the owner's server that keeps the
+key off the device, reached over plain HTTP inside a private network,
+remains an option if the handshake or the key on the device proves a
+problem; the endpoint URL is already a setting.
 
 ### Display
 

@@ -4,6 +4,8 @@
 #include <string.h>
 
 #include "e200/app.h"
+#include "e200/net.h"
+#include "e200/settings.h"
 
 #define APP_MAX_W 1024
 #define APP_MAX_H 768
@@ -30,16 +32,33 @@ int e200_app_run(const char *path)
         return 1;
     }
 
+    /* Completion is there when the settings hold an API key. */
+    static e200_settings settings;
+    e200_settings_read(&settings, e200_hal_settings_file());
+    e200_net_set_tls(e200_hal_tls());
+    e200_complete *ai = settings.complete ? e200_complete_new(&settings) : NULL;
+    e200_app_set_completion(&app, ai, settings.complete_delay_ms);
+    memset(&settings, 0, sizeof settings); /* the client has its own copy */
+
     e200_app_render(&app, &fb);
     e200_hal_display_flush(&fb, e200_fb_take_dirty(&fb));
 
     for (;;) {
+        /* Wake often only while a suggestion is due or arriving. */
         e200_key_event ev;
-        if (!e200_hal_key_wait(&ev, 250)) continue;
-        if (!e200_app_handle_key(&app, &ev)) break;
-        e200_app_render(&app, &fb);
-        e200_hal_display_flush(&fb, e200_fb_take_dirty(&fb));
+        bool redraw = false;
+        if (e200_hal_key_wait(&ev, e200_app_wants_tick(&app) ? 20 : 250)) {
+            if (!e200_app_handle_key(&app, &ev)) break;
+            redraw = true;
+        }
+        if (e200_app_tick(&app, e200_hal_millis(), e200_hal_net_state() == E200_NET_UP))
+            redraw = true;
+        if (redraw) {
+            e200_app_render(&app, &fb);
+            e200_hal_display_flush(&fb, e200_fb_take_dirty(&fb));
+        }
     }
     e200_app_close(&app);
+    e200_complete_free(ai);
     return 0;
 }

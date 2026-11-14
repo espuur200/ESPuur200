@@ -344,6 +344,7 @@ static bool do_delete(e200_editor *e, size_t pos, size_t n, unsigned group)
     e200_buf_delete(&e->buf, pos, n);
     e->cursor = pos;
     e->modified = true;
+    e->edits++;
     return true;
 }
 
@@ -364,6 +365,7 @@ static bool do_insert(e200_editor *e, size_t pos, const char *bytes, size_t n, u
     record(e, 0, pos, text, n, e->cursor, group); /* cannot fail: space reserved */
     e->cursor = pos + n;
     e->modified = true;
+    e->edits++;
     return true;
 }
 
@@ -393,6 +395,7 @@ static bool merge_typing(e200_editor *e, const char *bytes, size_t n)
     stack_clear(&e->redo);
     e->cursor += n;
     e->modified = true;
+    e->edits++;
     return true;
 }
 
@@ -651,6 +654,13 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
                 e200_grid_fill(g, region.col + col, region.row + y, w, 1, attrs);
             } else {
                 if (st.attrs) attrs |= st.attrs[p - st.line_start];
+                /* A suggestion is dimmed and takes no other styling. The
+                 * 12-dot font is too small to stay readable when dimmed, so
+                 * there it is underlined instead. */
+                if (p > e->cursor && p - e->cursor < e->ghost_len)
+                    attrs = g->font->cell_h >= 14 ? E200_ATTR_DIM : E200_ATTR_UNDERLINE;
+                else if (p == e->cursor && e->ghost_len > 0)
+                    attrs = E200_ATTR_NORMAL; /* under the cursor block: keep it legible */
                 char enc[5] = {0};
                 uint32_t shown = (cp < 0x20 || cp == 0x7F) ? E200_REPLACEMENT_CHAR : cp;
                 if (e200_utf8_encode(shown, enc) > 0)

@@ -232,7 +232,21 @@ const char *e200_hal_storage_root(void)
     return cfg.root ? cfg.root : ".";
 }
 
+const char *e200_hal_settings_file(void)
+{
+    return cfg.settings;
+}
+
 e200_net_state e200_hal_net_state(void)
 {
     return E200_NET_UP; /* the simulator uses the host's network */
+}
+
+const e200_tls_ops *e200_hal_tls(void)
+{
+#ifdef E200_SIM_TLS
+    return sim_tls();
+#else
+    return NULL;
+#endif
 }

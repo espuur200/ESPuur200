@@ -60,6 +60,9 @@ typedef struct {
     e200_undo_stack undo, redo;
     unsigned group_counter;
     bool typing_run; /* the last edit was typing that may still be merged */
+    unsigned long edits; /* inserts and deletes made so far; undo and redo are not counted */
+    size_t ghost_len;    /* bytes after the cursor that are a suggestion and not yet part
+                            of the text; drawn dimmed. Set by the owner while drawing. */
     char *clip;
     size_t clip_len;
 } e200_editor;

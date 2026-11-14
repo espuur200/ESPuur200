@@ -1,12 +1,15 @@
 /* The editor application: one note on screen at a time, with the status
  * bar, key bar, key bindings and prompts around the editor engine, plus the
  * ways of moving between notes: links, history, a file browser and a quick
- * switcher. */
+ * switcher. When it is given a completion client it also offers the next
+ * words as ghost text after a pause in typing. */
 #ifndef E200_APP_H
 #define E200_APP_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
+#include "e200/complete.h"
 #include "e200/editor.h"
 #include "e200/fb.h"
 #include "e200/hal.h"
@@ -21,6 +24,8 @@ extern "C" {
 #define E200_APP_MSG_MAX 15
 #define E200_APP_HISTORY 32
 #define E200_APP_INPUT_MAX 128
+/* Longest suggestion shown, in bytes. */
+#define E200_APP_GHOST_MAX 400
 
 typedef enum {
     E200_APP_EDIT,
@@ -68,6 +73,22 @@ typedef struct {
     size_t sel, scroll;
     char input[E200_APP_INPUT_MAX];
     size_t input_len;
+
+    /* Completion. The ghost is a suggestion shown after the cursor; it is
+     * not part of the text until it is accepted. */
+    e200_complete *ai;  /* NULL when completion is not set up; not owned */
+    bool ai_on;         /* the user's switch (F1) */
+    int ai_delay_ms;    /* pause in typing before a suggestion is asked for */
+    bool ai_armed;      /* the text changed: ask once the pause has passed */
+    bool ai_touched;    /* a key was pressed since the last tick */
+    bool ai_busy;       /* a request is in flight */
+    char ai_tail[E200_COMPLETE_TAIL_MAX]; /* end of the text the request was made for */
+    size_t ai_tail_len;
+    uint64_t ai_idle_from; /* time of the tick after the last key */
+    uint64_t ai_retry_at;  /* after a failure, no new request before this time */
+    char ghost[E200_APP_GHOST_MAX];
+    size_t ghost_len;
+    size_t ghost_skip;  /* bytes of the suggestion already typed or accepted */
 } e200_app;
 
 /* Open `path` with `root` as the vault folder. A path that does not exist
@@ -83,6 +104,22 @@ bool e200_app_handle_key(e200_app *app, const e200_key_event *ev);
 
 /* Draw the whole screen. */
 void e200_app_render(e200_app *app, e200_fb *fb);
+
+/* Give the app a completion client, or NULL for none. The app does not own
+ * it: free it after e200_app_close. delay_ms is the pause in typing before
+ * a suggestion is asked for. */
+void e200_app_set_completion(e200_app *app, e200_complete *client, int delay_ms);
+
+/* Let time pass: start a request when the pause is over, and pick up the
+ * text of a suggestion as it arrives. now_ms is a clock that never goes
+ * backwards; online says whether the network is up. Call it after every
+ * key and regularly between keys. Returns true if the screen needs to be
+ * drawn again. */
+bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online);
+
+/* True while the app is waiting to ask for a suggestion or for one to
+ * arrive, which is when e200_app_tick should be called often. */
+bool e200_app_wants_tick(const e200_app *app);
 
 /* Open `path` (or untitled.md in the storage root when NULL) and run until
  * the user quits. Returns a process exit status. */

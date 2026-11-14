@@ -53,6 +53,7 @@ add_library(e200core STATIC
   core/src/app_editor.c
   core/src/app_run.c
   core/src/buf.c
+  core/src/complete.c
   core/src/editor.c
   core/src/demo_render.c
   core/src/demo_run.c
@@ -62,11 +63,16 @@ add_library(e200core STATIC
   core/src/keys.c
   core/src/layout.c
   core/src/markdown.c
+  core/src/net.c
   core/src/profile.c
+  core/src/settings.c
   core/src/utf8.c
   core/src/vault.c
   ${E200_FONT_SOURCES})
 target_include_directories(e200core PUBLIC core/include)
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_package(Threads REQUIRED)
+target_link_libraries(e200core PUBLIC Threads::Threads)
 target_compile_options(e200core PRIVATE ${E200_WARNINGS})
 
 # ---- Desktop simulator ------------------------------------------------------
@@ -79,6 +85,19 @@ if(E200_BUILD_SIM)
     target_link_libraries(esp200-sim PRIVATE e200core SDL2::SDL2)
     target_compile_options(esp200-sim PRIVATE ${E200_WARNINGS})
     set(E200_HAVE_SIM ON)
+
+    # TLS for the completion requests. Without it the simulator still runs,
+    # but it cannot reach an https endpoint such as OpenRouter.
+    find_package(OpenSSL QUIET)
+    if(TARGET OpenSSL::SSL)
+      target_sources(esp200-sim PRIVATE sim/sim_tls.c)
+      target_link_libraries(esp200-sim PRIVATE OpenSSL::SSL)
+      target_compile_definitions(esp200-sim PRIVATE E200_SIM_TLS)
+    else()
+      message(WARNING "OpenSSL was not found, so the simulator is built without "
+                      "https and text completion cannot reach OpenRouter. "
+                      "On Ubuntu: sudo apt install libssl-dev")
+    endif()
   else()
     message(WARNING "SDL2 was not found, so the simulator will not be built. "
                     "On Ubuntu: sudo apt install libsdl2-dev")
@@ -105,6 +124,12 @@ if(E200_BUILD_TESTS)
   target_compile_options(test_vault PRIVATE ${E200_WARNINGS})
   add_test(NAME vault COMMAND test_vault)
 
+  add_executable(test_complete tests/test_complete.c)
+  target_link_libraries(test_complete PRIVATE e200core)
+  target_compile_options(test_complete PRIVATE ${E200_WARNINGS})
+  add_test(NAME complete COMMAND test_complete)
+  set_tests_properties(complete PROPERTIES TIMEOUT 60)
+
   add_executable(test_render tests/test_render.c)
   target_link_libraries(test_render PRIVATE e200core)
   target_compile_options(test_render PRIVATE ${E200_WARNINGS})
@@ -114,13 +139,14 @@ if(E200_BUILD_TESTS)
 
   if(E200_HAVE_SIM)
     # Opens a window on SDL's dummy video driver, so it needs no display.
-    add_test(NAME sim_smoke COMMAND esp200-sim --exit-after-ms 200)
-    add_test(NAME sim_smoke_demo COMMAND esp200-sim --demo --exit-after-ms 200)
+    # --no-config keeps the tests away from the user's settings and API key.
+    add_test(NAME sim_smoke COMMAND esp200-sim --no-config --exit-after-ms 200)
+    add_test(NAME sim_smoke_demo COMMAND esp200-sim --no-config --demo --exit-after-ms 200)
     set_tests_properties(sim_smoke sim_smoke_demo PROPERTIES
-      ENVIRONMENT "SDL_VIDEODRIVER=dummy" TIMEOUT 20)
+      ENVIRONMENT "SDL_VIDEODRIVER=dummy;OPENROUTER_API_KEY=" TIMEOUT 20)
 
     # Key scripts: a good one writes an image, a bad one is refused.
-    add_test(NAME sim_keys COMMAND esp200-sim
+    add_test(NAME sim_keys COMMAND esp200-sim --no-config
       --root ${CMAKE_CURRENT_BINARY_DIR}
       --screenshot ${CMAKE_CURRENT_BINARY_DIR}/sim_keys.pbm
       --keys "\"some text\" Enter a Space Shift+Left*3 Ctrl+A F4 Down*2"
@@ -128,5 +154,6 @@ if(E200_BUILD_TESTS)
     add_test(NAME sim_keys_bad COMMAND esp200-sim
       --screenshot ${CMAKE_CURRENT_BINARY_DIR}/sim_keys.pbm --keys "F4 Bogus")
     set_tests_properties(sim_keys_bad PROPERTIES WILL_FAIL TRUE)
+    set_tests_properties(sim_keys PROPERTIES ENVIRONMENT "OPENROUTER_API_KEY=")
   endif()
 endif()

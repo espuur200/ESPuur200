@@ -1,0 +1,53 @@
+/* Settings: KEY=value lines in a text file, in the form of a .env file.
+ *
+ *   # a comment
+ *   OPENROUTER_API_KEY=sk-or-...
+ *   E200_MODEL=openai/gpt-6-luna
+ *
+ * The file is kept apart from the notes, because it holds the API key and
+ * the vault is synced to other machines. The key must never be logged or
+ * drawn in full. */
+#ifndef E200_SETTINGS_H
+#define E200_SETTINGS_H
+
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define E200_SETTING_MAX 256
+
+#define E200_DEFAULT_MODEL   "openai/gpt-6-luna"
+#define E200_DEFAULT_API_URL "https://openrouter.ai/api/v1/chat/completions"
+
+typedef struct {
+    char api_key[E200_SETTING_MAX];  /* OPENROUTER_API_KEY; empty when not set */
+    char model[E200_SETTING_MAX];    /* E200_MODEL */
+    char api_url[E200_SETTING_MAX];  /* E200_API_URL: the chat completions endpoint */
+    char reasoning[16];              /* E200_REASONING: effort asked of the model,
+                                        or "off" to leave the field out */
+    bool complete;                   /* E200_COMPLETE=on|off */
+    int complete_delay_ms;           /* E200_COMPLETE_DELAY_MS: pause before asking */
+} e200_settings;
+
+void e200_settings_defaults(e200_settings *s);
+
+/* Set one value by its name in the file. Returns false, changing nothing,
+ * for a name that is not known or a value that does not fit. */
+bool e200_settings_set(e200_settings *s, const char *key, const char *value);
+
+/* Apply the lines of a settings file on top of what `s` holds. Lines that
+ * cannot be understood are skipped. Returns false if the file cannot be
+ * opened. */
+bool e200_settings_load(e200_settings *s, const char *path);
+
+/* What a running device uses: the defaults, then the file (path may be
+ * NULL), then OPENROUTER_API_KEY from the environment where there is one. */
+void e200_settings_read(e200_settings *s, const char *path);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

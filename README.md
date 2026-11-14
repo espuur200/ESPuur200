@@ -25,10 +25,12 @@ Early development. There is no hardware yet. What exists today:
 - Notes in a folder (a "vault"): Markdown shown as source with light styling,
   links between notes that can be followed, back and forward, a file browser
   and a quick switcher that finds a note by name.
+- Text completion: after a pause in typing, the next words are suggested by
+  an LLM (through OpenRouter) and shown as ghost text that one key accepts.
 - A demo screen that shows English and Japanese text on any supported panel
   size.
 
-Planned next: LLM text completion, Japanese input, an SSH terminal and an RPN calculator.
+Planned next: Japanese input, an SSH terminal and an RPN calculator.
 See [docs/architecture.md](docs/architecture.md).
 
 ## Building
@@ -36,13 +38,14 @@ See [docs/architecture.md](docs/architecture.md).
 On Ubuntu 24.04:
 
 ```sh
-sudo apt install build-essential cmake python3 libsdl2-dev
+sudo apt install build-essential cmake python3 libsdl2-dev libssl-dev
 cmake -S . -B build
 cmake --build build -j
 ```
 
 SDL2 is only needed for the simulator. Without it the core and its tests
-still build.
+still build. OpenSSL is only needed for text completion: without it the
+simulator is built with no https and cannot reach OpenRouter.
 
 ## Running the simulator
 
@@ -83,6 +86,10 @@ A file that does not exist yet is created when you first save.
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Ctrl+X, Ctrl+C, Ctrl+V | Cut, copy, paste |
 | Ctrl+A | Select all |
+| F1 | Text completion on or off |
+| Tab | Accept the suggestion shown after the cursor (otherwise a tab) |
+| Ctrl+Right | Accept the next word of the suggestion |
+| Esc | Dismiss the suggestion. Any other key does too. |
 | F3 | Change the font size |
 | F4 | File browser. Enter opens, Backspace goes up a folder, N makes a new note; a name like `trip/Day 1` puts it in a folder, created after a Y/N question if it is missing. |
 | Ctrl+O or F5 | Quick switcher: type part of a note's name, Enter opens it |
@@ -98,6 +105,43 @@ note saves the current one first. Links that lead outside the vault, and web
 links, are not followed.
 
 The clipboard is the editor's own and is not shared with the desktop.
+
+### Text completion
+
+Completion is on when an OpenRouter API key is set. Put it in
+`~/.config/esp200/settings.env`, and make the file readable by you only
+(`chmod 600`):
+
+```
+OPENROUTER_API_KEY=sk-or-...
+E200_MODEL=openai/gpt-6-luna
+```
+
+`OPENROUTER_API_KEY` in the environment takes precedence over the file.
+`--config FILE` reads another file and `--no-config` reads none. Use a key
+made for this purpose, with a spending limit.
+
+When you stop typing for a moment with the cursor at the end of a line, the
+text before the cursor (the last 3,000 bytes at most) is sent to OpenRouter
+and the suggested continuation appears after the cursor, dimmed (underlined
+with the 12-dot font). It is not part of the note until you accept it. Tab
+accepts all of it, Ctrl+Right the next word, and typing the same characters
+keeps the rest; Esc or any other key dismisses it. F1 turns completion off
+and on. Nothing is sent while it is off, while there is no key, or for
+keys that only move the cursor.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `OPENROUTER_API_KEY` | The API key. Without it completion is off. | none |
+| `E200_MODEL` | Model name, as OpenRouter lists it | `openai/gpt-6-luna` |
+| `E200_COMPLETE` | `on` or `off` | `on` |
+| `E200_COMPLETE_DELAY_MS` | Pause in typing before a suggestion is asked for | `400` |
+| `E200_REASONING` | Reasoning effort asked of the model; `off` leaves the field out of the request | `none` |
+| `E200_API_URL` | Chat completions endpoint. An `http://` URL sends the key unencrypted, so use one only on a network you trust. | OpenRouter |
+
+In a key script for `--screenshot`, the word `Wait` waits for a suggestion
+to arrive, so `--keys '"Dear Tom," Wait'` captures the ghost text. This
+makes a real request with your key.
 
 Leave the host's input method off while typing into the simulator. The
 device will have its own Japanese input.
@@ -116,7 +160,11 @@ ctest --test-dir build --output-on-failure
 - `vault` checks Markdown styling, link parsing, path handling, folder
   listing, the note index, and the app's link, history, browser and switcher
   behaviour on a small vault it creates on disk.
-- `render` draws the demo, editor, file browser and switcher screens for several panels and compares
+- `complete` checks the settings file, the completion request, the decoding
+  of the streamed answer, the client against a stub server it starts on
+  this machine, and the editor's ghost text. It uses a made-up key and never
+  contacts OpenRouter.
+- `render` draws the demo, editor, ghost text, file browser and switcher screens for several panels and compares
   each result with a reference image in `tests/golden`.
 - `sim_smoke` and `sim_smoke_demo` start the simulator on SDL's dummy video
   driver.
@@ -136,9 +184,9 @@ The images are binary PBM files, which most image viewers open.
 
 | Path | Contents |
 |---|---|
-| `core/` | Portable C code. Depends only on the hardware layer, the C library and POSIX file and folder calls. |
+| `core/` | Portable C code. Depends only on the hardware layer, the C library and POSIX files, folders, sockets and threads. |
 | `core/include/e200/hal.h` | The hardware layer interface. |
-| `sim/` | Desktop simulator: the hardware layer on SDL2. |
+| `sim/` | Desktop simulator: the hardware layer on SDL2, with TLS from OpenSSL. |
 | `tools/bdf2c.py` | Converts BDF fonts to C sources at build time. |
 | `tests/` | Unit tests and reference images. |
 | `third_party/shinonome/` | Shinonome bitmap fonts (public domain). |

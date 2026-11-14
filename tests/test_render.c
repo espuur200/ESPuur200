@@ -24,7 +24,7 @@ static uint8_t storage[(1024 / 8) * 768];
 static uint8_t actual[MAX_IMAGE];
 static uint8_t expected[MAX_IMAGE + 1];
 
-typedef enum { SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER } screen;
+typedef enum { SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
 {
@@ -84,6 +84,42 @@ static bool render_editor(e200_fb *fb, const e200_display_profile *p, int font_p
     e200_app_handle_key(&app, &ev);
     ev = (e200_key_event){E200_KEY_RIGHT, 0, E200_MOD_SHIFT};
     for (int i = 0; i < 6; i++) e200_app_handle_key(&app, &ev);
+
+    e200_app_render(&app, fb);
+    e200_app_close(&app);
+    return true;
+}
+
+/* A suggestion after the cursor: dimmed, wrapped with the paragraph it
+ * continues, pushing the following line down, and styled as Markdown. */
+static bool render_ghost(e200_fb *fb, const e200_display_profile *p, int font_px)
+{
+    static e200_app app;
+    static const char text[] =
+        "# Ghost text\n"
+        "\n"
+        "The suggestion continues the paragraph and wraps with it:\n"
+        "\n"
+        "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE3\x81\xAE\xE6\x96\x87\n"; /* 日本語の文 */
+    static const char ghost[] =
+        " it is drawn dimmed until **Tab** accepts it, and the line below moves down to "
+        "make room. \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE3\x82\x82\xE5\x90\x8C"
+        "\xE3\x81\x98\xE3\x81\xA7\xE3\x81\x99\xE3\x80\x82"; /* 日本語も同じです。 */
+    e200_display_profile profile = *p;
+    profile.default_font_px = (uint8_t)font_px;
+    if (!e200_app_open(&app, &profile, ".", "render-fixture-not-on-disk.md")) return false;
+    app.msg[0] = '\0';
+    if (!e200_editor_insert(&app.ed, text, sizeof text - 1)) return false;
+
+    e200_key_event ev = {E200_KEY_HOME, 0, E200_MOD_CTRL};
+    e200_app_handle_key(&app, &ev);
+    ev = (e200_key_event){E200_KEY_DOWN, 0, 0};
+    e200_app_handle_key(&app, &ev);
+    e200_app_handle_key(&app, &ev);
+    ev = (e200_key_event){E200_KEY_END, 0, 0};
+    e200_app_handle_key(&app, &ev);
+    memcpy(app.ghost, ghost, sizeof ghost);
+    app.ghost_len = sizeof ghost - 1;
 
     e200_app_render(&app, fb);
     e200_app_close(&app);
@@ -151,6 +187,8 @@ static size_t render(screen kind, const char *display, int font_px)
         render_demo(&fb, &p, font_px);
     else if (kind == SCREEN_EDITOR) {
         if (!render_editor(&fb, &p, font_px)) return 0;
+    } else if (kind == SCREEN_GHOST) {
+        if (!render_ghost(&fb, &p, font_px)) return 0;
     } else if (!render_lists(&fb, &p, font_px, kind))
         return 0;
 
@@ -182,8 +220,10 @@ int main(void)
         {SCREEN_EDITOR, "400x300", 16}, {SCREEN_EDITOR, "640x200", 12},
         {SCREEN_EDITOR, "640x480", 12}, {SCREEN_BROWSER, "640x200", 16},
         {SCREEN_SWITCHER, "640x200", 16}, {SCREEN_BROWSER, "400x300", 16},
+        {SCREEN_GHOST, "640x200", 16},  {SCREEN_GHOST, "640x200", 12},
+        {SCREEN_GHOST, "400x300", 16},
     };
-    static const char *const kind_names[] = {"demo", "editor", "files", "switcher"};
+    static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

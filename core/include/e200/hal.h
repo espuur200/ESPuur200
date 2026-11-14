@@ -9,6 +9,7 @@
 #define E200_HAL_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "e200/fb.h"
@@ -92,6 +93,11 @@ int64_t e200_hal_unix_time(void);
  * with the C standard library. */
 const char *e200_hal_storage_root(void);
 
+/* The settings file (see settings.h), or NULL if the target has none. It is
+ * kept apart from the storage root: it holds the API key, and the notes are
+ * synced to other machines. */
+const char *e200_hal_settings_file(void);
+
 /* ---- Network ---------------------------------------------------------- */
 
 typedef enum {
@@ -102,6 +108,26 @@ typedef enum {
 
 /* Link state. Core code talks to servers with BSD sockets when it is UP. */
 e200_net_state e200_hal_net_state(void);
+
+/* TLS over a socket that the core has already connected. Sockets and the C
+ * library do not provide it, so the target does: OpenSSL on the simulator,
+ * mbedTLS on the device. The functions are called from a worker thread and
+ * must not touch the display or the keyboard. */
+typedef struct {
+    /* Do the handshake on the connected, non-blocking socket `fd`, checking
+     * the server's certificate against `host`. Returns a session, or NULL
+     * on failure. The socket stays the caller's to close. */
+    void *(*start)(int fd, const char *host, int timeout_ms);
+    /* Returns the number of bytes read, 0 if nothing arrived in time, or
+     * -1 if the session is closed or broken. */
+    int (*read)(void *session, void *buf, size_t cap, int timeout_ms);
+    /* Write all n bytes. Returns false if the session broke. */
+    bool (*write)(void *session, const void *buf, size_t n, int timeout_ms);
+    void (*stop)(void *session);
+} e200_tls_ops;
+
+/* The target's TLS implementation, or NULL if it has none. */
+const e200_tls_ops *e200_hal_tls(void);
 
 #ifdef __cplusplus
 }

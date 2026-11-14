@@ -1,10 +1,16 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 
 #include "e200/app.h"
 #include "e200/demo.h"
 #include "e200/font.h"
+#include "e200/net.h"
+#include "e200/settings.h"
 #include "e200/utf8.h"
 #include "sim.h"
 
@@ -20,6 +26,11 @@ static void usage(const char *argv0)
            "  --scale N            window pixels per panel pixel, 1-8 (default 2)\n"
            "  --root DIR           vault folder: links, the file browser and the\n"
            "                       quick switcher work inside it (default .)\n"
+           "  --config FILE        settings file with the API key and the model for\n"
+           "                       text completion (default\n"
+           "                       ~/.config/esp200/settings.env)\n"
+           "  --no-config          read no settings file; completion stays off\n"
+           "                       unless OPENROUTER_API_KEY is in the environment\n"
            "  --demo               show the display demo instead of the editor\n"
            "  --screenshot OUT     write the first frame as a PBM image and exit;\n"
            "                       opens no window\n"
@@ -31,6 +42,8 @@ static void usage(const char *argv0)
            "                         a, Space             one character\n"
            "                         \"some text\"          a run of characters\n"
            "                         Down*5               the same key five times\n"
+           "                         Wait                 no key: wait for a suggestion\n"
+           "                                              to arrive (uses the network)\n"
            "                       The keys act for real: saving writes the file.\n"
            "  --exit-after-ms N    quit after N milliseconds (for automated tests)\n"
            "  --list               list the built-in panels\n"
@@ -43,6 +56,10 @@ static void usage(const char *argv0)
            "  Ctrl+S or F2         save\n"
            "  Ctrl+Z, Ctrl+Y       undo, redo\n"
            "  Ctrl+X, C, V, A      cut, copy, paste, select all\n"
+           "  F1                   text completion on or off\n"
+           "  Tab                  accept the suggestion shown after the cursor\n"
+           "  Ctrl+Right           accept its next word\n"
+           "  Esc                  dismiss it (so does any other key)\n"
            "  F3                   change the font size\n"
            "  F4                   file browser (N or F2 there makes a new note)\n"
            "  Ctrl+O or F5         quick switcher: type part of a note's name\n"
@@ -50,7 +67,12 @@ static void usage(const char *argv0)
            "  Alt+Left or F7       back; Alt+Right goes forward again\n"
            "  Ctrl+Q or F8         quit\n"
            "\n"
-           "Moving to another note saves the current one first.\n",
+           "Moving to another note saves the current one first.\n"
+           "\n"
+           "Text completion needs OPENROUTER_API_KEY in the settings file or the\n"
+           "environment. After a pause in typing at the end of a line, the text\n"
+           "before the cursor is sent to OpenRouter and the suggested continuation\n"
+           "is shown dimmed.\n",
            argv0);
 }
 
@@ -150,6 +172,9 @@ static bool parse_key_word(const char *s, size_t n, key_list *out)
         }
     }
 
+    /* "Wait" is not a key: it is passed on as an event with no key in it. */
+    if (ev.mods == 0 && word_is(s, n, "Wait")) return key_list_add(out, ev, times);
+
     ev.key = key_by_name(s, n);
     if (ev.key == E200_KEY_NONE) {
         const char *p = s;
@@ -199,6 +224,26 @@ static bool parse_keys(const char *script, key_list *out)
     }
 }
 
+static uint64_t clock_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000);
+}
+
+/* The "Wait" of a key script: let time pass until the editor is neither
+ * about to ask for a suggestion nor receiving one. */
+static void wait_for_suggestion(e200_app *app)
+{
+    uint64_t start = clock_ms();
+    for (;;) {
+        uint64_t now = clock_ms();
+        e200_app_tick(app, now, true);
+        if (!e200_app_wants_tick(app) || now - start > 30000) return;
+        nanosleep(&(struct timespec){0, 5000000}, NULL);
+    }
+}
+
 static int screenshot(const sim_config *cfg, bool demo, const char *file, const char *out,
                       const key_list *keys)
 {
@@ -217,7 +262,9 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         e200_demo_state st;
         e200_demo_state_init(&st, &cfg->profile);
         size_t done = 0;
-        while (done < keys->count && e200_demo_handle_key(&st, &keys->items[done])) done++;
+        while (done < keys->count && (keys->items[done].key == E200_KEY_NONE ||
+                                      e200_demo_handle_key(&st, &keys->items[done])))
+            done++;
         if (done < keys->count)
             fprintf(stderr, "note: the demo quit at key %zu of %zu\n", done + 1, keys->count);
         e200_demo_render(&fb, &cfg->profile, &st);
@@ -227,12 +274,32 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
             free(storage);
             return 1;
         }
+        /* Completion is set up only for a script that waits for it, so that
+         * other screenshots never touch the network. */
+        e200_complete *ai = NULL;
+        bool waits = false;
+        for (size_t i = 0; i < keys->count; i++) waits |= keys->items[i].key == E200_KEY_NONE;
+        if (waits) {
+            static e200_settings settings;
+            e200_settings_read(&settings, cfg->settings);
+            e200_net_set_tls(e200_hal_tls());
+            ai = settings.complete ? e200_complete_new(&settings) : NULL;
+            e200_app_set_completion(&app, ai, settings.complete_delay_ms);
+            memset(&settings, 0, sizeof settings);
+            if (!ai) fprintf(stderr, "note: completion is not set up, so Wait does nothing\n");
+        }
         size_t done = 0;
-        while (done < keys->count && e200_app_handle_key(&app, &keys->items[done])) done++;
+        for (; done < keys->count; done++) {
+            if (keys->items[done].key == E200_KEY_NONE)
+                wait_for_suggestion(&app);
+            else if (!e200_app_handle_key(&app, &keys->items[done]))
+                break;
+        }
         if (done < keys->count)
             fprintf(stderr, "note: the editor quit at key %zu of %zu\n", done + 1, keys->count);
         e200_app_render(&app, &fb);
         e200_app_close(&app);
+        e200_complete_free(ai);
     }
 
     FILE *f = fopen(out, "wb");
@@ -248,6 +315,30 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
     return rc;
 }
 
+/* Where the settings file is when --config does not say: in the user's
+ * configuration folder, never in the vault. Returns NULL if that cannot be
+ * worked out. */
+static const char *default_settings(void)
+{
+    static char path[1024];
+    const char *base = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+    int n = -1;
+    if (base && *base)
+        n = snprintf(path, sizeof path, "%s/esp200/settings.env", base);
+    else if (home && *home)
+        n = snprintf(path, sizeof path, "%s/.config/esp200/settings.env", home);
+    return (n > 0 && (size_t)n < sizeof path) ? path : NULL;
+}
+
+/* The file holds an API key, so say so if other users can read it. */
+static void check_settings_mode(const char *path)
+{
+    struct stat st;
+    if (path && stat(path, &st) == 0 && (st.st_mode & (S_IRWXG | S_IRWXO)))
+        fprintf(stderr, "warning: %s can be read by other users; run: chmod 600 %s\n", path,
+                path);
+}
+
 /* Parse a whole decimal number. Returns false on anything else. */
 static bool parse_int(const char *s, int *out)
 {
@@ -261,6 +352,7 @@ static bool parse_int(const char *s, int *out)
 int main(int argc, char **argv)
 {
     sim_config cfg = {.scale = 2, .root = ".", .exit_after_ms = 0};
+    cfg.settings = default_settings();
     const char *display = "640x200";
     const char *shot = NULL;
     const char *script = NULL;
@@ -297,6 +389,11 @@ int main(int argc, char **argv)
         } else if (strcmp(a, "--root") == 0 && v) {
             cfg.root = v;
             i++;
+        } else if (strcmp(a, "--config") == 0 && v) {
+            cfg.settings = v;
+            i++;
+        } else if (strcmp(a, "--no-config") == 0) {
+            cfg.settings = NULL;
         } else if (strcmp(a, "--screenshot") == 0 && v) {
             shot = v;
             i++;
@@ -341,6 +438,8 @@ int main(int argc, char **argv)
         }
         file = fallback;
     }
+
+    check_settings_mode(cfg.settings);
 
     if (script && !shot) {
         fprintf(stderr, "--keys needs --screenshot\n");

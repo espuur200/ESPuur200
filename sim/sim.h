@@ -4,17 +4,22 @@
 
 #include <stdbool.h>
 
+#include "e200/hal.h"
 #include "e200/profile.h"
 
 typedef struct {
     e200_display_profile profile;
     int scale;              /* window pixels per panel pixel */
     const char *root;       /* storage root directory */
+    const char *settings;   /* settings file, or NULL for none */
     int exit_after_ms;      /* > 0: post a quit after this long (test aid) */
 } sim_config;
 
 /* Open the window. Returns false and prints a message on failure. */
 bool sim_init(const sim_config *cfg);
 void sim_shutdown(void);
+
+/* TLS on OpenSSL (sim_tls.c). Present only when the build found OpenSSL. */
+const e200_tls_ops *sim_tls(void);
 
 #endif
