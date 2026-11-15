@@ -11,7 +11,8 @@ This project is not affiliated with or endorsed by HP.
 
 ## Status
 
-Early development. There is no hardware yet. What exists today:
+Early development. The device port has not been brought up yet; the working
+implementation is a desktop simulator. What exists today:
 
 - A portable C core: 1-bit framebuffer, bitmap fonts with Japanese support,
   UTF-8 handling, a character-cell grid, display profiles and a first set of
@@ -33,8 +34,11 @@ Early development. There is no hardware yet. What exists today:
 - A demo screen that shows English and Japanese text on any supported panel
   size.
 
-Planned next: whole-sentence conversion by an LLM, an SSH terminal and an
-RPN calculator.
+Planned next: a dependable offline Japanese writing device on the CoreS3-SE
+using ESP-IDF with its integrated FreeRTOS. Storage recovery, input latency,
+memory use and sleep/resume come first, followed by completion and a minimal
+MicroLink test under combined load. Whole-sentence LLM conversion, an SSH
+terminal, an RPN calculator and sync follow those hardware checks.
 See [docs/architecture.md](docs/architecture.md).
 
 ## Building

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-ESP200 is a pocket writing device (HP 200LX style, ESP32-S3) for English and Japanese text. There is no hardware yet: all code is a portable C11 core plus an SDL2 desktop simulator. `README.md` is the user-facing reference (key bindings, simulator flags) and `docs/architecture.md` holds the design decisions, wrapping rules, known limits and roadmap. Read `docs/architecture.md` before changing behaviour, and update both documents when behaviour changes.
+ESP200 is a pocket writing device (HP 200LX style, ESP32-S3) for English and Japanese text. The hardware port is planned but not yet brought up: the working code is a portable C11 core plus an SDL2 desktop simulator. The next milestone is dependable offline Japanese writing on the CoreS3-SE using ESP-IDF with its integrated FreeRTOS, followed by combined-load completion and MicroLink checks before additional apps. `README.md` is the user-facing reference (key bindings, simulator flags) and `docs/architecture.md` holds the design decisions, wrapping rules, known limits and roadmap. Read `docs/architecture.md` before changing behaviour, and update both documents when behaviour changes.
 
 `docs/project_brief.md` is the plan for the whole project: decisions, the server and sync design, hardware candidates, the build order with the state of each step, open questions and risks. Read it before starting a new step, and update its decisions table, step states and open questions when one is settled. It is git-ignored until the personal details in it are removed, so it exists only on the dev machine: do not link to it from tracked files, and do not force-add it.
 

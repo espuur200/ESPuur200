@@ -168,7 +168,12 @@ acts as one character and is shown as a box.
 
 Files up to 4 MB load. CR LF line ends are edited as LF and written back as
 CR LF. Saving writes a temporary file beside the target and then renames it
-over the target, so a failed save leaves the previous file intact.
+over the target. On the desktop, errors before replacement leave the previous
+file in place. This is not a guarantee of durability under power loss. The
+device port must verify replacement semantics on its FAT/VFS stack, define
+recovery of leftover temporary files, and test repeated overwrites, full
+storage, card removal and power interruption. Settings and learned conversions
+need equivalent recovery checks on internal flash.
 
 Unlike the rest of the core, the buffer, the undo history and the clipboard
 allocate memory. So do the vault's lists, the completion client, and the
@@ -543,20 +548,68 @@ also accepts any `WIDTHxHEIGHT`.
 
 ## Direction
 
-Planned, in rough order:
+Planned, in execution order (hardware behavior is not yet validated):
 
-1. **More editor features.** Search within a note and across the vault,
-   backlinks, jumping to headings. For completion: the text of linked
-   notes in the request, and suggestions in the middle of a line.
-2. **LLM conversion.** Japanese input with an on-device dictionary exists.
-   Next, an LLM supplies a better whole-sentence conversion when online,
-   offered as the first candidate, to start with through the same model and
-   key as completion.
-3. **SSH terminal** with UTF-8 and double-width characters.
-4. **RPN calculator** using decimal arithmetic, later with an equation
-   solver.
-5. **File sync** through a server-side file interface.
-6. **Device port** to an ESP32-S3 board.
+1. **Dependable offline Japanese writing on the CoreS3-SE.** Bring up the
+   display, input, SD storage and dictionary. Verify save recovery, cold and
+   warm conversion latency, input responsiveness and sleep/resume behavior.
+2. **Connected hardware feasibility.** Measure completion on Wi-Fi and run a
+   minimal MicroLink compatibility test, including a relay path and reconnects.
+   Stress the editor, dictionary, BLE keyboard, display and TLS together with
+   MicroLink before committing to full integration.
+3. **LLM conversion and editor features.** Whole-sentence conversion offered
+   as the first candidate; search, backlinks and heading navigation. Later,
+   add linked-note context and completion in the middle of a line.
+4. **SSH terminal and RPN calculator.** UTF-8 and double-width terminal text;
+   decimal arithmetic for the calculator, then its equation solver.
+5. **File sync** through a server-side file interface, after specifying and
+   testing conflict handling and interrupted-transfer recovery.
+
+### Device platform and acceptance gates
+
+Use ESP-IDF in C with its integrated FreeRTOS and no Arduino layer. The
+initial version pin is v6.1; v5.5.6 is a fallback candidate requiring its own
+component/API validation. Keep the portable core as a shared component and
+reuse the host source list and font generation. Zephyr is worth revisiting
+if other MCU families become a concrete requirement; standalone FreeRTOS
+would add platform integration work without a current benefit.
+
+Validate the MicroLink revision against the chosen IDF version early. Its
+upstream README names IDF 5.3 as tested, which does not establish compatibility
+or memory headroom for this application on 6.1.
+
+At each bring-up stage, measure internal heap (free, minimum and largest free
+block), PSRAM consumption and task stack margins. Set the completion pthread
+stack from measurements. Include large notes, undo history and dictionary
+caches; the simulator's 4 MB note limit is not a proven device capacity.
+Measure cold/warm conversion and input-to-display latency under shared SPI
+traffic, then with BLE, TLS handshakes and VPN reconnects. Define numeric
+latency and memory-margin limits before accepting the combined workload.
+
+Define offline writing, connected writing, short idle and deep standby as
+separate power states. Set current, wake-to-edit latency and acceptable
+unsaved-text-loss targets before testing. Deep standby needs a recoverable
+checkpoint and reconnects after wake; ordinary RAM and wireless sessions
+cannot be assumed to survive. For connected short idle, evaluate automatic
+light sleep with modem sleep. Choose compatible wake sources; a powered-down
+BLE radio cannot receive a keyboard wake event. Measure development-board
+current separately from estimates for final hardware.
+
+Verification proceeds from existing host tests to board storage fault tests,
+then combined-load latency/memory tests and power/resume tests. Preserve the
+firmware configuration, component revisions, card model, note sizes and
+sentence set alongside measurements so later boards can be compared.
+
+### Sync contract
+
+Keep the device independent of LiveSync's storage format by using a server
+file interface. Before implementation, specify revision-aware writes that
+reject stale updates, preserve both versions as a visible conflict, track
+deletions with tombstones and make retried requests idempotent. Pending local
+changes must survive resets. Define rename/move behavior and interrupted
+transfer recovery. Test concurrent offline edits, edit/delete conflicts and
+replayed requests before using real notes. These are planned requirements,
+not features of the current simulator.
 
 ### Device port: settings and the key
 
@@ -574,8 +627,11 @@ Candidate panels are a 640×480 reflective memory-in-pixel LCD and a 792×272
 e-paper strip. The target is 640 pixels of width or more, so that a terminal
 can show 80 columns.
 
-The first port goes to a development board with a 5 inch 800×480 colour
-LCD (the `800x480` profile: 100 × 30 cells at 16 dots, 133 × 40 at 12). It
-is backlit and is not the final panel; its driver will expand the 1-bit
-framebuffer to black and white pixels. A second board carries the 792×272
+The first port goes to the CoreS3-SE, with a 2 inch 320×240 SPI LCD and
+SD storage sharing the SPI bus. This establishes driver structure and storage
+behavior, not final-display readability or battery life. The next board has
+a 5 inch 800×480 colour LCD (the `800x480` profile: 100 × 30 cells at 16 dots,
+133 × 40 at 12). It is backlit and is not the final panel; its driver will expand the 1-bit
+framebuffer to black and white pixels. Validate its RGB scanout bandwidth and
+memory needs separately from the CoreS3-SE. Another board carries the 792×272
 e-paper panel, for trying how fast partial update can follow typing.
