@@ -1,7 +1,7 @@
 /* ESP200 on the M5Stack CoreS3-SE.
  *
- * Step 13d: the editor runs on the LCD, typed from the serial console.
- * Storage (13e) is still a stub, so a note cannot be saved yet. */
+ * The editor runs on the LCD, typed from the serial console (13d), with
+ * the notes on the SD card and the settings in flash (13e). */
 #include <stdio.h>
 
 #include "esp_heap_caps.h"
@@ -38,10 +38,19 @@ void app_main(void)
     if (err == ESP_OK) err = port_display_init();
     if (err != ESP_OK)
         ESP_LOGE(TAG, "display start-up failed (%s); running without it", esp_err_to_name(err));
+    port_storage_flash_mount();
+    port_storage_sd_mount();
+    port_report_memory("storage");
+#if CONFIG_ESP200_STORAGE_TEST
+    port_storage_test();
+    port_report_memory("storage test");
+#endif
 
     /* Quitting the editor (F8, Ctrl+Q) starts it again: there is nothing
      * else to go to yet. If it cannot start at all, show the demo. */
     for (;;) {
+        /* A card put in after start-up is mounted here. */
+        port_storage_sd_mount();
         int status = e200_app_run(NULL);
         if (status != 0) break;
         ESP_LOGI(TAG, "the editor was closed; starting it again");

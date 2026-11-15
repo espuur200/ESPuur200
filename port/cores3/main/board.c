@@ -25,6 +25,7 @@ static const char *TAG = "board";
 #define AXP_CHIP_ID      0x03 /* reads 0x4A */
 #define AXP_DCDC_PROTECT 0x23 /* low bits: shut down on DCDC under-voltage */
 #define AXP_LDO_ON       0x90 /* bit 7 DLDO1 (backlight), bits 0-5 ALDO1-4, BLDO1-2 */
+#define AXP_ALDO4_ON     0x08 /* in AXP_LDO_ON: the SD slot's supply */
 #define AXP_ALDO3_V      0x94
 #define AXP_ALDO4_V      0x95
 #define AXP_DLDO1_V      0x99 /* 0.5 V + 0.1 V per step */
@@ -121,6 +122,13 @@ esp_err_t port_lcd_reset(void)
     ESP_RETURN_ON_ERROR(reg_update(aw, AW_OUT_P1, AW_LCD_RST, 0), TAG, "LCD reset high");
     vTaskDelay(pdMS_TO_TICKS(120));
     return ESP_OK;
+}
+
+esp_err_t port_sd_power(bool on)
+{
+    if (!axp) return ESP_ERR_INVALID_STATE;
+    return on ? reg_update(axp, AXP_LDO_ON, AXP_ALDO4_ON, 0)
+              : reg_update(axp, AXP_LDO_ON, 0, AXP_ALDO4_ON);
 }
 
 esp_err_t port_backlight(uint8_t level)

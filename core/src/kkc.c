@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "e200/romaji.h"
+#include "e200/safefile.h"
 #include "e200/utf8.h"
 
 #define NODE_MAX 6000       /* words considered in one conversion */
@@ -244,6 +245,7 @@ void e200_kkc_set_learn_file(e200_kkc *k, const char *path)
     if (!k->learn_path) return;
     memcpy(k->learn_path, path, n);
 
+    e200_safe_recover(path);
     FILE *f = fopen(path, "rb");
     if (!f) return;
     char line[LEARN_READING_MAX + LEARN_TEXT_MAX + 64];
@@ -289,27 +291,15 @@ void e200_kkc_set_learn_file(e200_kkc *k, const char *path)
 bool e200_kkc_save_learned(e200_kkc *k)
 {
     if (!k->learned_dirty || !k->learn_path) return true;
-    size_t n = strlen(k->learn_path);
-    char *tmp = malloc(n + 5);
-    if (!tmp) return false;
-    memcpy(tmp, k->learn_path, n);
-    memcpy(tmp + n, ".tmp", 5);
-    FILE *f = fopen(tmp, "wb");
-    bool ok = f != NULL;
-    if (ok) {
-        fprintf(f, "#e200-learn\t1\t%08lx\n",
-                k->dict ? (unsigned long)e200_dict_stamp(k->dict) : 0ul);
-        for (int i = 0; i < k->n_learned; i++) {
-            const learned *l = &k->learned[i];
-            fprintf(f, "%s\t%s\t%u\t%u\t%ld\n", l->reading, l->text, (unsigned)l->lid,
-                    (unsigned)l->rid, (long)l->cost);
-        }
-        ok = !ferror(f);
-        if (fclose(f) != 0) ok = false;
-        if (ok) ok = rename(tmp, k->learn_path) == 0;
-        if (!ok) remove(tmp);
+    FILE *f = e200_safe_begin(k->learn_path);
+    if (!f) return false;
+    fprintf(f, "#e200-learn\t1\t%08lx\n", k->dict ? (unsigned long)e200_dict_stamp(k->dict) : 0ul);
+    for (int i = 0; i < k->n_learned; i++) {
+        const learned *l = &k->learned[i];
+        fprintf(f, "%s\t%s\t%u\t%u\t%ld\n", l->reading, l->text, (unsigned)l->lid,
+                (unsigned)l->rid, (long)l->cost);
     }
-    free(tmp);
+    bool ok = e200_safe_finish(f, k->learn_path, !ferror(f));
     if (ok) k->learned_dirty = false;
     return ok;
 }

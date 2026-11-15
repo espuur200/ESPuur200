@@ -90,11 +90,34 @@ So far the firmware powers up the LCD and runs the editor on it, with
 keys typed into `idf.py monitor`: what you type there goes to the board as
 key presses (arrows, function keys, Ctrl and Alt chords as your terminal
 sends them, Enter, and UTF-8 text). The monitor keeps Ctrl+] (exit) and
-Ctrl+T (its menu) for itself; press Ctrl+T twice to send one. Notes cannot
-be saved yet, because storage comes next; saving says "Save failed".
-Japanese input gives kana only, as there is no dictionary on the board
-yet. The console also logs start-up, the first flush's time and, every
-30 seconds, the memory use.
+Ctrl+T (its menu) for itself; press Ctrl+T twice to send one. Notes are
+on the SD card (FAT, long and Japanese names), whose top folder is the
+vault; without a card the editor runs but cannot save, and a card put in
+later is found when the editor next starts (F8). A card pulled out and put
+back while the editor runs is picked up again by itself. The settings
+(`settings.env`) and learned conversions live in a small FAT partition in
+the board's flash, apart from the notes. Japanese input gives kana only,
+as there is no dictionary on the board yet. The console also logs
+start-up, the storage mounts, the first flush's time and, every 30
+seconds, the memory use.
+
+A save never leaves a half-written note: it writes `NAME.e200new`, then
+puts it in place of the note (on FAT by way of `NAME.e200old`). If power
+fails part way, the leftovers are sorted out the next time the note is
+opened or its folder listed. Leftover names are never shown.
+
+Storage bench checks are built in but off. Turn on "Check storage at
+start-up" (`CONFIG_ESP200_STORAGE_TEST`) under ESP200 in
+`idf.py -C port/cores3 menuconfig`, flash, close the monitor and run:
+
+```sh
+python3 tools/storage_test.py               # overwrites, recovery, card out and back, full flash
+python3 tools/storage_test.py --loop 100    # with the "save over and over" option: 100 resets mid-save
+python3 tools/storage_test.py --watch       # the same, while you unplug and replug the power
+```
+
+They write only in `e200test` folders on the card and in flash, and fill
+only the flash partition, never the card.
 
 To capture the board's screen, close the monitor and run:
 
@@ -414,6 +437,7 @@ The images are binary PBM files, which most image viewers open.
 | `tools/fetch_mozc.py` | Downloads the dictionary sources into `third_party/mozc`. |
 | `tools/mkdict.py` | Builds the conversion dictionary (`build/dict.bin`) from them. |
 | `tools/device_screenshot.py` | Captures the device's screen over its USB console, after pressing keys from a script. |
+| `tools/storage_test.py` | Runs the device's storage bench checks and reads their results. |
 | `tests/` | Unit tests and reference images. |
 | `third_party/shinonome/` | Shinonome bitmap fonts (public domain). |
 | `third_party/misaki/` | Misaki 8-dot bitmap font (free to use, change and distribute). |

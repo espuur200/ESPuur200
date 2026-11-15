@@ -5,6 +5,13 @@
 #include "e200/app.h"
 #include "e200/buf.h"
 #include "e200/editor.h"
+#include "e200/safefile.h"
+#include "e200/vault.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 /* Small deterministic generator, so failures are reproducible. */
 static unsigned long rng_state = 12345;
@@ -239,17 +246,167 @@ static void test_buf_files(void)
     /* A failed save reports an error and leaves the target alone. */
     e200_buf_insert(&b, 0, "data", 4);
     CHECK_EQ(e200_buf_save(&b, "no_such_dir_e200/x.txt", false), E200_BUF_IO_ERROR);
-    CHECK_EQ(read_file("no_such_dir_e200/x.txt.tmp", back, sizeof back), (size_t)-1);
+    CHECK_EQ(read_file("no_such_dir_e200/x.txt" E200_SAFE_NEW, back, sizeof back), (size_t)-1);
 
     /* No temporary file is left behind after a good save. */
     CHECK_EQ(e200_buf_save(&b, path, false), E200_BUF_OK);
-    CHECK_EQ(read_file("test_editor_tmp.txt.tmp", back, sizeof back), (size_t)-1);
+    CHECK_EQ(read_file("test_editor_tmp.txt" E200_SAFE_NEW, back, sizeof back), (size_t)-1);
 
     remove(path);
     e200_buf_free(&b);
 }
 
 /* ---- Wrapping ----------------------------------------------------------- */
+
+/* rename as FAT does it: never onto an existing file. */
+static int fat_rename(const char *from, const char *to)
+{
+    struct stat st;
+    if (stat(to, &st) == 0) {
+        errno = EEXIST;
+        return -1;
+    }
+    return rename(from, to);
+}
+
+/* A rename that fails after `renames_left` calls, to stop a save
+ * part way as a power cut would. */
+static int renames_left;
+static int cut_rename(const char *from, const char *to)
+{
+    if (renames_left-- <= 0) {
+        errno = EIO;
+        return -1;
+    }
+    return fat_rename(from, to);
+}
+
+static bool file_is(const char *path, const char *expect)
+{
+    char back[256];
+    size_t n = read_file(path, back, sizeof back);
+    return n == strlen(expect) && memcmp(back, expect, n) == 0;
+}
+
+static bool missing(const char *path)
+{
+    struct stat st;
+    return stat(path, &st) != 0;
+}
+
+static void test_safe_save(void)
+{
+    const char *path = "test_safe.txt";
+    const char *nw = "test_safe.txt" E200_SAFE_NEW;
+    const char *od = "test_safe.txt" E200_SAFE_OLD;
+    remove(path);
+    remove(nw);
+    remove(od);
+
+    /* Repeated overwrites where rename will not replace a file. */
+    e200_safe_rename = fat_rename;
+    e200_buf b;
+    e200_buf_init(&b);
+    char text[32];
+    for (int i = 0; i < 20; i++) {
+        snprintf(text, sizeof text, "version %d", i);
+        e200_buf_free(&b);
+        e200_buf_insert(&b, 0, text, strlen(text));
+        CHECK_EQ(e200_buf_save(&b, path, false), E200_BUF_OK);
+        CHECK(file_is(path, text));
+        CHECK(missing(nw));
+        CHECK(missing(od));
+    }
+
+    /* A save stopped at each rename leaves the previous or the new note
+     * once recovered, and no leftovers. With FAT's rename the sequence is
+     * new -> path (refused), path -> old, new -> path, remove old. */
+    for (int cut = 0; cut < 4; cut++) {
+        write_file(path, "before", 6);
+        e200_buf_free(&b);
+        e200_buf_insert(&b, 0, "after", 5);
+        e200_safe_rename = cut_rename;
+        renames_left = cut;
+        CHECK_EQ(e200_buf_save(&b, path, false), cut >= 3 ? E200_BUF_OK : E200_BUF_IO_ERROR);
+        e200_safe_rename = fat_rename;
+        e200_safe_recover(path);
+        CHECK(file_is(path, "before") || file_is(path, "after"));
+        CHECK(missing(nw));
+        CHECK(missing(od));
+    }
+
+    /* The states an interruption can leave, recovered when the note opens. */
+    /* 1. The new file was written but not renamed: the old note stays. */
+    write_file(path, "old", 3);
+    write_file(nw, "half", 4);
+    CHECK_EQ(e200_buf_load(&b, path, NULL), E200_BUF_OK);
+    CHECK(buf_equals(&b, "old", 3));
+    CHECK(missing(nw));
+    /* 2. The note was moved aside and the new one is complete. */
+    remove(path);
+    write_file(od, "old", 3);
+    write_file(nw, "new", 3);
+    CHECK_EQ(e200_buf_load(&b, path, NULL), E200_BUF_OK);
+    CHECK(buf_equals(&b, "new", 3));
+    CHECK(missing(nw));
+    CHECK(missing(od));
+    /* 3. Only the moved-aside note: it comes back. */
+    remove(path);
+    write_file(od, "old", 3);
+    CHECK_EQ(e200_buf_load(&b, path, NULL), E200_BUF_OK);
+    CHECK(buf_equals(&b, "old", 3));
+    CHECK(missing(od));
+    /* 4. The note was moved into place, but the old one not yet removed. */
+    write_file(od, "old", 3);
+    CHECK_EQ(e200_buf_load(&b, path, NULL), E200_BUF_OK);
+    CHECK(buf_equals(&b, "old", 3));
+    CHECK(missing(od));
+    /* 5. A first save interrupted: what reached storage is kept. */
+    remove(path);
+    write_file(nw, "fir", 3);
+    CHECK_EQ(e200_buf_load(&b, path, NULL), E200_BUF_OK);
+    CHECK(buf_equals(&b, "fir", 3));
+    CHECK(missing(nw));
+
+    /* 6. Recovery that cannot move the leftover into place (a storage
+     * error) makes the load fail, not report a missing note. */
+    remove(path);
+    write_file(od, "old", 3);
+    write_file(nw, "new", 3);
+    e200_safe_rename = cut_rename;
+    renames_left = 0;
+    CHECK_EQ(e200_buf_load(&b, path, NULL), E200_BUF_IO_ERROR);
+    e200_safe_rename = fat_rename;
+    CHECK(!missing(nw));
+    CHECK_EQ(e200_buf_load(&b, path, NULL), E200_BUF_OK);
+    CHECK(buf_equals(&b, "new", 3));
+    CHECK(missing(od));
+
+    /* A folder listing hides leftovers and recovers their notes first. */
+    mkdir("test_safe_dir", 0777);
+    remove("test_safe_dir/a.md");
+    write_file("test_safe_dir/a.md" E200_SAFE_OLD, "a", 1);
+    write_file("test_safe_dir/b.md", "b", 1);
+    write_file("test_safe_dir/b.md" E200_SAFE_NEW, "bb", 2);
+    e200_dir_list list;
+    CHECK(e200_dir_read("test_safe_dir", &list));
+    CHECK_EQ(list.count, 2);
+    if (list.count == 2) {
+        CHECK(strcmp(list.items[0].name, "a.md") == 0);
+        CHECK(strcmp(list.items[1].name, "b.md") == 0);
+    }
+    e200_dir_free(&list);
+    CHECK(file_is("test_safe_dir/a.md", "a"));
+    CHECK(file_is("test_safe_dir/b.md", "b"));
+    CHECK(missing("test_safe_dir/b.md" E200_SAFE_NEW));
+    remove("test_safe_dir/a.md");
+    remove("test_safe_dir/b.md");
+    rmdir("test_safe_dir");
+
+    e200_safe_rename = rename;
+    remove(path);
+    e200_buf_free(&b);
+}
 
 static void set_text(e200_editor *e, const char *text)
 {
@@ -780,6 +937,7 @@ int main(void)
     test_buf_stepping();
     test_buf_lines();
     test_buf_files();
+    test_safe_save();
     test_wrap_cases();
     test_wrap_properties();
     test_movement();

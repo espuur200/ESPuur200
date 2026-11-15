@@ -7,10 +7,9 @@
  * differ; the reset defaults of both show black and white well, which is
  * all a 1-bit framebuffer needs.
  *
- * D/C shares G35 with the SD card's MISO. Until the card is brought up in
- * 13e the bus has no MISO and G35 is a plain output; sharing it needs the
- * pin switched between the two roles around each LCD transfer, as M5GFX
- * does.
+ * D/C shares G35 with the SD card's MISO. The bus is set up in storage.c
+ * with G35 as MISO; esp_lcd drives the pin as D/C only during its own
+ * transactions (see storage.c).
  *
  * A flush sends only the rows that differ from what the panel shows (a
  * copy of it is kept), narrowed to the columns that differ. It expands them
@@ -41,8 +40,6 @@
 static const char *TAG = "display";
 
 #define LCD_HOST  SPI2_HOST
-#define LCD_SCK   36
-#define LCD_MOSI  37
 #define LCD_CS    3
 #define LCD_DC    35
 #define LCD_HZ    40000000
@@ -85,15 +82,7 @@ static esp_err_t set_window(int x, int y, int w, int h)
 
 esp_err_t port_display_init(void)
 {
-    const spi_bus_config_t bus = {
-        .sclk_io_num = LCD_SCK,
-        .mosi_io_num = LCD_MOSI,
-        .miso_io_num = -1,
-        .quadwp_io_num = -1,
-        .quadhd_io_num = -1,
-        .max_transfer_sz = STRIP_BYTES,
-    };
-    ESP_RETURN_ON_ERROR(spi_bus_initialize(LCD_HOST, &bus, SPI_DMA_CH_AUTO), TAG, "SPI bus");
+    ESP_RETURN_ON_ERROR(port_spi_init(STRIP_BYTES), TAG, "SPI bus");
 
     const esp_lcd_panel_io_spi_config_t io_cfg = {
         .cs_gpio_num = LCD_CS,

@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "e200/safefile.h"
 #include "e200/utf8.h"
 
 #define MIN_GROW 1024
@@ -194,6 +195,10 @@ e200_buf_status e200_buf_load(e200_buf *b, const char *path, bool *crlf)
     e200_buf_free(b);
     if (crlf) *crlf = false;
 
+    /* An interrupted save leaves leftovers. If they cannot be put back,
+     * the note is there but unreadable for now: not "not found", which
+     * would let a new note be saved over it. */
+    if (!e200_safe_recover(path)) return E200_BUF_IO_ERROR;
     FILE *f = fopen(path, "rb");
     if (!f) return errno == ENOENT ? E200_BUF_NOT_FOUND : E200_BUF_IO_ERROR;
 
@@ -263,26 +268,12 @@ static bool write_span(FILE *f, const char *p, size_t n, bool crlf)
 
 e200_buf_status e200_buf_save(const e200_buf *b, const char *path, bool crlf)
 {
-    size_t plen = strlen(path);
-    char *tmp = malloc(plen + 5);
-    if (!tmp) return E200_BUF_NO_MEMORY;
-    memcpy(tmp, path, plen);
-    memcpy(tmp + plen, ".tmp", 5);
-
-    FILE *f = fopen(tmp, "wb");
-    if (!f) {
-        free(tmp);
-        return E200_BUF_IO_ERROR;
-    }
+    FILE *f = e200_safe_begin(path);
+    if (!f) return E200_BUF_IO_ERROR;
     bool ok = true;
     if (b->data) {
         ok = write_span(f, b->data, b->gap_start, crlf) &&
              write_span(f, b->data + b->gap_end, b->cap - b->gap_end, crlf);
     }
-    if (fflush(f) != 0) ok = false;
-    if (fclose(f) != 0) ok = false;
-    if (ok && rename(tmp, path) != 0) ok = false;
-    if (!ok) remove(tmp);
-    free(tmp);
-    return ok ? E200_BUF_OK : E200_BUF_IO_ERROR;
+    return e200_safe_finish(f, path, ok) ? E200_BUF_OK : E200_BUF_IO_ERROR;
 }

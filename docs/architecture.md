@@ -175,13 +175,41 @@ a file that is not valid UTF-8 loads and saves unchanged; each malformed byte
 acts as one character and is shown as a box.
 
 Files up to 4 MB load. CR LF line ends are edited as LF and written back as
-CR LF. Saving writes a temporary file beside the target and then renames it
-over the target. On the desktop, errors before replacement leave the previous
-file in place. This is not a guarantee of durability under power loss. The
-device port must verify replacement semantics on its FAT/VFS stack, define
-recovery of leftover temporary files, and test repeated overwrites, full
-storage, card removal and power interruption. Settings and learned conversions
-need equivalent recovery checks on internal flash.
+CR LF.
+
+Saving goes through `safefile.c`, so that an interruption at any point
+leaves either the previous or the new complete file. The new contents go to
+`NAME.e200new` beside the target, which is flushed and synced (`fsync`)
+before any name points at it, and then renamed over the target. POSIX
+rename replaces the target in one step. FAT does not: ESP-IDF's `vfs_fat`
+(FatFs `f_rename`) refuses to rename onto an existing file. When the rename
+fails and the target exists, the target is first renamed to
+`NAME.e200old`, the new file is renamed into place, and the old one is
+removed. `.e200old` exists only while `.e200new` is complete, so the
+leftovers say how far a save got, and recovery puts things right:
+
+| Found | Meaning | Recovery |
+|---|---|---|
+| `NAME` (with any leftovers) | `NAME` is complete | remove the leftovers |
+| `.e200old` and `.e200new`, no `NAME` | stopped between the two renames | `.e200new` becomes `NAME`, `.e200old` is removed |
+| `.e200old` only | not left by the sequence above; handled in case a file system loses a rename | `.e200old` becomes `NAME` |
+| `.e200new` only | a first save of a new note stopped | `.e200new` becomes `NAME`, so that whatever reached storage is visible (it may be short) |
+
+Recovery runs before a file is opened (`e200_buf_load`, the learned
+conversions) and for each leftover found when a folder is listed; listings
+never show leftover names. If a leftover cannot be moved into place (a
+storage error), loading reports an I/O error rather than "not found", so a
+note that is there but unreadable is never taken for a new one and saved
+over. A failed save removes `.e200new`; the editor keeps the text and the
+note stays modified. Learned conversions are saved the same way.
+
+One case is not covered. FatFs renames by writing the new directory entry
+and then deleting the old one; when the two lie in different directory
+sectors, a power cut between the two writes leaves two entries sharing
+one cluster chain. Recovery would then remove the leftover and free
+clusters the note still uses. The window is the time between two sector
+writes, and only directories whose entries cross a sector boundary are
+exposed; a PC's disk check repairs such a card.
 
 Unlike the rest of the core, the buffer, the undo history and the clipboard
 allocate memory. So do the vault's lists, the completion client, and the
@@ -470,7 +498,7 @@ teach nothing.
 - Kana accepted as katakana with F7 is remembered the same way.
 - At most 1,000 entries are kept, oldest dropped first. They are saved as
   text (`reading`, `word`, ids, cost per line) when a note is saved and
-  when the app closes, through a temporary file and a rename. The file
+  when the app closes, the way notes are saved (see Text buffer). The file
   records which dictionary its ids belong to; with another dictionary the
   entries are kept and their ids replaced by a plain noun's.
 
@@ -744,6 +772,10 @@ also accepts any `WIDTHxHEIGHT`.
   host-key trust, key login, a wrong and a right passphrase, output with
   wide characters and a window title, and a resize seen by `stty size`.
 - The simulator has a smoke test that runs without a display.
+- Save tests replace a file with a rename that refuses to overwrite, as
+  FAT's does, stop a save at each rename, and recover each state a stopped
+  save can leave, on open and in a folder listing. The same checks run on
+  the board's real FAT stack (see the CoreS3-SE storage notes).
 
 ## Direction
 
@@ -791,8 +823,51 @@ On the CoreS3-SE the configuration sets 16 MB flash, the 8 MB quad PSRAM
 added to the heap, the console on USB Serial/JTAG, a 1 kHz tick and a
 16 KB main-task stack. The partition table gives the app 4 MB and a 1 MB
 FAT partition named `settings` for the settings, learned conversions and
-the terminal's files; the rest of the flash is spare. Notes are to be
-mounted at `/sdcard`.
+the terminal's files; the rest of the flash is spare. FatFs has long names
+(up to 255 characters, buffer on the heap) and UTF-8 at its API, so note
+names can be Japanese.
+
+Storage (`port/cores3/main/storage.c`): the SD card is mounted at
+`/sdcard`, the storage root, and the `settings` partition at `/flash`,
+through wear levelling; it holds `settings.env`, `learn.tsv`, `ssh_config`
+and `known_hosts`, and is formatted if it has no file system (the card
+never is). A board without a mounted partition reports no settings
+file. When no card is found at start-up, the editor still runs and saving
+fails; the mount is tried again each time the editor starts.
+
+The card shares SPI2 with the LCD (SCK G36, MOSI G37, MISO G35, CS G4,
+20 MHz). G35 is also the LCD's D/C line. esp_lcd in ESP-IDF 6.1 enables
+the D/C output only for the length of each LCD transaction (its pre- and
+post-transaction callbacks), and the SPI driver never runs two devices'
+transactions at once, so the bus is set up with G35 as MISO and nothing
+else is needed. The card's CS is driven high before the bus starts, so the
+card never takes LCD traffic for commands.
+
+The slot has no card-detect line, and ESP-IDF's disk driver never
+initialises a card again, so a card pulled out and put back would stay
+dead. The port registers its own FatFs disk driver for the card: the
+status FatFs asks for on each call sends CMD13, and a card that does not
+answer, or whose transfer has failed, is reported "not initialised";
+FatFs then asks to initialise it, the port runs the card's start-up again,
+and FatFs mounts the volume afresh, so a card put back is read from
+scratch and files open across the change report errors. A failed transfer
+is retried once after initialising the card again: after a cut in its
+supply, a card was seen to fail its first writes, and to answer CMD13
+while failing every transfer, until it was initialised again. Looking for
+a card that is not there takes about 3 s (ESP-IDF's wait for the card to
+finish starting), so after a failed attempt the port does not look again
+for 2 s and calls fail at once; a card put back is found by the first
+access after that.
+
+Bench checks on the real FAT stack are built in behind
+`CONFIG_ESP200_STORAGE_TEST` (`storage_test.c`, read by
+`tools/storage_test.py`), all in `e200test` folders: overwrites, each
+leftover state, card removal (the SD slot's supply, the AXP2101's ALDO4,
+switched off and on, also in the middle of saves) and full storage (the
+flash partition, filled). `CONFIG_ESP200_STORAGE_TEST_LOOP` instead saves
+one note endlessly, a new self-checking version each time, so that the
+board can be reset or have its power cut at any moment and the note
+checked at the next start.
 
 The CoreS3-SE's display path (`port/cores3/main`): `board.c` opens the
 internal I2C bus (SDA G12, SCL G11), switches on the AXP2101's LDOs for the
@@ -855,9 +930,6 @@ note, rising about 3 ms per 500 characters in the note (38 ms at 3,000);
 almost all of it is drawing the screen, not the flush. Measure it again in
 13g, with real notes and the dictionary.
 
-D/C shares G35 with the SD card's MISO. The bus is set up without MISO for
-now; when the card arrives (13e) the pin must be switched between the two
-roles around each LCD transfer, as M5GFX does.
 
 Validate the MicroLink revision against the chosen IDF version early. Its
 upstream README names IDF 5.3 as tested, which does not establish compatibility

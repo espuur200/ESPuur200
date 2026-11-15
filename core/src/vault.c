@@ -2,6 +2,8 @@
 
 #include "e200/vault.h"
 
+#include "e200/safefile.h"
+
 #include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
@@ -180,7 +182,32 @@ void e200_dir_free(e200_dir_list *list)
     list->count = 0;
 }
 
-bool e200_dir_read(const char *dir, e200_dir_list *out)
+/* Find one leftover of an interrupted save in `dir` and recover its file.
+ * Returns false when there is none, or it cannot be named or recovered
+ * (it then stays hidden, and is tried again at the next listing). The
+ * folder is closed before anything in it is renamed. */
+static bool recover_one(const char *dir)
+{
+    DIR *d = opendir(dir);
+    if (!d) return false;
+    char base[E200_PATH_MAX];
+    bool found = false;
+    struct dirent *de;
+    while (!found && (de = readdir(d)) != NULL) {
+        size_t n = e200_safe_leftover(de->d_name);
+        if (n == 0) continue;
+        char full[E200_PATH_MAX];
+        if (!e200_path_join(full, sizeof full, dir, de->d_name)) continue;
+        size_t cut = strlen(full) - (strlen(de->d_name) - n);
+        memcpy(base, full, cut);
+        base[cut] = '\0';
+        found = true;
+    }
+    closedir(d);
+    return found && e200_safe_recover(base);
+}
+
+static bool read_dir(const char *dir, e200_dir_list *out, bool recover)
 {
     out->items = NULL;
     out->count = 0;
@@ -189,9 +216,14 @@ bool e200_dir_read(const char *dir, e200_dir_list *out)
 
     size_t cap = 0;
     bool ok = true;
+    bool leftovers = false;
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
         if (de->d_name[0] == '.') continue;
+        if (e200_safe_leftover(de->d_name)) {
+            leftovers = true;
+            continue;
+        }
         char full[E200_PATH_MAX];
         if (!e200_path_join(full, sizeof full, dir, de->d_name)) continue;
         e200_path_kind kind = e200_path_stat(full);
@@ -220,8 +252,23 @@ bool e200_dir_read(const char *dir, e200_dir_list *out)
         e200_dir_free(out);
         return false;
     }
+    if (leftovers && recover) {
+        /* Each recovery removes or renames at least one leftover; the
+         * bound only guards against one that cannot be removed. Then list
+         * again, since a recovered note may have been missing from this
+         * list. */
+        for (int i = 0; i < 64 && recover_one(dir); i++) {
+        }
+        e200_dir_free(out);
+        return read_dir(dir, out, false);
+    }
     if (out->count > 1) qsort(out->items, out->count, sizeof *out->items, cmp_entries);
     return true;
+}
+
+bool e200_dir_read(const char *dir, e200_dir_list *out)
+{
+    return read_dir(dir, out, true);
 }
 
 /* ---- Note index --------------------------------------------------------- */

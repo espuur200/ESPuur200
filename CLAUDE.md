@@ -38,6 +38,7 @@ idf.py -C port/cores3 -p /dev/ttyACM0 flash monitor
 - To see Japanese input in a screenshot: `--keys 'Kana "kyouhaiitenki" Space Space'`. A screenshot run does not read or write the learned-conversions file unless `--learn FILE` is given.
 - New core source files must be added to the list in `cmake/e200core.cmake`, which both the top `CMakeLists.txt` and the ESP-IDF component `port/components/e200core` use.
 - The core must also build for the device: after changing `core/`, run `idf.py -C port/cores3 build` too. ESP-IDF builds with `-Werror` and the desktop warnings except `-Wpedantic`, and lacks some headers (use `<sys/poll.h>`, not `<poll.h>`). `monitor` needs a terminal; to read the board's log from a script, open `/dev/ttyACM0` with pyserial from ESP-IDF's Python and pulse RTS to reset it. Bytes written to the same port reach the editor as keys (as a terminal sends them, such as `\x1b[A` for Up and `\r` for Enter); the board logs nothing per key, and the display's per-flush timing is at debug level.
+- Storage checks on the board: build with `CONFIG_ESP200_STORAGE_TEST` (and `CONFIG_ESP200_STORAGE_TEST_LOOP` for resets during saves), then `python3 tools/storage_test.py` (or `--loop N`, `--watch`). To set them without menuconfig, append `CONFIG_ESP200_STORAGE_TEST=y` to `port/cores3/sdkconfig` (git-ignored) and remove it afterwards. The SD card in the bench board is the owner's and holds other files: the checks write only in `e200test` folders, and anything else on the card must not be read, changed or filled.
 - To see the board's screen: `python3 tools/device_screenshot.py --reset --keys 'F9 "nihongo" Enter' --scale 2 out.png` (close `idf.py monitor` first). `--keys` takes the simulator's key script syntax and refuses keys a terminal cannot send; the byte 0x1D (Ctrl+]) is the dump request, not a key, while `CONFIG_ESP200_SCREEN_DUMP` is on. The keys act for real on the board, as they do in the simulator.
 
 ### Rendering tests and golden images
@@ -56,7 +57,8 @@ Any change to layout rules, fonts, attributes, status or key bar text, or Markdo
 
 ```
 apps            core/src/app_editor.c (editor app; F10 hands over to app_term.c), demo_*.c
-editor engine   editor.c (wrapping, cursor, selection, undo), buf.c (gap buffer, load/save)
+editor engine   editor.c (wrapping, cursor, selection, undo), buf.c (gap buffer, load/save),
+                safefile.c (replacing a file safely on POSIX and FAT, recovery of leftovers)
 notes           markdown.c (line styling), vault.c (paths, links, folder listing, note index)
 completion      complete.c (request, answer stream, worker thread), net.c (TCP, TLS hook), settings.c
 Japanese input  ime.c (keys, text being composed), romaji.c, kkc.c (conversion, candidates,
@@ -70,7 +72,7 @@ keys            keys.c (names), keyseq.c (terminal bytes to key events, for the 
 framebuffer     fb.c (1 bit per pixel, dirty rectangle)
 hardware layer  core/include/e200/hal.h
 target          sim/ (SDL2)  |  port/cores3 (ESP-IDF, CoreS3-SE: display, keys from the serial
-                console; storage, network stubs)
+                console, SD card and flash FAT storage; network stub)
 ```
 
 Rules that hold across the code:
@@ -79,7 +81,8 @@ Rules that hold across the code:
 - **Render and key handling are separate from the main loop.** `e200_app_handle_key`, `e200_app_render` and `e200_app_tick` (`app_editor.c`) need no HAL, and the caller passes the time to the tick; only `app_run.c` / `demo_run.c` call `e200_hal_*`. This is what lets tests drive the app with synthetic key events and render into a memory framebuffer. Keep new apps split the same way.
 - **Layout is in character cells, never pixels.** A half-width character is one cell, a full-width one is two and is never split. Nothing above the display driver may assume a resolution; the grid follows from the display profile and font (8, 10, 12, 14 or 16 dot; the 8-dot cell is only 4 pixels wide), and the smallest supported grid is 40 × 10. Layout changes must hold on every profile exercised in `test_render`.
 - **Allocation is restricted.** The framebuffer, grid, fonts and layout do not allocate; callers own the memory (the main loops take the framebuffer's storage once, sized to the panel). Only the text buffer, undo history, clipboard, the vault's folder lists and note index, the completion and SSH clients, the terminal emulator, and the dictionary reader and converter use `malloc`; the reader and converter take their memory once, when they are created, and the emulator when it is created or resized. The note index is built on demand and freed afterwards.
-- **Text positions are byte offsets on UTF-8 character boundaries.** The buffer keeps malformed bytes as they are (each acts as one character, drawn as a box), so files round-trip unchanged. CR LF is edited as LF and written back as CR LF. Saving goes through a temporary file and a rename.
+- **Text positions are byte offsets on UTF-8 character boundaries.** The buffer keeps malformed bytes as they are (each acts as one character, drawn as a box), so files round-trip unchanged. CR LF is edited as LF and written back as CR LF.
+- **Files are replaced only through `safefile.c`.** It writes and syncs `NAME.e200new`, then renames it over the target, by way of `NAME.e200old` on FAT, whose rename will not overwrite. Opening a file and listing a folder recover leftovers first; a recovery that fails is an I/O error, never "not found". Anything new that rewrites a file must use `e200_safe_begin`/`e200_safe_finish`.
 - **Markdown is shown as source.** Styling only changes draw attributes (bold, underline, dim); it never hides or moves characters, so the cursor always sits on real text. Styling works one line at a time, with fenced-block state as the only carry-over.
 - **Vault containment.** Links are resolved relative to the vault root and must not be followed outside it; web links are recognised and not followed.
 - **Nothing on the main loop blocks on the network.** Connecting, TLS, SSH and reading happen on the completion and SSH clients' worker threads; the apps start, poll and cancel. Ghost text is never part of the document: it is inserted into the buffer only for the length of a draw.
