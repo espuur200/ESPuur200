@@ -95,6 +95,13 @@ typedef struct {
     /* Japanese input, for the note and for the name fields. What is being
      * composed is not part of the text until it is settled. */
     e200_ime ime;
+
+    /* Conversion by the language model, through the completion client:
+     * asked for when a conversion in the note starts, offered (Tab) when
+     * it arrives. */
+    bool conv_busy;                         /* a request is in flight */
+    char conv_kana[E200_KKC_READING_MAX];   /* the kana last asked about */
+    size_t conv_kana_len;
 } e200_app;
 
 /* Open `path` with `root` as the vault folder. A path that does not exist
@@ -120,15 +127,16 @@ void e200_app_set_completion(e200_app *app, e200_complete *client, int delay_ms)
  * does not own it: free it after e200_app_close. */
 void e200_app_set_japanese(e200_app *app, e200_kkc *kkc);
 
-/* Let time pass: start a request when the pause is over, and pick up the
- * text of a suggestion as it arrives. now_ms is a clock that never goes
+/* Let time pass: start a request when the pause is over or a Japanese
+ * conversion has begun, and pick up the answer as it arrives. now_ms is a clock that never goes
  * backwards; online says whether the network is up. Call it after every
  * key and regularly between keys. Returns true if the screen needs to be
  * drawn again. */
 bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online);
 
-/* True while the app is waiting to ask for a suggestion or for one to
- * arrive, which is when e200_app_tick should be called often. */
+/* True while the app is waiting to ask for a suggestion or a conversion,
+ * or for one to arrive, which is when e200_app_tick should be called
+ * often. */
 bool e200_app_wants_tick(const e200_app *app);
 
 /* Open `path` (or untitled.md in the storage root when NULL) and run until

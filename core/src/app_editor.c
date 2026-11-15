@@ -6,6 +6,7 @@
 
 #include "e200/grid.h"
 #include "e200/layout.h"
+#include "e200/llmconv.h"
 #include "e200/markdown.h"
 #include "e200/utf8.h"
 
@@ -798,6 +799,29 @@ static void ai_request(e200_app *app)
     free(text);
 }
 
+/* A request failed: say why, and ask nothing for a while. */
+static void ai_failed(e200_app *app, uint64_t now_ms, e200_complete_error err, int status)
+{
+    app->ai_retry_at = now_ms + AI_RETRY_MS;
+    char text[E200_APP_MSG_MAX];
+    if (err == E200_COMPLETE_ERR_CONNECT)
+        set_msg(app, "AI offline");
+    else if (err == E200_COMPLETE_ERR_TIMEOUT)
+        set_msg(app, "AI timeout");
+    else if (err == E200_COMPLETE_ERR_PROTOCOL)
+        set_msg(app, "AI bad reply");
+    else if (status == 401 || status == 403)
+        set_msg(app, "AI key refused");
+    else if (status == 402)
+        set_msg(app, "AI no credit");
+    else if (status == 429)
+        set_msg(app, "AI busy");
+    else {
+        snprintf(text, sizeof text, "AI error %d", status % 1000);
+        set_msg(app, text);
+    }
+}
+
 /* Pick up what has arrived of the answer. Returns true if the screen
  * changed. */
 static bool ai_collect(e200_app *app, uint64_t now_ms)
@@ -816,24 +840,7 @@ static bool ai_collect(e200_app *app, uint64_t now_ms)
     if (state == E200_COMPLETE_FAILED) {
         app->ai_busy = false;
         ghost_clear(app);
-        app->ai_retry_at = now_ms + AI_RETRY_MS;
-        char text[E200_APP_MSG_MAX];
-        if (err == E200_COMPLETE_ERR_CONNECT)
-            set_msg(app, "AI offline");
-        else if (err == E200_COMPLETE_ERR_TIMEOUT)
-            set_msg(app, "AI timeout");
-        else if (err == E200_COMPLETE_ERR_PROTOCOL)
-            set_msg(app, "AI bad reply");
-        else if (status == 401 || status == 403)
-            set_msg(app, "AI key refused");
-        else if (status == 402)
-            set_msg(app, "AI no credit");
-        else if (status == 429)
-            set_msg(app, "AI busy");
-        else {
-            snprintf(text, sizeof text, "AI error %d", status % 1000);
-            set_msg(app, text);
-        }
+        ai_failed(app, now_ms, err, status);
         return true;
     }
 
@@ -858,18 +865,103 @@ static bool ai_collect(e200_app *app, uint64_t now_ms)
     return changed;
 }
 
+static void conv_cancel(e200_app *app);
+
 void e200_app_set_completion(e200_app *app, e200_complete *client, int delay_ms)
 {
     ai_reset(app);
+    conv_cancel(app);
     app->ai = client;
     app->ai_on = client != NULL;
     app->ai_delay_ms = delay_ms > 0 ? delay_ms : 0;
     app->ai_retry_at = 0;
 }
 
+/* ---- Conversion by the language model ---------------------------------- */
+
+/* True while the request in flight, or the one last made, is for the kana
+ * being composed or converted in the note. */
+static bool conv_current(const e200_app *app)
+{
+    const e200_ime *ime = &app->ime;
+    return app->ai_on && app->mode == E200_APP_EDIT && e200_ime_active(ime) &&
+           app->conv_kana_len == ime->kana_len &&
+           memcmp(app->conv_kana, ime->kana, ime->kana_len) == 0;
+}
+
+/* True if a conversion in the note is waiting to be asked about. */
+static bool conv_due(const e200_app *app)
+{
+    return app->ai && app->ai_on && !app->conv_busy && app->mode == E200_APP_EDIT &&
+           app->ime.state == E200_IME_CONVERTING && !e200_ime_offered(&app->ime) &&
+           !conv_current(app);
+}
+
+static void conv_cancel(e200_app *app)
+{
+    if (app->ai && app->conv_busy) e200_complete_cancel(app->ai);
+    app->conv_busy = false;
+    app->conv_kana_len = 0;
+}
+
+/* Ask for the kana being converted, with the note before the cursor. */
+static void conv_request(e200_app *app)
+{
+    const e200_ime *ime = &app->ime;
+    const e200_buf *b = &app->ed.buf;
+    size_t cur = app->ed.cursor;
+    size_t from = cur > E200_LLMCONV_CONTEXT_MAX ? cur - E200_LLMCONV_CONTEXT_MAX : 0;
+    while (from < cur && ((unsigned char)e200_buf_at(b, from) & 0xC0u) == 0x80u) from++;
+    size_t n = cur - from;
+    char *context = malloc(n + 1);
+    if (!context) return;
+    e200_buf_copy(b, from, n, context);
+    char *body = e200_llmconv_request(e200_complete_settings(app->ai), context, n, ime->kana,
+                                      ime->kana_len);
+    free(context);
+    /* Asked once for this kana, whether or not the request could be made. */
+    memcpy(app->conv_kana, ime->kana, ime->kana_len);
+    app->conv_kana_len = ime->kana_len;
+    if (!body) return;
+    ai_reset(app); /* the client carries one request at a time */
+    e200_complete_send(app->ai, body);
+    app->conv_busy = true;
+}
+
+/* Follow the request in flight. Returns true if the screen changed. */
+static bool conv_collect(e200_app *app, uint64_t now_ms)
+{
+    if (!conv_current(app)) {
+        /* The kana changed or was settled: the answer is of no use now. */
+        e200_complete_cancel(app->ai);
+        app->conv_busy = false;
+        app->conv_kana_len = 0;
+        return false;
+    }
+    static char raw[E200_COMPLETE_TEXT_MAX];
+    size_t raw_len = 0;
+    e200_complete_error err = E200_COMPLETE_OK;
+    int status = 0;
+    e200_complete_state state =
+        e200_complete_poll(app->ai, raw, sizeof raw, &raw_len, &err, &status);
+    if (state == E200_COMPLETE_BUSY) return false;
+    app->conv_busy = false;
+    if (state == E200_COMPLETE_FAILED) {
+        ai_failed(app, now_ms, err, status);
+        return true;
+    }
+    if (state != E200_COMPLETE_DONE) return false;
+    static e200_kkc_sentence sentence;
+    if (!e200_llmconv_parse(raw, raw_len, app->conv_kana, app->conv_kana_len, &sentence))
+        return false;
+    e200_ime_offer(&app->ime, app->conv_kana, app->conv_kana_len, &sentence);
+    return e200_ime_offer_text(&app->ime) != NULL;
+}
+
 bool e200_app_wants_tick(const e200_app *app)
 {
-    return app->ai && (app->ai_busy || app->ai_armed || app->ai_touched);
+    return app->ai &&
+           (app->ai_busy || app->ai_armed || app->ai_touched || app->conv_busy || conv_due(app));
 }
 
 bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
@@ -879,6 +971,18 @@ bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
         app->ai_idle_from = now_ms;
     }
     if (!app->ai) return false;
+    if (app->conv_busy) return conv_collect(app, now_ms);
+    if (conv_due(app)) {
+        /* Asked about when the conversion starts or not at all, so that a
+         * conversion made offline does not keep the loop awake. */
+        if (online && now_ms >= app->ai_retry_at) {
+            conv_request(app);
+        } else {
+            memcpy(app->conv_kana, app->ime.kana, app->ime.kana_len);
+            app->conv_kana_len = app->ime.kana_len;
+        }
+        return false;
+    }
     if (app->ai_busy) return ai_collect(app, now_ms);
     if (app->ai_armed && now_ms - app->ai_idle_from >= (uint64_t)app->ai_delay_ms) {
         app->ai_armed = false;
@@ -1004,6 +1108,7 @@ bool e200_app_open(e200_app *app, const e200_display_profile *profile, const cha
 void e200_app_close(e200_app *app)
 {
     ai_reset(app);
+    conv_cancel(app);
     app->ai = NULL;
     if (app->ime.kkc) {
         e200_ime_reset(&app->ime);
@@ -1200,7 +1305,18 @@ static bool handle_key(e200_app *app, const e200_key_event *ev)
     }
 }
 
+static bool handle_any_key(e200_app *app, const e200_key_event *ev);
+
 bool e200_app_handle_key(e200_app *app, const e200_key_event *ev)
+{
+    bool stay = handle_any_key(app, ev);
+    /* A conversion that was settled or dropped has been asked about for
+     * the last time; the same kana typed later is asked about again. */
+    if (!app->conv_busy && !e200_ime_active(&app->ime)) app->conv_kana_len = 0;
+    return stay;
+}
+
+static bool handle_any_key(e200_app *app, const e200_key_event *ev)
 {
     app->ai_touched = true;
     unsigned long edits = app->ed.edits;
@@ -1285,6 +1401,17 @@ static void draw_candidates(const e200_app *app, const e200_grid *g, int col, in
     e200_grid_put(g, col + cols - n - 1, row, place, n, E200_ATTR_INVERSE);
 }
 
+/* A sentence from the language model, on the candidates' row while the
+ * list is not showing: Tab puts it in place of the phrases. */
+static void draw_offer(const e200_app *app, const e200_grid *g, int col, int row, int cols)
+{
+    const char *text = e200_ime_offer_text(&app->ime);
+    if (!text || e200_ime_candidates(&app->ime, NULL) > 0) return;
+    e200_grid_fill(g, col, row, cols, 1, E200_ATTR_INVERSE);
+    int x = e200_grid_put(g, col, row, "Tab ", cols, E200_ATTR_INVERSE);
+    e200_grid_put(g, col + x, row, text, cols - x - 1, E200_ATTR_NORMAL);
+}
+
 /* The row of the window that the cursor is on, or -1. */
 static int cursor_row(const e200_editor *ed, const e200_edit_view *v)
 {
@@ -1337,7 +1464,10 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
          * the bottom of the window. */
         int row = cursor_row(ed, &v);
         row = row + 1 < v.rows ? row + 1 : row - 1;
-        if (row >= 0) draw_candidates(app, g, l->content.col, l->content.row + row, v.cols);
+        if (row >= 0) {
+            draw_candidates(app, g, l->content.col, l->content.row + row, v.cols);
+            draw_offer(app, g, l->content.col, l->content.row + row, v.cols);
+        }
         e200_buf_delete(&ed->buf, cursor, pre_len);
         ed->cursor = cursor;
         ed->selecting = selecting;

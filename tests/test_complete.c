@@ -18,6 +18,9 @@
 #include "check.h"
 #include "e200/app.h"
 #include "e200/complete.h"
+#include "e200/dict.h"
+#include "e200/kkc.h"
+#include "e200/llmconv.h"
 #include "e200/net.h"
 #include "e200/settings.h"
 
@@ -129,6 +132,28 @@ static void test_request(void)
     if (!body) return;
     CHECK(strstr(body, "reasoning") == NULL);
     CHECK(strncmp(body, "{\"model\":\"a/\\\"b\\\"\",", 19) == 0);
+    free(body);
+}
+
+static void test_conv_request(void)
+{
+    e200_settings s;
+    e200_settings_defaults(&s);
+    char context[E200_LLMCONV_CONTEXT_MAX + 10];
+    memset(context, 'x', sizeof context);
+    memcpy(context + sizeof context - 6, "\xE6\x97\xA5" "end", 6); /* 日end */
+    char *body = e200_llmconv_request(&s, context, sizeof context, "\xE3\x81\x82", 3);
+    CHECK(body != NULL);
+    if (!body) return;
+    CHECK(strstr(body, "\"max_tokens\":400") != NULL);
+    CHECK(strstr(body, "kana-kanji converter") != NULL);
+    /* The context is cut to the most allowed, counted back from the end. */
+    char want[E200_LLMCONV_CONTEXT_MAX + 64];
+    int n = snprintf(want, sizeof want, "{\"role\":\"user\",\"content\":\"Context: ");
+    memset(want + n, 'x', E200_LLMCONV_CONTEXT_MAX - 6);
+    snprintf(want + n + E200_LLMCONV_CONTEXT_MAX - 6, sizeof want - (size_t)n - E200_LLMCONV_CONTEXT_MAX + 6,
+             "\xE6\x97\xA5" "end\\nReading: \xE3\x81\x82\"}]}");
+    CHECK(strstr(body, want) != NULL);
     free(body);
 }
 
@@ -370,6 +395,14 @@ static const char *const pieces_ja[] = {"\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE
                                         "\xE6\x96\x87\xE7\xAB\xA0\xE3\x81\xA7\xE3\x81\x99"
                                         "\xE3\x80\x82\xE3\x82\xAB\xE3\x82\xBF\xE3\x82\xAB\xE3\x83\x8A",
                                         NULL}; /* 日本語の | 文章です。カタカナ */
+
+/* A conversion, cut inside a phrase. */
+static const char *const pieces_conv[] = {"\xE6\xB1\xBD\xE8\xBB\x8A\xE3\x81\x8C|"
+                                          "\xE3\x81\x8D\xE3\x81\x97\xE3\x82\x83",
+                                          "\xE3\x81\x8C\\n\xE5\xB8\xB0\xE7\xA4\xBE"
+                                          "\xE3\x81\xA7|\xE3\x81\x8D\xE3\x81\x97"
+                                          "\xE3\x82\x83\xE3\x81\xA7",
+                                          NULL}; /* 汽車が|きしゃ | が\n帰社で|きしゃで */
 
 static int srv_get(const int *value)
 {
@@ -943,11 +976,118 @@ static void test_app(void)
     rmdir(V);
 }
 
+/* Japanese conversion by the model: asked for when a conversion starts,
+ * offered on the candidates' row, taken with Tab. */
+static void test_app_convert(void)
+{
+    const e200_display_profile *profile = e200_profile_find("640x200");
+    e200_dict *d = e200_dict_open(E200_TEST_DICT);
+    e200_kkc *k = e200_kkc_new(d);
+    CHECK(profile != NULL && d != NULL && k != NULL);
+    if (!profile || !d || !k) return;
+    remove(V "/Note.md");
+    rmdir(V);
+    mkdir(V, 0777);
+    e200_settings s;
+    stub_settings(&s, srv_port);
+    e200_complete *c = e200_complete_new(&s);
+    CHECK(c != NULL);
+    if (!c) return;
+    CHECK(e200_app_open(&app, profile, V, V "/Note.md"));
+    e200_app_set_completion(&app, c, s.complete_delay_ms);
+    e200_app_set_japanese(&app, k);
+    e200_fb fb;
+    e200_fb_init(&fb, fb_bits, sizeof fb_bits, 640, 200);
+
+    type("Note: ");
+    press(E200_KEY_KANA, 0, 0);
+    srv_set(SRV_OK, pieces_conv, 0);
+    type("kishagakishade");
+    settle(); /* no request while composing */
+    int before = srv_get(&srv_requests);
+    CHECK(app.ghost_len == 0);
+    press(E200_KEY_CHAR, ' ', 0);
+    CHECK(e200_app_wants_tick(&app));
+    settle();
+    CHECK_EQ(srv_get(&srv_requests), before + 1);
+    CHECK(srv_body_has("Context: Note: \\nReading: \xE3\x81\x8D\xE3\x81\x97\xE3\x82\x83"
+                       "\xE3\x81\x8C\xE3\x81\x8D\xE3\x81\x97\xE3\x82\x83\xE3\x81\xA7\"")); /* きしゃがきしゃで */
+    const char *offer = e200_ime_offer_text(&app.ime);
+    CHECK(offer != NULL && strcmp(offer, "\xE6\xB1\xBD\xE8\xBB\x8A\xE3\x81\x8C\xE5\xB8\xB0"
+                                         "\xE7\xA4\xBE\xE3\x81\xA7") == 0); /* 汽車が帰社で */
+    e200_app_render(&app, &fb);
+    /* Stepping candidates asks nothing more; Tab takes the offer, Enter
+     * puts it in the note. */
+    press(E200_KEY_DOWN, 0, 0);
+    press(E200_KEY_ESC, 0, 0);
+    press(E200_KEY_CHAR, ' ', 0);
+    settle();
+    CHECK_EQ(srv_get(&srv_requests), before + 1);
+    press(E200_KEY_TAB, 0, 0);
+    CHECK(e200_ime_offer_text(&app.ime) == NULL);
+    srv_set(SRV_OK, pieces_dog, 0);
+    press(E200_KEY_ENTER, 0, 0);
+    CHECK(text_is("Note: \xE6\xB1\xBD\xE8\xBB\x8A\xE3\x81\x8C\xE5\xB8\xB0\xE7\xA4\xBE"
+                  "\xE3\x81\xA7"));
+    settle(); /* the usual suggestion follows */
+    CHECK(ghost_is(" lazy dog sleeps."));
+
+    /* A request whose kana changes is dropped. */
+    srv_set(SRV_OK, pieces_conv, 300);
+    type("kishagakishade ");
+    e200_app_tick(&app, now_ms, true);
+    CHECK(app.conv_busy);
+    press(E200_KEY_ESC, 0, 0);
+    type("a");
+    e200_app_tick(&app, now_ms, true);
+    CHECK(!app.conv_busy);
+    press(E200_KEY_ESC, 0, 0);
+    CHECK(!e200_ime_active(&app.ime));
+    settle();
+
+    /* Nothing is asked with AI switched off, or offline. */
+    srv_set(SRV_OK, pieces_conv, 0);
+    before = srv_get(&srv_requests);
+    press(E200_KEY_F1, 0, 0);
+    CHECK(!app.ai_on);
+    type("kishagakishade ");
+    settle();
+    CHECK(!e200_app_wants_tick(&app));
+    press(E200_KEY_ESC, 0, 0);
+    press(E200_KEY_ESC, 0, 0);
+    press(E200_KEY_F1, 0, 0);
+    type("kishagakishade ");
+    e200_app_tick(&app, now_ms, false);
+    CHECK(!app.conv_busy);
+    CHECK_EQ(srv_get(&srv_requests), before);
+    press(E200_KEY_ESC, 0, 0);
+    press(E200_KEY_ESC, 0, 0);
+
+    /* A refusal is reported, and the offline conversion carries on. */
+    srv_set(SRV_REFUSE, NULL, 0);
+    type("kishagakishade ");
+    settle();
+    CHECK(strcmp(app.msg, "AI key refused") == 0);
+    CHECK(e200_ime_offer_text(&app.ime) == NULL);
+    CHECK_EQ(app.ime.state, E200_IME_CONVERTING);
+    press(E200_KEY_ESC, 0, 0);
+    press(E200_KEY_ESC, 0, 0);
+    srv_set(SRV_OK, pieces_dog, 0);
+
+    e200_app_close(&app);
+    e200_complete_free(c);
+    e200_kkc_free(k);
+    e200_dict_close(d);
+    remove(V "/Note.md");
+    rmdir(V);
+}
+
 int main(void)
 {
     test_settings();
     test_url();
     test_request();
+    test_conv_request();
     test_stream();
     test_clean();
     if (!srv_start()) {
@@ -956,6 +1096,7 @@ int main(void)
     }
     test_client();
     test_app();
+    test_app_convert();
     srv_end();
     return check_report("test_complete");
 }

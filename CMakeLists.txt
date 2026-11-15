@@ -117,6 +117,7 @@ add_library(e200core STATIC
   core/src/grid.c
   core/src/keys.c
   core/src/kkc.c
+  core/src/llmconv.c
   core/src/layout.c
   core/src/markdown.c
   core/src/net.c
@@ -182,12 +183,6 @@ if(E200_BUILD_TESTS)
   target_compile_options(test_vault PRIVATE ${E200_WARNINGS})
   add_test(NAME vault COMMAND test_vault)
 
-  add_executable(test_complete tests/test_complete.c)
-  target_link_libraries(test_complete PRIVATE e200core)
-  target_compile_options(test_complete PRIVATE ${E200_WARNINGS})
-  add_test(NAME complete COMMAND test_complete)
-  set_tests_properties(complete PROPERTIES TIMEOUT 60)
-
   # A small dictionary for the tests, made from tests/data/dict with blocks
   # small enough that it has several.
   set(E200_TEST_DICT ${CMAKE_CURRENT_BINARY_DIR}/test_dict.bin)
@@ -202,6 +197,14 @@ if(E200_BUILD_TESTS)
     COMMENT "Building the test dictionary"
     VERBATIM)
   add_custom_target(e200_test_dict DEPENDS ${E200_TEST_DICT})
+
+  add_executable(test_complete tests/test_complete.c)
+  target_link_libraries(test_complete PRIVATE e200core)
+  target_compile_options(test_complete PRIVATE ${E200_WARNINGS})
+  target_compile_definitions(test_complete PRIVATE E200_TEST_DICT="${E200_TEST_DICT}")
+  add_dependencies(test_complete e200_test_dict)
+  add_test(NAME complete COMMAND test_complete)
+  set_tests_properties(complete PROPERTIES TIMEOUT 60)
 
   add_executable(test_ime tests/test_ime.c)
   target_link_libraries(test_ime PRIVATE e200core)

@@ -369,6 +369,7 @@ ime.c      keys, the text being composed, what to hand to the document
 romaji.c   romaji to kana
 kkc.c      conversion: phrases, candidates, learning
 dict.c     the dictionary file
+llmconv.c  conversion by the language model: the request, reading the answer
 ```
 
 ### Input method
@@ -465,6 +466,46 @@ teach nothing.
   records which dictionary its ids belong to; with another dictionary the
   entries are kept and their ids replaced by a plain noun's.
 
+### Conversion by the language model
+
+The device's conversion shows at once. When completion is set up, switched
+on and the network is up, the same conversion is also sent to the
+completion model, and its version of the whole sentence is offered next to
+the device's own. It does not replace what is showing by itself: text that
+changed under the user's eyes a second after Space could be accepted by an
+Enter meant for the other.
+
+- The request is made once, in the tick after Space starts a conversion in
+  the note, through the completion client, so it shares the worker thread
+  and the kept connection. It carries the kana and the last 1,000 bytes of
+  the note before the cursor, which lets the model choose between words
+  that sound alike. 400 tokens at most, reasoning effort as for completion.
+  It is not made for the name fields, while completion is off (F1),
+  offline, or in the 30 seconds after a failure; a conversion that could
+  not be asked about when it started is not asked about later.
+- Candidate keys and phrase resizing send nothing more. Going back to the
+  kana and converting the same kana again reuses the answer. A request
+  whose kana changes, or whose text is settled or dropped, is cancelled.
+- The model answers with one phrase per line, `written|reading`, taught by
+  a system prompt and four worked examples. The answer is used only if the
+  readings, joined, give back exactly the kana that was typed (katakana and
+  full-width forms compared as hiragana and ASCII), so an offer always has
+  the user's sounds. More than 24 phrases join the last one.
+- The offer is drawn on the candidates' row, after `Tab`, while the list is
+  closed and the offer differs from what is showing. Tab replaces the
+  phrases with the model's (`e200_kkc_use_sentence`). Each phrase is then
+  matched to words of the conversion's lattice where its text can be
+  spelled with them, so it keeps its candidates (its own text first) and
+  its part-of-speech ids, and can be resized as usual.
+- A phrase that differs from what the converter had for the same stretch
+  counts as chosen, so accepting it teaches the converter: the next offline
+  conversion of that reading writes it the model's way.
+
+Measured on the simulator with `openai/gpt-6-luna`: an answer arrives
+1 to 1.5 seconds after Space. Of seven test sentences, six came back in
+form and read well (including 貴社の記者が汽車で帰社した); one carried
+stray characters in a reading and was rightly not offered.
+
 ### Known limits
 
 - Quality is that of the dictionary and costs alone. Mozc's own rewriting
@@ -484,6 +525,11 @@ teach nothing.
   cached.
 - The Kana key mapping for a Japanese keyboard in the simulator is
   untested; Ctrl+Space is the tested switch.
+- The model's sentence is offered whole. Its text for one phrase is not
+  added to that phrase's candidate list when the two cut the sentence
+  differently, and an answer with a wrong reading is dropped, not repaired.
+- The model and its settings are those of completion; conversion cannot be
+  switched off on its own.
 
 ## Settings and the API key
 
@@ -543,7 +589,9 @@ also accepts any `WIDTHxHEIGHT`.
 - Completion tests run the real client against a stub server started on
   the local machine, with a made-up key. They cover the request, the
   streamed answer cut at awkward places, connection reuse, cancelling and
-  failures, and drive the editor's ghost text with key presses.
+  failures, and drive the editor's ghost text with key presses. The same
+  stub answers a conversion request, with the test dictionary, for the
+  offer, Tab, cancelling and the switch.
 - The simulator has a smoke test that runs without a display.
 
 ## Direction
@@ -557,9 +605,10 @@ Planned, in execution order (hardware behavior is not yet validated):
    minimal MicroLink compatibility test, including a relay path and reconnects.
    Stress the editor, dictionary, BLE keyboard, display and TLS together with
    MicroLink before committing to full integration.
-3. **LLM conversion and editor features.** Whole-sentence conversion offered
-   as the first candidate; search, backlinks and heading navigation. Later,
+3. **Editor features.** Search, backlinks and heading navigation. Later,
    add linked-note context and completion in the middle of a line.
+   Whole-sentence LLM conversion (step 6) was built ahead of this order, in
+   the simulator; it is checked on the device with completion in item 2.
 4. **SSH terminal and RPN calculator.** UTF-8 and double-width terminal text;
    decimal arithmetic for the calculator, then its equation solver.
 5. **File sync** through a server-side file interface, after specifying and

@@ -16,6 +16,7 @@ void e200_ime_reset(e200_ime *ime)
     ime->pending[0] = '\0';
     ime->focus = 0;
     ime->list = false;
+    ime->offer_kana_len = 0;
 }
 
 bool e200_ime_is_toggle(const e200_key_event *ev)
@@ -184,6 +185,38 @@ static void pick_kana(e200_ime *ime, bool katakana)
     }
 }
 
+/* ---- An offered sentence ------------------------------------------------ */
+
+void e200_ime_offer(e200_ime *ime, const char *kana, size_t len, const e200_kkc_sentence *s)
+{
+    ime->offer_kana_len = 0;
+    if (!s || len == 0 || len > sizeof ime->offer_kana) return;
+    memcpy(ime->offer_kana, kana, len);
+    ime->offer_kana_len = len;
+    ime->offer = *s;
+}
+
+bool e200_ime_offered(const e200_ime *ime)
+{
+    return ime->state != E200_IME_IDLE && ime->offer_kana_len > 0 &&
+           ime->offer_kana_len == ime->kana_len &&
+           memcmp(ime->offer_kana, ime->kana, ime->kana_len) == 0;
+}
+
+const char *e200_ime_offer_text(const e200_ime *ime)
+{
+    if (ime->state != E200_IME_CONVERTING || !e200_ime_offered(ime)) return NULL;
+    /* Nothing to offer if the phrases already say the same. */
+    const char *want = ime->offer.text;
+    for (int i = 0; i < e200_kkc_segments(ime->kkc); i++) {
+        const char *text = e200_kkc_text(ime->kkc, i);
+        size_t n = strlen(text);
+        if (strncmp(want, text, n) != 0) return ime->offer.text;
+        want += n;
+    }
+    return *want ? ime->offer.text : NULL;
+}
+
 static bool key_idle(e200_ime *ime, const e200_key_event *ev);
 
 static bool key_converting(e200_ime *ime, const e200_key_event *ev)
@@ -221,6 +254,12 @@ static bool key_converting(e200_ime *ime, const e200_key_event *ev)
     case E200_KEY_F7:
         pick_kana(ime, ev->key == E200_KEY_F7);
         ime->list = false;
+        return true;
+    case E200_KEY_TAB:
+        if (!chord && e200_ime_offer_text(ime) && e200_kkc_use_sentence(ime->kkc, &ime->offer)) {
+            ime->focus = 0;
+            ime->list = false;
+        }
         return true;
     case E200_KEY_ENTER:
         commit(ime);

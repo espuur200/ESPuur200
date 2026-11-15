@@ -15,6 +15,7 @@
 #include "e200/demo.h"
 #include "e200/dict.h"
 #include "e200/kkc.h"
+#include "e200/llmconv.h"
 
 #ifndef E200_TEST_DICT
 #error "E200_TEST_DICT must be defined by the build"
@@ -31,7 +32,7 @@ static uint8_t actual[MAX_IMAGE];
 static uint8_t expected[MAX_IMAGE + 1];
 
 typedef enum {
-    SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST, SCREEN_IME
+    SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST, SCREEN_IME, SCREEN_OFFER
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -136,8 +137,11 @@ static bool render_ghost(e200_fb *fb, const e200_display_profile *p, int font_px
 
 /* Japanese input in the middle of a conversion: the text being composed is
  * underlined inside the paragraph, the phrase in focus is inverse, and the
- * candidate list sits on the row below. Uses the test dictionary. */
-static bool render_ime(e200_fb *fb, const e200_display_profile *p, int font_px)
+ * candidate list sits on the row below. Uses the test dictionary.
+ *
+ * With `offer`, the list is closed and a sentence from the language model
+ * is offered on that row instead. */
+static bool render_ime(e200_fb *fb, const e200_display_profile *p, int font_px, bool offer)
 {
     static e200_app app;
     static const char text[] = "# 日本語入力\n\nRomaji becomes kana, and Space converts: \n\nthe end\n";
@@ -161,7 +165,9 @@ static bool render_ime(e200_fb *fb, const e200_display_profile *p, int font_px)
     ev = (e200_key_event){E200_KEY_KANA, 0, 0};
     e200_app_handle_key(&app, &ev);
     /* Convert, move to the second phrase and open its candidates. */
-    for (const char *c = "watashinokishagategamiwokakimashita.  "; *c; c++) {
+    for (const char *c = offer ? "watashinokishagategamiwokakimashita. "
+                               : "watashinokishagategamiwokakimashita.  ";
+         *c; c++) {
         if (c[0] == ' ' && c[1] == ' ') {
             ev = (e200_key_event){E200_KEY_CHAR, ' ', 0};
             e200_app_handle_key(&app, &ev);
@@ -173,6 +179,15 @@ static bool render_ime(e200_fb *fb, const e200_display_profile *p, int font_px)
         e200_app_handle_key(&app, &ev);
     }
     bool ok = e200_ime_candidates(&app.ime, NULL) > 0;
+    if (offer) {
+        static const char reply[] = "私の|わたしの\n貴社が|きしゃが\n手紙を|てがみを\n"
+                                    "書きました。|かきました。";
+        static e200_kkc_sentence sentence;
+        ok = e200_llmconv_parse(reply, sizeof reply - 1, app.ime.kana, app.ime.kana_len,
+                                &sentence);
+        e200_ime_offer(&app.ime, app.ime.kana, app.ime.kana_len, &sentence);
+        ok = ok && e200_ime_offer_text(&app.ime) != NULL;
+    }
 
     e200_app_render(&app, fb);
     e200_app_close(&app);
@@ -245,7 +260,9 @@ static size_t render(screen kind, const char *display, int font_px)
     } else if (kind == SCREEN_GHOST) {
         if (!render_ghost(&fb, &p, font_px)) return 0;
     } else if (kind == SCREEN_IME) {
-        if (!render_ime(&fb, &p, font_px)) return 0;
+        if (!render_ime(&fb, &p, font_px, false)) return 0;
+    } else if (kind == SCREEN_OFFER) {
+        if (!render_ime(&fb, &p, font_px, true)) return 0;
     } else if (!render_lists(&fb, &p, font_px, kind))
         return 0;
 
@@ -289,8 +306,10 @@ int main(void)
         {SCREEN_EDITOR, "800x480", 12},
         {SCREEN_IME, "640x200", 16},    {SCREEN_IME, "640x200", 12},
         {SCREEN_IME, "640x200", 8},     {SCREEN_IME, "400x300", 16},
+        {SCREEN_OFFER, "640x200", 16},  {SCREEN_OFFER, "640x200", 8},
+        {SCREEN_OFFER, "400x300", 16},
     };
-    static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime"};
+    static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

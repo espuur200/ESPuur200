@@ -14,6 +14,7 @@
 #include "e200/dict.h"
 #include "e200/ime.h"
 #include "e200/kkc.h"
+#include "e200/llmconv.h"
 #include "e200/romaji.h"
 
 #ifndef E200_TEST_DICT
@@ -534,6 +535,118 @@ static void test_random(void)
     e200_dict_close(d);
 }
 
+/* ---- A sentence from a language model ---------------------------------- */
+
+static bool parses(const char *reply, const char *kana, e200_kkc_sentence *out)
+{
+    return e200_llmconv_parse(reply, strlen(reply), kana, strlen(kana), out);
+}
+
+static void test_llmconv_parse(void)
+{
+    static e200_kkc_sentence s;
+    CHECK(parses("私の|わたしの\n名前|なまえ\n", "わたしのなまえ", &s));
+    CHECK_EQ(s.n, 2);
+    CHECK_EQ(s.reading_len[0], 12);
+    CHECK_EQ(s.reading_len[1], 9);
+    CHECK_EQ(s.text_len[0], 6);
+    CHECK(strcmp(s.text, "私の名前") == 0 && s.len == 12);
+
+    /* Katakana and full-width forms in a reading still match the kana;
+     * the text keeps them as written. */
+    CHECK(parses("コーヒーを|コーヒーを\n２杯|２はい\n飲んだ！|のんだ!", "こーひーを2はいのんだ！", &s));
+    CHECK_EQ(s.n, 3);
+    CHECK(strcmp(s.text, "コーヒーを２杯飲んだ！") == 0);
+    CHECK_EQ(s.reading_len[1], 7); /* "2" and two kana */
+
+    /* Spaces, CR LF, blank lines, a code fence and a full-width bar are
+     * taken in stride. */
+    CHECK(parses("```\n 私の | わたしの \r\n\n名前｜なまえ\n```", "わたしのなまえ", &s));
+    CHECK_EQ(s.n, 2);
+    CHECK(strcmp(s.text, "私の名前") == 0);
+
+    /* The readings must give the kana exactly. */
+    CHECK(!parses("私の名前", "わたしのなまえ", &s));              /* no reading */
+    CHECK(!parses("私の|わたしの\n名前|なま", "わたしのなまえ", &s)); /* a kana dropped */
+    CHECK(!parses("私の|わたしの\n名前|なまええ", "わたしのなまえ", &s));
+    CHECK(!parses("私が|わたしが\n名前|なまえ", "わたしのなまえ", &s)); /* a kana changed */
+    CHECK(!parses("|わたしの\n名前|なまえ", "わたしのなまえ", &s)); /* no text */
+    CHECK(!parses("私の|\n名前|わたしのなまえ", "わたしのなまえ", &s)); /* no reading */
+    CHECK(!parses("", "わたしのなまえ", &s));
+    CHECK(!parses("私の|わたしの", "わたしのなまえ", &s));
+
+    /* Phrases past the most a conversion holds join the last one. */
+    char reply[1024] = "", kana[256] = "";
+    for (int i = 0; i < 30; i++) {
+        strcat(reply, "亜|あ\n");
+        strcat(kana, "あ");
+    }
+    CHECK(parses(reply, kana, &s));
+    CHECK_EQ(s.n, E200_KKC_SEGMENTS_MAX);
+    CHECK_EQ(s.reading_len[E200_KKC_SEGMENTS_MAX - 1], 7 * 3);
+    CHECK_EQ(s.text_len[E200_KKC_SEGMENTS_MAX - 1], 7 * 3);
+}
+
+static void test_use_sentence(void)
+{
+    e200_dict *d = e200_dict_open(E200_TEST_DICT);
+    e200_kkc *k = e200_kkc_new(d);
+    CHECK(d != NULL && k != NULL);
+    if (!d || !k) return;
+    static e200_kkc_sentence s;
+
+    /* Nothing to replace without a conversion. */
+    CHECK(parses("汽車が|きしゃが\n帰社で|きしゃで", "きしゃがきしゃで", &s));
+    CHECK(!e200_kkc_use_sentence(k, &s));
+
+    expect_convert(k, "きしゃがきしゃで", "記者が|記者で|");
+    CHECK(e200_kkc_use_sentence(k, &s));
+    CHECK(strcmp(phrases(k), "汽車が|帰社で|") == 0);
+    size_t len;
+    const char *r = e200_kkc_reading(k, 1, &len);
+    CHECK(len == 12 && memcmp(r, "きしゃで", 12) == 0);
+    /* Each phrase keeps its candidates, the sentence's text first. */
+    CHECK(strncmp(candidates(k, 0, 2), "汽車が 記者が ", 20) == 0);
+    CHECK(find_candidate(k, 1, "記者で") > 0);
+    /* And can be resized: the phrases after it are converted again. */
+    CHECK(e200_kkc_resize(k, 0, -1));
+    r = e200_kkc_reading(k, 0, &len);
+    CHECK(len == 9 && memcmp(r, "きしゃ", 9) == 0);
+    e200_kkc_cancel(k);
+
+    /* The readings must cover this conversion. */
+    expect_convert(k, "わたしのなまえ", "私の|名前|");
+    CHECK(!e200_kkc_use_sentence(k, &s));
+    CHECK(strcmp(phrases(k), "私の|名前|") == 0);
+
+    /* A sentence that says what the converter said teaches nothing. */
+    CHECK(parses("私の|わたしの\n名前|なまえ", "わたしのなまえ", &s));
+    CHECK(e200_kkc_use_sentence(k, &s));
+    e200_kkc_commit(k);
+    CHECK_EQ(e200_kkc_learned(k), 0);
+
+    /* A phrase that differs is remembered, and the words found in it, so
+     * the converter writes it that way next time. */
+    expect_convert(k, "きしゃがきしゃで", "記者が|記者で|");
+    CHECK(parses("汽車が|きしゃが\n記者で|きしゃで", "きしゃがきしゃで", &s));
+    CHECK(e200_kkc_use_sentence(k, &s));
+    e200_kkc_commit(k);
+    CHECK_EQ(e200_kkc_learned(k), 2); /* 汽車が, and 汽車 */
+    expect_convert(k, "きしゃが", "汽車が|");
+    expect_convert(k, "きしゃは", "汽車は|");
+
+    /* Text the dictionary cannot spell is still used, as one piece. */
+    CHECK(parses("ワタシの|わたしの\n名前|なまえ", "わたしのなまえ", &s));
+    expect_convert(k, "わたしのなまえ", "私の|名前|");
+    CHECK(e200_kkc_use_sentence(k, &s));
+    CHECK(strcmp(phrases(k), "ワタシの|名前|") == 0);
+    CHECK(strncmp(candidates(k, 0, 1), "ワタシの ", 13) == 0);
+    e200_kkc_cancel(k);
+
+    e200_kkc_free(k);
+    e200_dict_close(d);
+}
+
 /* ---- Input method keys -------------------------------------------------- */
 
 static bool ime_press(e200_ime *ime, e200_key key, uint32_t ch, uint8_t mods)
@@ -752,6 +865,68 @@ static void test_ime_keys(void)
     CHECK(ime.state == E200_IME_CONVERTING);
     CHECK(ime_press(&ime, E200_KEY_ENTER, 0, 0));
     CHECK_EQ(ime.out_len, before);
+    e200_ime_reset(&ime);
+
+    e200_kkc_free(k);
+    e200_dict_close(d);
+}
+
+/* An offered sentence: shown on Tab while its kana is being converted. */
+static void test_ime_offer(void)
+{
+    e200_dict *d = e200_dict_open(E200_TEST_DICT);
+    e200_kkc *k = e200_kkc_new(d);
+    CHECK(d != NULL && k != NULL);
+    if (!d || !k) return;
+    e200_ime ime;
+    e200_ime_init(&ime, k);
+    ime_press(&ime, E200_KEY_KANA, 0, 0);
+    static e200_kkc_sentence s;
+    CHECK(parses("汽車が|きしゃが\n帰社で|きしゃで", "きしゃがきしゃで", &s));
+
+    ime_type(&ime, "kishagakishade");
+    e200_ime_offer(&ime, ime.kana, ime.kana_len, &s);
+    CHECK(e200_ime_offered(&ime));
+    CHECK(e200_ime_offer_text(&ime) == NULL); /* not while composing */
+    ime_press(&ime, E200_KEY_CHAR, ' ', 0);
+    CHECK(strcmp(ime_shown(&ime), "[記者が]記者で") == 0);
+    CHECK(e200_ime_offer_text(&ime) != NULL && strcmp(e200_ime_offer_text(&ime), "汽車が帰社で") == 0);
+    ime_press(&ime, E200_KEY_RIGHT, 0, 0);
+    CHECK(ime_press(&ime, E200_KEY_TAB, 0, 0));
+    CHECK(strcmp(ime_shown(&ime), "[汽車が]帰社で") == 0);
+    CHECK_EQ(ime.focus, 0);
+    CHECK(e200_ime_offer_text(&ime) == NULL); /* it is what shows now */
+    /* Changing a phrase brings the offer back. */
+    ime_press(&ime, E200_KEY_CHAR, ' ', 0);
+    CHECK(e200_ime_offer_text(&ime) != NULL);
+    ime_press(&ime, E200_KEY_TAB, 0, 0);
+    CHECK(strcmp(ime_shown(&ime), "[汽車が]帰社で") == 0);
+    ime_press(&ime, E200_KEY_ENTER, 0, 0);
+    CHECK(strcmp(ime_out(&ime), "汽車が帰社で") == 0);
+    CHECK(!e200_ime_offered(&ime)); /* gone with the conversion */
+
+    /* The sentence taken was remembered. An offer for other kana does
+     * nothing, and Tab is swallowed. */
+    ime_type(&ime, "kishagakishade");
+    e200_ime_offer(&ime, "きしゃが", strlen("きしゃが"), &s);
+    ime_press(&ime, E200_KEY_CHAR, ' ', 0);
+    CHECK(strcmp(ime_shown(&ime), "[汽車が]帰社で") == 0);
+    CHECK(!e200_ime_offered(&ime) && e200_ime_offer_text(&ime) == NULL);
+    CHECK(ime_press(&ime, E200_KEY_TAB, 0, 0));
+    CHECK(strcmp(ime_shown(&ime), "[汽車が]帰社で") == 0);
+    /* Back to the kana and converted again: the offer still applies. */
+    CHECK(parses("貴社が|きしゃが\n記者で|きしゃで", "きしゃがきしゃで", &s));
+    e200_ime_offer(&ime, ime.kana, ime.kana_len, &s);
+    ime_press(&ime, E200_KEY_ESC, 0, 0);
+    CHECK(e200_ime_offered(&ime));
+    ime_press(&ime, E200_KEY_CHAR, ' ', 0);
+    CHECK(e200_ime_offer_text(&ime) != NULL && strcmp(e200_ime_offer_text(&ime), "貴社が記者で") == 0);
+    /* Not once the kana changes. */
+    ime_press(&ime, E200_KEY_ESC, 0, 0);
+    ime_type(&ime, "a");
+    ime_press(&ime, E200_KEY_CHAR, ' ', 0);
+    CHECK(!e200_ime_offered(&ime));
+    e200_ime_offer(&ime, NULL, 0, NULL);
     e200_ime_reset(&ime);
 
     e200_kkc_free(k);
@@ -986,7 +1161,10 @@ int main(void)
     test_learning();
     test_no_dict();
     test_random();
+    test_llmconv_parse();
+    test_use_sentence();
     test_ime_keys();
+    test_ime_offer();
     test_app();
     return check_report("test_ime");
 }

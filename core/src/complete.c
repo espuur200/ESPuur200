@@ -39,7 +39,7 @@ static const char system_prompt[] =
  * to a form it has been shown far better than to one it has been told.
  * The repeated last word is how e200_complete_clean learns whether a space
  * belongs between the note and the suggestion. */
-static const char *const examples[][2] = {
+static const e200_chat_example examples[] = {
     {"I think that", "that it will work."},
     {"The meeting was resched", "rescheduled for Monday."},
     {"It was late. ", "We went home."},
@@ -110,29 +110,31 @@ static void sb_json(strbuf *b, const char *s, size_t n)
     sb_add(b, "\"", 1);
 }
 
-char *e200_complete_request(const e200_settings *s, const char *text, size_t len)
+char *e200_complete_chat_body(const e200_settings *s, int max_tokens, const char *system,
+                              const e200_chat_example *ex, size_t n_ex, const char *text,
+                              size_t len)
 {
     strbuf b = {0};
     char num[32];
     sb_str(&b, "{\"model\":");
     sb_json(&b, s->model, strlen(s->model));
-    snprintf(num, sizeof num, "%d", MAX_TOKENS);
+    snprintf(num, sizeof num, "%d", max_tokens);
     sb_str(&b, ",\"stream\":true,\"max_tokens\":");
     sb_str(&b, num);
     if (s->reasoning[0] && strcmp(s->reasoning, "off") != 0) {
         /* Without this a reasoning model spends the token limit on thinking
-         * and the suggestion arrives late and cut short. */
+         * and the answer arrives late and cut short. */
         sb_str(&b, ",\"reasoning\":{\"effort\":");
         sb_json(&b, s->reasoning, strlen(s->reasoning));
         sb_str(&b, "}");
     }
     sb_str(&b, ",\"messages\":[{\"role\":\"system\",\"content\":");
-    sb_json(&b, system_prompt, sizeof system_prompt - 1);
-    for (size_t i = 0; i < sizeof examples / sizeof examples[0]; i++) {
+    sb_json(&b, system, strlen(system));
+    for (size_t i = 0; i < n_ex; i++) {
         sb_str(&b, "},{\"role\":\"user\",\"content\":");
-        sb_json(&b, examples[i][0], strlen(examples[i][0]));
+        sb_json(&b, ex[i].user, strlen(ex[i].user));
         sb_str(&b, "},{\"role\":\"assistant\",\"content\":");
-        sb_json(&b, examples[i][1], strlen(examples[i][1]));
+        sb_json(&b, ex[i].assistant, strlen(ex[i].assistant));
     }
     sb_str(&b, "},{\"role\":\"user\",\"content\":");
     sb_json(&b, text, len);
@@ -142,6 +144,12 @@ char *e200_complete_request(const e200_settings *s, const char *text, size_t len
         return NULL;
     }
     return b.data;
+}
+
+char *e200_complete_request(const e200_settings *s, const char *text, size_t len)
+{
+    return e200_complete_chat_body(s, MAX_TOKENS, system_prompt, examples,
+                                   sizeof examples / sizeof examples[0], text, len);
 }
 
 /* ---- JSON, as much as the answer stream needs --------------------------- */
@@ -886,7 +894,12 @@ bool e200_complete_start(e200_complete *c, const char *text, size_t len)
     }
     char *body = e200_complete_request(&c->settings, text, len);
     if (!body) return false;
+    e200_complete_send(c, body);
+    return true;
+}
 
+void e200_complete_send(e200_complete *c, char *body)
+{
     pthread_mutex_lock(&c->lock);
     free(c->job);
     c->job = body;
@@ -899,7 +912,11 @@ bool e200_complete_start(e200_complete *c, const char *text, size_t len)
     c->text[0] = '\0';
     pthread_cond_signal(&c->wake);
     pthread_mutex_unlock(&c->lock);
-    return true;
+}
+
+const e200_settings *e200_complete_settings(const e200_complete *c)
+{
+    return &c->settings;
 }
 
 void e200_complete_cancel(e200_complete *c)

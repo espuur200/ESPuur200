@@ -620,6 +620,109 @@ bool e200_kkc_resize(e200_kkc *k, int seg, int chars)
     return true;
 }
 
+/* ---- A sentence from outside ------------------------------------------- */
+
+#define MATCH_BUDGET 4000 /* words tried when matching a phrase to words */
+
+typedef struct {
+    e200_kkc *k;
+    const char *text;
+    size_t text_len, end;
+    int16_t words[SEG_WORDS];
+    int n_words;
+    int budget;
+} word_match;
+
+/* Find words that run from reading place p to m->end and spell
+ * m->text[at..]. Dictionary and remembered words are tried before the
+ * stand-ins for unknown text, so that particles are found as particles. */
+static bool match_words(word_match *m, size_t p, size_t at)
+{
+    if (p == m->end) return at == m->text_len;
+    if (m->n_words == SEG_WORDS || at == m->text_len) return false;
+    e200_kkc *k = m->k;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int j = k->first[p]; j < k->stop[p]; j++) {
+            const node *n = &k->nodes[j];
+            if (((n->flags & NODE_UNKNOWN) != 0) != (pass == 1)) continue;
+            if (--m->budget < 0) return false;
+            if (n->end > m->end || n->text_len > m->text_len - at ||
+                memcmp(k->pool + n->text, m->text + at, n->text_len) != 0)
+                continue;
+            m->words[m->n_words++] = (int16_t)j;
+            if (match_words(m, n->end, at + n->text_len)) return true;
+            m->n_words--;
+        }
+    }
+    return false;
+}
+
+bool e200_kkc_use_sentence(e200_kkc *k, const e200_kkc_sentence *s)
+{
+    if (k->n_segs == 0 || s->n <= 0 || s->n > E200_KKC_SEGMENTS_MAX) return false;
+    size_t total = 0, text_total = 0;
+    for (int i = 0; i < s->n; i++) {
+        size_t r = s->reading_len[i];
+        if (r == 0 || s->text_len[i] == 0 || s->text_len[i] >= E200_KKC_TEXT_MAX) return false;
+        total += r;
+        if (total > k->len || (total < k->len && ((unsigned char)k->reading[total] & 0xC0u) == 0x80u))
+            return false; /* not on a character boundary */
+        text_total += s->text_len[i];
+    }
+    if (total != k->len || text_total > s->len) return false;
+
+    /* A phrase counts as chosen unless the converter had it already. */
+    bool chosen[E200_KKC_SEGMENTS_MAX];
+    size_t start = 0, at = 0;
+    for (int i = 0; i < s->n; i++) {
+        size_t end = start + s->reading_len[i];
+        chosen[i] = true;
+        for (int j = 0; j < k->n_segs; j++) {
+            const segment *o = &k->segs[j];
+            if (o->start == start && o->end == end && strlen(o->text) == s->text_len[i] &&
+                memcmp(o->text, s->text + at, s->text_len[i]) == 0)
+                chosen[i] = o->chosen;
+        }
+        start = end;
+        at += s->text_len[i];
+    }
+
+    start = at = 0;
+    for (int i = 0; i < s->n; i++) {
+        segment *g = &k->segs[i];
+        memset(g, 0, sizeof *g);
+        g->start = (uint16_t)start;
+        g->end = (uint16_t)(start + s->reading_len[i]);
+        memcpy(g->text, s->text + at, s->text_len[i]);
+        g->text[s->text_len[i]] = '\0';
+        g->chosen = chosen[i];
+
+        word_match m = {k, g->text, s->text_len[i], g->end, {0}, 0, MATCH_BUDGET};
+        if (match_words(&m, start, 0)) {
+            const node *prev = NULL;
+            for (int w = 0; w < m.n_words; w++) {
+                const node *n = &k->nodes[m.words[w]];
+                g->cost += plain_cost(n) + (prev ? join_cost(k, prev->rid, n->lid) : 0);
+                g->words[w] = m.words[w];
+                prev = n;
+            }
+            g->n_words = m.n_words;
+            g->lid = k->nodes[m.words[0]].lid;
+            g->rid = prev->rid;
+        } else {
+            g->lid = g->rid = (uint16_t)k->noun;
+            g->cost = UNKNOWN_COST;
+        }
+
+        start = g->end;
+        at += s->text_len[i];
+    }
+    k->n_segs = s->n;
+    k->n_cands = 0;
+    k->cand_seg = -1;
+    return true;
+}
+
 /* ---- Candidates --------------------------------------------------------- */
 
 /* Add a candidate unless the list has that text already. Returns its

@@ -54,7 +54,8 @@ editor engine   editor.c (wrapping, cursor, selection, undo), buf.c (gap buffer,
 notes           markdown.c (line styling), vault.c (paths, links, folder listing, note index)
 completion      complete.c (request, answer stream, worker thread), net.c (TCP, TLS hook), settings.c
 Japanese input  ime.c (keys, text being composed), romaji.c, kkc.c (conversion, candidates,
-                learning), dict.c (dictionary file)
+                learning), dict.c (dictionary file), llmconv.c (LLM conversion request
+                and answer)
 UI / text       layout.c (docked regions), grid.c (cell grid), font.c, utf8.c
 framebuffer     fb.c (1 bit per pixel, dirty rectangle)
 hardware layer  core/include/e200/hal.h
@@ -83,7 +84,7 @@ Public identifiers use the `e200_` / `E200_` prefix; headers live in `core/inclu
 
 - `tests/check.h` provides `CHECK` and `CHECK_EQ`; a failure is counted and reported, and the run continues.
 - `test_editor` includes randomized editing sessions checked against invariants. `test_vault` creates a small vault on disk and drives the app with key presses.
-- `test_complete` starts a stub server on 127.0.0.1 in a thread and runs the real client and the app against it. The stub always gives the same answer, and a suggestion that only repeats the end of the note is dropped, so pick stub text that the note does not already end with.
+- `test_complete` starts a stub server on 127.0.0.1 in a thread and runs the real client and the app against it. The stub always gives the same answer, and a suggestion that only repeats the end of the note is dropped, so pick stub text that the note does not already end with. It also uses the test dictionary for LLM conversion: a stub conversion answer must have readings that give back the typed kana exactly, and must differ from the offline result to be offered.
 - `test_ime` covers Japanese input against the small dictionary in `tests/data/dict` (Mozc file format, made-up costs; `connection.py` there regenerates the connection file). Expected conversions in the tests follow from those costs, so changing the data changes them.
 - New behaviour in the app is tested by sending `e200_key_event`s to `e200_app_handle_key` and checking the open note, buffer contents and saved files; new screens get a golden image in `test_render`.
 
@@ -92,6 +93,7 @@ Public identifiers use the `e200_` / `E200_` prefix; headers live in `core/inclu
 - `reference/` is git-ignored and holds reference material that is not redistributed, such as `HP200LX_User_Guide.pdf` (the HP 200LX User's Guide, the primary source for how the original apps behave).
 - Text completion calls OpenRouter directly from the device with an API key and a model name held as settings; the first model for all LLM work is `openai/gpt-6-luna`. The design is under "Text completion" and "Settings and the API key" in `docs/architecture.md`. On this machine the real key is in `~/.config/esp200/settings.env`: do not print that file or the `OPENROUTER_API_KEY` variable, and never write a real key into a tracked file, a test or a commit. Tests use a fake key and a local stub server.
 - The prompt and its worked examples are in `complete.c`. The model's spacing is unreliable, which is why it is asked to repeat the note's last word and `e200_complete_clean` takes the repeat off; check changes to either against real requests, several times each.
+- The conversion prompt and its examples are in `llmconv.c`; check changes there against real requests too (`Kana "..." Space Wait` in a key script).
 - `notes.md` in the repository root is an untracked scratch file used when trying the simulator; it is not part of the project.
 - Leave the host's input method off when typing into the simulator; Japanese input is the core's own (F9 or Ctrl+\; Ctrl+Space is usually taken by the host).
 - The dictionary file format is documented at the top of `tools/mkdict.py`; `dict.c` and that script must change together, with the version number.

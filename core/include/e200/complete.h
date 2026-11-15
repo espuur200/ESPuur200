@@ -54,6 +54,14 @@ void e200_complete_free(e200_complete *c);
  * Returns false if memory ran out. */
 bool e200_complete_start(e200_complete *c, const char *text, size_t len);
 
+/* Send a request body made by e200_complete_chat_body in place of a
+ * completion, replacing any earlier request. The client takes the body
+ * and frees it. Its answer is polled like a completion's. */
+void e200_complete_send(e200_complete *c, char *body);
+
+/* The settings the client was made with, for building other requests. */
+const e200_settings *e200_complete_settings(const e200_complete *c);
+
 /* Forget the current request. Its answer, if it still arrives, is dropped. */
 void e200_complete_cancel(e200_complete *c);
 
@@ -78,6 +86,19 @@ e200_complete_state e200_complete_poll(e200_complete *c, char *out, size_t cap, 
 #define E200_COMPLETE_TAIL_MAX 256
 size_t e200_complete_clean(const char *raw, size_t len, const char *tail, size_t tail_len,
                            bool final, char *out, size_t cap);
+
+/* An earlier turn of the conversation, shown to the model as an example. */
+typedef struct {
+    const char *user, *assistant;
+} e200_chat_example;
+
+/* The JSON body of a streamed chat request: the system prompt, the
+ * examples as earlier turns, then text[0..len) as the user's message. Text
+ * that is not valid UTF-8 is made valid. Returns a string to free(), or
+ * NULL if memory ran out. */
+char *e200_complete_chat_body(const e200_settings *s, int max_tokens, const char *system,
+                              const e200_chat_example *examples, size_t n_examples,
+                              const char *text, size_t len);
 
 /* ---- Parts of the implementation, exposed for the tests ----------------- */
 

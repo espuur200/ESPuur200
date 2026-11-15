@@ -38,6 +38,12 @@ typedef struct {
     bool list;  /* the candidate list is showing */
     char out[E200_IME_TEXT_MAX]; /* text for the document, from the last key */
     size_t out_len;
+
+    /* A whole sentence for the kana, made elsewhere (by a language model)
+     * and offered in place of the converter's phrases. */
+    e200_kkc_sentence offer;
+    char offer_kana[E200_KKC_READING_MAX];
+    size_t offer_kana_len; /* 0 when nothing is offered */
 } e200_ime;
 
 void e200_ime_init(e200_ime *ime, e200_kkc *kkc);
@@ -68,6 +74,18 @@ int e200_ime_candidates(const e200_ime *ime, int *selected);
 const char *e200_ime_candidate(const e200_ime *ime, int index);
 /* Use candidate `index` for the phrase in focus. */
 void e200_ime_pick(e200_ime *ime, int index);
+
+/* Offer sentence `s` for kana[0..len). It applies while that kana is
+ * being converted: Tab then shows it in place of the phrases. NULL takes
+ * the offer back. */
+void e200_ime_offer(e200_ime *ime, const char *kana, size_t len, const e200_kkc_sentence *s);
+
+/* True if an offer was made for the kana being composed or converted. */
+bool e200_ime_offered(const e200_ime *ime);
+
+/* The offered sentence, NUL-terminated, while it applies and differs from
+ * what is showing; otherwise NULL. */
+const char *e200_ime_offer_text(const e200_ime *ime);
 
 /* Drop whatever is being composed. */
 void e200_ime_reset(e200_ime *ime);

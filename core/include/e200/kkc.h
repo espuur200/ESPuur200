@@ -10,6 +10,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "e200/dict.h"
 
@@ -22,6 +23,7 @@ extern "C" {
 #define E200_KKC_TEXT_MAX 256      /* bytes of one phrase or candidate, with its NUL */
 #define E200_KKC_CANDIDATES_MAX 100
 #define E200_KKC_LEARNED_MAX 1000  /* choices remembered; the oldest are dropped */
+#define E200_KKC_SENTENCE_MAX 768  /* bytes of a sentence given from outside, with its NUL */
 
 typedef struct e200_kkc e200_kkc;
 
@@ -53,6 +55,24 @@ int e200_kkc_candidates(e200_kkc *k, int seg);
 const char *e200_kkc_candidate(const e200_kkc *k, int index);
 int e200_kkc_selected(const e200_kkc *k); /* index of the one showing */
 void e200_kkc_select(e200_kkc *k, int index);
+
+/* A whole sentence for the current reading, made elsewhere (by a language
+ * model): its phrases in order, each a stretch of the reading and the text
+ * written for it. The texts follow one another in `text`. */
+typedef struct {
+    int n;
+    uint16_t reading_len[E200_KKC_SEGMENTS_MAX];
+    uint16_t text_len[E200_KKC_SEGMENTS_MAX]; /* each less than E200_KKC_TEXT_MAX */
+    char text[E200_KKC_SENTENCE_MAX];         /* NUL-terminated */
+    size_t len;
+} e200_kkc_sentence;
+
+/* Show `s` in place of the current phrases. Each phrase keeps its own
+ * candidates and can be resized as usual, and a phrase that differs from
+ * what the converter had for that stretch counts as chosen, so it is
+ * remembered on commit. Returns false, changing nothing, if there is no
+ * conversion or the readings do not add up to its reading. */
+bool e200_kkc_use_sentence(e200_kkc *k, const e200_kkc_sentence *s);
 
 /* Finish the conversion: remember the phrases the user chose or resized,
  * so that they come first next time. No phrases remain afterwards. */

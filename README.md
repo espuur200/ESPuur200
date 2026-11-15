@@ -30,15 +30,16 @@ implementation is a desktop simulator. What exists today:
   an LLM (through OpenRouter) and shown as ghost text that one key accepts.
 - Japanese input: romaji becomes kana, Space converts it into phrases of
   kanji and kana with a dictionary on the device, and the candidates you
-  choose are remembered.
+  choose are remembered. When online, an LLM's conversion of the whole
+  sentence is offered beside the device's own, and Tab takes it.
 - A demo screen that shows English and Japanese text on any supported panel
   size.
 
 Planned next: a dependable offline Japanese writing device on the CoreS3-SE
 using ESP-IDF with its integrated FreeRTOS. Storage recovery, input latency,
 memory use and sleep/resume come first, followed by completion and a minimal
-MicroLink test under combined load. Whole-sentence LLM conversion, an SSH
-terminal, an RPN calculator and sync follow those hardware checks.
+MicroLink test under combined load. An SSH terminal, an RPN calculator and
+sync follow those hardware checks.
 See [docs/architecture.md](docs/architecture.md).
 
 ## Building
@@ -185,6 +186,7 @@ the note until you accept it.
 | PgDn, PgUp | | Next and previous row of candidates |
 | Left, Right | | Move the focus to another phrase |
 | Shift+Left, Shift+Right | | Make the phrase shorter or longer; what follows is converted again |
+| Tab | | Take the sentence offered by the LLM, when one is showing |
 | Enter | Accept the kana as it is | Accept everything as shown |
 | F6, F7 | Accept as hiragana, as katakana | Show the phrase as hiragana, as katakana |
 | Esc | Drop the kana | Back to the kana |
@@ -204,6 +206,18 @@ the note until you accept it.
   choices are saved when the note is saved and when the editor closes.
 - The same input works in the new-note and quick-switcher fields.
 - No completion is asked for while kana is waiting to be converted.
+
+When completion is set up and on (F1), Space also sends the kana, with the
+last 1,000 bytes of the note before the cursor, to the same model. About a
+second later its version of the whole sentence appears on the row below,
+after `Tab`, if it differs from what is showing. Tab puts it in place of
+the phrases, which can then be changed as usual; Enter accepts it. Phrases
+taken this way that differ from the device's own are remembered like a
+chosen candidate. The offer is only shown when the model's readings give
+back exactly the kana you typed. Nothing is sent while completion is off,
+when the network is down, or for 30 seconds after a failed request, and
+moving between candidates sends nothing more. In a key script, `Wait` after
+the Space waits for the offer (a real request).
 
 The simulator looks for the dictionary at `~/.local/share/esp200/dict.bin`
 and then at `build/dict.bin`; `--dict FILE` names another and `--no-dict`
