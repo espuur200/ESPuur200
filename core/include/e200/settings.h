@@ -29,6 +29,8 @@ typedef struct {
                                         or "off" to leave the field out */
     bool complete;                   /* E200_COMPLETE=on|off */
     int complete_delay_ms;           /* E200_COMPLETE_DELAY_MS: pause before asking */
+    char ssh_host[E200_SETTING_MAX]; /* E200_SSH_HOST: user@host[:port] offered first */
+    char ssh_key[E200_SETTING_MAX];  /* E200_SSH_KEY: private key file to log in with */
 } e200_settings;
 
 void e200_settings_defaults(e200_settings *s);

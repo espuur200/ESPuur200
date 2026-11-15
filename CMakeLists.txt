@@ -105,6 +105,7 @@ endif()
 add_library(e200core STATIC
   core/src/app_editor.c
   core/src/app_run.c
+  core/src/app_term.c
   core/src/buf.c
   core/src/complete.c
   core/src/editor.c
@@ -114,6 +115,7 @@ add_library(e200core STATIC
   core/src/fb.c
   core/src/font.c
   core/src/ime.c
+  core/src/ime_ui.c
   core/src/grid.c
   core/src/keys.c
   core/src/kkc.c
@@ -124,6 +126,7 @@ add_library(e200core STATIC
   core/src/profile.c
   core/src/romaji.c
   core/src/settings.c
+  core/src/ssh.c
   core/src/term.c
   core/src/utf8.c
   core/src/vault.c
@@ -157,6 +160,20 @@ if(E200_BUILD_SIM)
       message(WARNING "OpenSSL was not found, so the simulator is built without "
                       "https and text completion cannot reach OpenRouter. "
                       "On Ubuntu: sudo apt install libssl-dev")
+    endif()
+
+    # SSH for the terminal. Without it the terminal cannot connect.
+    find_package(PkgConfig QUIET)
+    if(PKG_CONFIG_FOUND)
+      pkg_check_modules(LIBSSH2 QUIET IMPORTED_TARGET libssh2)
+    endif()
+    if(LIBSSH2_FOUND)
+      target_sources(esp200-sim PRIVATE sim/sim_ssh.c)
+      target_link_libraries(esp200-sim PRIVATE PkgConfig::LIBSSH2)
+      target_compile_definitions(esp200-sim PRIVATE E200_SIM_SSH)
+    else()
+      message(WARNING "libssh2 was not found, so the simulator's terminal cannot "
+                      "connect. On Ubuntu: sudo apt install libssh2-1-dev")
     endif()
   else()
     message(WARNING "SDL2 was not found, so the simulator will not be built. "
@@ -212,6 +229,14 @@ if(E200_BUILD_TESTS)
   add_test(NAME complete COMMAND test_complete)
   set_tests_properties(complete PROPERTIES TIMEOUT 60)
 
+  add_executable(test_ssh tests/test_ssh.c)
+  target_link_libraries(test_ssh PRIVATE e200core)
+  target_compile_options(test_ssh PRIVATE ${E200_WARNINGS})
+  target_compile_definitions(test_ssh PRIVATE E200_TEST_DICT="${E200_TEST_DICT}")
+  add_dependencies(test_ssh e200_test_dict)
+  add_test(NAME ssh COMMAND test_ssh)
+  set_tests_properties(ssh PROPERTIES TIMEOUT 60)
+
   add_executable(test_ime tests/test_ime.c)
   target_link_libraries(test_ime PRIVATE e200core)
   target_compile_options(test_ime PRIVATE ${E200_WARNINGS})
@@ -243,6 +268,17 @@ if(E200_BUILD_TESTS)
       --screenshot ${CMAKE_CURRENT_BINARY_DIR}/sim_keys.pbm
       --keys "\"some text\" Enter a Space Shift+Left*3 Ctrl+A Kana \"kisha\" Space*2 Enter F4 Down*2"
       ${CMAKE_CURRENT_BINARY_DIR}/sim_keys_missing.md)
+    # The terminal over real SSH, against a private sshd started for the run.
+    if(LIBSSH2_FOUND)
+      add_executable(test_ssh_live tests/test_ssh_live.c sim/sim_ssh.c)
+      target_include_directories(test_ssh_live PRIVATE sim)
+      target_link_libraries(test_ssh_live PRIVATE e200core PkgConfig::LIBSSH2)
+      target_compile_options(test_ssh_live PRIVATE ${E200_WARNINGS})
+      add_test(NAME ssh_live COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/ssh_live.sh
+        $<TARGET_FILE:test_ssh_live>)
+      set_tests_properties(ssh_live PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+    endif()
+
     add_test(NAME sim_keys_bad COMMAND esp200-sim
       --screenshot ${CMAKE_CURRENT_BINARY_DIR}/sim_keys.pbm --keys "F4 Bogus")
     set_tests_properties(sim_keys_bad PROPERTIES WILL_FAIL TRUE)

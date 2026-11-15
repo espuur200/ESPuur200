@@ -139,6 +139,64 @@ typedef struct {
 /* The target's TLS implementation, or NULL if it has none. */
 const e200_tls_ops *e200_hal_tls(void);
 
+/* SSH over a socket that the core has already connected: the protocol and
+ * its cryptography come from the target (libssh2 on the simulator), like
+ * TLS. The core checks host keys, asks for passwords and runs the session
+ * on a worker thread; these functions are called from that thread only
+ * and must not touch the display or the keyboard. Each blocks for at most
+ * timeout_ms. */
+typedef enum {
+    E200_SSH_AUTH_OK = 0,
+    E200_SSH_AUTH_DENIED,     /* the server said no */
+    E200_SSH_AUTH_PASSPHRASE, /* the key file needs a (different) passphrase */
+    E200_SSH_AUTH_ERROR       /* the key file cannot be used, or the session broke */
+} e200_ssh_auth;
+
+typedef struct {
+    /* Do the key exchange on the connected, non-blocking socket `fd`.
+     * Returns a session, or NULL on failure. The socket stays the caller's
+     * to close, after stop. */
+    void *(*start)(int fd, int timeout_ms);
+    /* The server's host key: its type (such as "ssh-ed25519") and its
+     * SHA-256 fingerprint as OpenSSH prints it ("SHA256:" and unpadded
+     * base64). Returns false if it is not known. */
+    bool (*host_key)(void *session, char *type, size_t type_cap, char *fp, size_t fp_cap);
+    /* The ways the server lets `user` in, comma-separated (such as
+     * "publickey,password"). Returns false if the session broke. Sets
+     * *done if the server let the user in without any. */
+    bool (*auth_methods)(void *session, const char *user, char *out, size_t cap, bool *done,
+                         int timeout_ms);
+    /* Log in with a private key file, unlocked by passphrase (may be ""). */
+    e200_ssh_auth (*auth_key)(void *session, const char *user, const char *key_file,
+                              const char *passphrase, int timeout_ms);
+    /* Log in with a password, by the password method or, when the server
+     * offers only that, keyboard-interactive answering each prompt with it. */
+    e200_ssh_auth (*auth_password)(void *session, const char *user, const char *password,
+                                   int timeout_ms);
+    /* Open a channel with a terminal of the given type and size, and start
+     * the user's shell in it. */
+    bool (*open_shell)(void *session, const char *term, int cols, int rows, int timeout_ms);
+    /* Returns the number of bytes read, 0 if nothing arrived in time, or
+     * -1 if the shell has ended or the session broke. */
+    int (*read)(void *session, void *buf, size_t cap, int timeout_ms);
+    /* Write all n bytes. Returns false if the session broke. */
+    bool (*write)(void *session, const void *buf, size_t n, int timeout_ms);
+    /* Tell the remote side the terminal's new size. */
+    bool (*resize)(void *session, int cols, int rows, int timeout_ms);
+    void (*stop)(void *session);
+} e200_ssh_ops;
+
+/* The target's SSH implementation, or NULL if it has none. */
+const e200_ssh_ops *e200_hal_ssh(void);
+
+/* The file of SSH host aliases (see ssh.h), or NULL for none. Like the
+ * settings, it is kept apart from the storage root. */
+const char *e200_hal_ssh_config_file(void);
+
+/* The file of SSH host keys the user has accepted (see ssh.h), or NULL to
+ * keep them only until power-off. Kept apart from the storage root. */
+const char *e200_hal_known_hosts_file(void);
+
 #ifdef __cplusplus
 }
 #endif

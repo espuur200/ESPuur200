@@ -266,3 +266,22 @@ const e200_tls_ops *e200_hal_tls(void)
     return NULL;
 #endif
 }
+
+const e200_ssh_ops *e200_hal_ssh(void)
+{
+#ifdef E200_SIM_SSH
+    return sim_ssh();
+#else
+    return NULL;
+#endif
+}
+
+const char *e200_hal_known_hosts_file(void)
+{
+    return cfg.known_hosts;
+}
+
+const char *e200_hal_ssh_config_file(void)
+{
+    return cfg.ssh_config;
+}

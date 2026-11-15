@@ -20,7 +20,7 @@ cmake -S . -B build                 # configure (RelWithDebInfo by default)
 cmake -S . -B build -DE200_WERROR=ON   # same, with warnings as errors
 cmake --build build -j
 ctest --test-dir build --output-on-failure        # all tests
-ctest --test-dir build --output-on-failure -R editor   # one suite: core, editor, term, vault, complete, ime, render, sim_smoke, sim_smoke_demo, sim_keys, sim_keys_bad
+ctest --test-dir build --output-on-failure -R editor   # one suite: core, editor, term, ssh, ssh_live, vault, complete, ime, render, sim_smoke, sim_smoke_demo, sim_keys, sim_keys_bad
 ./build/test_editor                 # or run a test binary directly
 ./build/esp200-sim notes.md         # run the simulator (see README for flags)
 ```
@@ -28,7 +28,7 @@ ctest --test-dir build --output-on-failure -R editor   # one suite: core, editor
 - To see a screen, capture it without a window and convert the PBM to PNG (Pillow reads PBM): `./build/esp200-sim --screenshot out.pbm --keys 'F4 Down "text" Ctrl+S' --root DIR FILE`. `--keys` presses keys before the capture; the script syntax is in `--help` and the README. The keys act for real (saving writes the file), so use a scratch copy of any file you care about.
 - Each test binary is a single `main` that calls every `test_*` function; there is no per-case filter. To narrow down, run one suite and read the `FAIL file:line` output.
 - The build compiles with `-Wall -Wextra -Wpedantic -Wshadow -Wconversion`. Keep new code free of warnings; there is no separate linter or formatter config.
-- Without SDL2 the simulator and the `sim_smoke*` tests are skipped with a CMake warning; the core and other tests still build. Without OpenSSL (`libssl-dev`) the simulator builds with no https, so completion cannot reach OpenRouter; the tests do not need it.
+- Without SDL2 the simulator and the `sim_smoke*` tests are skipped with a CMake warning; the core and other tests still build. Without OpenSSL (`libssl-dev`) the simulator builds with no https, so completion cannot reach OpenRouter; the tests do not need it. Without libssh2 (`libssh2-1-dev`) the terminal cannot connect and `ssh_live` is not built.
 - To see real ghost text in a screenshot, add `Wait` to the key script (`--keys '"Dear Tom," Wait'`). That makes a real, paid request with the user's key, so use it sparingly and on scratch text.
 - `python3 tools/fetch_mozc.py` downloads the dictionary sources into `third_party/mozc` (git-ignored); the build then makes `build/dict.bin`, which the simulator finds by itself. Without them CMake warns and Japanese input gives kana only. The tests never use that dictionary: they build `build/test_dict.bin` from `tests/data/dict`.
 - To see Japanese input in a screenshot: `--keys 'Kana "kyouhaiitenki" Space Space'`. A screenshot run does not read or write the learned-conversions file unless `--learn FILE` is given.
@@ -36,7 +36,7 @@ ctest --test-dir build --output-on-failure -R editor   # one suite: core, editor
 
 ### Rendering tests and golden images
 
-`test_render` draws the demo, editor, file browser and switcher screens for several panel and font combinations and compares them byte for byte with `tests/golden/*.pbm`. On a mismatch it writes `<name>.actual.pbm` in the current directory (git-ignored).
+`test_render` draws the demo, editor, file browser, switcher and terminal screens for several panel and font combinations and compares them byte for byte with `tests/golden/*.pbm`. On a mismatch it writes `<name>.actual.pbm` in the current directory (git-ignored).
 
 If a rendering change is intended, regenerate and look at the images before committing:
 
@@ -49,14 +49,15 @@ Any change to layout rules, fonts, attributes, status or key bar text, or Markdo
 ## Architecture
 
 ```
-apps            core/src/app_editor.c (editor app), demo_*.c
+apps            core/src/app_editor.c (editor app; F10 hands over to app_term.c), demo_*.c
 editor engine   editor.c (wrapping, cursor, selection, undo), buf.c (gap buffer, load/save)
 notes           markdown.c (line styling), vault.c (paths, links, folder listing, note index)
 completion      complete.c (request, answer stream, worker thread), net.c (TCP, TLS hook), settings.c
 Japanese input  ime.c (keys, text being composed), romaji.c, kkc.c (conversion, candidates,
                 learning), dict.c (dictionary file), llmconv.c (LLM conversion request
-                and answer)
-terminal        term.c (emulator: control sequences, cells, keys out, drawing)
+                and answer), ime_ui.c (candidate row, shared by the apps)
+terminal        term.c (emulator: control sequences, cells, keys out, drawing), ssh.c (client:
+                worker thread, host keys, login, byte buffers), app_term.c (terminal app)
 UI / text       layout.c (docked regions), grid.c (cell grid), font.c, utf8.c
 framebuffer     fb.c (1 bit per pixel, dirty rectangle)
 hardware layer  core/include/e200/hal.h
@@ -65,14 +66,14 @@ target          sim/ (SDL2)  |  device port (planned)
 
 Rules that hold across the code:
 
-- **The core reaches the outside world only through `hal.h`, the C standard library and POSIX file/folder, socket and thread calls.** No SDL or platform headers in `core/`. Storage and network deliberately have almost no HAL surface: the target names a root directory, a settings file, the dictionary file and the learned-conversions file, and reports link state, and the core uses `fopen` and BSD sockets, because ESP-IDF provides both. TLS is the exception: the target supplies it as a table of functions (`e200_tls_ops`), OpenSSL in `sim/sim_tls.c`.
+- **The core reaches the outside world only through `hal.h`, the C standard library and POSIX file/folder, socket and thread calls.** No SDL or platform headers in `core/`. Storage and network deliberately have almost no HAL surface: the target names a root directory, a settings file, the dictionary file and the learned-conversions file, and reports link state, and the core uses `fopen` and BSD sockets, because ESP-IDF provides both. TLS and SSH are the exceptions: the target supplies them as tables of functions (`e200_tls_ops`, `e200_ssh_ops`), OpenSSL in `sim/sim_tls.c` and libssh2 in `sim/sim_ssh.c`. The core still makes the TCP connection itself.
 - **Render and key handling are separate from the main loop.** `e200_app_handle_key`, `e200_app_render` and `e200_app_tick` (`app_editor.c`) need no HAL, and the caller passes the time to the tick; only `app_run.c` / `demo_run.c` call `e200_hal_*`. This is what lets tests drive the app with synthetic key events and render into a memory framebuffer. Keep new apps split the same way.
 - **Layout is in character cells, never pixels.** A half-width character is one cell, a full-width one is two and is never split. Nothing above the display driver may assume a resolution; the grid follows from the display profile and font (8, 10, 12, 14 or 16 dot; the 8-dot cell is only 4 pixels wide), and the smallest supported grid is 40 × 10. Layout changes must hold on every profile exercised in `test_render`.
-- **Allocation is restricted.** The framebuffer, grid, fonts and layout do not allocate; callers own the memory. Only the text buffer, undo history, clipboard, the vault's folder lists and note index, the completion client, the terminal emulator, and the dictionary reader and converter use `malloc`; the reader and converter take their memory once, when they are created, and the emulator when it is created or resized. The note index is built on demand and freed afterwards.
+- **Allocation is restricted.** The framebuffer, grid, fonts and layout do not allocate; callers own the memory. Only the text buffer, undo history, clipboard, the vault's folder lists and note index, the completion and SSH clients, the terminal emulator, and the dictionary reader and converter use `malloc`; the reader and converter take their memory once, when they are created, and the emulator when it is created or resized. The note index is built on demand and freed afterwards.
 - **Text positions are byte offsets on UTF-8 character boundaries.** The buffer keeps malformed bytes as they are (each acts as one character, drawn as a box), so files round-trip unchanged. CR LF is edited as LF and written back as CR LF. Saving goes through a temporary file and a rename.
 - **Markdown is shown as source.** Styling only changes draw attributes (bold, underline, dim); it never hides or moves characters, so the cursor always sits on real text. Styling works one line at a time, with fenced-block state as the only carry-over.
 - **Vault containment.** Links are resolved relative to the vault root and must not be followed outside it; web links are recognised and not followed.
-- **Nothing on the main loop blocks on the network.** Connecting, TLS and reading happen on the completion client's worker thread; the app starts, polls and cancels. Ghost text is never part of the document: it is inserted into the buffer only for the length of a draw.
+- **Nothing on the main loop blocks on the network.** Connecting, TLS, SSH and reading happen on the completion and SSH clients' worker threads; the apps start, poll and cancel. Ghost text is never part of the document: it is inserted into the buffer only for the length of a draw.
 - **Text being composed is never part of the document.** Like ghost text, the input method's kana and phrases are inserted into the buffer only for the length of a draw; they reach the document through `e200_editor_insert` when accepted, as one undo step. `ime.c` needs no HAL and does no drawing.
 - **The dictionary stays on storage.** `dict.c` reads blocks and connection-table rows through small caches (`fseek`/`fread`); nothing may assume the file fits in memory. `kkc.c` works in fixed pools sized at creation.
 - **App status messages are short.** `app->msg` must fit the 14 usable cells of the key bar's info field (`E200_APP_MSG_MAX`).
@@ -87,6 +88,8 @@ Public identifiers use the `e200_` / `E200_` prefix; headers live in `core/inclu
 - `test_editor` includes randomized editing sessions checked against invariants. `test_vault` creates a small vault on disk and drives the app with key presses.
 - `test_complete` starts a stub server on 127.0.0.1 in a thread and runs the real client and the app against it. The stub always gives the same answer, and a suggestion that only repeats the end of the note is dropped, so pick stub text that the note does not already end with. It also uses the test dictionary for LLM conversion: a stub conversion answer must have readings that give back the typed kana exactly, and must differ from the offline result to be offered.
 - `test_term` feeds the terminal emulator byte strings and checks the cells (`row_text`), the cursor and the bytes keys send; it ends with a random run checked against invariants.
+- `test_ssh` runs `ssh.c` and the terminal app over a real local TCP connection with a stand-in `e200_ssh_ops` that echoes like a tty; read its counters through `remote_int` (it runs on the worker thread). Run it under ThreadSanitizer after changing `ssh.c` (`setarch $(uname -m) -R` is needed on this kernel).
+- `ssh_live` (`tests/ssh_live.sh`) starts a private sshd as the current user on a local port with keys made in a temporary folder, and runs `test_ssh_live` over the real libssh2 code. It never touches `~/.ssh` or the system sshd, and exits 77 (skipped) when sshd will not start.
 - `test_ime` covers Japanese input against the small dictionary in `tests/data/dict` (Mozc file format, made-up costs; `connection.py` there regenerates the connection file). Expected conversions in the tests follow from those costs, so changing the data changes them.
 - New behaviour in the app is tested by sending `e200_key_event`s to `e200_app_handle_key` and checking the open note, buffer contents and saved files; new screens get a golden image in `test_render`.
 

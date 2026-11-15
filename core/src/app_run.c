@@ -14,6 +14,7 @@
 
 static uint8_t fb_storage[(APP_MAX_W / 8) * APP_MAX_H];
 static e200_app app;
+static e200_term_app term_app;
 
 int e200_app_run(const char *path)
 {
@@ -40,6 +41,12 @@ int e200_app_run(const char *path)
     e200_net_set_tls(e200_hal_tls());
     e200_complete *ai = settings.complete ? e200_complete_new(&settings) : NULL;
     e200_app_set_completion(&app, ai, settings.complete_delay_ms);
+
+    /* The terminal, on F10. */
+    e200_term_app_init(&term_app, profile, e200_hal_ssh(), settings.ssh_host, settings.ssh_key,
+                       e200_hal_known_hosts_file());
+    e200_term_app_set_aliases(&term_app, e200_hal_ssh_config_file());
+    e200_app_set_terminal(&app, &term_app);
     memset(&settings, 0, sizeof settings); /* the client has its own copy */
 
     /* Japanese input. Without a dictionary it still gives kana. */
@@ -47,6 +54,7 @@ int e200_app_run(const char *path)
     e200_kkc *kkc = e200_kkc_new(dict);
     if (kkc) e200_kkc_set_learn_file(kkc, e200_hal_learn_file());
     e200_app_set_japanese(&app, kkc);
+    e200_term_app_set_japanese(&term_app, kkc);
 
     e200_app_render(&app, &fb);
     e200_hal_display_flush(&fb, e200_fb_take_dirty(&fb));
@@ -67,6 +75,7 @@ int e200_app_run(const char *path)
         }
     }
     e200_app_close(&app);
+    e200_term_app_close(&term_app);
     e200_complete_free(ai);
     e200_kkc_free(kkc);
     e200_dict_close(dict);

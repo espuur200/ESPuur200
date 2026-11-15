@@ -32,14 +32,18 @@ implementation is a desktop simulator. What exists today:
   kanji and kana with a dictionary on the device, and the candidates you
   choose are remembered. When online, an LLM's conversion of the whole
   sentence is offered beside the device's own, and Tab takes it.
+- An SSH terminal: UTF-8 and double-width characters, the escape sequences
+  full-screen programs use, host keys checked against the device's own
+  known-hosts file, login by key file or password, scrollback, and the
+  same Japanese input as the editor.
 - A demo screen that shows English and Japanese text on any supported panel
   size.
 
 Planned next: a dependable offline Japanese writing device on the CoreS3-SE
 using ESP-IDF with its integrated FreeRTOS. Storage recovery, input latency,
 memory use and sleep/resume come first, followed by completion and a minimal
-MicroLink test under combined load. An SSH terminal, an RPN calculator and
-sync follow those hardware checks.
+MicroLink test under combined load. An RPN calculator and sync follow those
+hardware checks; the SSH terminal was built in the simulator ahead of them.
 See [docs/architecture.md](docs/architecture.md).
 
 ## Building
@@ -47,7 +51,7 @@ See [docs/architecture.md](docs/architecture.md).
 On Ubuntu 24.04:
 
 ```sh
-sudo apt install build-essential cmake python3 libsdl2-dev libssl-dev
+sudo apt install build-essential cmake python3 libsdl2-dev libssl-dev libssh2-1-dev
 cmake -S . -B build
 cmake --build build -j
 ```
@@ -64,7 +68,8 @@ Without them everything still builds, and Japanese input gives kana only.
 
 SDL2 is only needed for the simulator. Without it the core and its tests
 still build. OpenSSL is only needed for text completion: without it the
-simulator is built with no https and cannot reach OpenRouter.
+simulator is built with no https and cannot reach OpenRouter. libssh2 is
+only needed for the terminal: without it the terminal cannot connect.
 
 ## Running the simulator
 
@@ -120,6 +125,7 @@ A file that does not exist yet is created when you first save.
 | Alt+Left or F7, Alt+Right | Back and forward through the notes you visited |
 | Ctrl+Q or F8 | Quit. Asks first if there are unsaved changes. |
 | F9 or Ctrl+\ | Japanese input on or off (see below) |
+| F10 | SSH terminal (see below) |
 
 Links are `[[Note]]`, `[[folder/Note|shown text]]` and `[text](path.md)`.
 A `[[Note]]` link finds the note by name anywhere in the vault; following a
@@ -166,6 +172,76 @@ keys that only move the cursor.
 In a key script for `--screenshot`, the word `Wait` waits for a suggestion
 to arrive, so `--keys '"Dear Tom," Wait'` captures the ghost text. This
 makes a real request with your key.
+
+### SSH terminal
+
+F10 opens the terminal. Type `user@host`, `user@host:port` or an alias
+(see below), or pick an alias with Up and Down, and press Enter (F1). A host seen for the first time shows its key's SHA-256
+fingerprint and asks whether to trust it; a trusted key is kept, and a host
+whose key has changed is refused. The login uses the key file named by
+`E200_SSH_KEY` if the server takes it (its passphrase is asked for if it
+has one), and otherwise asks for a password. Nothing typed for a password
+or passphrase is shown, and it is wiped from memory once used.
+
+While the shell runs, every key goes to the remote program, the function
+keys too, so the device's own commands move to Ctrl:
+
+| Keys | Action |
+|---|---|
+| Ctrl+F3 | Change the font size; the remote side is told the new size |
+| Ctrl+F8 | End the session |
+| Ctrl+F10 | Back to the editor. The session goes on. |
+| F9 | Japanese input on or off. Settled text is sent as if typed. |
+| Shift+F9, Shift+F10 | Send F9 and F10 to the remote program |
+| Shift+PgUp, Shift+PgDn | Scroll back through older lines |
+
+When the session is over its last screen stays; Enter connects again and
+Esc goes back to the editor.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `E200_SSH_HOST` | `user@host[:port]` offered first | none |
+| `E200_SSH_KEY` | Private key file to log in with (OpenSSH or PEM format) | none |
+
+**Aliases.** `~/.config/esp200/ssh_config` (or `--ssh-config FILE`) gives
+hosts short names, in the form of OpenSSH's `~/.ssh/config`, so entries
+can be copied from there:
+
+```
+Host home
+    HostName 192.0.2.10
+    User me
+    IdentityFile ~/.config/esp200/id_ed25519
+
+Host work
+    HostName work.example.org
+    User alice
+    Port 2222
+```
+
+Only `Host`, `HostName`, `User`, `Port` and `IdentityFile` are read.
+Settings before the first `Host`, or under `Host *`, apply to every host.
+A host that needs `ProxyJump` or `ProxyCommand` is refused. What you type
+wins over the file: `bob@work` logs in as bob.
+
+**A key for the device.** Make a key for the simulator (and later the
+device) alone, keep it outside the vault, and give each server its public
+half:
+
+```sh
+ssh-keygen -t ed25519 -f ~/.config/esp200/id_ed25519 -C esp200
+ssh-copy-id -i ~/.config/esp200/id_ed25519.pub me@server
+```
+
+Then name it with `IdentityFile` in the alias file, or for every host with
+`E200_SSH_KEY=/home/me/.config/esp200/id_ed25519` in `settings.env`. A key
+with a passphrase is asked for it on each connection. If the device is
+lost, take its public key out of each server's `~/.ssh/authorized_keys`.
+
+Trusted host keys are kept in `~/.local/share/esp200/known_hosts`, one
+`host:port type SHA256:fingerprint` line each, apart from OpenSSH's own
+file. `--known-hosts FILE` names another. To accept a changed key, take the
+host's line out of the file. A `--screenshot` run never connects.
 
 ### Japanese input
 
@@ -251,7 +327,18 @@ ctest --test-dir build --output-on-failure
   phrase lengths, learning and its file, the input method's keys, and the
   editor with Japanese input on. It uses a small dictionary built from
   `tests/data/dict`, not the downloaded one.
-- `render` draws the demo, editor, ghost text, Japanese input, file browser and switcher screens for several panels and compares
+- `term` feeds the terminal emulator byte strings and checks the cells,
+  the cursor, its answers and the bytes keys send, ending with a random run
+  checked against invariants.
+- `ssh` runs the SSH client and the terminal app over a real local TCP
+  connection against a stand-in for the SSH library: host-key questions,
+  passwords and passphrases, the session's bytes, resizing, Japanese input,
+  and switching between the editor and the terminal.
+- `ssh_live` runs the terminal over the simulator's real SSH (libssh2)
+  against a private sshd that it starts as the current user on a local
+  port, with keys made for the run. It is skipped when sshd is missing or
+  will not start.
+- `render` draws the demo, editor, ghost text, Japanese input, file browser, switcher and terminal screens for several panels and compares
   each result with a reference image in `tests/golden`.
 - `sim_smoke` and `sim_smoke_demo` start the simulator on SDL's dummy video
   driver.
@@ -273,7 +360,7 @@ The images are binary PBM files, which most image viewers open.
 |---|---|
 | `core/` | Portable C code. Depends only on the hardware layer, the C library and POSIX files, folders, sockets and threads. |
 | `core/include/e200/hal.h` | The hardware layer interface. |
-| `sim/` | Desktop simulator: the hardware layer on SDL2, with TLS from OpenSSL. |
+| `sim/` | Desktop simulator: the hardware layer on SDL2, with TLS from OpenSSL and SSH from libssh2. |
 | `tools/bdf2c.py` | Converts BDF fonts to C sources at build time. |
 | `tools/fetch_mozc.py` | Downloads the dictionary sources into `third_party/mozc`. |
 | `tools/mkdict.py` | Builds the conversion dictionary (`build/dict.bin`) from them. |

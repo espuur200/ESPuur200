@@ -14,6 +14,8 @@ typedef struct {
     const char *settings;   /* settings file, or NULL for none */
     const char *dict;       /* conversion dictionary, or NULL for none */
     const char *learn;      /* file for remembered conversions, or NULL */
+    const char *known_hosts; /* SSH host keys the user trusted, or NULL */
+    const char *ssh_config;  /* SSH host aliases, or NULL */
     int exit_after_ms;      /* > 0: post a quit after this long (test aid) */
 } sim_config;
 
@@ -23,5 +25,8 @@ void sim_shutdown(void);
 
 /* TLS on OpenSSL (sim_tls.c). Present only when the build found OpenSSL. */
 const e200_tls_ops *sim_tls(void);
+
+/* SSH on libssh2 (sim_ssh.c). Present only when the build found libssh2. */
+const e200_ssh_ops *sim_ssh(void);
 
 #endif

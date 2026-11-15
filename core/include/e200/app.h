@@ -16,6 +16,7 @@
 #include "e200/hal.h"
 #include "e200/ime.h"
 #include "e200/profile.h"
+#include "e200/term_app.h"
 #include "e200/vault.h"
 
 #ifdef __cplusplus
@@ -102,6 +103,11 @@ typedef struct {
     bool conv_busy;                         /* a request is in flight */
     char conv_kana[E200_KKC_READING_MAX];   /* the kana last asked about */
     size_t conv_kana_len;
+
+    /* The terminal, reached with F10. While it shows, keys, drawing and
+     * ticks go to it. */
+    e200_term_app *term; /* NULL when there is none; not owned */
+    bool in_term;
 } e200_app;
 
 /* Open `path` with `root` as the vault folder. A path that does not exist
@@ -126,6 +132,10 @@ void e200_app_set_completion(e200_app *app, e200_complete *client, int delay_ms)
 /* Give the app a converter for Japanese input, or NULL for none. The app
  * does not own it: free it after e200_app_close. */
 void e200_app_set_japanese(e200_app *app, e200_kkc *kkc);
+
+/* Give the app a terminal for F10, or NULL for none. The app does not own
+ * it: close it after e200_app_close. */
+void e200_app_set_terminal(e200_app *app, e200_term_app *term);
 
 /* Let time pass: start a request when the pause is over or a Japanese
  * conversion has begun, and pick up the answer as it arrives. now_ms is a clock that never goes

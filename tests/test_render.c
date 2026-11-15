@@ -16,6 +16,7 @@
 #include "e200/dict.h"
 #include "e200/kkc.h"
 #include "e200/llmconv.h"
+#include "e200/term_app.h"
 
 #ifndef E200_TEST_DICT
 #error "E200_TEST_DICT must be defined by the build"
@@ -32,7 +33,8 @@ static uint8_t actual[MAX_IMAGE];
 static uint8_t expected[MAX_IMAGE + 1];
 
 typedef enum {
-    SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST, SCREEN_IME, SCREEN_OFFER
+    SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST, SCREEN_IME, SCREEN_OFFER,
+    SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -196,6 +198,80 @@ static bool render_ime(e200_fb *fb, const e200_display_profile *p, int font_px, 
     return ok;
 }
 
+/* The terminal: its connect screen, or a session with a shell, wide
+ * characters, line drawing, a coloured status bar and kana being converted.
+ * No SSH is involved: the session's bytes are fed straight in. */
+static bool render_term(e200_fb *fb, const e200_display_profile *p, int font_px, bool session,
+                        bool hosts)
+{
+    static e200_term_app ta;
+    e200_display_profile profile = *p;
+    profile.default_font_px = (uint8_t)font_px;
+    e200_term_app_init(&ta, &profile, NULL, hosts ? NULL : "me@example.org", NULL, NULL);
+    bool ok = ta.term != NULL;
+    if (hosts) {
+        FILE *f = fopen("tr_ssh_config", "w");
+        if (!f) return false;
+        fputs("Host home\n  HostName 192.0.2.10\n  User me\n"
+              "Host work\n  HostName work.example.org\n  User alice\n  Port 2222\n"
+              "Host pi\n  HostName raspberrypi.local\n"
+              "Host far\n  ProxyJump home\n", f);
+        fclose(f);
+        e200_term_app_set_aliases(&ta, "tr_ssh_config");
+        remove("tr_ssh_config");
+        e200_key_event down = {E200_KEY_DOWN, 0, 0};
+        e200_term_app_handle_key(&ta, &down);
+        e200_term_app_handle_key(&ta, &down);
+        ok = ok && strcmp(ta.input, "work") == 0;
+    }
+    e200_dict *dict = NULL;
+    e200_kkc *kkc = NULL;
+    if (session && ok) {
+        /* Size the terminal as drawing will. */
+        e200_term_app_render(&ta, fb);
+        e200_ssh_parse_target("me@example.org", &ta.target);
+        ta.mode = E200_TERM_APP_OPEN;
+        static const char shell[] =
+            "\033]0;me@host: ~/notes\007"
+            "me@host:~/notes$ ls\r\n"
+            "\033[1;34mjournal\033[0m  Home.md  \xE8\xB2\xB7\xE3\x81\x84\xE7\x89\xA9.md\r\n"
+            "me@host:~/notes$ cat table\r\n"
+            "\xE2\x94\x8C\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\xAC"
+            "\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x90\r\n"            /* ┌────┬───┐ */
+            "\xE2\x94\x82\xE6\x97\xA5\xE6\x9C\xAC\xE2\x94\x82\033[7mok \033[m"
+            "\xE2\x94\x82\r\n"                                                     /* │日本│ok │ */
+            "\033(0mqqqqvqqqj\033(B\r\n"                                             /* └────┴───┘ */
+            "\xE2\x96\x81\xE2\x96\x82\xE2\x96\x83\xE2\x96\x84\xE2\x96\x85"
+            "\xE2\x96\x86\xE2\x96\x87\xE2\x96\x88 \xE2\x96\x91\xE2\x96\x92"
+            "\xE2\x96\x93\r\n"                                                     /* ▁▂▃▄▅▆▇█ ░▒▓ */
+            "me@host:~/notes$ echo ";
+        e200_term_feed(ta.term, shell, sizeof shell - 1);
+        char bar[64];
+        snprintf(bar, sizeof bar, "\0337\033[%d;1H\033[42m[0] bash\033[K\033[m\0338",
+                 e200_term_rows(ta.term));
+        e200_term_feed(ta.term, bar, strlen(bar));
+
+        dict = e200_dict_open(E200_TEST_DICT);
+        kkc = e200_kkc_new(dict);
+        e200_term_app_set_japanese(&ta, kkc);
+        e200_key_event ev = {E200_KEY_F9, 0, 0};
+        e200_term_app_handle_key(&ta, &ev);
+        for (const char *c = "kisha"; *c; c++) {
+            ev = (e200_key_event){E200_KEY_CHAR, (uint32_t)*c, 0};
+            e200_term_app_handle_key(&ta, &ev);
+        }
+        ev = (e200_key_event){E200_KEY_CHAR, ' ', 0};
+        e200_term_app_handle_key(&ta, &ev);
+        e200_term_app_handle_key(&ta, &ev);
+        ok = e200_ime_candidates(&ta.ime, NULL) > 0;
+    }
+    e200_term_app_render(&ta, fb);
+    e200_term_app_close(&ta);
+    e200_kkc_free(kkc);
+    e200_dict_close(dict);
+    return ok;
+}
+
 /* A small vault on disk for the list screens. */
 #define RV "tr_vault"
 static const char *const rv_files[] = {
@@ -263,6 +339,9 @@ static size_t render(screen kind, const char *display, int font_px)
         if (!render_ime(&fb, &p, font_px, false)) return 0;
     } else if (kind == SCREEN_OFFER) {
         if (!render_ime(&fb, &p, font_px, true)) return 0;
+    } else if (kind == SCREEN_TERM_SETUP || kind == SCREEN_TERM || kind == SCREEN_TERM_HOSTS) {
+        if (!render_term(&fb, &p, font_px, kind == SCREEN_TERM, kind == SCREEN_TERM_HOSTS))
+            return 0;
     } else if (!render_lists(&fb, &p, font_px, kind))
         return 0;
 
@@ -308,8 +387,15 @@ int main(void)
         {SCREEN_IME, "640x200", 8},     {SCREEN_IME, "400x300", 16},
         {SCREEN_OFFER, "640x200", 16},  {SCREEN_OFFER, "640x200", 8},
         {SCREEN_OFFER, "400x300", 16},
+        {SCREEN_TERM_SETUP, "640x200", 16}, {SCREEN_TERM_SETUP, "400x300", 16},
+        {SCREEN_TERM, "640x200", 16},   {SCREEN_TERM, "640x200", 12},
+        {SCREEN_TERM, "640x200", 8},    {SCREEN_TERM, "400x300", 16},
+        {SCREEN_TERM, "800x480", 16},
+        {SCREEN_TERM_HOSTS, "640x200", 16}, {SCREEN_TERM_HOSTS, "640x200", 8},
+        {SCREEN_TERM_HOSTS, "400x300", 16},
     };
-    static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer"};
+    static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
+                                           "termsetup", "term", "termhosts"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "e200/grid.h"
+#include "e200/ime_ui.h"
 #include "e200/layout.h"
 #include "e200/llmconv.h"
 #include "e200/markdown.h"
@@ -960,11 +961,23 @@ static bool conv_collect(e200_app *app, uint64_t now_ms)
 
 bool e200_app_wants_tick(const e200_app *app)
 {
+    if (app->term && e200_term_app_wants_tick(app->term)) return true;
     return app->ai &&
            (app->ai_busy || app->ai_armed || app->ai_touched || app->conv_busy || conv_due(app));
 }
 
+static bool editor_tick(e200_app *app, uint64_t now_ms, bool online);
+
 bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
+{
+    /* The session is followed even while the editor shows, so that the
+     * remote side is never left waiting. */
+    bool term = app->term && e200_term_app_tick(app->term);
+    bool editor = editor_tick(app, now_ms, online);
+    return app->in_term ? term : editor;
+}
+
+static bool editor_tick(e200_app *app, uint64_t now_ms, bool online)
 {
     if (app->ai_touched) {
         app->ai_touched = false;
@@ -993,62 +1006,9 @@ bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
 
 /* ---- Japanese input ----------------------------------------------------- */
 
-#define CAND_ROW_MAX 9    /* candidates on one row, picked with 1 to 9 */
-#define CAND_COUNT_CELLS 9 /* room for the "12/100" at the end of the row */
-
 void e200_app_set_japanese(e200_app *app, e200_kkc *kkc)
 {
     e200_ime_init(&app->ime, kkc);
-}
-
-/* The candidate list is shown a row at a time: as many as fit in `cols`
- * cells, nine at most. Find the row that holds the candidate in use. */
-static void cand_page(const e200_app *app, const e200_font *font, int cols, int *first,
-                      int *count)
-{
-    int sel = 0, total = e200_ime_candidates(&app->ime, &sel);
-    int avail = cols - CAND_COUNT_CELLS;
-    *first = *count = 0;
-    for (int i = 0; i < total;) {
-        int start = i, used = 0, n = 0;
-        while (i < total && n < CAND_ROW_MAX) {
-            /* A digit, a space, the text and a space after it. */
-            int w = 3 + e200_text_cells(font, e200_ime_candidate(&app->ime, i));
-            if (n > 0 && used + w > avail) break;
-            used += w;
-            n++;
-            i++;
-        }
-        if (sel < i) {
-            *first = start;
-            *count = n;
-            return;
-        }
-    }
-}
-
-/* Keys that act on the candidate list by where things are on the screen:
- * a digit picks from the row showing, PgUp and PgDn change the row. */
-static bool cand_key(e200_app *app, const e200_key_event *ev, const e200_edit_view *v)
-{
-    int total = e200_ime_candidates(&app->ime, NULL);
-    if (total == 0 || (ev->mods & (E200_MOD_CTRL | E200_MOD_ALT))) return false;
-    int first, count;
-    cand_page(app, v->font, v->cols, &first, &count);
-    if (ev->key == E200_KEY_CHAR && ev->ch >= '1' && ev->ch <= '9') {
-        int i = (int)(ev->ch - '1');
-        if (i < count) e200_ime_pick(&app->ime, first + i);
-        return true;
-    }
-    if (ev->key == E200_KEY_PAGE_DOWN) {
-        e200_ime_pick(&app->ime, first + count < total ? first + count : 0);
-        return true;
-    }
-    if (ev->key == E200_KEY_PAGE_UP) {
-        e200_ime_pick(&app->ime, first > 0 ? first - 1 : total - 1);
-        return true;
-    }
-    return false;
 }
 
 /* Put the text the input method has settled where the typing goes: into
@@ -1209,6 +1169,12 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
     case E200_KEY_F7:
         go_history(app, &app->back, &app->forward);
         break;
+    case E200_KEY_F10:
+        if (app->term)
+            app->in_term = true;
+        else
+            set_msg(app, "No terminal");
+        break;
     case E200_KEY_CHAR:
         if (ctrl) {
             switch (ev->ch) {
@@ -1307,8 +1273,21 @@ static bool handle_key(e200_app *app, const e200_key_event *ev)
 
 static bool handle_any_key(e200_app *app, const e200_key_event *ev);
 
+void e200_app_set_terminal(e200_app *app, e200_term_app *term)
+{
+    app->term = term;
+    app->in_term = false;
+}
+
 bool e200_app_handle_key(e200_app *app, const e200_key_event *ev)
 {
+    if (app->in_term && app->term) {
+        switch (e200_term_app_handle_key(app->term, ev)) {
+        case E200_TERM_APP_STAY: return true;
+        case E200_TERM_APP_LEAVE: app->in_term = false; return true;
+        case E200_TERM_APP_QUIT: app->in_term = false; break; /* the editor asks about saving */
+        }
+    }
     bool stay = handle_any_key(app, ev);
     /* A conversion that was settled or dropped has been asked about for
      * the last time; the same kana typed later is asked about again. */
@@ -1340,7 +1319,7 @@ static bool handle_any_key(e200_app *app, const e200_key_event *ev)
         e200_edit_view v;
         app_view(app, &v);
         bool was_on = app->ime.on;
-        bool used = cand_key(app, ev, &v) || e200_ime_key(&app->ime, ev);
+        bool used = e200_cand_key(&app->ime, ev, v.font, v.cols) || e200_ime_key(&app->ime, ev);
         ime_deliver(app);
         if (used) {
             app->msg[0] = '\0';
@@ -1376,29 +1355,6 @@ static int put_span(const e200_grid *g, int col, int row, const char *text, size
     memcpy(buf, text, n);
     buf[n] = '\0';
     return e200_grid_put(g, col, row, buf, max_cells, attrs);
-}
-
-/* The candidate list: one inverse row of numbered candidates, the one in
- * use standing out, and its place in the whole list at the right. */
-static void draw_candidates(const e200_app *app, const e200_grid *g, int col, int row, int cols)
-{
-    int sel = 0, total = e200_ime_candidates(&app->ime, &sel);
-    if (total == 0) return;
-    int first, count;
-    cand_page(app, g->font, cols, &first, &count);
-    e200_grid_fill(g, col, row, cols, 1, E200_ATTR_INVERSE);
-    int x = 0, avail = cols - CAND_COUNT_CELLS;
-    for (int i = 0; i < count && x + 3 <= avail; i++) {
-        unsigned attrs = first + i == sel ? E200_ATTR_NORMAL : E200_ATTR_INVERSE;
-        char num[3] = {(char)('1' + i), ' ', '\0'};
-        x += e200_grid_put(g, col + x, row, num, 2, attrs);
-        x += e200_grid_put(g, col + x, row, e200_ime_candidate(&app->ime, first + i),
-                           avail - x - 1, attrs);
-        x += 1;
-    }
-    char place[16];
-    int n = snprintf(place, sizeof place, "%d/%d", sel + 1, total);
-    e200_grid_put(g, col + cols - n - 1, row, place, n, E200_ATTR_INVERSE);
 }
 
 /* A sentence from the language model, on the candidates' row while the
@@ -1465,7 +1421,7 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
         int row = cursor_row(ed, &v);
         row = row + 1 < v.rows ? row + 1 : row - 1;
         if (row >= 0) {
-            draw_candidates(app, g, l->content.col, l->content.row + row, v.cols);
+            e200_cand_draw(&app->ime, g, l->content.col, l->content.row + row, v.cols);
             draw_offer(app, g, l->content.col, l->content.row + row, v.cols);
         }
         e200_buf_delete(&ed->buf, cursor, pre_len);
@@ -1493,8 +1449,9 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
     }
     e200_status_draw(g, l, title, info);
 
-    static const char *const labels[E200_KEYBAR_MAX_KEYS] = {
-        "AI", "Save", "Font", "Files", "Open", "Link", "Back", "Quit", "\xE3\x81\x8B\xE3\x81\xAA" /* かな */, "",
+    const char *const labels[E200_KEYBAR_MAX_KEYS] = {
+        "AI", "Save", "Font", "Files", "Open", "Link", "Back", "Quit", "\xE3\x81\x8B\xE3\x81\xAA" /* かな */,
+        app->term ? "Term" : "",
     };
     e200_keybar_draw(g, l, composing ? ime_keys : labels);
 }
@@ -1566,7 +1523,7 @@ static void render_list(e200_app *app, const e200_grid *g, const e200_layout *l,
         e200_grid_put(g, c.col + 1, c.row + 1, "(nothing here)", c.cols - 2, E200_ATTR_NORMAL);
 
     /* The candidates take the last row of the list. */
-    if (composing && c.rows > 1) draw_candidates(app, g, c.col, c.row + c.rows - 1, c.cols);
+    if (composing && c.rows > 1) e200_cand_draw(&app->ime, g, c.col, c.row + c.rows - 1, c.cols);
 
     char info[40];
     if (app->msg[0])
@@ -1580,6 +1537,10 @@ static void render_list(e200_app *app, const e200_grid *g, const e200_layout *l,
 
 void e200_app_render(e200_app *app, e200_fb *fb)
 {
+    if (app->in_term && app->term) {
+        e200_term_app_render(app->term, fb);
+        return;
+    }
     const e200_font *font = app_font(app);
     e200_fb_clear(fb);
 

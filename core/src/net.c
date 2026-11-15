@@ -76,11 +76,11 @@ static bool wait_fd(int fd, short events, int timeout_ms)
     return rc > 0;
 }
 
-static int connect_tcp(const e200_url *url, int timeout_ms)
+int e200_net_connect_tcp(const char *host, const char *port, int timeout_ms)
 {
     struct addrinfo hints = {0}, *list = NULL;
     hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo(url->host, url->port, &hints, &list) != 0) return -1;
+    if (getaddrinfo(host, port, &hints, &list) != 0) return -1;
 
     int fd = -1;
     for (struct addrinfo *a = list; a && fd < 0; a = a->ai_next) {
@@ -115,7 +115,7 @@ e200_net_conn *e200_net_open(const e200_url *url, int timeout_ms)
     e200_net_conn *c = malloc(sizeof *c);
     if (!c) return NULL;
     c->session = NULL;
-    c->fd = connect_tcp(url, timeout_ms);
+    c->fd = e200_net_connect_tcp(url->host, url->port, timeout_ms);
     if (c->fd < 0) {
         free(c);
         return NULL;

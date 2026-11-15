@@ -16,8 +16,9 @@ that do not. It is updated as decisions are made.
 ## Layers
 
 ```
-apps            editor | terminal, calculator       (editor exists; rest planned)
-terminal        emulator (exists); SSH connection planned
+apps            editor | terminal
+apps (planned)  calculator
+terminal        emulator, SSH client (worker thread), terminal app
 completion      request, answer stream, worker thread
 Japanese input  romaji to kana, conversion, candidates, learning, dictionary file
 UI toolkit      layout regions, status bar, key bar (first version)
@@ -42,13 +43,16 @@ implementation of `core/include/e200/hal.h`.
 | Japanese input | The target names the dictionary file and the file for learned conversions. A key event can be the Kana key. |
 | Network | The target reports link state. The core uses BSD sockets. |
 | TLS | The target supplies a handshake, read, write and close over a socket that the core has connected. |
+| SSH | The same for SSH: key exchange, host key fingerprint, login by key file or password, a shell channel with a terminal, read, write and resize. The target also names the known-hosts file. |
 
 Storage and network deliberately reuse standard interfaces. ESP-IDF provides
 the C file functions through its virtual file system and BSD sockets through
 lwIP, so the same core code runs on the desktop and on the device. TLS is
 the exception, because no standard interface offers it: the simulator
 implements it with OpenSSL and the device will with mbedTLS. The core makes
-the TCP connection itself, so a target's TLS code is small.
+the TCP connection itself, so a target's TLS code is small. SSH follows the
+same pattern: libssh2 on the simulator, and on the device libssh2 on mbedTLS
+or another library behind the same table.
 
 ## Framebuffer
 
@@ -534,9 +538,10 @@ stray characters in a reading and was rightly not offered.
 
 ## Terminal
 
-Step 7 is under way, ahead of the hardware milestone like step 6, because
-it needs no hardware. The terminal emulator (`term.c`) exists; the SSH
-connection and the terminal app around it are not built yet.
+Step 7 was built in the simulator ahead of the hardware milestone, like
+step 6, because it needs no hardware: the emulator (`term.c`), the SSH
+client (`ssh.c`) and the terminal app (`app_term.c`), reached from the
+editor with F10.
 
 ### Emulator
 
@@ -577,8 +582,86 @@ press sends. It does no I/O, so tests drive it with byte strings.
   with `malloc` at creation and on resize, nothing while running. 80 × 24
   with 500 lines of scrollback is about 200 KB.
 
+### SSH client
+
+`e200_ssh` runs one shell session on a worker thread, in the manner of the
+completion client; the app polls it and is never kept waiting by the
+network.
+
+- **Protocol from the target.** The core makes the TCP connection and
+  hands the socket to `e200_ssh_ops` (hal.h). The simulator's ops are
+  libssh2 in non-blocking mode, each call retried while it waits for the
+  socket, up to a time limit. The ops are called from the worker only.
+- **Host keys.** The device keeps its own known-hosts file, one
+  `host:port type SHA256:fingerprint` line each, apart from OpenSSH's. A
+  new host is asked about (trust on first use); a different key for the
+  same host and key type is refused with a warning, and the user must take
+  the old line out by hand. A new key type for a known host is asked about
+  like a new host.
+- **Login.** First the key file from the settings, if the server offers
+  `publickey`; a locked key asks for its passphrase (three tries). Then a
+  password, by the `password` method or, when the server offers only that,
+  by `keyboard-interactive` answering each prompt with it (three tries).
+  Secrets are copied into the client, used once and wiped; the app wipes
+  its field too.
+- **Bytes.** What the shell sends goes into a 16 KB buffer that the app
+  drains on each tick; when it is full the worker stops reading, so a fast
+  remote program waits for the screen instead of growing memory. Typed
+  bytes queue in 4 KB. The worker wakes every 15 ms to send them, which
+  bounds key-to-send latency; on the device this polling may need to give
+  way to an event for power (step 13j).
+- **Terminal type** is `xterm`, and the size is sent at the start and on
+  every change.
+- **Host aliases.** A file in a subset of OpenSSH's client config (`Host`,
+  `HostName`, `User`, `Port`, `IdentityFile`) gives short names, so entries
+  can be copied from `~/.ssh/config`. Settings before the first `Host` or
+  under `Host *` apply to every host; the first value found wins, as in
+  OpenSSH; other patterns and `Match` blocks are skipped. A host with
+  `ProxyJump` or `ProxyCommand` is refused rather than reached directly,
+  which would not be what the entry means. What is typed (user, port) wins
+  over the file. The key file is the alias's, then the one for every host,
+  then `E200_SSH_KEY`. The file is read again each time the connect screen
+  opens, and its hosts are listed there to pick with Up and Down.
+
+### Terminal app
+
+The app (`term_app.h`) has a connect screen, then shows the emulator
+between the status row and the key bar. Questions while connecting (a new
+host key, a password, a passphrase) are printed into the terminal, as
+OpenSSH asks them, and answered there; typed secrets are not echoed.
+
+- **Keys.** While the shell runs, every key goes to the remote program,
+  the function keys included, because full-screen programs use them. The
+  device's commands are then on Ctrl and the same function key: Ctrl+F3
+  font, Ctrl+F8 end, Ctrl+F10 back to the editor; the key bar shows them
+  as `^Font` and so on. F9 stays the Japanese switch, as in every app;
+  Shift+F9 and Shift+F10 send plain F9 and F10. Ctrl+\\ and Ctrl+Space
+  go to the remote program here, unlike in the editor.
+- **Japanese input** uses its own `e200_ime` on the editor's converter.
+  The text being composed is drawn over the terminal at its cursor and
+  the candidate row below it (above on the last row); settled text is sent
+  as typed text. Ctrl and Alt chords go to the remote program while
+  nothing is being composed.
+- **Size.** The terminal takes the space between the bars and follows font
+  changes; the remote side is told.
+- **With the editor.** `e200_app` holds the terminal app and passes keys,
+  drawing and ticks to it while it shows. The session is ticked while the
+  editor shows too, so the remote side never stalls. Closing the window
+  goes through the editor's question about unsaved changes.
+- The candidate row is shared with the editor through `ime_ui.c`.
+
 ### Known limits
 
+- Host patterns (`*.example.org`) other than `Host *` are not matched.
+- One session at a time. No port forwarding, agent forwarding, X11, SFTP
+  or file transfer, and no ssh-agent on the simulator.
+- No mosh-style resilience: a dropped connection ends the session.
+- No locale is sent (no `LANG`): the remote side's own setting applies,
+  which is UTF-8 on an ordinary server. Without it, programs such as vi
+  show Japanese as escaped bytes. Sending one was left out because no
+  single name (`C.UTF-8`, `en_US.UTF-8`) exists on every system.
+- Password login on the live test is not exercised (it needs PAM); the
+  stand-in covers the client's side of it.
 - Resizing does not reflow text and clears the scrollback.
 - No mouse reporting, no colours, no italic, blink or strike-through, no
   double-width lines, no character sets besides ASCII and line drawing.
@@ -596,7 +679,8 @@ E200_MODEL=openai/gpt-6-luna
 ```
 
 The other names (`E200_COMPLETE`, `E200_COMPLETE_DELAY_MS`,
-`E200_REASONING`, `E200_API_URL`) are listed in the README. Lines that
+`E200_REASONING`, `E200_API_URL`, `E200_SSH_HOST`, `E200_SSH_KEY`) are
+listed in the README. Lines that
 cannot be understood are skipped.
 
 The file is kept apart from the notes. The vault is synced to other
@@ -650,6 +734,12 @@ also accepts any `WIDTHxHEIGHT`.
   and check the cells, the cursor, the answers and the bytes keys send. A
   random run of sequence pieces with resizes checks that the cursor stays
   on screen and wide characters stay in whole pairs.
+- SSH tests run the client and the terminal app over a real TCP connection
+  to a local listener, with a stand-in for the target's SSH that echoes
+  like a tty. A live test runs the simulator's libssh2 code against a
+  private sshd started as the current user, with keys made for the run:
+  host-key trust, key login, a wrong and a right passphrase, output with
+  wide characters and a window title, and a resize seen by `stty size`.
 - The simulator has a smoke test that runs without a display.
 
 ## Direction
@@ -667,8 +757,10 @@ Planned, in execution order (hardware behavior is not yet validated):
    add linked-note context and completion in the middle of a line.
    Whole-sentence LLM conversion (step 6) was built ahead of this order, in
    the simulator; it is checked on the device with completion in item 2.
-4. **SSH terminal and RPN calculator.** UTF-8 and double-width terminal text;
-   decimal arithmetic for the calculator, then its equation solver.
+4. **RPN calculator.** Decimal arithmetic, then its equation solver. The
+   SSH terminal (step 7) was built in the simulator ahead of this order;
+   on the device it needs an SSH library on mbedTLS and a memory check
+   with everything else running.
 5. **File sync** through a server-side file interface, after specifying and
    testing conflict handling and interrupted-transfer recovery.
 
@@ -727,6 +819,14 @@ copy over USB) is not decided. A proxy on the owner's server that keeps the
 key off the device, reached over plain HTTP inside a private network,
 remains an option if the handshake or the key on the device proves a
 problem; the endpoint URL is already a setting.
+
+The terminal's files go in the same partition: the SSH private key, the
+host alias file and the known-hosts file. None of them may sit in the
+vault, which is synced to other machines. The key should be one made for
+the device alone, so that a lost device is dealt with by taking its public
+key out of each server's `authorized_keys`. Entering a passphrase for it
+on each connection keeps it useless on a stolen device without flash
+encryption.
 
 ### Display
 

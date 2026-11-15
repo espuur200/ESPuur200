@@ -36,6 +36,10 @@ bool e200_url_parse(const char *url, e200_url *out);
  * start, before any connection is opened. */
 void e200_net_set_tls(const e200_tls_ops *ops);
 
+/* Open a TCP connection and return the socket, set non-blocking, or -1 on
+ * failure. The caller closes it. */
+int e200_net_connect_tcp(const char *host, const char *port, int timeout_ms);
+
 typedef struct e200_net_conn e200_net_conn;
 
 /* Connect to the host of `url`. Returns NULL on failure. */

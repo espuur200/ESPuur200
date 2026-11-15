@@ -41,6 +41,11 @@ static void usage(const char *argv0)
            "                       ~/.local/share/esp200/learn.tsv; none with\n"
            "                       --screenshot)\n"
            "  --no-learn           remember them only until the simulator exits\n"
+           "  --ssh-config FILE    SSH host aliases, in OpenSSH's config form (default\n"
+           "                       ~/.config/esp200/ssh_config)\n"
+           "  --known-hosts FILE   SSH host keys trusted in the terminal (default\n"
+           "                       ~/.local/share/esp200/known_hosts; none with\n"
+           "                       --screenshot)\n"
            "  --demo               show the display demo instead of the editor\n"
            "  --screenshot OUT     write the first frame as a PBM image and exit;\n"
            "                       opens no window\n"
@@ -76,22 +81,33 @@ static void usage(const char *argv0)
            "  Ctrl+Enter or F6     follow the link under the cursor\n"
            "  Alt+Left or F7       back; Alt+Right goes forward again\n"
            "  Ctrl+Q or F8         quit\n"
+           "  F10                  SSH terminal (see below)\n"
            "  F9 or Ctrl+\\         Japanese input on or off (also Ctrl+Space and the\n"
            "                       Hankaku/Zenkaku key; \"Kana\" in a key script)\n"
-           "\n"
-           "Japanese input: type romaji; Space converts and steps through the\n"
+           "\n",
+           argv0);
+    printf("Japanese input: type romaji; Space converts and steps through the\n"
            "candidates (1-9 pick one, PgUp and PgDn show more), Left and Right\n"
            "move between phrases, Shift+Left and Shift+Right change a phrase's\n"
            "length, Enter accepts, Esc goes back to the kana. F6 gives hiragana\n"
            "and F7 katakana.\n"
+           "\n"
+           "Terminal: type user@host[:port] or an alias from --ssh-config (Up\n"
+           "and Down pick one) and press Enter. A new host key is\n"
+           "asked about once and kept; a changed one is refused. While the shell\n"
+           "runs, all keys go to the remote side, F1-F8 and F10 too; Ctrl+F3\n"
+           "changes the font, Ctrl+F8 ends the session and Ctrl+F10 goes back to\n"
+           "the editor. Shift+PgUp and Shift+PgDn scroll back. F9 switches\n"
+           "Japanese input; Shift+F9 and Shift+F10 send F9 and F10. The\n"
+           "settings E200_SSH_HOST and E200_SSH_KEY give the host offered first\n"
+           "and a private key file to log in with.\n"
            "\n"
            "Moving to another note saves the current one first.\n"
            "\n"
            "Text completion needs OPENROUTER_API_KEY in the settings file or the\n"
            "environment. After a pause in typing at the end of a line, the text\n"
            "before the cursor is sent to OpenRouter and the suggested continuation\n"
-           "is shown dimmed.\n",
-           argv0);
+           "is shown dimmed.\n");
 }
 
 static void list_profiles(void)
@@ -296,6 +312,12 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         e200_kkc *kkc = e200_kkc_new(dict);
         if (kkc) e200_kkc_set_learn_file(kkc, cfg->learn);
         e200_app_set_japanese(&app, kkc);
+        /* The terminal never connects in a screenshot. */
+        static e200_term_app term_app;
+        e200_term_app_init(&term_app, &cfg->profile, NULL, "user@example.org", NULL, NULL);
+        e200_term_app_set_japanese(&term_app, kkc);
+        e200_term_app_set_aliases(&term_app, cfg->ssh_config);
+        e200_app_set_terminal(&app, &term_app);
         /* Completion is set up only for a script that waits for it, so that
          * other screenshots never touch the network. */
         e200_complete *ai = NULL;
@@ -321,6 +343,7 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
             fprintf(stderr, "note: the editor quit at key %zu of %zu\n", done + 1, keys->count);
         e200_app_render(&app, &fb);
         e200_app_close(&app);
+        e200_term_app_close(&term_app);
         e200_complete_free(ai);
         e200_kkc_free(kkc);
         e200_dict_close(dict);
@@ -342,16 +365,28 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
 /* Where the settings file is when --config does not say: in the user's
  * configuration folder, never in the vault. Returns NULL if that cannot be
  * worked out. */
-static const char *default_settings(void)
+static const char *config_file(char *path, size_t cap, const char *name)
 {
-    static char path[1024];
     const char *base = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
     int n = -1;
     if (base && *base)
-        n = snprintf(path, sizeof path, "%s/esp200/settings.env", base);
+        n = snprintf(path, cap, "%s/esp200/%s", base, name);
     else if (home && *home)
-        n = snprintf(path, sizeof path, "%s/.config/esp200/settings.env", home);
-    return (n > 0 && (size_t)n < sizeof path) ? path : NULL;
+        n = snprintf(path, cap, "%s/.config/esp200/%s", home, name);
+    return (n > 0 && (size_t)n < cap) ? path : NULL;
+}
+
+static const char *default_settings(void)
+{
+    static char path[1024];
+    return config_file(path, sizeof path, "settings.env");
+}
+
+/* SSH host aliases, beside the settings. */
+static const char *default_ssh_config(void)
+{
+    static char path[1024];
+    return config_file(path, sizeof path, "ssh_config");
 }
 
 /* The simulator's own data folder, where the dictionary and the remembered
@@ -409,8 +444,9 @@ int main(int argc, char **argv)
 {
     sim_config cfg = {.scale = 2, .root = ".", .exit_after_ms = 0};
     cfg.settings = default_settings();
+    cfg.ssh_config = default_ssh_config();
     cfg.dict = default_dict();
-    bool learn_set = false;
+    bool learn_set = false, known_set = false;
     const char *display = "640x200";
     const char *shot = NULL;
     const char *script = NULL;
@@ -464,6 +500,13 @@ int main(int argc, char **argv)
         } else if (strcmp(a, "--no-learn") == 0) {
             cfg.learn = NULL;
             learn_set = true;
+        } else if (strcmp(a, "--ssh-config") == 0 && v) {
+            cfg.ssh_config = v;
+            i++;
+        } else if (strcmp(a, "--known-hosts") == 0 && v) {
+            cfg.known_hosts = v;
+            known_set = true;
+            i++;
         } else if (strcmp(a, "--screenshot") == 0 && v) {
             shot = v;
             i++;
@@ -534,6 +577,12 @@ int main(int argc, char **argv)
         data_file(learn_path, sizeof learn_path, "learn.tsv")) {
         mkdir(learn_dir, 0700); /* fails harmlessly if it exists or cannot be made */
         cfg.learn = learn_path;
+    }
+    static char known_path[1024];
+    if (!known_set && !demo && data_file(learn_dir, sizeof learn_dir, "") &&
+        data_file(known_path, sizeof known_path, "known_hosts")) {
+        mkdir(learn_dir, 0700);
+        cfg.known_hosts = known_path;
     }
 
     if (!sim_init(&cfg)) {
