@@ -12,6 +12,8 @@ typedef struct {
     int scale;              /* window pixels per panel pixel */
     const char *root;       /* storage root directory */
     const char *settings;   /* settings file, or NULL for none */
+    const char *dict;       /* conversion dictionary, or NULL for none */
+    const char *learn;      /* file for remembered conversions, or NULL */
     int exit_after_ms;      /* > 0: post a quit after this long (test aid) */
 } sim_config;
 

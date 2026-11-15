@@ -2,7 +2,8 @@
  * bar, key bar, key bindings and prompts around the editor engine, plus the
  * ways of moving between notes: links, history, a file browser and a quick
  * switcher. When it is given a completion client it also offers the next
- * words as ghost text after a pause in typing. */
+ * words as ghost text after a pause in typing, and when it is given a
+ * converter it takes Japanese input. */
 #ifndef E200_APP_H
 #define E200_APP_H
 
@@ -13,6 +14,7 @@
 #include "e200/editor.h"
 #include "e200/fb.h"
 #include "e200/hal.h"
+#include "e200/ime.h"
 #include "e200/profile.h"
 #include "e200/vault.h"
 
@@ -89,6 +91,10 @@ typedef struct {
     char ghost[E200_APP_GHOST_MAX];
     size_t ghost_len;
     size_t ghost_skip;  /* bytes of the suggestion already typed or accepted */
+
+    /* Japanese input, for the note and for the name fields. What is being
+     * composed is not part of the text until it is settled. */
+    e200_ime ime;
 } e200_app;
 
 /* Open `path` with `root` as the vault folder. A path that does not exist
@@ -109,6 +115,10 @@ void e200_app_render(e200_app *app, e200_fb *fb);
  * it: free it after e200_app_close. delay_ms is the pause in typing before
  * a suggestion is asked for. */
 void e200_app_set_completion(e200_app *app, e200_complete *client, int delay_ms);
+
+/* Give the app a converter for Japanese input, or NULL for none. The app
+ * does not own it: free it after e200_app_close. */
+void e200_app_set_japanese(e200_app *app, e200_kkc *kkc);
 
 /* Let time pass: start a request when the pause is over, and pick up the
  * text of a suggestion as it arrives. now_ms is a clock that never goes

@@ -661,6 +661,12 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
                     attrs = g->font->cell_h >= 14 ? E200_ATTR_DIM : E200_ATTR_UNDERLINE;
                 else if (p == e->cursor && e->ghost_len > 0)
                     attrs = E200_ATTR_NORMAL; /* under the cursor block: keep it legible */
+                /* Text being composed is underlined, the phrase in focus
+                 * inverse; neither takes Markdown styling. */
+                if (p >= e->pre_from && p < e->pre_to)
+                    attrs = (p >= e->pre_focus_from && p < e->pre_focus_to)
+                                ? E200_ATTR_INVERSE
+                                : E200_ATTR_UNDERLINE;
                 char enc[5] = {0};
                 uint32_t shown = (cp < 0x20 || cp == 0x7F) ? E200_REPLACEMENT_CHAR : cp;
                 if (e200_utf8_encode(shown, enc) > 0)

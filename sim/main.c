@@ -8,7 +8,9 @@
 
 #include "e200/app.h"
 #include "e200/demo.h"
+#include "e200/dict.h"
 #include "e200/font.h"
+#include "e200/kkc.h"
 #include "e200/net.h"
 #include "e200/settings.h"
 #include "e200/utf8.h"
@@ -31,6 +33,14 @@ static void usage(const char *argv0)
            "                       ~/.config/esp200/settings.env)\n"
            "  --no-config          read no settings file; completion stays off\n"
            "                       unless OPENROUTER_API_KEY is in the environment\n"
+           "  --dict FILE          dictionary for Japanese input (default\n"
+           "                       ~/.local/share/esp200/dict.bin, or else the one\n"
+           "                       in the build folder)\n"
+           "  --no-dict            no dictionary: Japanese input gives kana only\n"
+           "  --learn FILE         where chosen conversions are remembered (default\n"
+           "                       ~/.local/share/esp200/learn.tsv; none with\n"
+           "                       --screenshot)\n"
+           "  --no-learn           remember them only until the simulator exits\n"
            "  --demo               show the display demo instead of the editor\n"
            "  --screenshot OUT     write the first frame as a PBM image and exit;\n"
            "                       opens no window\n"
@@ -66,6 +76,14 @@ static void usage(const char *argv0)
            "  Ctrl+Enter or F6     follow the link under the cursor\n"
            "  Alt+Left or F7       back; Alt+Right goes forward again\n"
            "  Ctrl+Q or F8         quit\n"
+           "  F9 or Ctrl+\\         Japanese input on or off (also Ctrl+Space and the\n"
+           "                       Hankaku/Zenkaku key; \"Kana\" in a key script)\n"
+           "\n"
+           "Japanese input: type romaji; Space converts and steps through the\n"
+           "candidates (1-9 pick one, PgUp and PgDn show more), Left and Right\n"
+           "move between phrases, Shift+Left and Shift+Right change a phrase's\n"
+           "length, Enter accepts, Esc goes back to the kana. F6 gives hiragana\n"
+           "and F7 katakana.\n"
            "\n"
            "Moving to another note saves the current one first.\n"
            "\n"
@@ -132,7 +150,7 @@ static e200_key key_by_name(const char *s, size_t n)
         {"Del", E200_KEY_DELETE},        {"Ins", E200_KEY_INSERT},
         {"PageUp", E200_KEY_PAGE_UP},    {"PageDown", E200_KEY_PAGE_DOWN},
     };
-    for (int k = E200_KEY_ENTER; k <= E200_KEY_F10; k++)
+    for (int k = E200_KEY_ENTER; k <= E200_KEY_KANA; k++)
         if (word_is(s, n, e200_key_name((e200_key)k))) return (e200_key)k;
     for (size_t i = 0; i < sizeof aliases / sizeof aliases[0]; i++)
         if (word_is(s, n, aliases[i].name)) return aliases[i].key;
@@ -274,6 +292,10 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
             free(storage);
             return 1;
         }
+        e200_dict *dict = e200_dict_open(cfg->dict);
+        e200_kkc *kkc = e200_kkc_new(dict);
+        if (kkc) e200_kkc_set_learn_file(kkc, cfg->learn);
+        e200_app_set_japanese(&app, kkc);
         /* Completion is set up only for a script that waits for it, so that
          * other screenshots never touch the network. */
         e200_complete *ai = NULL;
@@ -300,6 +322,8 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         e200_app_render(&app, &fb);
         e200_app_close(&app);
         e200_complete_free(ai);
+        e200_kkc_free(kkc);
+        e200_dict_close(dict);
     }
 
     FILE *f = fopen(out, "wb");
@@ -330,6 +354,38 @@ static const char *default_settings(void)
     return (n > 0 && (size_t)n < sizeof path) ? path : NULL;
 }
 
+/* The simulator's own data folder, where the dictionary and the remembered
+ * conversions are when no option says otherwise. Returns false if it
+ * cannot be worked out. */
+static bool data_file(char *path, size_t cap, const char *name)
+{
+    const char *base = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+    int n = -1;
+    if (base && *base)
+        n = snprintf(path, cap, "%s/esp200/%s", base, name);
+    else if (home && *home)
+        n = snprintf(path, cap, "%s/.local/share/esp200/%s", home, name);
+    return n > 0 && (size_t)n < cap;
+}
+
+static bool file_exists(const char *path)
+{
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+/* The dictionary to use when --dict does not say: the one in the data
+ * folder, or else the one this build made. NULL if there is neither. */
+static const char *default_dict(void)
+{
+    static char path[1024];
+    if (data_file(path, sizeof path, "dict.bin") && file_exists(path)) return path;
+#ifdef E200_SIM_DICT
+    if (file_exists(E200_SIM_DICT)) return E200_SIM_DICT;
+#endif
+    return NULL;
+}
+
 /* The file holds an API key, so say so if other users can read it. */
 static void check_settings_mode(const char *path)
 {
@@ -353,6 +409,8 @@ int main(int argc, char **argv)
 {
     sim_config cfg = {.scale = 2, .root = ".", .exit_after_ms = 0};
     cfg.settings = default_settings();
+    cfg.dict = default_dict();
+    bool learn_set = false;
     const char *display = "640x200";
     const char *shot = NULL;
     const char *script = NULL;
@@ -394,6 +452,18 @@ int main(int argc, char **argv)
             i++;
         } else if (strcmp(a, "--no-config") == 0) {
             cfg.settings = NULL;
+        } else if (strcmp(a, "--dict") == 0 && v) {
+            cfg.dict = v;
+            i++;
+        } else if (strcmp(a, "--no-dict") == 0) {
+            cfg.dict = NULL;
+        } else if (strcmp(a, "--learn") == 0 && v) {
+            cfg.learn = v;
+            learn_set = true;
+            i++;
+        } else if (strcmp(a, "--no-learn") == 0) {
+            cfg.learn = NULL;
+            learn_set = true;
         } else if (strcmp(a, "--screenshot") == 0 && v) {
             shot = v;
             i++;
@@ -454,6 +524,16 @@ int main(int argc, char **argv)
         int rc = screenshot(&cfg, demo, file, shot, &keys);
         free(keys.items);
         return rc;
+    }
+
+    /* Remembered conversions go to the data folder, which is made here if
+     * it is missing. A screenshot run never gets here, so it leaves the
+     * user's file alone unless --learn names one. */
+    static char learn_path[1024], learn_dir[1024];
+    if (!learn_set && !demo && data_file(learn_dir, sizeof learn_dir, "") &&
+        data_file(learn_path, sizeof learn_path, "learn.tsv")) {
+        mkdir(learn_dir, 0700); /* fails harmlessly if it exists or cannot be made */
+        cfg.learn = learn_path;
     }
 
     if (!sim_init(&cfg)) {

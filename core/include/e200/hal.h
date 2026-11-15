@@ -58,6 +58,7 @@ typedef enum {
     E200_KEY_F8,
     E200_KEY_F9,
     E200_KEY_F10,
+    E200_KEY_KANA, /* switches Japanese input on and off */
     E200_KEY_QUIT /* the host asked the program to exit (simulator only) */
 } e200_key;
 
@@ -97,6 +98,15 @@ const char *e200_hal_storage_root(void);
  * kept apart from the storage root: it holds the API key, and the notes are
  * synced to other machines. */
 const char *e200_hal_settings_file(void);
+
+/* The conversion dictionary for Japanese input (see dict.h), or NULL if the
+ * target has none. It is only read, so it may sit on read-only storage. */
+const char *e200_hal_dict_file(void);
+
+/* The file that keeps the conversions the user chose (see kkc.h), or NULL
+ * to keep them only until power-off. It is written now and then, and like
+ * the settings it is kept apart from the storage root. */
+const char *e200_hal_learn_file(void);
 
 /* ---- Network ---------------------------------------------------------- */
 

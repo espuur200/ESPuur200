@@ -63,6 +63,10 @@ typedef struct {
     unsigned long edits; /* inserts and deletes made so far; undo and redo are not counted */
     size_t ghost_len;    /* bytes after the cursor that are a suggestion and not yet part
                             of the text; drawn dimmed. Set by the owner while drawing. */
+    /* Text of the input method that is not part of the document yet: the
+     * bytes in [pre_from, pre_to) are drawn underlined, and those in
+     * [pre_focus_from, pre_focus_to) inverse. Set by the owner while drawing. */
+    size_t pre_from, pre_to, pre_focus_from, pre_focus_to;
     char *clip;
     size_t clip_len;
 } e200_editor;

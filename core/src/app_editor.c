@@ -106,6 +106,8 @@ static bool save(e200_app *app)
 {
     if (e200_editor_save(&app->ed, app->path) == E200_BUF_OK) {
         set_msg(app, "Saved");
+        /* A good moment to keep the conversions chosen so far as well. */
+        if (app->ime.kkc) e200_kkc_save_learned(app->ime.kkc);
         return true;
     }
     set_msg(app, "Save failed");
@@ -772,6 +774,7 @@ static void ai_request(e200_app *app)
     const e200_buf *b = &ed->buf;
     size_t cur = ed->cursor;
     if (app->mode != E200_APP_EDIT || e200_editor_selection(ed, NULL, NULL)) return;
+    if (e200_ime_active(&app->ime)) return; /* not while kana waits to be converted */
     /* Only at the end of a line: the model is not shown what follows. */
     if (cur != e200_buf_line_end(b, cur)) return;
 
@@ -884,6 +887,91 @@ bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
     return false;
 }
 
+/* ---- Japanese input ----------------------------------------------------- */
+
+#define CAND_ROW_MAX 9    /* candidates on one row, picked with 1 to 9 */
+#define CAND_COUNT_CELLS 9 /* room for the "12/100" at the end of the row */
+
+void e200_app_set_japanese(e200_app *app, e200_kkc *kkc)
+{
+    e200_ime_init(&app->ime, kkc);
+}
+
+/* The candidate list is shown a row at a time: as many as fit in `cols`
+ * cells, nine at most. Find the row that holds the candidate in use. */
+static void cand_page(const e200_app *app, const e200_font *font, int cols, int *first,
+                      int *count)
+{
+    int sel = 0, total = e200_ime_candidates(&app->ime, &sel);
+    int avail = cols - CAND_COUNT_CELLS;
+    *first = *count = 0;
+    for (int i = 0; i < total;) {
+        int start = i, used = 0, n = 0;
+        while (i < total && n < CAND_ROW_MAX) {
+            /* A digit, a space, the text and a space after it. */
+            int w = 3 + e200_text_cells(font, e200_ime_candidate(&app->ime, i));
+            if (n > 0 && used + w > avail) break;
+            used += w;
+            n++;
+            i++;
+        }
+        if (sel < i) {
+            *first = start;
+            *count = n;
+            return;
+        }
+    }
+}
+
+/* Keys that act on the candidate list by where things are on the screen:
+ * a digit picks from the row showing, PgUp and PgDn change the row. */
+static bool cand_key(e200_app *app, const e200_key_event *ev, const e200_edit_view *v)
+{
+    int total = e200_ime_candidates(&app->ime, NULL);
+    if (total == 0 || (ev->mods & (E200_MOD_CTRL | E200_MOD_ALT))) return false;
+    int first, count;
+    cand_page(app, v->font, v->cols, &first, &count);
+    if (ev->key == E200_KEY_CHAR && ev->ch >= '1' && ev->ch <= '9') {
+        int i = (int)(ev->ch - '1');
+        if (i < count) e200_ime_pick(&app->ime, first + i);
+        return true;
+    }
+    if (ev->key == E200_KEY_PAGE_DOWN) {
+        e200_ime_pick(&app->ime, first + count < total ? first + count : 0);
+        return true;
+    }
+    if (ev->key == E200_KEY_PAGE_UP) {
+        e200_ime_pick(&app->ime, first > 0 ? first - 1 : total - 1);
+        return true;
+    }
+    return false;
+}
+
+/* Put the text the input method has settled where the typing goes: into
+ * the note as one undo step, or into the name field. */
+static void ime_deliver(e200_app *app)
+{
+    e200_ime *ime = &app->ime;
+    if (ime->out_len == 0) return;
+    if (app->mode == E200_APP_EDIT) {
+        e200_editor *ed = &app->ed;
+        ed->typing_run = false;
+        check(app, e200_editor_insert(ed, ime->out, ime->out_len));
+        ed->typing_run = false;
+    } else {
+        size_t n = ime->out_len, room = sizeof app->input - 1 - app->input_len;
+        if (n > room) {
+            n = room;
+            while (n > 0 && ((unsigned char)ime->out[n] & 0xC0u) == 0x80u) n--;
+        }
+        memcpy(app->input + app->input_len, ime->out, n);
+        app->input_len += n;
+        app->input[app->input_len] = '\0';
+        if (app->mode == E200_APP_SWITCHER) switcher_filter(app);
+    }
+    ime->out_len = 0;
+}
+
 /* ---- Lifetime ----------------------------------------------------------- */
 
 bool e200_app_open(e200_app *app, const e200_display_profile *profile, const char *root,
@@ -917,6 +1005,11 @@ void e200_app_close(e200_app *app)
 {
     ai_reset(app);
     app->ai = NULL;
+    if (app->ime.kkc) {
+        e200_ime_reset(&app->ime);
+        e200_kkc_save_learned(app->ime.kkc);
+        app->ime.kkc = NULL;
+    }
     e200_editor_free(&app->ed);
     nav_clear(&app->back);
     nav_clear(&app->forward);
@@ -1110,12 +1203,37 @@ static bool handle_key(e200_app *app, const e200_key_event *ev)
 bool e200_app_handle_key(e200_app *app, const e200_key_event *ev)
 {
     app->ai_touched = true;
-    if (app->mode == E200_APP_EDIT && ghost_key(app, ev)) return true;
+    unsigned long edits = app->ed.edits;
+    bool typing = app->mode == E200_APP_EDIT || app->mode == E200_APP_NEW_NAME ||
+                  app->mode == E200_APP_SWITCHER;
+    if (typing && !app->ime.kkc && e200_ime_is_toggle(ev)) {
+        ai_reset(app);
+        set_msg(app, "No kana input");
+        return true;
+    }
+    if (app->mode == E200_APP_EDIT && !e200_ime_active(&app->ime) && ghost_key(app, ev))
+        return true;
 
     /* Any other key withdraws the suggestion. A new one is asked for after
      * a pause, and only if this key changed the text. */
     ai_reset(app);
-    unsigned long edits = app->ed.edits;
+
+    /* The input method sees a key before the app does. It may use it up,
+     * hand back text to insert, or both. */
+    if (typing && app->ime.kkc) {
+        e200_edit_view v;
+        app_view(app, &v);
+        bool was_on = app->ime.on;
+        bool used = cand_key(app, ev, &v) || e200_ime_key(&app->ime, ev);
+        ime_deliver(app);
+        if (used) {
+            app->msg[0] = '\0';
+            if (app->ime.on && !was_on && !e200_kkc_has_dict(app->ime.kkc))
+                set_msg(app, "Kana only");
+            app->ai_armed = app->ai_on && app->mode == E200_APP_EDIT && app->ed.edits > edits;
+            return true;
+        }
+    }
     bool stay = handle_key(app, ev);
     app->ai_armed = app->ai_on && app->mode == E200_APP_EDIT && app->ed.edits > edits;
     return stay;
@@ -1123,13 +1241,90 @@ bool e200_app_handle_key(e200_app *app, const e200_key_event *ev)
 
 /* ---- Drawing ------------------------------------------------------------ */
 
+/* Shown in the info field while Japanese input is on. */
+#define KANA_MARK "\xE3\x81\x82" /* あ */
+
+/* The function keys while text is being composed. */
+static const char *const ime_keys[E200_KEYBAR_MAX_KEYS] = {
+    "", "", "", "", "", "\xE3\x81\x8B\xE3\x81\xAA" /* かな */,
+    "\xE3\x82\xAB\xE3\x83\x8A" /* カナ */, "", "", "",
+};
+
+/* Draw n bytes of text. Returns the number of cells used. */
+static int put_span(const e200_grid *g, int col, int row, const char *text, size_t n,
+                    int max_cells, unsigned attrs)
+{
+    char buf[E200_IME_TEXT_MAX + 1];
+    if (n == 0 || max_cells <= 0) return 0;
+    if (n > sizeof buf - 1) n = sizeof buf - 1;
+    memcpy(buf, text, n);
+    buf[n] = '\0';
+    return e200_grid_put(g, col, row, buf, max_cells, attrs);
+}
+
+/* The candidate list: one inverse row of numbered candidates, the one in
+ * use standing out, and its place in the whole list at the right. */
+static void draw_candidates(const e200_app *app, const e200_grid *g, int col, int row, int cols)
+{
+    int sel = 0, total = e200_ime_candidates(&app->ime, &sel);
+    if (total == 0) return;
+    int first, count;
+    cand_page(app, g->font, cols, &first, &count);
+    e200_grid_fill(g, col, row, cols, 1, E200_ATTR_INVERSE);
+    int x = 0, avail = cols - CAND_COUNT_CELLS;
+    for (int i = 0; i < count && x + 3 <= avail; i++) {
+        unsigned attrs = first + i == sel ? E200_ATTR_NORMAL : E200_ATTR_INVERSE;
+        char num[3] = {(char)('1' + i), ' ', '\0'};
+        x += e200_grid_put(g, col + x, row, num, 2, attrs);
+        x += e200_grid_put(g, col + x, row, e200_ime_candidate(&app->ime, first + i),
+                           avail - x - 1, attrs);
+        x += 1;
+    }
+    char place[16];
+    int n = snprintf(place, sizeof place, "%d/%d", sel + 1, total);
+    e200_grid_put(g, col + cols - n - 1, row, place, n, E200_ATTR_INVERSE);
+}
+
+/* The row of the window that the cursor is on, or -1. */
+static int cursor_row(const e200_editor *ed, const e200_edit_view *v)
+{
+    size_t len = e200_buf_len(&ed->buf);
+    e200_row r;
+    e200_editor_row_from(ed, v, ed->top <= len ? ed->top : len, &r);
+    for (int y = 0; y < v->rows; y++) {
+        if (ed->cursor >= r.start && (r.next == E200_NO_ROW || ed->cursor < r.next)) return y;
+        if (r.next == E200_NO_ROW) break;
+        e200_editor_row_from(ed, v, r.next, &r);
+    }
+    return -1;
+}
+
 static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *l)
 {
     e200_edit_view v = {g->font, l->content.cols, l->content.rows};
     e200_editor *ed = &app->ed;
+
+    /* Text being composed is put into the buffer for the length of the
+     * draw, like a suggestion, so that it wraps as it will once settled.
+     * The cursor is drawn after it. */
+    char pre[E200_IME_TEXT_MAX];
+    size_t focus_from, focus_to;
+    size_t pre_len = e200_ime_preedit(&app->ime, pre, sizeof pre, &focus_from, &focus_to);
+    size_t cursor = ed->cursor;
+    bool selecting = ed->selecting;
+    bool composing = pre_len > 0 && e200_buf_insert(&ed->buf, cursor, pre, pre_len);
+    if (composing) {
+        ed->pre_from = cursor;
+        ed->pre_to = cursor + pre_len;
+        ed->pre_focus_from = cursor + focus_from;
+        ed->pre_focus_to = cursor + focus_to;
+        ed->cursor = cursor + pre_len;
+        ed->selecting = false;
+    }
+
     /* A suggestion is put into the text for the length of the draw, so that
      * it wraps and is styled exactly as it will be once accepted. */
-    bool ghost = app->ghost_len > 0 &&
+    bool ghost = !composing && app->ghost_len > 0 &&
                  e200_buf_insert(&ed->buf, ed->cursor, app->ghost, app->ghost_len);
     ed->ghost_len = ghost ? app->ghost_len : 0;
     e200_editor_scroll_to_cursor(ed, &v);
@@ -1137,9 +1332,22 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
     if (ghost) e200_buf_delete(&ed->buf, ed->cursor, app->ghost_len);
     ed->ghost_len = 0;
 
+    if (composing) {
+        /* The candidates go on the row below the cursor, or above it at
+         * the bottom of the window. */
+        int row = cursor_row(ed, &v);
+        row = row + 1 < v.rows ? row + 1 : row - 1;
+        if (row >= 0) draw_candidates(app, g, l->content.col, l->content.row + row, v.cols);
+        e200_buf_delete(&ed->buf, cursor, pre_len);
+        ed->cursor = cursor;
+        ed->selecting = selecting;
+        ed->pre_from = ed->pre_to = ed->pre_focus_from = ed->pre_focus_to = 0;
+    }
+
     /* The title is hidden on short screens, so the info field carries the
      * modified mark there. */
-    char title[80], info[32];
+    char title[80], info[40];
+    const char *kana = app->ime.on ? KANA_MARK " " : "";
     snprintf(title, sizeof title, "%s%s", app->name, app->ed.modified ? " *" : "");
     if (app->msg[0]) {
         snprintf(info, sizeof info, "%s", app->msg);
@@ -1148,17 +1356,17 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
         int col;
         e200_editor_position(&app->ed, g->font, &line, &col);
         if (l->status.rows > 0)
-            snprintf(info, sizeof info, "Ln %lu Col %d", (unsigned long)line, col);
+            snprintf(info, sizeof info, "%sLn %lu Col %d", kana, (unsigned long)line, col);
         else
-            snprintf(info, sizeof info, "%sL%lu C%d", app->ed.modified ? "*" : "",
+            snprintf(info, sizeof info, "%s%sL%lu C%d", kana, app->ed.modified ? "*" : "",
                      (unsigned long)line, col);
     }
     e200_status_draw(g, l, title, info);
 
     static const char *const labels[E200_KEYBAR_MAX_KEYS] = {
-        "AI", "Save", "Font", "Files", "Open", "Link", "Back", "Quit", "", "",
+        "AI", "Save", "Font", "Files", "Open", "Link", "Back", "Quit", "\xE3\x81\x8B\xE3\x81\xAA" /* かな */, "",
     };
-    e200_keybar_draw(g, l, labels);
+    e200_keybar_draw(g, l, composing ? ime_keys : labels);
 }
 
 /* A header row with an optional text field, then a scrolling list. */
@@ -1170,16 +1378,38 @@ static void render_list(e200_app *app, const e200_grid *g, const e200_layout *l,
     e200_grid_fill(g, c.col, c.row, c.cols, c.rows, E200_ATTR_NORMAL);
 
     int used = e200_grid_put(g, c.col, c.row, prompt, c.cols, E200_ATTR_BOLD);
+    bool composing = false;
     if (field) {
-        /* Show the tail of the field when it is longer than the row. */
+        /* The field is followed by the text being composed, underlined,
+         * with the phrase in focus inverse. */
+        char pre[E200_IME_TEXT_MAX + 1];
+        size_t focus_from, focus_to;
+        size_t pre_len = e200_ime_preedit(&app->ime, pre, sizeof pre - 1, &focus_from, &focus_to);
+        pre[pre_len] = '\0';
+        composing = pre_len > 0;
+
+        /* Show the tail of the two when they are longer than the row. */
         int avail = c.cols - used - 1;
         const char *p = field, *end = field + strlen(field);
-        int total = e200_text_cells(g->font, field);
+        const char *q = pre, *q_end = pre + pre_len;
+        int total = e200_text_cells(g->font, field) + e200_text_cells(g->font, pre);
         while (total > avail && p < end) {
             uint32_t cp = e200_utf8_next(&p, end);
             total -= e200_font_cells(g->font, cp);
         }
+        while (total > avail && q < q_end) {
+            uint32_t cp = e200_utf8_next(&q, q_end);
+            total -= e200_font_cells(g->font, cp);
+        }
         if (avail > 0) used += e200_grid_put(g, c.col + used, c.row, p, avail, E200_ATTR_NORMAL);
+        const char *cuts[4] = {q, pre + focus_from, pre + focus_to, q_end};
+        for (int i = 0; i < 3; i++) {
+            const char *from = cuts[i] > q ? cuts[i] : q;
+            if (cuts[i + 1] <= from) continue;
+            used += put_span(g, c.col + used, c.row, from, (size_t)(cuts[i + 1] - from),
+                             c.cols - used - 1,
+                             i == 1 ? E200_ATTR_INVERSE : E200_ATTR_UNDERLINE);
+        }
         if (used < c.cols) e200_grid_put(g, c.col + used, c.row, " ", 1, E200_ATTR_INVERSE);
     }
 
@@ -1205,14 +1435,17 @@ static void render_list(e200_app *app, const e200_grid *g, const e200_layout *l,
     if (count == 0 && rows > 0)
         e200_grid_put(g, c.col + 1, c.row + 1, "(nothing here)", c.cols - 2, E200_ATTR_NORMAL);
 
-    char info[32];
+    /* The candidates take the last row of the list. */
+    if (composing && c.rows > 1) draw_candidates(app, g, c.col, c.row + c.rows - 1, c.cols);
+
+    char info[40];
     if (app->msg[0])
         snprintf(info, sizeof info, "%s", app->msg);
     else
-        snprintf(info, sizeof info, "%lu/%lu", (unsigned long)(count ? app->sel + 1 : 0),
-                 (unsigned long)count);
+        snprintf(info, sizeof info, "%s%lu/%lu", (field && app->ime.on) ? KANA_MARK " " : "",
+                 (unsigned long)(count ? app->sel + 1 : 0), (unsigned long)count);
     e200_status_draw(g, l, title, info);
-    e200_keybar_draw(g, l, labels);
+    e200_keybar_draw(g, l, composing ? ime_keys : labels);
 }
 
 void e200_app_render(e200_app *app, e200_fb *fb)

@@ -4,6 +4,8 @@
 #include <string.h>
 
 #include "e200/app.h"
+#include "e200/dict.h"
+#include "e200/kkc.h"
 #include "e200/net.h"
 #include "e200/settings.h"
 
@@ -40,6 +42,12 @@ int e200_app_run(const char *path)
     e200_app_set_completion(&app, ai, settings.complete_delay_ms);
     memset(&settings, 0, sizeof settings); /* the client has its own copy */
 
+    /* Japanese input. Without a dictionary it still gives kana. */
+    e200_dict *dict = e200_dict_open(e200_hal_dict_file());
+    e200_kkc *kkc = e200_kkc_new(dict);
+    if (kkc) e200_kkc_set_learn_file(kkc, e200_hal_learn_file());
+    e200_app_set_japanese(&app, kkc);
+
     e200_app_render(&app, &fb);
     e200_hal_display_flush(&fb, e200_fb_take_dirty(&fb));
 
@@ -60,5 +68,7 @@ int e200_app_run(const char *path)
     }
     e200_app_close(&app);
     e200_complete_free(ai);
+    e200_kkc_free(kkc);
+    e200_dict_close(dict);
     return 0;
 }

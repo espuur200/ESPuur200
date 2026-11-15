@@ -13,6 +13,12 @@
 #include "check.h"
 #include "e200/app.h"
 #include "e200/demo.h"
+#include "e200/dict.h"
+#include "e200/kkc.h"
+
+#ifndef E200_TEST_DICT
+#error "E200_TEST_DICT must be defined by the build"
+#endif
 
 #ifndef E200_GOLDEN_DIR
 #error "E200_GOLDEN_DIR must be defined by the build"
@@ -24,7 +30,9 @@ static uint8_t storage[(1024 / 8) * 768];
 static uint8_t actual[MAX_IMAGE];
 static uint8_t expected[MAX_IMAGE + 1];
 
-typedef enum { SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST } screen;
+typedef enum {
+    SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST, SCREEN_IME
+} screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
 {
@@ -126,6 +134,53 @@ static bool render_ghost(e200_fb *fb, const e200_display_profile *p, int font_px
     return true;
 }
 
+/* Japanese input in the middle of a conversion: the text being composed is
+ * underlined inside the paragraph, the phrase in focus is inverse, and the
+ * candidate list sits on the row below. Uses the test dictionary. */
+static bool render_ime(e200_fb *fb, const e200_display_profile *p, int font_px)
+{
+    static e200_app app;
+    static const char text[] = "# 日本語入力\n\nRomaji becomes kana, and Space converts: \n\nthe end\n";
+    e200_display_profile profile = *p;
+    profile.default_font_px = (uint8_t)font_px;
+    e200_dict *dict = e200_dict_open(E200_TEST_DICT);
+    e200_kkc *kkc = e200_kkc_new(dict);
+    if (!dict || !kkc) return false;
+    if (!e200_app_open(&app, &profile, ".", "render-fixture-not-on-disk.md")) return false;
+    app.msg[0] = '\0';
+    if (!e200_editor_insert(&app.ed, text, sizeof text - 1)) return false;
+    e200_app_set_japanese(&app, kkc);
+
+    e200_key_event ev = {E200_KEY_HOME, 0, E200_MOD_CTRL};
+    e200_app_handle_key(&app, &ev);
+    ev = (e200_key_event){E200_KEY_DOWN, 0, 0};
+    e200_app_handle_key(&app, &ev);
+    e200_app_handle_key(&app, &ev);
+    ev = (e200_key_event){E200_KEY_END, 0, 0};
+    e200_app_handle_key(&app, &ev);
+    ev = (e200_key_event){E200_KEY_KANA, 0, 0};
+    e200_app_handle_key(&app, &ev);
+    /* Convert, move to the second phrase and open its candidates. */
+    for (const char *c = "watashinokishagategamiwokakimashita.  "; *c; c++) {
+        if (c[0] == ' ' && c[1] == ' ') {
+            ev = (e200_key_event){E200_KEY_CHAR, ' ', 0};
+            e200_app_handle_key(&app, &ev);
+            ev = (e200_key_event){E200_KEY_RIGHT, 0, 0};
+            e200_app_handle_key(&app, &ev);
+            continue;
+        }
+        ev = (e200_key_event){E200_KEY_CHAR, (uint32_t)*c, 0};
+        e200_app_handle_key(&app, &ev);
+    }
+    bool ok = e200_ime_candidates(&app.ime, NULL) > 0;
+
+    e200_app_render(&app, fb);
+    e200_app_close(&app);
+    e200_kkc_free(kkc);
+    e200_dict_close(dict);
+    return ok;
+}
+
 /* A small vault on disk for the list screens. */
 #define RV "tr_vault"
 static const char *const rv_files[] = {
@@ -189,6 +244,8 @@ static size_t render(screen kind, const char *display, int font_px)
         if (!render_editor(&fb, &p, font_px)) return 0;
     } else if (kind == SCREEN_GHOST) {
         if (!render_ghost(&fb, &p, font_px)) return 0;
+    } else if (kind == SCREEN_IME) {
+        if (!render_ime(&fb, &p, font_px)) return 0;
     } else if (!render_lists(&fb, &p, font_px, kind))
         return 0;
 
@@ -230,8 +287,10 @@ int main(void)
         {SCREEN_GHOST, "640x200", 10},
         {SCREEN_DEMO, "800x480", 16},   {SCREEN_EDITOR, "800x480", 16},
         {SCREEN_EDITOR, "800x480", 12},
+        {SCREEN_IME, "640x200", 16},    {SCREEN_IME, "640x200", 12},
+        {SCREEN_IME, "640x200", 8},     {SCREEN_IME, "400x300", 16},
     };
-    static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost"};
+    static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

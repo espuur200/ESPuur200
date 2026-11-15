@@ -27,10 +27,14 @@ Early development. There is no hardware yet. What exists today:
   and a quick switcher that finds a note by name.
 - Text completion: after a pause in typing, the next words are suggested by
   an LLM (through OpenRouter) and shown as ghost text that one key accepts.
+- Japanese input: romaji becomes kana, Space converts it into phrases of
+  kanji and kana with a dictionary on the device, and the candidates you
+  choose are remembered.
 - A demo screen that shows English and Japanese text on any supported panel
   size.
 
-Planned next: Japanese input, an SSH terminal and an RPN calculator.
+Planned next: whole-sentence conversion by an LLM, an SSH terminal and an
+RPN calculator.
 See [docs/architecture.md](docs/architecture.md).
 
 ## Building
@@ -42,6 +46,16 @@ sudo apt install build-essential cmake python3 libsdl2-dev libssl-dev
 cmake -S . -B build
 cmake --build build -j
 ```
+
+Japanese input needs a dictionary, whose sources are downloaded once
+(about 95 MB) and are not part of this repository:
+
+```sh
+python3 tools/fetch_mozc.py     # into third_party/mozc
+cmake -S . -B build && cmake --build build -j   # now also makes build/dict.bin (31 MB)
+```
+
+Without them everything still builds, and Japanese input gives kana only.
 
 SDL2 is only needed for the simulator. Without it the core and its tests
 still build. OpenSSL is only needed for text completion: without it the
@@ -100,6 +114,7 @@ A file that does not exist yet is created when you first save.
 | Ctrl+Enter or F6 | Follow the link under the cursor |
 | Alt+Left or F7, Alt+Right | Back and forward through the notes you visited |
 | Ctrl+Q or F8 | Quit. Asks first if there are unsaved changes. |
+| F9 or Ctrl+\ | Japanese input on or off (see below) |
 
 Links are `[[Note]]`, `[[folder/Note|shown text]]` and `[text](path.md)`.
 A `[[Note]]` link finds the note by name anywhere in the vault; following a
@@ -147,8 +162,54 @@ In a key script for `--screenshot`, the word `Wait` waits for a suggestion
 to arrive, so `--keys '"Dear Tom," Wait'` captures the ghost text. This
 makes a real request with your key.
 
-Leave the host's input method off while typing into the simulator. The
-device will have its own Japanese input.
+### Japanese input
+
+F9 or Ctrl+\ switches Japanese input on and off. Ctrl+Space, the
+Hankaku/Zenkaku key and `Kana` in a key script do the same, but a desktop
+input method usually takes Ctrl+Space first. While it is on, `あ`
+shows beside the line number. Leave the host's own input method off while
+typing into the simulator.
+
+Type romaji and it becomes kana, underlined at the cursor. It is not part of
+the note until you accept it.
+
+| Keys | While typing kana | After Space (converting) |
+|---|---|---|
+| Space | Convert into phrases | Next candidate for the phrase in focus; the list opens |
+| Down, Up, Shift+Space | | Next and previous candidate |
+| 1 to 9 | (typed into the text) | Pick from the row of candidates showing |
+| PgDn, PgUp | | Next and previous row of candidates |
+| Left, Right | | Move the focus to another phrase |
+| Shift+Left, Shift+Right | | Make the phrase shorter or longer; what follows is converted again |
+| Enter | Accept the kana as it is | Accept everything as shown |
+| F6, F7 | Accept as hiragana, as katakana | Show the phrase as hiragana, as katakana |
+| Esc | Drop the kana | Back to the kana |
+| Backspace | Delete one kana | Back to the kana |
+| Other letters | | Accept everything and start the next text |
+
+- Romaji follows the usual rules: `nn` or `n'` for ん (a single `n` is enough
+  before a consonant or at the end), a doubled consonant for っ, `x` or `l`
+  before a kana for its small form (`xtu` is っ).
+- `-` `,` `.` `[` `]` `/` `~` `!` `?` give ー 、 。 「 」 ・ 〜 ！ ？. Digits,
+  capitals and other signs are typed as they are, and so is a space when
+  nothing is being composed. For half-width signs, switch Japanese input off.
+- Ctrl chords (such as Ctrl+S) accept the text being composed and then act
+  as usual. Other keys do nothing until the text is accepted or dropped.
+- A candidate you pick comes first the next time, for that phrase and for
+  the same word in other phrases. So does katakana chosen with F7. The
+  choices are saved when the note is saved and when the editor closes.
+- The same input works in the new-note and quick-switcher fields.
+- No completion is asked for while kana is waiting to be converted.
+
+The simulator looks for the dictionary at `~/.local/share/esp200/dict.bin`
+and then at `build/dict.bin`; `--dict FILE` names another and `--no-dict`
+uses none. Chosen conversions are kept in
+`~/.local/share/esp200/learn.tsv`; `--learn FILE` names another file and
+`--no-learn` keeps them only until the simulator exits. A `--screenshot` run
+keeps none unless `--learn` is given.
+
+`tools/mkdict.py --max-cost N` makes a smaller dictionary by leaving out
+rare words (`--max-cost 7000` gives 16 MB).
 
 ## Tests
 
@@ -168,7 +229,11 @@ ctest --test-dir build --output-on-failure
   of the streamed answer, the client against a stub server it starts on
   this machine, and the editor's ghost text. It uses a made-up key and never
   contacts OpenRouter.
-- `render` draws the demo, editor, ghost text, file browser and switcher screens for several panels and compares
+- `ime` checks romaji to kana, the dictionary file, conversion, candidates,
+  phrase lengths, learning and its file, the input method's keys, and the
+  editor with Japanese input on. It uses a small dictionary built from
+  `tests/data/dict`, not the downloaded one.
+- `render` draws the demo, editor, ghost text, Japanese input, file browser and switcher screens for several panels and compares
   each result with a reference image in `tests/golden`.
 - `sim_smoke` and `sim_smoke_demo` start the simulator on SDL's dummy video
   driver.
@@ -192,9 +257,12 @@ The images are binary PBM files, which most image viewers open.
 | `core/include/e200/hal.h` | The hardware layer interface. |
 | `sim/` | Desktop simulator: the hardware layer on SDL2, with TLS from OpenSSL. |
 | `tools/bdf2c.py` | Converts BDF fonts to C sources at build time. |
+| `tools/fetch_mozc.py` | Downloads the dictionary sources into `third_party/mozc`. |
+| `tools/mkdict.py` | Builds the conversion dictionary (`build/dict.bin`) from them. |
 | `tests/` | Unit tests and reference images. |
 | `third_party/shinonome/` | Shinonome bitmap fonts (public domain). |
 | `third_party/misaki/` | Misaki 8-dot bitmap font (free to use, change and distribute). |
+| `third_party/mozc/` | Where the Mozc open-source dictionary is downloaded to. Only its README is checked in. |
 | `third_party/naga10/` | Naga10 10-dot bitmap font, the complete upstream archive (its own terms; see below). |
 | `docs/` | Design notes. |
 
@@ -206,6 +274,12 @@ This project's own code is released under the MIT License; see
 The Shinonome fonts in `third_party/shinonome` are in the public domain, and
 the Misaki font in `third_party/misaki` may be used, copied and distributed
 freely, changed or not; see the files in those directories.
+
+The conversion dictionary is built from the open-source dictionary of Mozc
+(BSD 3-clause; its data carries the IPAdic notices of NAIST and ICOT). It is
+downloaded, not checked in. A `dict.bin` passed on to others, by itself or
+on a device, must come with those notices; see
+[third_party/mozc/README.md](third_party/mozc/README.md).
 
 The Naga10 font in `third_party/naga10` (ESP200 uses Naga10, ナガ10を使用しました)
 is under its own terms, which are not the MIT terms: non-commercial use is

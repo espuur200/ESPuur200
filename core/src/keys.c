@@ -30,6 +30,7 @@ const char *e200_key_name(e200_key key)
     case E200_KEY_F8: return "F8";
     case E200_KEY_F9: return "F9";
     case E200_KEY_F10: return "F10";
+    case E200_KEY_KANA: return "Kana";
     case E200_KEY_QUIT: return "Quit";
     }
     return "?";

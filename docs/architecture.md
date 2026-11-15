@@ -18,6 +18,7 @@ that do not. It is updated as decisions are made.
 ```
 apps            editor | terminal, calculator       (editor exists; rest planned)
 completion      request, answer stream, worker thread
+Japanese input  romaji to kana, conversion, candidates, learning, dictionary file
 UI toolkit      layout regions, status bar, key bar (first version)
 text            cell grid, fonts, UTF-8
 framebuffer     1 bit per pixel
@@ -37,6 +38,7 @@ implementation of `core/include/e200/hal.h`.
 | Clock | Milliseconds since start, and wall-clock time when known. |
 | Storage | The target names a root directory. The core uses the C standard library for files beneath it. |
 | Settings | The target names the settings file, which is kept apart from the storage root. |
+| Japanese input | The target names the dictionary file and the file for learned conversions. A key event can be the Kana key. |
 | Network | The target reports link state. The core uses BSD sockets. |
 | TLS | The target supplies a handshake, read, write and close over a socket that the core has connected. |
 
@@ -169,7 +171,8 @@ CR LF. Saving writes a temporary file beside the target and then renames it
 over the target, so a failed save leaves the previous file intact.
 
 Unlike the rest of the core, the buffer, the undo history and the clipboard
-allocate memory. So do the vault's lists and the completion client.
+allocate memory. So do the vault's lists, the completion client, and the
+dictionary reader and converter of Japanese input (once, when created).
 
 ### Wrapping
 
@@ -350,6 +353,133 @@ about 1 to 1.5 seconds after the pause ends, including a new connection.
 - The worker thread's stack size and the memory used by TLS have not been
   measured on the device.
 
+## Japanese input
+
+Typed romaji becomes kana; Space converts the kana into phrases of kanji
+and kana; the user steps through candidates for each phrase and can change
+where a phrase ends. Everything runs on the device, with no network.
+
+```
+ime.c      keys, the text being composed, what to hand to the document
+romaji.c   romaji to kana
+kkc.c      conversion: phrases, candidates, learning
+dict.c     the dictionary file
+```
+
+### Input method
+
+`e200_ime_key` takes a key event and says whether it used it; text that is
+settled is handed back for the caller to insert. It has three states: idle,
+composing (kana) and converting (phrases). It does no drawing and needs no
+hardware layer; the app asks it for the text being composed, the range in
+focus and the candidate list.
+
+- The text being composed is not part of the document. As with ghost text,
+  the app inserts it into the buffer for the length of a draw (underlined,
+  the phrase in focus inverse, the cursor after it) and takes it out again.
+  Accepting it is one insert and one undo step.
+- The candidate list is one row below the cursor line (above it on the last
+  row), as many candidates as fit, nine at most. Because the row depends on
+  the screen width, the app, not the input method, maps the digits and
+  PgUp/PgDn to candidates.
+- While idle, only lower-case letters and the signs that have a Japanese
+  form start a composition. Space, digits, capitals and other signs go to
+  the document as typed, so Markdown can be written with the mode on,
+  except for `-`, `[`, `]`, `.`, `,`, `/`, `~`, `!` and `?`.
+- While composing or converting, keys the input method does not use are
+  swallowed. Ctrl and Alt chords, and closing the window, accept the text
+  first and are then handled as usual.
+- The same input method serves the note, the new-note field and the quick
+  switcher. Questions (Y/N) and the file browser's own keys bypass it.
+- No completion is requested while a composition is open.
+
+### Dictionary
+
+The data is the open-source dictionary of Mozc: 1.29 million entries
+(reading, word, cost, and a left and a right part-of-speech id), and a
+table with the cost of each pair of ids (2,672 × 2,672). Its licences (BSD
+3-clause, with the IPAdic notices) allow use and redistribution with the
+notices attached. The sources are downloaded by `tools/fetch_mozc.py` from
+a fixed commit and checked by SHA-256; they are not in the repository.
+
+`tools/mkdict.py` turns them into one file, 31 MB, laid out so that it can
+stay on an SD card or in flash and be read a little at a time:
+
+- Entries are sorted by reading and packed into blocks of about 4 KB.
+  Readings are stored as the difference from the one before; a word that is
+  its own reading, or the reading in katakana, is stored as a flag. An
+  index of each block's first reading is loaded into memory (about 100 KB).
+- The cost table is one byte per pair (the cost divided by 60), stored so
+  that one row holds the cost of following every possible earlier word.
+  Rows are read as needed; 48 are kept in memory (128 KB).
+- One flag byte per id says how a word joins its neighbours: particles,
+  endings and closing signs attach to the word before, prefixes to the word
+  after, a "suru" verb to its noun, a number to a number.
+
+A lookup finds every word whose reading begins at one place in the kana:
+for each longer beginning it searches the index, reads one block (eight are
+cached) and stops once no reading continues that way.
+
+### Conversion
+
+- All words that fit anywhere in the reading are collected (at most 48 per
+  reading and place, 6,000 in all), plus stand-ins so that any text can be
+  converted: each character by itself at a high cost, and a run of letters
+  and digits as one word.
+- The cheapest sequence is found by working backwards from the end, adding
+  each word's cost and the cost of each join. This is the usual
+  lowest-cost-path method.
+- The sequence is cut into phrases with the id flags above.
+- The candidates for a phrase are: what shows now; earlier choices for that
+  reading; each word that can begin the phrase followed by the cheapest way
+  to finish it, ordered by cost with the neighbouring phrases taken into
+  account; every dictionary word with exactly that reading; hiragana;
+  katakana. At most 100.
+- Changing a phrase's length converts again from that phrase on, with no
+  word allowed across the new boundary. Earlier phrases keep their text.
+
+On a PC a sentence converts in about 1 ms. The converter takes about
+250 KB when created and nothing afterwards.
+
+### Learning
+
+When a conversion is accepted, each phrase whose candidate or length the
+user chose is remembered: the phrase as a whole, and the words in it apart
+from particles, endings and single kana. Phrases accepted as they came
+teach nothing.
+
+- A remembered entry takes part in later conversions as a word with 2,500
+  taken off its cost, so the choice carries over to other sentences. Only
+  the newest entry for a reading gets this.
+- A phrase whose reading matches a remembered entry exactly shows that
+  entry first, whatever the costs say.
+- Kana accepted as katakana with F7 is remembered the same way.
+- At most 1,000 entries are kept, oldest dropped first. They are saved as
+  text (`reading`, `word`, ids, cost per line) when a note is saved and
+  when the app closes, through a temporary file and a rename. The file
+  records which dictionary its ids belong to; with another dictionary the
+  entries are kept and their ids replaced by a plain noun's.
+
+### Known limits
+
+- Quality is that of the dictionary and costs alone. Mozc's own rewriting
+  steps (numbers, dates, symbols, emoticons) and its phrase-boundary rules
+  are not reproduced; the boundary rules here are a short list.
+- A changed phrase length is remembered only as a word. The same sentence
+  may be cut the old way next time.
+- Candidates vary the first word of a phrase and take the cheapest ending
+  for it; they are not every possible combination.
+- A composition holds 64 kana. The cursor cannot move inside the kana;
+  Backspace deletes from the end.
+- No half-width katakana and no full-width letters. No conversion of
+  English words or of text already in the note (reconversion).
+- Japanese line-breaking rules are still not applied by the editor.
+- Lookup and cost-table reads have not been measured on an SD card. A
+  30-kana sentence needs a few hundred block and row reads when nothing is
+  cached.
+- The Kana key mapping for a Japanese keyboard in the simulator is
+  untested; Ctrl+Space is the tested switch.
+
 ## Settings and the API key
 
 Settings are `KEY=value` lines in a text file, with `#` for comments, the
@@ -400,6 +530,11 @@ also accepts any `WIDTHxHEIGHT`.
 - Rendering tests draw a fixed screen for each profile and compare it byte
   for byte with a reference image. A layout that breaks at one size fails
   the build.
+- Japanese input tests use a small dictionary in Mozc's file format with
+  made-up costs, built with small blocks so that it has several. They cover
+  romaji, lookups, conversions, candidates, phrase lengths, learning and
+  its file, the input method's keys, random readings checked against
+  invariants, and the editor with the mode on.
 - Completion tests run the real client against a stub server started on
   the local machine, with a made-up key. They cover the request, the
   streamed answer cut at awkward places, connection reuse, cancelling and
@@ -413,10 +548,10 @@ Planned, in rough order:
 1. **More editor features.** Search within a note and across the vault,
    backlinks, jumping to headings. For completion: the text of linked
    notes in the request, and suggestions in the middle of a line.
-2. **Japanese input.** Romaji to kana, then phrase-level kana-kanji
-   conversion with an on-device dictionary. An LLM can supply a better
-   whole-sentence conversion when online, to start with through the same
-   model and key as completion.
+2. **LLM conversion.** Japanese input with an on-device dictionary exists.
+   Next, an LLM supplies a better whole-sentence conversion when online,
+   offered as the first candidate, to start with through the same model and
+   key as completion.
 3. **SSH terminal** with UTF-8 and double-width characters.
 4. **RPN calculator** using decimal arithmetic, later with an equation
    solver.

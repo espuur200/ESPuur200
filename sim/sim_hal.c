@@ -177,6 +177,12 @@ static void handle_event(const SDL_Event *e)
         uint8_t mods = mods_from_sdl(e->key.keysym.mod);
         SDL_Keycode sym = e->key.keysym.sym;
         e200_key special = special_from_sdl(sym);
+        /* The keys a Japanese keyboard has for switching input: Hankaku/
+         * Zenkaku, Katakana/Hiragana, and Kana on a Mac. */
+        SDL_Scancode scan = e->key.keysym.scancode;
+        if (scan == SDL_SCANCODE_LANG5 || scan == SDL_SCANCODE_INTERNATIONAL2 ||
+            scan == SDL_SCANCODE_LANG1)
+            special = E200_KEY_KANA;
         if (special != E200_KEY_NONE) {
             push(special, 0, mods);
         } else if ((mods & (E200_MOD_CTRL | E200_MOD_ALT)) && sym >= 0x20 && sym <= 0x7E) {
@@ -235,6 +241,16 @@ const char *e200_hal_storage_root(void)
 const char *e200_hal_settings_file(void)
 {
     return cfg.settings;
+}
+
+const char *e200_hal_dict_file(void)
+{
+    return cfg.dict;
+}
+
+const char *e200_hal_learn_file(void)
+{
+    return cfg.learn;
 }
 
 e200_net_state e200_hal_net_state(void)
