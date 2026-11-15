@@ -13,8 +13,8 @@ This project is not affiliated with or endorsed by HP.
 
 Early development. The working implementation is a desktop simulator. The
 device port is being brought up on an M5Stack CoreS3-SE: the core builds
-as an ESP-IDF component and runs on the board, with the display, keys and
-storage still to come. What exists today:
+as an ESP-IDF component and runs on the board and shows the demo screen
+on its LCD, with keys and storage still to come. What exists today:
 
 - A portable C core: 1-bit framebuffer, bitmap fonts with Japanese support,
   UTF-8 handling, a character-cell grid, display profiles and a first set of
@@ -85,9 +85,9 @@ idf.py -C port/cores3 build                    # build output in port/cores3/bui
 idf.py -C port/cores3 -p /dev/ttyACM0 flash monitor
 ```
 
-So far the firmware draws the demo screen into memory and logs each flush
-and its memory use on the USB console; the display, keys and storage come
-next. If flashing fails because the running firmware has taken the USB
+So far the firmware powers up the LCD, shows the demo screen on it and
+logs the first flush's time and the memory use on the USB console; keys
+and storage come next. If flashing fails because the running firmware has taken the USB
 port, hold the reset button for about two seconds until the green LED
 lights (download mode) and try again.
 

@@ -1,8 +1,7 @@
 /* ESP200 on the M5Stack CoreS3-SE.
  *
- * Step 13b: the core runs against stub hardware functions. The demo screen
- * is drawn into the framebuffer and the flush is logged instead of shown;
- * the display (13c), keys (13d) and storage (13e) follow. */
+ * Step 13c: the PMIC and the I/O expander are set up and the demo screen
+ * appears on the LCD. Keys (13d) and storage (13e) are still stubs. */
 #include <stdio.h>
 
 #include "esp_heap_caps.h"
@@ -30,6 +29,10 @@ void port_report_memory(const char *when)
 void app_main(void)
 {
     port_report_memory("start");
+    esp_err_t err = port_board_init();
+    if (err == ESP_OK) err = port_display_init();
+    if (err != ESP_OK)
+        ESP_LOGE(TAG, "display start-up failed (%s); running without it", esp_err_to_name(err));
     int status = e200_demo_run();
     ESP_LOGW(TAG, "the demo ended with status %d", status);
 }

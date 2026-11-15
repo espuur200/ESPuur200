@@ -1,6 +1,7 @@
 /* Editor main loop. Kept apart from app_editor.c so that programs which
  * only render (tests, screenshots) do not need a hardware layer. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "e200/app.h"
@@ -9,29 +10,35 @@
 #include "e200/net.h"
 #include "e200/settings.h"
 
-#define APP_MAX_W 1024
-#define APP_MAX_H 768
-
-static uint8_t fb_storage[(APP_MAX_W / 8) * APP_MAX_H];
 static e200_app app;
 static e200_term_app term_app;
 
 int e200_app_run(const char *path)
 {
     const e200_display_profile *profile = e200_hal_display_profile();
+    if (!profile) return 1;
+    /* The framebuffer is the panel's size, taken once for the whole run. */
+    size_t need = e200_fb_storage_size(profile->width, profile->height);
+    uint8_t *fb_storage = need ? malloc(need) : NULL;
     e200_fb fb;
-    if (!profile ||
-        e200_fb_init(&fb, fb_storage, sizeof fb_storage, profile->width, profile->height) != 0)
+    if (!fb_storage ||
+        e200_fb_init(&fb, fb_storage, need, profile->width, profile->height) != 0) {
+        free(fb_storage);
         return 1;
+    }
 
     const char *root = e200_hal_storage_root();
     char fallback[E200_PATH_MAX];
     if (!path) {
-        if (!e200_path_join(fallback, sizeof fallback, root, "untitled.md")) return 1;
+        if (!e200_path_join(fallback, sizeof fallback, root, "untitled.md")) {
+            free(fb_storage);
+            return 1;
+        }
         path = fallback;
     }
     if (!e200_app_open(&app, profile, root, path)) {
         fprintf(stderr, "%s: %s\n", path, app.msg);
+        free(fb_storage);
         return 1;
     }
 
@@ -79,5 +86,6 @@ int e200_app_run(const char *path)
     e200_complete_free(ai);
     e200_kkc_free(kkc);
     e200_dict_close(dict);
+    free(fb_storage);
     return 0;
 }

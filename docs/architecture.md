@@ -59,7 +59,10 @@ or another library behind the same table.
 - One bit per pixel. A set bit is ink.
 - Rows run top to bottom with the most significant bit on the left. This is
   also the layout of a binary PBM image, which keeps test images trivial.
-- The caller owns the memory. The core does not allocate.
+- The caller owns the memory; the framebuffer code does not allocate. The
+  main loops (`app_run.c`, `demo_run.c`) take storage of exactly the
+  panel's size once, at start, with `malloc`, so a 320×240 panel costs
+  9,600 bytes rather than the largest panel's worth.
 - Drawing calls record a dirty rectangle. A driver for a slow panel can use
   it to refresh only what changed.
 
@@ -790,6 +793,28 @@ added to the heap, the console on USB Serial/JTAG, a 1 kHz tick and a
 FAT partition named `settings` for the settings, learned conversions and
 the terminal's files; the rest of the flash is spare. Notes are to be
 mounted at `/sdcard`.
+
+The CoreS3-SE's display path (`port/cores3/main`): `board.c` opens the
+internal I2C bus (SDA G12, SCL G11), switches on the AXP2101's LDOs for the
+LCD and the SD slot, sets up the AW9523B expander and pulses the LCD reset
+on its P1_1; the backlight is the AXP2101's DLDO1, switched on only after
+the panel has been cleared. `hal_display.c` drives the ILI9342C through
+esp_lcd's SPI panel IO on SPI2 at 40 MHz (SCK G36, MOSI G37, CS G3, D/C
+G35). It sends only standard MIPI DCS commands (reset, sleep out, 16-bit
+colour, BGR order, inversion on, display on), because the board has
+shipped with an ILI9342C and later an ILI9342E whose vendor commands
+differ, and their defaults show black and white well. A flush expands the
+dirty rectangle to RGB565 (ink black, paper white) a strip at a time, in
+two 12,800-byte DMA-capable internal buffers taken in turn, so one strip
+is expanded while the other is sent. esp_lcd sends each command only after
+the queued colour transfers have finished, so the buffer being filled is
+never still in flight; the turn is kept across flushes for the same reason.
+A full-screen flush takes about 31 ms, which is the wire time of 153,600
+bytes at 40 MHz.
+
+D/C shares G35 with the SD card's MISO. The bus is set up without MISO for
+now; when the card arrives (13e) the pin must be switched between the two
+roles around each LCD transfer, as M5GFX does.
 
 Validate the MicroLink revision against the chosen IDF version early. Its
 upstream README names IDF 5.3 as tested, which does not establish compatibility
