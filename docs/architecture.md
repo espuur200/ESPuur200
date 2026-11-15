@@ -17,6 +17,7 @@ that do not. It is updated as decisions are made.
 
 ```
 apps            editor | terminal, calculator       (editor exists; rest planned)
+terminal        emulator (exists); SSH connection planned
 completion      request, answer stream, worker thread
 Japanese input  romaji to kana, conversion, candidates, learning, dictionary file
 UI toolkit      layout regions, status bar, key bar (first version)
@@ -531,6 +532,59 @@ stray characters in a reading and was rightly not offered.
 - The model and its settings are those of completion; conversion cannot be
   switched off on its own.
 
+## Terminal
+
+Step 7 is under way, ahead of the hardware milestone like step 6, because
+it needs no hardware. The terminal emulator (`term.c`) exists; the SSH
+connection and the terminal app around it are not built yet.
+
+### Emulator
+
+`e200_term` keeps the screen of a remote program as a grid of cells, each a
+code point, attributes and a flag for the two halves of a wide character.
+It is fed the bytes the program sends and answers with the bytes a key
+press sends. It does no I/O, so tests drive it with byte strings.
+
+- **Sequences.** The xterm subset that a shell, less, vim, tmux and top
+  use: cursor movement, erase in line and display, insert and delete of
+  characters and lines, scrolling regions, origin mode, autowrap with the
+  cursor held on the last column until the next character, tab stops,
+  saved cursor, the alternate screen (47, 1047, 1049), insert mode, DEC
+  line drawing through G0/G1, bracketed paste, window title (OSC 0 and 2),
+  and answers to cursor position and device attribute queries. DCS, APC,
+  PM and other OSC strings are skipped whole.
+- **Widths.** Cells follow the widths a remote system gives (wcwidth, with
+  ambiguous characters narrow), not the font: East Asian wide characters
+  take two cells and are never split, and combining marks are dropped.
+  Overwriting one half of a wide character blanks the other. When the font
+  disagrees, for example Greek or ○, which the Shinonome fonts have only at
+  full width, a box is drawn in the one cell; a wide character the font
+  lacks shows as 〓.
+- **Drawing.** Box-drawing characters (U+2500–U+257F, heavy and double
+  drawn light) and block elements are drawn as lines and rectangles, so
+  they join across cells at every font size. The cursor is an inverse
+  block.
+- **Attributes on 1 bit.** Bold, dim, underline and reverse map to the
+  grid's attributes. Colours are dropped, except that a background colour
+  brighter than dark blue shows as inverse (reverse on such a background
+  cancels out), so status bars and selections drawn with colour stay
+  visible. Erasing takes the background, as in xterm.
+- **Scrollback.** Lines that scroll off the top of the whole main screen
+  are kept in a ring of a size fixed at creation; scrolling inside a
+  region or on the alternate screen keeps nothing. The view can be scrolled
+  back; new output does not move what is in view.
+- **Memory.** Both screens, the tab stops and the scrollback are taken
+  with `malloc` at creation and on resize, nothing while running. 80 × 24
+  with 500 lines of scrollback is about 200 KB.
+
+### Known limits
+
+- Resizing does not reflow text and clears the scrollback.
+- No mouse reporting, no colours, no italic, blink or strike-through, no
+  double-width lines, no character sets besides ASCII and line drawing.
+- Ambiguous-width characters are always narrow; a remote set up for
+  ambiguous-wide (common with older Japanese setups) will misplace text.
+
 ## Settings and the API key
 
 Settings are `KEY=value` lines in a text file, with `#` for comments, the
@@ -592,6 +646,10 @@ also accepts any `WIDTHxHEIGHT`.
   failures, and drive the editor's ghost text with key presses. The same
   stub answers a conversion request, with the test dictionary, for the
   offer, Tab, cancelling and the switch.
+- Terminal tests feed the emulator byte strings, split at awkward places,
+  and check the cells, the cursor, the answers and the bytes keys send. A
+  random run of sequence pieces with resizes checks that the cursor stays
+  on screen and wide characters stay in whole pairs.
 - The simulator has a smoke test that runs without a display.
 
 ## Direction
