@@ -25,7 +25,7 @@ UI toolkit      layout regions, status bar, key bar (first version)
 text            cell grid, fonts, UTF-8
 framebuffer     1 bit per pixel
 hardware layer  display, keyboard, clock, storage, network
-target          desktop simulator (SDL2) | device (planned)
+target          desktop simulator (SDL2) | device (ESP-IDF; CoreS3-SE being brought up)
 ```
 
 Everything above the hardware layer lives in `core/`. A target provides one
@@ -773,6 +773,24 @@ reuse the host source list and font generation. Zephyr is worth revisiting
 if other MCU families become a concrete requirement; standalone FreeRTOS
 would add platform integration work without a current benefit.
 
+The port lives in `port/`. `port/components/e200core` is the core as an
+ESP-IDF component: it takes its source list and font generation from
+`cmake/e200core.cmake`, the same file the top `CMakeLists.txt` uses, so a
+new core file reaches both builds or neither. Each board is an ESP-IDF
+project beside it (`port/cores3` first) whose `main` component holds that
+board's `e200_hal_*` functions; it is linked as a whole archive, because
+the core, which calls them, links after it. The core is compiled as GNU C11
+with the desktop warnings except `-Wpedantic`, which ESP-IDF's own libc
+headers trip, and ESP-IDF's `-Werror`. Its system headers must exist on
+both: `<sys/poll.h>`, not `<poll.h>`, which ESP-IDF lacks.
+
+On the CoreS3-SE the configuration sets 16 MB flash, the 8 MB quad PSRAM
+added to the heap, the console on USB Serial/JTAG, a 1 kHz tick and a
+16 KB main-task stack. The partition table gives the app 4 MB and a 1 MB
+FAT partition named `settings` for the settings, learned conversions and
+the terminal's files; the rest of the flash is spare. Notes are to be
+mounted at `/sdcard`.
+
 Validate the MicroLink revision against the chosen IDF version early. Its
 upstream README names IDF 5.3 as tested, which does not establish compatibility
 or memory headroom for this application on 6.1.
@@ -835,7 +853,8 @@ e-paper strip. The target is 640 pixels of width or more, so that a terminal
 can show 80 columns.
 
 The first port goes to the CoreS3-SE, with a 2 inch 320×240 SPI LCD and
-SD storage sharing the SPI bus. This establishes driver structure and storage
+SD storage sharing the SPI bus (the `320x240` profile: 40 × 15 cells at 16
+dots, 53 × 20 at 12). This establishes driver structure and storage
 behavior, not final-display readability or battery life. The next board has
 a 5 inch 800×480 colour LCD (the `800x480` profile: 100 × 30 cells at 16 dots,
 133 × 40 at 12). It is backlit and is not the final panel; its driver will expand the 1-bit

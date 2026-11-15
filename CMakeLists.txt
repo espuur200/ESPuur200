@@ -18,62 +18,13 @@ if(E200_WERROR)
   list(APPEND E200_WARNINGS -Werror)
 endif()
 
-# ---- Fonts: generate C sources from the Shinonome BDF files ----------------
+# ---- Core sources and fonts --------------------------------------------------
 
+# The source list and the font generation are shared with the device port.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
-
-set(E200_BDF_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/shinonome/bdf)
-set(E200_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen)
-file(MAKE_DIRECTORY ${E200_GEN_DIR})
-
-function(e200_font px latin kana kanji)
-  set(out ${E200_GEN_DIR}/font_shinonome${px}.c)
-  add_custom_command(
-    OUTPUT ${out}
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/bdf2c.py
-            --latin ${E200_BDF_DIR}/${latin}
-            --kana ${E200_BDF_DIR}/${kana}
-            --kanji ${E200_BDF_DIR}/${kanji}
-            --name e200_font_shinonome${px}
-            --output ${out}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/bdf2c.py
-            ${E200_BDF_DIR}/${latin} ${E200_BDF_DIR}/${kana} ${E200_BDF_DIR}/${kanji}
-    COMMENT "Generating the ${px}-dot font"
-    VERBATIM)
-  set(E200_FONT_SOURCES ${E200_FONT_SOURCES} ${out} PARENT_SCOPE)
-endfunction()
-
-e200_font(12 shnm6x12a.bdf shnm6x12r.bdf shnmk12.bdf)
-e200_font(14 shnm7x14a.bdf shnm7x14r.bdf shnmk14.bdf)
-e200_font(16 shnm8x16a.bdf shnm8x16r.bdf shnmk16.bdf)
-
-# The 10-dot font: Naga10, in the same three encodings as Shinonome. It has
-# its own licence terms; see third_party/naga10/README.md.
-set(out ${E200_GEN_DIR}/font_naga10.c)
-set(E200_NAGA_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/naga10/knj10-1.1)
-add_custom_command(
-  OUTPUT ${out}
-  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/bdf2c.py
-          --latin ${E200_NAGA_DIR}/5x10a.bdf --kana ${E200_NAGA_DIR}/5x10rk.bdf
-          --kanji ${E200_NAGA_DIR}/knj10.bdf
-          --name e200_font_naga10 --output ${out}
-  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/bdf2c.py ${E200_NAGA_DIR}/5x10a.bdf
-          ${E200_NAGA_DIR}/5x10rk.bdf ${E200_NAGA_DIR}/knj10.bdf
-  COMMENT "Generating the 10-dot font"
-  VERBATIM)
-list(APPEND E200_FONT_SOURCES ${out})
-
-# The 8-dot font: Misaki Gothic 2nd, one Unicode BDF file holding both widths.
-set(out ${E200_GEN_DIR}/font_misaki8.c)
-set(E200_MISAKI_BDF ${CMAKE_CURRENT_SOURCE_DIR}/third_party/misaki/misaki_gothic_2nd.bdf)
-add_custom_command(
-  OUTPUT ${out}
-  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/bdf2c.py
-          --unicode ${E200_MISAKI_BDF} --name e200_font_misaki8 --output ${out}
-  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/bdf2c.py ${E200_MISAKI_BDF}
-  COMMENT "Generating the 8-dot font"
-  VERBATIM)
-list(APPEND E200_FONT_SOURCES ${out})
+include(cmake/e200core.cmake)
+e200_core_sources(E200_CORE_SOURCES)
+e200_core_fonts(${CMAKE_CURRENT_BINARY_DIR}/gen E200_FONT_SOURCES)
 
 # ---- Dictionary for Japanese input -------------------------------------------
 
@@ -102,36 +53,8 @@ endif()
 
 # ---- Portable core ----------------------------------------------------------
 
-add_library(e200core STATIC
-  core/src/app_editor.c
-  core/src/app_run.c
-  core/src/app_term.c
-  core/src/buf.c
-  core/src/complete.c
-  core/src/editor.c
-  core/src/demo_render.c
-  core/src/demo_run.c
-  core/src/dict.c
-  core/src/fb.c
-  core/src/font.c
-  core/src/ime.c
-  core/src/ime_ui.c
-  core/src/grid.c
-  core/src/keys.c
-  core/src/kkc.c
-  core/src/llmconv.c
-  core/src/layout.c
-  core/src/markdown.c
-  core/src/net.c
-  core/src/profile.c
-  core/src/romaji.c
-  core/src/settings.c
-  core/src/ssh.c
-  core/src/term.c
-  core/src/utf8.c
-  core/src/vault.c
-  ${E200_FONT_SOURCES})
-target_include_directories(e200core PUBLIC core/include)
+add_library(e200core STATIC ${E200_CORE_SOURCES} ${E200_FONT_SOURCES})
+target_include_directories(e200core PUBLIC ${E200_CORE_INCLUDE_DIR})
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 target_link_libraries(e200core PUBLIC Threads::Threads)

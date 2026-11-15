@@ -11,8 +11,10 @@ This project is not affiliated with or endorsed by HP.
 
 ## Status
 
-Early development. The device port has not been brought up yet; the working
-implementation is a desktop simulator. What exists today:
+Early development. The working implementation is a desktop simulator. The
+device port is being brought up on an M5Stack CoreS3-SE: the core builds
+as an ESP-IDF component and runs on the board, with the display, keys and
+storage still to come. What exists today:
 
 - A portable C core: 1-bit framebuffer, bitmap fonts with Japanese support,
   UTF-8 handling, a character-cell grid, display profiles and a first set of
@@ -71,6 +73,24 @@ still build. OpenSSL is only needed for text completion: without it the
 simulator is built with no https and cannot reach OpenRouter. libssh2 is
 only needed for the terminal: without it the terminal cannot connect.
 
+## Building the firmware
+
+The device port is an ESP-IDF v6.1 project in `port/cores3` for the M5Stack
+CoreS3-SE. With ESP-IDF installed under `~/esp` (the setup is in the
+ESP-IDF documentation; install it for the `esp32s3` target):
+
+```sh
+. ~/esp/esp-idf/export.sh                      # in each shell that builds firmware
+idf.py -C port/cores3 build                    # build output in port/cores3/build
+idf.py -C port/cores3 -p /dev/ttyACM0 flash monitor
+```
+
+So far the firmware draws the demo screen into memory and logs each flush
+and its memory use on the USB console; the display, keys and storage come
+next. If flashing fails because the running firmware has taken the USB
+port, hold the reset button for about two seconds until the green LED
+lights (download mode) and try again.
+
 ## Running the simulator
 
 ```sh
@@ -78,6 +98,7 @@ only needed for the terminal: without it the terminal cannot connect.
 ./build/esp200-sim --display 640x480 notes.md   # another built-in panel
 ./build/esp200-sim --display 800x480 notes.md   # the 5 inch test board: 100 x 30 cells
 ./build/esp200-sim --display 800x480 --font 12 notes.md   # 133 x 40 cells
+./build/esp200-sim --display 320x240 notes.md   # the CoreS3-SE: 40 x 15 cells
 ./build/esp200-sim --display 1024x600 notes.md  # any WIDTHxHEIGHT works
 ./build/esp200-sim --font 10 notes.md            # 10-dot font: 128 x 20 cells on 640x200
 ./build/esp200-sim --font 8 notes.md             # 8-dot font: 160 x 25 cells
@@ -361,6 +382,9 @@ The images are binary PBM files, which most image viewers open.
 | `core/` | Portable C code. Depends only on the hardware layer, the C library and POSIX files, folders, sockets and threads. |
 | `core/include/e200/hal.h` | The hardware layer interface. |
 | `sim/` | Desktop simulator: the hardware layer on SDL2, with TLS from OpenSSL and SSH from libssh2. |
+| `port/components/e200core/` | The core as an ESP-IDF component, shared by the device ports. |
+| `port/cores3/` | ESP-IDF project for the M5Stack CoreS3-SE: the hardware layer, configuration and partition table. |
+| `cmake/e200core.cmake` | The core's source list and font generation, used by both the desktop build and the ESP-IDF component. |
 | `tools/bdf2c.py` | Converts BDF fonts to C sources at build time. |
 | `tools/fetch_mozc.py` | Downloads the dictionary sources into `third_party/mozc`. |
 | `tools/mkdict.py` | Builds the conversion dictionary (`build/dict.bin`) from them. |

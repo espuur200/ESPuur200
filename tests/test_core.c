@@ -359,6 +359,8 @@ static void test_profiles(void)
     CHECK(e200_profile_parse("800x480", &p));
     CHECK(p.width == 800 && p.height == 480 && p.default_font_px == 16 && p.flags == 0);
     CHECK(strcmp(p.name, "800x480") == 0);
+    CHECK(e200_profile_parse("320x240", &p));
+    CHECK(strcmp(p.name, "320x240") == 0 && p.default_font_px == 16 && p.flags == 0);
     CHECK(e200_profile_parse("1024x600", &p));
     CHECK(p.width == 1024 && p.height == 600 && p.default_font_px == 16 && p.flags == 0);
     CHECK(strcmp(p.name, "custom") == 0);

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-ESP200 is a pocket writing device (HP 200LX style, ESP32-S3) for English and Japanese text. The hardware port is planned but not yet brought up: the working code is a portable C11 core plus an SDL2 desktop simulator. The next milestone is dependable offline Japanese writing on the CoreS3-SE using ESP-IDF with its integrated FreeRTOS, followed by combined-load completion and MicroLink checks before additional apps. `README.md` is the user-facing reference (key bindings, simulator flags) and `docs/architecture.md` holds the design decisions, wrapping rules, known limits and roadmap. Read `docs/architecture.md` before changing behaviour, and update both documents when behaviour changes.
+ESP200 is a pocket writing device (HP 200LX style, ESP32-S3) for English and Japanese text. The working code is a portable C11 core plus an SDL2 desktop simulator; the hardware port is being brought up in `port/` (ESP-IDF v6.1, M5Stack CoreS3-SE first). The next milestone is dependable offline Japanese writing on the CoreS3-SE using ESP-IDF with its integrated FreeRTOS, followed by combined-load completion and MicroLink checks before additional apps. `README.md` is the user-facing reference (key bindings, simulator flags) and `docs/architecture.md` holds the design decisions, wrapping rules, known limits and roadmap. Read `docs/architecture.md` before changing behaviour, and update both documents when behaviour changes.
 
 `docs/project_brief.md` is the plan for the whole project: decisions, the server and sync design, hardware candidates, the build order with the state of each step, open questions and risks. Read it before starting a new step, and update its decisions table, step states and open questions when one is settled. It is git-ignored until the personal details in it are removed, so it exists only on the dev machine: do not link to it from tracked files, and do not force-add it.
 
@@ -23,6 +23,10 @@ ctest --test-dir build --output-on-failure        # all tests
 ctest --test-dir build --output-on-failure -R editor   # one suite: core, editor, term, ssh, ssh_live, vault, complete, ime, render, sim_smoke, sim_smoke_demo, sim_keys, sim_keys_bad
 ./build/test_editor                 # or run a test binary directly
 ./build/esp200-sim notes.md         # run the simulator (see README for flags)
+
+. ~/esp/esp-idf/export.sh           # firmware: once per shell
+idf.py -C port/cores3 build         # build output in port/cores3/build
+idf.py -C port/cores3 -p /dev/ttyACM0 flash monitor
 ```
 
 - To see a screen, capture it without a window and convert the PBM to PNG (Pillow reads PBM): `./build/esp200-sim --screenshot out.pbm --keys 'F4 Down "text" Ctrl+S' --root DIR FILE`. `--keys` presses keys before the capture; the script syntax is in `--help` and the README. The keys act for real (saving writes the file), so use a scratch copy of any file you care about.
@@ -32,7 +36,8 @@ ctest --test-dir build --output-on-failure -R editor   # one suite: core, editor
 - To see real ghost text in a screenshot, add `Wait` to the key script (`--keys '"Dear Tom," Wait'`). That makes a real, paid request with the user's key, so use it sparingly and on scratch text.
 - `python3 tools/fetch_mozc.py` downloads the dictionary sources into `third_party/mozc` (git-ignored); the build then makes `build/dict.bin`, which the simulator finds by itself. Without them CMake warns and Japanese input gives kana only. The tests never use that dictionary: they build `build/test_dict.bin` from `tests/data/dict`.
 - To see Japanese input in a screenshot: `--keys 'Kana "kyouhaiitenki" Space Space'`. A screenshot run does not read or write the learned-conversions file unless `--learn FILE` is given.
-- New core source files must be added to the `e200core` list in `CMakeLists.txt`.
+- New core source files must be added to the list in `cmake/e200core.cmake`, which both the top `CMakeLists.txt` and the ESP-IDF component `port/components/e200core` use.
+- The core must also build for the device: after changing `core/`, run `idf.py -C port/cores3 build` too. ESP-IDF builds with `-Werror` and the desktop warnings except `-Wpedantic`, and lacks some headers (use `<sys/poll.h>`, not `<poll.h>`). `monitor` needs a terminal; to read the board's log from a script, open `/dev/ttyACM0` with pyserial from ESP-IDF's Python and pulse RTS to reset it.
 
 ### Rendering tests and golden images
 
@@ -61,7 +66,7 @@ terminal        term.c (emulator: control sequences, cells, keys out, drawing), 
 UI / text       layout.c (docked regions), grid.c (cell grid), font.c, utf8.c
 framebuffer     fb.c (1 bit per pixel, dirty rectangle)
 hardware layer  core/include/e200/hal.h
-target          sim/ (SDL2)  |  device port (planned)
+target          sim/ (SDL2)  |  port/cores3 (ESP-IDF, CoreS3-SE; stubs so far)
 ```
 
 Rules that hold across the code:

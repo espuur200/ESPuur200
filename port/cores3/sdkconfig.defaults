@@ -1,0 +1,23 @@
+CONFIG_IDF_TARGET="esp32s3"
+
+# The module has 16 MB of flash. Without this the image header says 2 MB and
+# the bootloader ignores the rest.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# 8 MB of quad PSRAM, added to the heap so that large buffers can go there.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_QUAD=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+
+# The console is the USB Serial/JTAG port on the Type-C socket; step 13d
+# reads keys from it.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# Millisecond ticks, so that key waits and timeouts are not rounded to 10 ms.
+CONFIG_FREERTOS_HZ=1000
+
+# The app runs on the main task. Measured margin is logged at start-up.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384

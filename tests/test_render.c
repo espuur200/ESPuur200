@@ -393,6 +393,10 @@ int main(void)
         {SCREEN_TERM, "800x480", 16},
         {SCREEN_TERM_HOSTS, "640x200", 16}, {SCREEN_TERM_HOSTS, "640x200", 8},
         {SCREEN_TERM_HOSTS, "400x300", 16},
+        {SCREEN_DEMO, "320x240", 16},   {SCREEN_EDITOR, "320x240", 16},
+        {SCREEN_EDITOR, "320x240", 12}, {SCREEN_BROWSER, "320x240", 16},
+        {SCREEN_IME, "320x240", 16},    {SCREEN_OFFER, "320x240", 16},
+        {SCREEN_TERM, "320x240", 16},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts"};

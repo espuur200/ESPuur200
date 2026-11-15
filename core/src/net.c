@@ -5,9 +5,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
-#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/poll.h> /* not <poll.h>: ESP-IDF has only this one */
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>

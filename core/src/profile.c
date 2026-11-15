@@ -13,7 +13,8 @@ static const e200_display_profile profiles[] = {
     {"792x272", 792, 272, 16, E200_DISPLAY_SLOW_REFRESH}, /* wide e-paper strip */
     {"640x172", 640, 172, 14, 0},                        /* wide development board */
     {"400x300", 400, 300, 16, 0},                        /* reflective development board */
-    {"800x480", 800, 480, 16, 0},                        /* 5 inch LCD board, first port target */
+    {"800x480", 800, 480, 16, 0},                        /* 5 inch LCD board */
+    {"320x240", 320, 240, 16, 0},                        /* CoreS3-SE, first port target */
 };
 
 size_t e200_profile_count(void)
