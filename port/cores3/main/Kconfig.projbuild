@@ -12,6 +12,17 @@ config ESP200_SCREEN_DUMP
         terminal programs, or for a build that should not show its screen
         to whatever is on the USB port.
 
+config ESP200_SETTINGS_UPLOAD
+    bool "Take a new settings file over the console"
+    default y
+    help
+        A development aid until the device has a settings screen. After
+        the bytes 0x1D 'S' on the serial console, the board reads a
+        settings file (with its length and checksum) and saves it as its
+        settings in the flash partition; tools/device_settings.py sends
+        it. The file is never sent back. Turn this off for a build that
+        should not take settings from whatever is on the USB port.
+
 config ESP200_STORAGE_TEST
     bool "Check storage at start-up"
     default n

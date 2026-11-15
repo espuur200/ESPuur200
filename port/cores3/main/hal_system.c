@@ -1,7 +1,6 @@
-/* Clock, storage paths and network. The notes are on the SD card, the
- * settings and the files kept apart from them in the flash partition
- * (storage.c mounts both). Network is a stub until 13f brings up Wi-Fi and
- * TLS on mbedTLS. */
+/* Clock and storage paths. The notes are on the SD card, the settings and
+ * the files kept apart from them in the flash partition (storage.c mounts
+ * both). The network is in hal_net.c and hal_tls.c. */
 #include <time.h>
 
 #include "esp_timer.h"
@@ -56,16 +55,6 @@ const char *e200_hal_ssh_config_file(void)
 const char *e200_hal_known_hosts_file(void)
 {
     return flash_file(PORT_FLASH_ROOT "/known_hosts");
-}
-
-e200_net_state e200_hal_net_state(void)
-{
-    return E200_NET_DOWN;
-}
-
-const e200_tls_ops *e200_hal_tls(void)
-{
-    return NULL;
 }
 
 const e200_ssh_ops *e200_hal_ssh(void)

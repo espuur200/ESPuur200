@@ -10,10 +10,18 @@
  * idf.py monitor keeps Ctrl+] (exit) and Ctrl+T (its menu; Ctrl+T twice
  * sends one) for itself, and sends Enter as CR LF, which is one Enter.
  *
- * With CONFIG_ESP200_SCREEN_DUMP, the byte 0x1D (Ctrl+], which the monitor
- * never sends) is not a key: it asks for the screen dump (see
- * hal_display.c and tools/device_screenshot.py). It is taken in the order it
- * came, so the screen it shows has every key sent before it drawn. */
+ * The byte 0x1D (Ctrl+], which the monitor never sends) is not a key but
+ * starts a command for the dev machine's tools, taken in the order it came:
+ *
+ *   0x1D 'S' ...   write the settings file (settings_upload.c,
+ *                  tools/device_settings.py), with
+ *                  CONFIG_ESP200_SETTINGS_UPLOAD
+ *   0x1D           anything else, or nothing within 100 ms: send the
+ *                  screen (hal_display.c, tools/device_screenshot.py),
+ *                  with CONFIG_ESP200_SCREEN_DUMP; the byte after it, if
+ *                  any, is read as usual
+ *
+ * The screen it shows has every key sent before it drawn. */
 #include <stdbool.h> /* usb_serial_jtag.h uses bool without it */
 
 #include "driver/usb_serial_jtag.h"
@@ -36,7 +44,9 @@ static const char *TAG = "keys";
 #define SEQUENCE_GAP_MS 30
 #define RX_RING 1024
 #define TX_RING 2048
-#define SCREEN_DUMP_BYTE 0x1Du
+#define COMMAND_BYTE 0x1Du
+#define COMMAND_WAIT_MS 100
+#define HAVE_COMMANDS (CONFIG_ESP200_SCREEN_DUMP || CONFIG_ESP200_SETTINGS_UPLOAD)
 
 static bool ready;
 static e200_keyseq seq;
@@ -72,6 +82,36 @@ static void maybe_report(void)
     }
 }
 
+#if HAVE_COMMANDS
+/* The next byte from the console, or -1 if none came in time. It is taken
+ * from rx, so that rx_pos - 1 is where it was. */
+static int next_byte(int timeout_ms)
+{
+    if (rx_pos >= rx_len) {
+        int n = usb_serial_jtag_read_bytes(rx, sizeof rx, ticks(timeout_ms));
+        if (n <= 0) return -1;
+        rx_pos = 0;
+        rx_len = (size_t)n;
+    }
+    return rx[rx_pos++];
+}
+
+static void command(void)
+{
+    int b = next_byte(COMMAND_WAIT_MS);
+#if CONFIG_ESP200_SETTINGS_UPLOAD
+    if (b == 'S') {
+        port_settings_receive(next_byte);
+        return;
+    }
+#endif
+    if (b >= 0) rx_pos--; /* not a command: a key, read as usual */
+#if CONFIG_ESP200_SCREEN_DUMP
+    port_display_dump();
+#endif
+}
+#endif
+
 bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
 {
     /* Waiting forever would keep the memory report from ever running. */
@@ -86,9 +126,9 @@ bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
     for (;;) {
         while (rx_pos < rx_len) {
             uint8_t b = rx[rx_pos++];
-#if CONFIG_ESP200_SCREEN_DUMP
-            if (b == SCREEN_DUMP_BYTE) {
-                port_display_dump();
+#if HAVE_COMMANDS
+            if (b == COMMAND_BYTE) {
+                command();
                 continue;
             }
 #endif

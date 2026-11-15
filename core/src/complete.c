@@ -666,6 +666,12 @@ struct e200_complete {
 
     /* Used by the worker only. */
     e200_net_conn *conn;
+    /* What happened to the current job, for the trace: the last state
+     * published, and when (0: never) the connection was opened, the first
+     * text and the whole text arrived. */
+    e200_complete_state trace_state;
+    e200_complete_error trace_error;
+    uint64_t trace_opening, trace_opened, trace_first, trace_done;
     char answer[E200_COMPLETE_TEXT_MAX];
     char head[E200_SETTING_MAX * 2 + 512];
     char io[1024];
@@ -703,6 +709,10 @@ static void drop_conn(e200_complete *c)
 static void publish(e200_complete *c, unsigned gen, const e200_stream *st,
                     e200_complete_state state, e200_complete_error error)
 {
+    c->trace_state = state;
+    c->trace_error = error;
+    if (st && st->out_len > 0 && !c->trace_first) c->trace_first = now_ms();
+    if (state == E200_COMPLETE_DONE && !c->trace_done) c->trace_done = now_ms();
     pthread_mutex_lock(&c->lock);
     if (gen == c->gen && c->state == E200_COMPLETE_BUSY) {
         if (st) {
@@ -728,7 +738,7 @@ static bool should_abandon(e200_complete *c, unsigned gen)
     return stop;
 }
 
-static void run_job(e200_complete *c, const char *body, unsigned gen)
+static void run_job_once(e200_complete *c, const char *body, unsigned gen)
 {
     size_t body_len = strlen(body);
     bool default_port = strcmp(c->url.port, c->url.tls ? "443" : "80") == 0;
@@ -753,7 +763,11 @@ static void run_job(e200_complete *c, const char *body, unsigned gen)
          * idle. That shows as a failure before any byte of the answer, and
          * is worth one more try on a fresh connection. */
         bool reused = c->conn != NULL;
-        if (!c->conn) c->conn = e200_net_open(&c->url, CONNECT_TIMEOUT_MS);
+        if (!c->conn) {
+            c->trace_opening = now_ms();
+            c->conn = e200_net_open(&c->url, CONNECT_TIMEOUT_MS);
+            c->trace_opened = now_ms();
+        }
         if (!c->conn) break;
         if (!e200_net_write(c->conn, c->head, (size_t)head_len, WRITE_TIMEOUT_MS) ||
             !e200_net_write(c->conn, body, body_len, WRITE_TIMEOUT_MS)) {
@@ -823,6 +837,38 @@ static void run_job(e200_complete *c, const char *body, unsigned gen)
     publish(c, gen, NULL, E200_COMPLETE_FAILED, E200_COMPLETE_ERR_CONNECT);
 }
 
+/* Run one job. With E200_COMPLETE_TRACE defined, write one line to stderr
+ * per job: the times from the request being queued (the end of the pause,
+ * or Space for a conversion), and how it ended. Never the text or the key. */
+static void run_job(e200_complete *c, const char *body, unsigned gen, uint64_t queued)
+{
+    c->trace_state = E200_COMPLETE_IDLE;
+    c->trace_error = E200_COMPLETE_OK;
+    c->trace_opening = c->trace_opened = c->trace_first = c->trace_done = 0;
+    uint64_t start = now_ms();
+    run_job_once(c, body, gen);
+#ifdef E200_COMPLETE_TRACE
+    uint64_t end = now_ms();
+    char open[48] = "kept";
+    if (c->trace_opening)
+        snprintf(open, sizeof open, "%lu (connect and TLS)",
+                 (unsigned long)(c->trace_opened - c->trace_opening));
+    char first[16] = "-", done[16] = "-";
+    if (c->trace_first) snprintf(first, sizeof first, "%lu", (unsigned long)(c->trace_first - queued));
+    if (c->trace_done) snprintf(done, sizeof done, "%lu", (unsigned long)(c->trace_done - queued));
+    static const char *const states[] = {"idle", "busy", "done", "failed"};
+    unsigned st = (unsigned)c->trace_state;
+    fprintf(stderr,
+            "[e200-complete] wait %lu, connection %s, first text %s, text done %s, end %lu ms;"
+            " %s error %d, %lu body bytes\n",
+            (unsigned long)(start - queued), open, first, done, (unsigned long)(end - queued),
+            st < 4 ? states[st] : "?", (int)c->trace_error, (unsigned long)strlen(body));
+#else
+    (void)queued;
+    (void)start;
+#endif
+}
+
 static void *worker(void *arg)
 {
     e200_complete *c = arg;
@@ -832,9 +878,10 @@ static void *worker(void *arg)
         if (c->quit) break;
         char *body = c->job;
         unsigned gen = c->job_gen;
+        uint64_t queued = c->job_since;
         c->job = NULL;
         pthread_mutex_unlock(&c->lock);
-        run_job(c, body, gen);
+        run_job(c, body, gen, queued);
         free(body);
         pthread_mutex_lock(&c->lock);
     }

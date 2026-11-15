@@ -3,6 +3,7 @@
  *   # a comment
  *   OPENROUTER_API_KEY=sk-or-...
  *   E200_MODEL=openai/gpt-6-luna
+ *   E200_WIFI_SSID=home
  *
  * The file is kept apart from the notes, because it holds the API key and
  * the vault is synced to other machines. The key must never be logged or
@@ -31,6 +32,12 @@ typedef struct {
     int complete_delay_ms;           /* E200_COMPLETE_DELAY_MS: pause before asking */
     char ssh_host[E200_SETTING_MAX]; /* E200_SSH_HOST: user@host[:port] offered first */
     char ssh_key[E200_SETTING_MAX];  /* E200_SSH_KEY: private key file to log in with */
+    /* The Wi-Fi network a device joins. The core does not use them; a
+     * target with Wi-Fi reads them from the same file. The password must
+     * never be logged or drawn. */
+    char wifi_ssid[33];              /* E200_WIFI_SSID: 1 to 32 bytes */
+    char wifi_password[65];          /* E200_WIFI_PASSWORD: empty for an open network,
+                                        else 8 to 63 characters or 64 hex digits */
 } e200_settings;
 
 void e200_settings_defaults(e200_settings *s);

@@ -48,6 +48,15 @@ bool port_storage_flash_ready(void);
 /* storage_test.c: bench checks of storage (CONFIG_ESP200_STORAGE_TEST). */
 void port_storage_test(void);
 
+/* hal_net.c: join the Wi-Fi network named in the settings file, and keep
+ * trying in the background. Call it after the flash partition is mounted.
+ * Returns ESP_ERR_NOT_FOUND when the settings name no network. */
+esp_err_t port_net_start(void);
+
+/* settings_upload.c: read a new settings file from the console, after its
+ * command bytes, with `next_byte` (-1 when nothing comes in time). */
+void port_settings_receive(int (*next_byte)(int timeout_ms));
+
 /* hal_keys.c: install the USB Serial/JTAG driver, move the console's
  * output onto it and read keys from its input. Until it succeeds, no key
  * arrives. */

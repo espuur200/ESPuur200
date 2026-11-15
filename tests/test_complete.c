@@ -50,6 +50,8 @@ static void test_settings(void)
           "UNKNOWN_NAME=1\n"
           "E200_COMPLETE_DELAY_MS=soon\n" /* not a number: the 250 stays */
           "no equals sign here\n"
+          "E200_WIFI_SSID=Cafe 2.4G\n"
+          "E200_WIFI_PASSWORD=\"pass word\"\n"
           "E200_API_URL=http://127.0.0.1:8080/v1/chat/completions", /* no final newline */
           f);
     fclose(f);
@@ -68,6 +70,8 @@ static void test_settings(void)
     CHECK(strcmp(s.api_url, "http://127.0.0.1:8080/v1/chat/completions") == 0);
     CHECK_EQ(s.complete_delay_ms, 250);
     CHECK(!s.complete);
+    CHECK(strcmp(s.wifi_ssid, "Cafe 2.4G") == 0);
+    CHECK(strcmp(s.wifi_password, "pass word") == 0);
     remove(path);
 
     CHECK(!e200_settings_load(&s, "tc_no_such_file.env"));
@@ -81,6 +85,26 @@ static void test_settings(void)
     big[sizeof big - 1] = '\0';
     CHECK(!e200_settings_set(&s, "OPENROUTER_API_KEY", big));
     CHECK(strcmp(s.api_key, FAKE_KEY) == 0);
+
+    /* Wi-Fi: an SSID is at most 32 bytes; a password is empty, 8 to 63
+     * characters, or 64 hex digits. A refused value changes nothing. */
+    CHECK(!e200_settings_set(&s, "E200_WIFI_SSID", ""));
+    CHECK(e200_settings_set(&s, "E200_WIFI_SSID", "0123456789abcdef0123456789abcdef"));
+    CHECK(!e200_settings_set(&s, "E200_WIFI_SSID", "0123456789abcdef0123456789abcdef!"));
+    CHECK(strcmp(s.wifi_ssid, "0123456789abcdef0123456789abcdef") == 0);
+    CHECK(!e200_settings_set(&s, "E200_WIFI_PASSWORD", "short"));
+    CHECK(strcmp(s.wifi_password, "pass word") == 0);
+    CHECK(e200_settings_set(&s, "E200_WIFI_PASSWORD", "12345678"));
+    char psk[65];
+    memset(psk, 'a', 64);
+    psk[64] = '\0';
+    CHECK(e200_settings_set(&s, "E200_WIFI_PASSWORD", psk));
+    psk[10] = 'g'; /* not a hex digit */
+    CHECK(!e200_settings_set(&s, "E200_WIFI_PASSWORD", psk));
+    psk[63] = '\0';
+    CHECK(e200_settings_set(&s, "E200_WIFI_PASSWORD", psk)); /* 63: a passphrase */
+    CHECK(e200_settings_set(&s, "E200_WIFI_PASSWORD", ""));
+    CHECK(s.wifi_password[0] == '\0');
 }
 
 static void test_url(void)

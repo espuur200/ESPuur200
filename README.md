@@ -101,6 +101,29 @@ as there is no dictionary on the board yet. The console also logs
 start-up, the storage mounts, the first flush's time and, every 30
 seconds, the memory use.
 
+With a Wi-Fi network in the settings (`E200_WIFI_SSID` and
+`E200_WIFI_PASSWORD`, see [Text completion](#text-completion)) the board
+joins it at start-up and keeps trying while it is out of reach, and text
+completion and LLM conversion work as in the simulator, over TLS with
+ESP-IDF's bundle of root certificates. The log has a line for each Wi-Fi
+join, each TLS handshake (its time and the memory left) and each request
+(`[e200-complete]`: when the first text and the whole answer arrived,
+counted from the end of the pause or from Space).
+
+The board has no settings screen yet. To give it the settings, close the
+monitor and run:
+
+```sh
+python3 tools/device_settings.py                  # ~/.config/esp200/settings.env
+python3 tools/device_settings.py a.env wifi.env   # several files, later ones win
+```
+
+It sends the files over the USB console, the board saves them as its
+settings file in flash, and the tool restarts the board (`--no-reset` to
+leave it running; the settings then apply at its next start). Only the
+names of the settings are printed, and the board never sends the file
+back. The upload can be switched off with `CONFIG_ESP200_SETTINGS_UPLOAD`.
+
 A save never leaves a half-written note: it writes `NAME.e200new`, then
 puts it in place of the note (on FAT by way of `NAME.e200old`). If power
 fails part way, the leftovers are sorted out the next time the note is
@@ -127,7 +150,8 @@ python3 tools/device_screenshot.py --reset --keys 'F9 "nihongo" Enter' --scale 2
 ```
 
 The board sends what its panel shows over the USB console when it gets
-Ctrl+] (which the monitor never sends), and the tool saves it as PBM, or as
+Ctrl+] (which the monitor never sends; followed by `S` it starts a
+settings upload instead), and the tool saves it as PBM, or as
 PNG when Pillow is installed. `--keys` presses keys first, in the same
 script syntax as the simulator's (see below), as a terminal would send
 them; keys a terminal cannot send, such as Ctrl+Enter, are refused.
@@ -216,6 +240,15 @@ OPENROUTER_API_KEY=sk-or-...
 E200_MODEL=openai/gpt-6-luna
 ```
 
+On the device, the same file also names the Wi-Fi network to join (the
+simulator ignores these lines); `tools/device_settings.py` puts it on the
+board:
+
+```
+E200_WIFI_SSID=my network
+E200_WIFI_PASSWORD=...
+```
+
 `OPENROUTER_API_KEY` in the environment takes precedence over the file.
 `--config FILE` reads another file and `--no-config` reads none. Use a key
 made for this purpose, with a spending limit.
@@ -237,6 +270,8 @@ keys that only move the cursor.
 | `E200_COMPLETE_DELAY_MS` | Pause in typing before a suggestion is asked for | `400` |
 | `E200_REASONING` | Reasoning effort asked of the model; `off` leaves the field out of the request | `none` |
 | `E200_API_URL` | Chat completions endpoint. An `http://` URL sends the key unencrypted, so use one only on a network you trust. | OpenRouter |
+| `E200_WIFI_SSID` | Device only: the 2.4 GHz Wi-Fi network to join, 1 to 32 bytes. Without it the device stays offline. | none |
+| `E200_WIFI_PASSWORD` | Device only: its password, 8 to 63 characters (or the key as 64 hex digits); empty for an open network | empty |
 
 In a key script for `--screenshot`, the word `Wait` waits for a suggestion
 to arrive, so `--keys '"Dear Tom," Wait'` captures the ghost text. This
@@ -437,6 +472,7 @@ The images are binary PBM files, which most image viewers open.
 | `tools/fetch_mozc.py` | Downloads the dictionary sources into `third_party/mozc`. |
 | `tools/mkdict.py` | Builds the conversion dictionary (`build/dict.bin`) from them. |
 | `tools/device_screenshot.py` | Captures the device's screen over its USB console, after pressing keys from a script. |
+| `tools/device_settings.py` | Copies settings files to the device over its USB console. |
 | `tools/storage_test.py` | Runs the device's storage bench checks and reads their results. |
 | `tests/` | Unit tests and reference images. |
 | `third_party/shinonome/` | Shinonome bitmap fonts (public domain). |

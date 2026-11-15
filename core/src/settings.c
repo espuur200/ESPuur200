@@ -41,6 +41,20 @@ bool e200_settings_set(e200_settings *s, const char *key, const char *value)
         return value[0] && set_text(s->reasoning, sizeof s->reasoning, value);
     if (strcmp(key, "E200_SSH_HOST") == 0) return set_text(s->ssh_host, sizeof s->ssh_host, value);
     if (strcmp(key, "E200_SSH_KEY") == 0) return set_text(s->ssh_key, sizeof s->ssh_key, value);
+    if (strcmp(key, "E200_WIFI_SSID") == 0)
+        return value[0] && set_text(s->wifi_ssid, sizeof s->wifi_ssid, value);
+    if (strcmp(key, "E200_WIFI_PASSWORD") == 0) {
+        size_t n = strlen(value);
+        /* WPA takes a passphrase of 8 to 63 characters, or the key itself
+         * as 64 hex digits. */
+        if (n == 64) {
+            for (size_t i = 0; i < n; i++)
+                if (!strchr("0123456789abcdefABCDEF", value[i])) return false;
+        } else if (n != 0 && (n < 8 || n > 63)) {
+            return false;
+        }
+        return set_text(s->wifi_password, sizeof s->wifi_password, value);
+    }
     if (strcmp(key, "E200_COMPLETE") == 0) {
         if (is_word(value, "on", "1", "true"))
             s->complete = true;

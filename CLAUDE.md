@@ -39,6 +39,7 @@ idf.py -C port/cores3 -p /dev/ttyACM0 flash monitor
 - New core source files must be added to the list in `cmake/e200core.cmake`, which both the top `CMakeLists.txt` and the ESP-IDF component `port/components/e200core` use.
 - The core must also build for the device: after changing `core/`, run `idf.py -C port/cores3 build` too. ESP-IDF builds with `-Werror` and the desktop warnings except `-Wpedantic`, and lacks some headers (use `<sys/poll.h>`, not `<poll.h>`). `monitor` needs a terminal; to read the board's log from a script, open `/dev/ttyACM0` with pyserial from ESP-IDF's Python and pulse RTS to reset it. Bytes written to the same port reach the editor as keys (as a terminal sends them, such as `\x1b[A` for Up and `\r` for Enter); the board logs nothing per key, and the display's per-flush timing is at debug level.
 - Storage checks on the board: build with `CONFIG_ESP200_STORAGE_TEST` (and `CONFIG_ESP200_STORAGE_TEST_LOOP` for resets during saves), then `python3 tools/storage_test.py` (or `--loop N`, `--watch`). To set them without menuconfig, append `CONFIG_ESP200_STORAGE_TEST=y` to `port/cores3/sdkconfig` (git-ignored) and remove it afterwards. The SD card in the bench board is the owner's and holds other files: the checks write only in `e200test` folders, and anything else on the card must not be read, changed or filled.
+- The board's settings (API key, `E200_WIFI_SSID`, `E200_WIFI_PASSWORD`) are copied over the console with `python3 tools/device_settings.py` (by default `~/.config/esp200/settings.env`; it prints only the names and restarts the board). With Wi-Fi up, the log has a `tls:` line per handshake and an `[e200-complete]` line per request with its timings. Each request is real and paid, so keep runs short.
 - To see the board's screen: `python3 tools/device_screenshot.py --reset --keys 'F9 "nihongo" Enter' --scale 2 out.png` (close `idf.py monitor` first). `--keys` takes the simulator's key script syntax and refuses keys a terminal cannot send; the byte 0x1D (Ctrl+]) is the dump request, not a key, while `CONFIG_ESP200_SCREEN_DUMP` is on. The keys act for real on the board, as they do in the simulator.
 
 ### Rendering tests and golden images
@@ -72,7 +73,7 @@ keys            keys.c (names), keyseq.c (terminal bytes to key events, for the 
 framebuffer     fb.c (1 bit per pixel, dirty rectangle)
 hardware layer  core/include/e200/hal.h
 target          sim/ (SDL2)  |  port/cores3 (ESP-IDF, CoreS3-SE: display, keys from the serial
-                console, SD card and flash FAT storage; network stub)
+                console, SD card and flash FAT storage, Wi-Fi station and mbedTLS)
 ```
 
 Rules that hold across the code:

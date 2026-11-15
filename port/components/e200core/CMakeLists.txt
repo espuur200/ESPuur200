@@ -26,3 +26,7 @@ idf_component_register(
 # desktop; the GNU flavour because those headers need it.
 target_compile_options(${COMPONENT_LIB} PRIVATE
   -std=gnu11 -Wextra -Wshadow -Wconversion -Wno-sign-conversion)
+
+# One log line per completion or conversion request, with its timings
+# (complete.c), for the measurements of step 13f.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE E200_COMPLETE_TRACE)

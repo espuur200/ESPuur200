@@ -1,7 +1,8 @@
 /* ESP200 on the M5Stack CoreS3-SE.
  *
  * The editor runs on the LCD, typed from the serial console (13d), with
- * the notes on the SD card and the settings in flash (13e). */
+ * the notes on the SD card and the settings in flash (13e), and completion
+ * over Wi-Fi (13f). */
 #include <stdio.h>
 
 #include "esp_heap_caps.h"
@@ -41,6 +42,8 @@ void app_main(void)
     port_storage_flash_mount();
     port_storage_sd_mount();
     port_report_memory("storage");
+    /* Wi-Fi joins in the background; completion starts once it is up. */
+    if (port_net_start() == ESP_OK) port_report_memory("wifi");
 #if CONFIG_ESP200_STORAGE_TEST
     port_storage_test();
     port_report_memory("storage test");

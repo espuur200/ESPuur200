@@ -380,6 +380,18 @@ drawing still need no hardware layer and no clock of their own.
 
 Measured on the simulator with `openai/gpt-6-luna`: a suggestion is complete
 about 1 to 1.5 seconds after the pause ends, including a new connection.
+On the CoreS3-SE (step 13f, home Wi-Fi): a new connection takes about 1.9 s
+(1.57 s of it the TLS handshake), so the first suggestion is complete about
+3.1 s after the pause; on the kept connection 1.0 to 1.5 s, and an LLM
+conversion is offered 1.15 to 1.8 s after Space (1.45 s at most in four of
+five). The worker's stack peaks
+at about 4.3 KB, in the handshake.
+
+With `E200_COMPLETE_TRACE` defined (the device build defines it), the worker
+writes one line per request to stderr: the time the request waited for the
+worker, the time to open a connection or "kept", and the times to the first
+text and the whole text, counted from when the request was queued (the end
+of the pause, or Space for a conversion). Never the text or the key.
 
 ### Known limits
 
@@ -391,8 +403,8 @@ about 1 to 1.5 seconds after the pause ends, including a new connection.
   sends is shown as it is, apart from the clean-up above.
 - A model that does not repeat the last word and stops inside a word gets a
   space it should not have.
-- The worker thread's stack size and the memory used by TLS have not been
-  measured on the device.
+- On the device the first request after start-up, or after the server
+  has closed the connection, waits for a full TLS handshake (about 1.6 s).
 
 ## Japanese input
 
@@ -710,9 +722,11 @@ E200_MODEL=openai/gpt-6-luna
 ```
 
 The other names (`E200_COMPLETE`, `E200_COMPLETE_DELAY_MS`,
-`E200_REASONING`, `E200_API_URL`, `E200_SSH_HOST`, `E200_SSH_KEY`) are
-listed in the README. Lines that
-cannot be understood are skipped.
+`E200_REASONING`, `E200_API_URL`, `E200_SSH_HOST`, `E200_SSH_KEY`, and on
+the device `E200_WIFI_SSID` and `E200_WIFI_PASSWORD`) are listed in the
+README. Lines that cannot be understood are skipped, and so is a value
+that does not fit (a Wi-Fi password must be empty, 8 to 63 characters or
+64 hex digits).
 
 The file is kept apart from the notes. The vault is synced to other
 machines, so a key stored in it would travel with the notes.
@@ -720,12 +734,12 @@ machines, so a key stored in it would travel with the notes.
 | Target | Location |
 |---|---|
 | Simulator | `~/.config/esp200/settings.env` (or under `XDG_CONFIG_HOME`), readable by the user only (mode 600); the simulator warns if others can read it. `--config FILE` names another file and `--no-config` reads none. |
-| Device | Planned: a small partition on internal flash. |
+| Device | `/flash/settings.env`, in the `settings` FAT partition on internal flash. `tools/device_settings.py` writes it over the USB console (see "Device port: settings and the key"). |
 
 - The hardware layer names the file, as it names the vault root. The core
   reads it with the C standard library, so one parser serves both targets.
 - `OPENROUTER_API_KEY` in the environment takes precedence over the file.
-- The key is never logged and never drawn. It is held by the completion
+- The key and the Wi-Fi password are never logged and never drawn. It is held by the completion
   client only, and wiped from memory when the client is freed.
 - With an `http://` endpoint the key travels unencrypted. That is meant for
   the tests and for a proxy inside a private network.
@@ -924,6 +938,52 @@ line or a dropped byte broke it, and saves the image. idf.py monitor uses
 Ctrl+] to exit and never sends it, so the dump does not get in the way of
 typing.
 
+The network (`hal_net.c`, `hal_tls.c`). At start-up, after the flash
+partition is mounted, the port reads the settings file and, if it names a
+network, starts the Wi-Fi station; with none it stays offline and starts
+nothing. The SSID and password go to the driver with RAM storage, so they
+are not copied into NVS, and the port's copies are wiped. A lost link or a
+failed join is tried again after 1 s, doubling to 30 s. `e200_hal_net_state`
+reports UP once DHCP has given an address, and the editor asks for nothing
+until then. The `wifi` log tag is kept at warnings, because its info lines
+name the network.
+
+TLS is mbedTLS 4 (ESP-IDF 6.1, TLS 1.2, PSA crypto set up by ESP-IDF before
+`app_main`) on the socket the core has connected: one shared configuration,
+made on first use, with `MBEDTLS_SSL_VERIFY_REQUIRED` and ESP-IDF's full
+certificate bundle; the session sends SNI and checks the name. The bundle's
+own check looks only at the top certificate of the chain as sent, and
+OpenRouter (Cloudflare) sends WE1, then GTS Root R4 cross-signed by
+GlobalSign Root CA, which the bundle no longer has; with
+`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY` mbedTLS finds GTS
+Root R4 in the bundle as the intermediate's issuer. Certificate dates are
+not checked (`MBEDTLS_HAVE_TIME_DATE` is off), as the clock is not set: no
+SNTP yet. The handshake waits with `poll` on the non-blocking socket within
+the core's timeout, as the simulator's OpenSSL code does.
+
+Memory: the completion worker is a pthread made by the core with default
+attributes, so its stack is `CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT`, 8 KB
+(ESP-IDF's default of 3 KB is far too small for a handshake); the measured
+peak is about 4.3 KB, logged with each handshake. mbedTLS allocates from
+PSRAM (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`, about 20 KB per session), and
+Wi-Fi and lwIP prefer PSRAM (`CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP`). Wi-Fi's
+static buffers still take internal RAM, so they are cut to 6 receive and 6
+transmit (from 16 each), and Wi-Fi's speed options that put its code in
+internal RAM are off (`CONFIG_ESP_WIFI_IRAM_OPT`, `_RX_IRAM_OPT`, about
+18 KB); completion moves a few KB per request. Internal heap free after the
+first flush: 201,755 B offline (no network in the settings) and 158,943 B
+with Wi-Fi and the completion client, minimum 118,460 B and largest block
+79,872 B while requests run. The 13e firmware, measured the same day with
+the completion client made, had 237,807 B: Wi-Fi, lwIP and mbedTLS take
+about 31 KB of static internal RAM and the running station about 45 KB more.
+
+Settings upload: the console byte 0x1D followed by `S` starts it
+(`settings_upload.c`, `CONFIG_ESP200_SETTINGS_UPLOAD`): a header line with
+the length (4 KB at most) and FNV-1a checksum, then the file, which replaces
+`/flash/settings.env` through `safefile.c`. The board answers one line and
+never sends the file back. A 0x1D not followed by `S` within 100 ms is the
+screen dump, as before, and the byte after it is read as a key.
+
 With the CPU at 240 MHz and `-O2` (from 160 MHz and `-Og`, which took
 19-34 ms), a key takes 12 ms from arrival to the end of the flush on a short
 note, rising about 3 ms per 500 characters in the note (38 ms at 3,000);
@@ -970,10 +1030,12 @@ not features of the current simulator.
 
 ### Device port: settings and the key
 
-On hardware the settings file will live in a small partition on internal
-flash, separate from the storage that holds the vault, protected by flash
-encryption. How the key is entered on the device (a settings screen, or a
-copy over USB) is not decided. A proxy on the owner's server that keeps the
+On the CoreS3-SE the settings file lives in the `settings` partition on
+internal flash, separate from the SD card that holds the vault. Flash
+encryption is not on yet, so anyone with the board can read the key and
+the Wi-Fi password out of the flash. For development it is copied over the
+USB console with `tools/device_settings.py`; how a finished device takes
+them (a settings screen, or a copy over USB) is not decided. A proxy on the owner's server that keeps the
 key off the device, reached over plain HTTP inside a private network,
 remains an option if the handshake or the key on the device proves a
 problem; the endpoint URL is already a setting.
