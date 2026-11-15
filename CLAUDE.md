@@ -37,7 +37,8 @@ idf.py -C port/cores3 -p /dev/ttyACM0 flash monitor
 - `python3 tools/fetch_mozc.py` downloads the dictionary sources into `third_party/mozc` (git-ignored); the build then makes `build/dict.bin`, which the simulator finds by itself. Without them CMake warns and Japanese input gives kana only. The tests never use that dictionary: they build `build/test_dict.bin` from `tests/data/dict`.
 - To see Japanese input in a screenshot: `--keys 'Kana "kyouhaiitenki" Space Space'`. A screenshot run does not read or write the learned-conversions file unless `--learn FILE` is given.
 - New core source files must be added to the list in `cmake/e200core.cmake`, which both the top `CMakeLists.txt` and the ESP-IDF component `port/components/e200core` use.
-- The core must also build for the device: after changing `core/`, run `idf.py -C port/cores3 build` too. ESP-IDF builds with `-Werror` and the desktop warnings except `-Wpedantic`, and lacks some headers (use `<sys/poll.h>`, not `<poll.h>`). `monitor` needs a terminal; to read the board's log from a script, open `/dev/ttyACM0` with pyserial from ESP-IDF's Python and pulse RTS to reset it.
+- The core must also build for the device: after changing `core/`, run `idf.py -C port/cores3 build` too. ESP-IDF builds with `-Werror` and the desktop warnings except `-Wpedantic`, and lacks some headers (use `<sys/poll.h>`, not `<poll.h>`). `monitor` needs a terminal; to read the board's log from a script, open `/dev/ttyACM0` with pyserial from ESP-IDF's Python and pulse RTS to reset it. Bytes written to the same port reach the editor as keys (as a terminal sends them, such as `\x1b[A` for Up and `\r` for Enter); the board logs nothing per key, and the display's per-flush timing is at debug level.
+- To see the board's screen: `python3 tools/device_screenshot.py --reset --keys 'F9 "nihongo" Enter' --scale 2 out.png` (close `idf.py monitor` first). `--keys` takes the simulator's key script syntax and refuses keys a terminal cannot send; the byte 0x1D (Ctrl+]) is the dump request, not a key, while `CONFIG_ESP200_SCREEN_DUMP` is on. The keys act for real on the board, as they do in the simulator.
 
 ### Rendering tests and golden images
 
@@ -64,9 +65,12 @@ Japanese input  ime.c (keys, text being composed), romaji.c, kkc.c (conversion, 
 terminal        term.c (emulator: control sequences, cells, keys out, drawing), ssh.c (client:
                 worker thread, host keys, login, byte buffers), app_term.c (terminal app)
 UI / text       layout.c (docked regions), grid.c (cell grid), font.c, utf8.c
+keys            keys.c (names), keyseq.c (terminal bytes to key events, for the device's
+                serial console)
 framebuffer     fb.c (1 bit per pixel, dirty rectangle)
 hardware layer  core/include/e200/hal.h
-target          sim/ (SDL2)  |  port/cores3 (ESP-IDF, CoreS3-SE: display works; keys, storage, network stubs)
+target          sim/ (SDL2)  |  port/cores3 (ESP-IDF, CoreS3-SE: display, keys from the serial
+                console; storage, network stubs)
 ```
 
 Rules that hold across the code:

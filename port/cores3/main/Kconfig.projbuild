@@ -1,0 +1,15 @@
+menu "ESP200"
+
+config ESP200_SCREEN_DUMP
+    bool "Send the screen over the console on Ctrl+]"
+    default y
+    help
+        A debugging aid. When the byte 0x1D (Ctrl+]) arrives on the serial
+        console, the board writes what its panel shows to the console as
+        hex lines, and tools/device_screenshot.py turns them into an image.
+        The byte is then not a key. idf.py monitor never sends it (Ctrl+]
+        leaves the monitor), so turning this off only matters for other
+        terminal programs, or for a build that should not show its screen
+        to whatever is on the USB port.
+
+endmenu

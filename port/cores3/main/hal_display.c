@@ -12,9 +12,16 @@
  * pin switched between the two roles around each LCD transfer, as M5GFX
  * does.
  *
- * A flush expands the dirty rectangle to RGB565 a strip of rows at a time,
- * in two DMA-capable buffers taken in turn, so that the next strip is
- * expanded while the previous one is sent. */
+ * A flush sends only the rows that differ from what the panel shows (a
+ * copy of it is kept), narrowed to the columns that differ. It expands them
+ * to RGB565 a strip of rows at a time, in two DMA-capable buffers taken in
+ * turn, so that the next strip is expanded while the previous one is
+ * sent.
+ *
+ * The same copy serves the screen dump (port_display_dump), a debugging
+ * aid: it is what the panel shows, and unlike the app's framebuffer it
+ * lives as long as the program. */
+#include <stdio.h>
 #include <string.h>
 
 #include "driver/spi_master.h"
@@ -185,6 +192,72 @@ static esp_err_t flush_rect(const e200_fb *fb, e200_rect d)
     return ESP_OK;
 }
 
+/* What the panel shows, one bit per pixel like the framebuffer, so that a
+ * flush sends only what differs. The editor draws the whole screen afresh
+ * for each key, so its dirty rectangle is nearly always the whole panel,
+ * while a key changes a line or two. Taken at the first flush; all paper,
+ * as port_display_init left the panel. */
+static uint8_t *shown;
+static size_t shown_stride;
+static int shown_w, shown_h;
+static bool shown_unknown; /* a flush failed part way: compare every row */
+
+/* Changed rows closer together than this go out as one band: a band costs
+ * a few commands, a row of 320 pixels 128 us on the wire. */
+#define BAND_GAP 4
+
+/* Send rows y0..y1-1, bytes b0..b1-1 of each, and record them as shown. */
+static esp_err_t send_band(const e200_fb *fb, int y0, int y1, int b0, int b1, int width)
+{
+    int x = b0 * 8, x_end = b1 * 8 > width ? width : b1 * 8;
+    e200_rect r = {(int16_t)x, (int16_t)y0, (int16_t)(x_end - x), (int16_t)(y1 - y0)};
+    ESP_RETURN_ON_ERROR(flush_rect(fb, r), TAG, "band");
+    for (int y = y0; y < y1; y++)
+        memcpy(shown + (size_t)y * shown_stride + b0, fb->bits + (size_t)y * fb->stride + b0,
+               (size_t)(b1 - b0));
+    return ESP_OK;
+}
+
+/* Send what differs from `shown` in rows y0..y1-1, whole rows wide: the
+ * framebuffer marks everything it draws, so nothing outside the dirty
+ * rows can differ, and comparing whole rows is as cheap as part of them. */
+static esp_err_t flush_changes(const e200_fb *fb, int y0, int y1, int width, int *rows_sent)
+{
+    const int nbytes = (width + 7) / 8;
+    int band_y0 = -1, band_last = -1, b0 = 0, b1 = 0;
+    *rows_sent = 0;
+    for (int y = y0; y < y1; y++) {
+        const uint8_t *now = fb->bits + (size_t)y * fb->stride;
+        const uint8_t *was = shown + (size_t)y * shown_stride;
+        if (memcmp(now, was, (size_t)nbytes) == 0) {
+            if (band_y0 >= 0 && y - band_last > BAND_GAP) {
+                ESP_RETURN_ON_ERROR(send_band(fb, band_y0, band_last + 1, b0, b1, width), TAG,
+                                    "band");
+                *rows_sent += band_last + 1 - band_y0;
+                band_y0 = -1;
+            }
+            continue;
+        }
+        int lo = 0, hi = nbytes - 1;
+        while (now[lo] == was[lo]) lo++;
+        while (now[hi] == was[hi]) hi--;
+        if (band_y0 < 0) {
+            band_y0 = y;
+            b0 = lo;
+            b1 = hi + 1;
+        } else {
+            if (lo < b0) b0 = lo;
+            if (hi + 1 > b1) b1 = hi + 1;
+        }
+        band_last = y;
+    }
+    if (band_y0 >= 0) {
+        ESP_RETURN_ON_ERROR(send_band(fb, band_y0, band_last + 1, b0, b1, width), TAG, "band");
+        *rows_sent += band_last + 1 - band_y0;
+    }
+    return ESP_OK;
+}
+
 void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
 {
     static bool first = true;
@@ -193,20 +266,44 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
      * should not trust that. */
     int x0 = dirty.x < 0 ? 0 : dirty.x, y0 = dirty.y < 0 ? 0 : dirty.y;
     int x1 = dirty.x + dirty.w, y1 = dirty.y + dirty.h;
-    if (x1 > fb->width) x1 = fb->width;
-    if (y1 > fb->height) y1 = fb->height;
-    if (x1 > LCD_W) x1 = LCD_W;
-    if (y1 > LCD_H) y1 = LCD_H;
+    int width = fb->width < LCD_W ? fb->width : LCD_W;
+    int height = fb->height < LCD_H ? fb->height : LCD_H;
+    if (x1 > width) x1 = width;
+    if (y1 > height) y1 = height;
     if (!io || x1 <= x0 || y1 <= y0) return;
     e200_rect d = {(int16_t)x0, (int16_t)y0, (int16_t)(x1 - x0), (int16_t)(y1 - y0)};
 
+    if (!shown && first) {
+        shown = heap_caps_calloc((size_t)height, fb->stride, MALLOC_CAP_INTERNAL);
+        shown_stride = fb->stride;
+        shown_w = width;
+        shown_h = height;
+        if (!shown) ESP_LOGW(TAG, "no memory for the shown copy; flushing whole rectangles");
+    }
+
+    if (shown && shown_unknown) {
+        y0 = 0;
+        y1 = height;
+    }
+
     int64_t t0 = esp_timer_get_time();
-    esp_err_t err = flush_rect(fb, d);
+    int rows = d.h;
+    esp_err_t err = shown && fb->stride == shown_stride
+                        ? flush_changes(fb, y0, y1, width, &rows)
+                        : flush_rect(fb, d);
     int64_t us = esp_timer_get_time() - t0;
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
+        /* What the panel shows is not known now; send everything next time. */
+        if (shown) {
+            memset(shown, 0xA5, (size_t)height * shown_stride);
+            shown_unknown = true;
+        }
         ESP_LOGE(TAG, "flush failed: %s", esp_err_to_name(err));
-    else
-        ESP_LOGD(TAG, "flush %dx%d at %d,%d: %lld us", d.w, d.h, d.x, d.y, (long long)us);
+    } else {
+        shown_unknown = false;
+        ESP_LOGD(TAG, "flush %dx%d at %d,%d: %d rows changed, %lld us", d.w, d.h, d.x, d.y, rows,
+                 (long long)us);
+    }
 
     if (first) {
         /* The last strip may still be going out; this measures the CPU
@@ -215,4 +312,47 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
         port_report_memory("first flush");
         first = false;
     }
+}
+
+/* The screen dump, in a form tools/device_screenshot.py reads:
+ *
+ *   [e200-screen W H]
+ *   one line per row: (W + 7) / 8 bytes in hex, the leftmost pixel in the
+ *   top bit, a set bit ink
+ *   [e200-screen end fnv1a=XXXXXXXX]
+ *
+ * The checksum (32-bit FNV-1a of the row bytes) lets the tool notice a
+ * log line from another task landing in the middle, or bytes the console
+ * dropped. When there is nothing to send, one line says why:
+ *   [e200-screen none: REASON] */
+void port_display_dump(void)
+{
+    if (!shown || shown_unknown) {
+        printf("\n[e200-screen none: %s]\n",
+               !shown ? "nothing shown yet" : "a flush failed; the panel is not known");
+        fflush(stdout);
+        return;
+    }
+    const size_t nbytes = ((size_t)shown_w + 7) / 8;
+    char line[2 * 128 + 2];
+    if (nbytes > 128) {
+        printf("\n[e200-screen none: rows too wide]\n");
+        fflush(stdout);
+        return;
+    }
+    static const char hex[] = "0123456789abcdef";
+    uint32_t sum = 2166136261u;
+    printf("\n[e200-screen %d %d]\n", shown_w, shown_h);
+    for (int y = 0; y < shown_h; y++) {
+        const uint8_t *row = shown + (size_t)y * shown_stride;
+        for (size_t i = 0; i < nbytes; i++) {
+            line[2 * i] = hex[row[i] >> 4];
+            line[2 * i + 1] = hex[row[i] & 15u];
+            sum = (sum ^ row[i]) * 16777619u;
+        }
+        line[2 * nbytes] = '\n';
+        fwrite(line, 1, 2 * nbytes + 1, stdout);
+    }
+    printf("[e200-screen end fnv1a=%08lx]\n", (unsigned long)sum);
+    fflush(stdout);
 }

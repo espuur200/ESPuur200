@@ -21,3 +21,8 @@ CONFIG_FREERTOS_HZ=1000
 
 # The app runs on the main task. Measured margin is logged at start-up.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+
+# Speed for typing: each key redraws the editor screen on the CPU. At 160 MHz
+# with -Og a key took 19-34 ms in 13d.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y

@@ -1,7 +1,7 @@
 /* ESP200 on the M5Stack CoreS3-SE.
  *
- * Step 13c: the PMIC and the I/O expander are set up and the demo screen
- * appears on the LCD. Keys (13d) and storage (13e) are still stubs. */
+ * Step 13d: the editor runs on the LCD, typed from the serial console.
+ * Storage (13e) is still a stub, so a note cannot be saved yet. */
 #include <stdio.h>
 
 #include "esp_heap_caps.h"
@@ -9,6 +9,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "e200/app.h"
 #include "e200/demo.h"
 #include "port.h"
 
@@ -28,11 +29,24 @@ void port_report_memory(const char *when)
 
 void app_main(void)
 {
+    /* Keys first: it moves the console's output onto the driver, and the
+     * rest of start-up logs through it. */
+    esp_err_t err = port_keys_init();
+    if (err != ESP_OK) ESP_LOGE(TAG, "no keys (%s)", esp_err_to_name(err));
     port_report_memory("start");
-    esp_err_t err = port_board_init();
+    err = port_board_init();
     if (err == ESP_OK) err = port_display_init();
     if (err != ESP_OK)
         ESP_LOGE(TAG, "display start-up failed (%s); running without it", esp_err_to_name(err));
+
+    /* Quitting the editor (F8, Ctrl+Q) starts it again: there is nothing
+     * else to go to yet. If it cannot start at all, show the demo. */
+    for (;;) {
+        int status = e200_app_run(NULL);
+        if (status != 0) break;
+        ESP_LOGI(TAG, "the editor was closed; starting it again");
+    }
+    ESP_LOGE(TAG, "the editor could not start; showing the demo");
     int status = e200_demo_run();
     ESP_LOGW(TAG, "the demo ended with status %d", status);
 }

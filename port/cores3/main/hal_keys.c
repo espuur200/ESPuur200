@@ -1,25 +1,118 @@
-/* Keyboard. A stub until step 13d reads keys from the USB Serial/JTAG
- * console: no key ever arrives. */
+/* Keyboard, for now from the serial console: the bytes typed into
+ * `idf.py monitor` (or any terminal program on the USB Serial/JTAG port)
+ * become key presses through the core's e200_keyseq, until a real keyboard
+ * works in step 13h.
+ *
+ * The console's driver is installed so that input can be read with a
+ * timeout, and the console's output is moved onto the same driver. With no
+ * host listening, output is dropped after a short wait instead of blocking.
+ *
+ * idf.py monitor keeps Ctrl+] (exit) and Ctrl+T (its menu; Ctrl+T twice
+ * sends one) for itself, and sends Enter as CR LF, which is one Enter.
+ *
+ * With CONFIG_ESP200_SCREEN_DUMP, the byte 0x1D (Ctrl+], which the monitor
+ * never sends) is not a key: it asks for the screen dump (see
+ * hal_display.c and tools/device_screenshot.py). It is taken in the order it
+ * came, so the screen it shows has every key sent before it drawn. */
+#include <stdbool.h> /* usb_serial_jtag.h uses bool without it */
+
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#include "esp_check.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "sdkconfig.h"
 
 #include "e200/hal.h"
+#include "e200/keyseq.h"
 #include "port.h"
 
+static const char *TAG = "keys";
+
 #define REPORT_EVERY_MS 30000
+/* The rest of an escape sequence comes in the same USB packet, or within a
+ * few milliseconds; after this long, an Esc is the Esc key. */
+#define SEQUENCE_GAP_MS 30
+#define RX_RING 1024
+#define TX_RING 2048
+#define SCREEN_DUMP_BYTE 0x1Du
+
+static bool ready;
+static e200_keyseq seq;
+static uint8_t rx[64];
+static size_t rx_pos, rx_len;
+
+esp_err_t port_keys_init(void)
+{
+    usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    cfg.rx_buffer_size = RX_RING;
+    cfg.tx_buffer_size = TX_RING;
+    ESP_RETURN_ON_ERROR(usb_serial_jtag_driver_install(&cfg), TAG, "USB Serial/JTAG driver");
+    usb_serial_jtag_vfs_use_driver();
+    e200_keyseq_init(&seq);
+    ready = true;
+    ESP_LOGI(TAG, "reading keys from the serial console");
+    return ESP_OK;
+}
+
+static TickType_t ticks(int ms)
+{
+    TickType_t t = pdMS_TO_TICKS(ms);
+    return t > 0 ? t : 1;
+}
+
+static void maybe_report(void)
+{
+    static uint64_t next_report = REPORT_EVERY_MS;
+    uint64_t now = e200_hal_millis();
+    if (now >= next_report) {
+        port_report_memory("idle");
+        next_report = now + REPORT_EVERY_MS;
+    }
+}
 
 bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
 {
-    static uint64_t next_report = REPORT_EVERY_MS;
-    (void)ev;
-
-    /* Waiting forever would hang the caller for good; wait a second at most. */
+    /* Waiting forever would keep the memory report from ever running. */
     if (timeout_ms < 0 || timeout_ms > 1000) timeout_ms = 1000;
-    vTaskDelay(pdMS_TO_TICKS(timeout_ms) > 0 ? pdMS_TO_TICKS(timeout_ms) : 1);
-
-    if (e200_hal_millis() >= next_report) {
-        port_report_memory("idle");
-        next_report += REPORT_EVERY_MS;
+    if (!ready) {
+        vTaskDelay(ticks(timeout_ms));
+        maybe_report();
+        return false;
     }
+
+    const uint64_t deadline = e200_hal_millis() + (uint64_t)timeout_ms;
+    for (;;) {
+        while (rx_pos < rx_len) {
+            uint8_t b = rx[rx_pos++];
+#if CONFIG_ESP200_SCREEN_DUMP
+            if (b == SCREEN_DUMP_BYTE) {
+                port_display_dump();
+                continue;
+            }
+#endif
+            if (e200_keyseq_feed(&seq, b, ev)) return true;
+        }
+
+        /* Part of a sequence waits only for its own end, even past the
+         * caller's deadline: the gap is short, and a key is due either way. */
+        int wait;
+        if (e200_keyseq_pending(&seq)) {
+            wait = SEQUENCE_GAP_MS;
+        } else {
+            uint64_t now = e200_hal_millis();
+            if (now >= deadline) break;
+            wait = (int)(deadline - now);
+        }
+        int n = usb_serial_jtag_read_bytes(rx, sizeof rx, ticks(wait));
+        if (n > 0) {
+            rx_pos = 0;
+            rx_len = (size_t)n;
+        } else if (e200_keyseq_pending(&seq)) {
+            if (e200_keyseq_flush(&seq, ev)) return true;
+        }
+    }
+    maybe_report();
     return false;
 }

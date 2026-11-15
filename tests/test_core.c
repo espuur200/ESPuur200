@@ -5,8 +5,10 @@
 #include "e200/fb.h"
 #include "e200/font.h"
 #include "e200/grid.h"
+#include "e200/keyseq.h"
 #include "e200/layout.h"
 #include "e200/profile.h"
+#include "e200/term.h"
 #include "e200/utf8.h"
 
 static uint32_t decode1(const char *s, size_t len, size_t *used)
@@ -426,6 +428,193 @@ static void test_demo_keys(void)
     key(&st, E200_KEY_QUIT, 0, 0, false);
 }
 
+/* Feed n bytes, then flush as a caller does when nothing more arrives.
+ * Returns the number of keys, up to max. */
+static size_t keys_from(const char *bytes, size_t n, e200_key_event *out, size_t max)
+{
+    e200_keyseq ks;
+    e200_keyseq_init(&ks);
+    size_t count = 0;
+    e200_key_event ev;
+    for (size_t i = 0; i < n; i++)
+        if (e200_keyseq_feed(&ks, (uint8_t)bytes[i], &ev) && count < max) out[count++] = ev;
+    if (e200_keyseq_flush(&ks, &ev) && count < max) out[count++] = ev;
+    CHECK(!e200_keyseq_pending(&ks));
+    return count;
+}
+
+/* The bytes in s give exactly the one key described. */
+static bool gives(const char *s, e200_key key, uint32_t ch, uint8_t mods)
+{
+    e200_key_event ev[4];
+    size_t n = keys_from(s, strlen(s), ev, 4);
+    bool ok = n == 1 && ev[0].key == key && ev[0].ch == ch && ev[0].mods == mods;
+    if (!ok) fprintf(stderr, "  keys from \"%s\": %zu, first %d '%c' mods %u\n", s, n,
+                     n ? (int)ev[0].key : -1, n ? (int)ev[0].ch : ' ', n ? ev[0].mods : 0u);
+    return ok;
+}
+
+static void test_keyseq(void)
+{
+    const uint8_t C = E200_MOD_CTRL, S = E200_MOD_SHIFT, A = E200_MOD_ALT;
+
+    /* Text, Enter in its three forms, and the control characters. */
+    CHECK(gives("a", E200_KEY_CHAR, 'a', 0));
+    CHECK(gives("A", E200_KEY_CHAR, 'A', 0));
+    CHECK(gives("~", E200_KEY_CHAR, '~', 0));
+    CHECK(gives("\xE3\x81\x82", E200_KEY_CHAR, 0x3042, 0));
+    CHECK(gives("\xC3\xA9", E200_KEY_CHAR, 0xE9, 0));
+    CHECK(gives("\xF0\x9F\x98\x80", E200_KEY_CHAR, 0x1F600, 0));
+    CHECK(gives("\r", E200_KEY_ENTER, 0, 0));
+    CHECK(gives("\n", E200_KEY_ENTER, 0, 0));
+    CHECK(gives("\r\n", E200_KEY_ENTER, 0, 0));
+    CHECK(gives("\t", E200_KEY_TAB, 0, 0));
+    CHECK(gives("\x7f", E200_KEY_BACKSPACE, 0, 0));
+    CHECK(gives("\b", E200_KEY_BACKSPACE, 0, 0));
+    CHECK(gives("\x13", E200_KEY_CHAR, 's', C));
+    CHECK(gives("\x01", E200_KEY_CHAR, 'a', C));
+    CHECK(gives("\x1a", E200_KEY_CHAR, 'z', C));
+    CHECK(gives("\x1c", E200_KEY_CHAR, '\\', C)); /* Japanese input on and off */
+    CHECK(gives(" ", E200_KEY_CHAR, ' ', 0));
+    e200_key_event ev[8];
+    CHECK_EQ(keys_from("\0", 1, ev, 8), 1);
+    CHECK(ev[0].key == E200_KEY_CHAR && ev[0].ch == ' ' && ev[0].mods == C);
+
+    /* Esc alone, and Alt. */
+    CHECK(gives("\x1b", E200_KEY_ESC, 0, 0));
+    CHECK(gives("\x1b" "x", E200_KEY_CHAR, 'x', A));
+    CHECK(gives("\x1b" "X", E200_KEY_CHAR, 'x', A | S));
+    CHECK(gives("\x1b\x13", E200_KEY_CHAR, 's', A | C));
+    CHECK(gives("\x1b\x7f", E200_KEY_BACKSPACE, 0, A));
+    CHECK(gives("\x1b[", E200_KEY_CHAR, '[', A));
+    CHECK(gives("\x1bO", E200_KEY_CHAR, 'o', A | S));
+    CHECK_EQ(keys_from("\x1b\x1b", 2, ev, 8), 2);
+    CHECK(ev[0].key == E200_KEY_ESC && ev[1].key == E200_KEY_ESC);
+    CHECK_EQ(keys_from("\x1b\xE3\x81\x82", 4, ev, 8), 2);
+    CHECK(ev[0].key == E200_KEY_ESC && ev[1].key == E200_KEY_CHAR && ev[1].ch == 0x3042);
+
+    /* Cursor and function keys in the forms terminals send. */
+    CHECK(gives("\x1b[A", E200_KEY_UP, 0, 0));
+    CHECK(gives("\x1bOB", E200_KEY_DOWN, 0, 0));
+    CHECK(gives("\x1b[C", E200_KEY_RIGHT, 0, 0));
+    CHECK(gives("\x1b[D", E200_KEY_LEFT, 0, 0));
+    CHECK(gives("\x1b[H", E200_KEY_HOME, 0, 0));
+    CHECK(gives("\x1b[1~", E200_KEY_HOME, 0, 0));
+    CHECK(gives("\x1bOF", E200_KEY_END, 0, 0));
+    CHECK(gives("\x1b[4~", E200_KEY_END, 0, 0));
+    CHECK(gives("\x1b[2~", E200_KEY_INSERT, 0, 0));
+    CHECK(gives("\x1b[3~", E200_KEY_DELETE, 0, 0));
+    CHECK(gives("\x1b[5~", E200_KEY_PAGE_UP, 0, 0));
+    CHECK(gives("\x1b[6~", E200_KEY_PAGE_DOWN, 0, 0));
+    CHECK(gives("\x1bOP", E200_KEY_F1, 0, 0));
+    CHECK(gives("\x1bOS", E200_KEY_F4, 0, 0));
+    CHECK(gives("\x1b[11~", E200_KEY_F1, 0, 0));
+    CHECK(gives("\x1b[[A", E200_KEY_F1, 0, 0));
+    CHECK(gives("\x1b[[E", E200_KEY_F5, 0, 0));
+    CHECK(gives("\x1b[15~", E200_KEY_F5, 0, 0));
+    CHECK(gives("\x1b[20~", E200_KEY_F9, 0, 0));
+    CHECK(gives("\x1b[21~", E200_KEY_F10, 0, 0));
+    CHECK(gives("\x1bOM", E200_KEY_ENTER, 0, 0));
+    CHECK(gives("\x1b[Z", E200_KEY_TAB, 0, S));
+    CHECK(gives("\x1b[1;2D", E200_KEY_LEFT, 0, S));
+    CHECK(gives("\x1b[1;5F", E200_KEY_END, 0, C));
+    CHECK(gives("\x1b[1;3D", E200_KEY_LEFT, 0, A));
+    CHECK(gives("\x1b[1;6A", E200_KEY_UP, 0, S | C));
+    CHECK(gives("\x1b[5;2~", E200_KEY_PAGE_UP, 0, S));
+    CHECK(gives("\x1b[1;5R", E200_KEY_F3, 0, C));
+    CHECK(gives("\x1bO2P", E200_KEY_F1, 0, S));
+
+    /* Sequences with no key here make nothing, and nothing of them is
+     * typed: F11, F12, mouse and focus reports, a bracketed paste mark. */
+    CHECK_EQ(keys_from("\x1b[23~", 5, ev, 8), 0);
+    CHECK_EQ(keys_from("\x1b[24;5~", 7, ev, 8), 0);
+    CHECK_EQ(keys_from("\x1b[I\x1b[O", 6, ev, 8), 0);
+    CHECK_EQ(keys_from("\x1b[<0;10;5M", 10, ev, 8), 0);
+    CHECK_EQ(keys_from("\x1b[200~", 6, ev, 8), 0);
+    CHECK_EQ(keys_from("\x1b[1;2;3;4;5;6;7;8;9;0A", 22, ev, 8), 0);
+    CHECK_EQ(keys_from("\x1b[99Xb", 6, ev, 8), 1);
+    CHECK(ev[0].key == E200_KEY_CHAR && ev[0].ch == 'b');
+
+    /* A control byte cuts a sequence off and is a key itself. */
+    CHECK_EQ(keys_from("\x1b[1\x13", 4, ev, 8), 1);
+    CHECK(ev[0].ch == 's' && ev[0].mods == C);
+
+    /* Broken UTF-8 is dropped without losing what follows. */
+    CHECK_EQ(keys_from("\xE3\x81" "a", 3, ev, 8), 1);
+    CHECK(ev[0].ch == 'a');
+    CHECK_EQ(keys_from("\x80\xBF\xFF\xC0\xAF" "b", 6, ev, 8), 1);
+    CHECK(ev[0].ch == 'b');
+    CHECK_EQ(keys_from("\xED\xA0\x80" "c", 4, ev, 8), 1); /* a surrogate */
+    CHECK(ev[0].ch == 'c');
+    CHECK_EQ(keys_from("\xE3", 1, ev, 8), 0);
+
+    /* Typing runs together, and only an LF straight after a CR is dropped. */
+    const char typed[] = "hi\r\nyo\n\n\r\r\x1b[Ax";
+    CHECK_EQ(keys_from(typed, sizeof typed - 1, ev, 8), 8);
+    CHECK(ev[0].ch == 'h' && ev[1].ch == 'i' && ev[2].key == E200_KEY_ENTER);
+    CHECK(ev[3].ch == 'y' && ev[4].ch == 'o');
+
+    /* What the terminal app sends for a key, read back, is that key. */
+    e200_term *t = e200_term_new(40, 10, 0);
+    CHECK(t != NULL);
+    static const e200_key named[] = {
+        E200_KEY_UP, E200_KEY_DOWN, E200_KEY_LEFT, E200_KEY_RIGHT, E200_KEY_HOME,
+        E200_KEY_END, E200_KEY_INSERT, E200_KEY_DELETE, E200_KEY_PAGE_UP,
+        E200_KEY_PAGE_DOWN, E200_KEY_F1, E200_KEY_F2, E200_KEY_F3, E200_KEY_F4,
+        E200_KEY_F5, E200_KEY_F6, E200_KEY_F7, E200_KEY_F8, E200_KEY_F9, E200_KEY_F10};
+    for (size_t i = 0; t && i < sizeof named / sizeof named[0]; i++) {
+        for (uint8_t m = 0; m < 8; m++) {
+            e200_key_event in = {named[i], 0, m}, got[2];
+            char bytes[E200_TERM_KEY_MAX];
+            size_t n = e200_term_key(t, &in, bytes);
+            CHECK(n > 0);
+            CHECK_EQ(keys_from(bytes, n, got, 2), 1);
+            CHECK(got[0].key == in.key && got[0].mods == in.mods);
+        }
+    }
+    for (uint32_t ch = 0x20; t && ch < 0x7F; ch++) {
+        e200_key_event in = {E200_KEY_CHAR, ch, 0}, got[2];
+        char bytes[E200_TERM_KEY_MAX];
+        size_t n = e200_term_key(t, &in, bytes);
+        CHECK_EQ(keys_from(bytes, n, got, 2), 1);
+        CHECK(got[0].key == E200_KEY_CHAR && got[0].ch == ch && got[0].mods == 0);
+        if (ch >= 'a' && ch <= 'z') {
+            in.mods = C;
+            n = e200_term_key(t, &in, bytes);
+            if (ch == 'h' || ch == 'i' || ch == 'j' || ch == 'm') continue; /* BS, Tab, LF, CR */
+            CHECK_EQ(keys_from(bytes, n, got, 2), 1);
+            CHECK(got[0].key == E200_KEY_CHAR && got[0].ch == ch && got[0].mods == C);
+            in.mods = A;
+            n = e200_term_key(t, &in, bytes);
+            CHECK_EQ(keys_from(bytes, n, got, 2), 1);
+            CHECK(got[0].key == E200_KEY_CHAR && got[0].ch == ch && got[0].mods == A);
+        }
+    }
+    e200_term_free(t);
+
+    /* Random bytes: never more than one key per byte, every key a real one,
+     * and nothing left waiting after a flush. */
+    uint32_t seed = 12345;
+    for (int round = 0; round < 2000; round++) {
+        e200_keyseq ks;
+        e200_keyseq_init(&ks);
+        for (int i = 0; i < 64; i++) {
+            seed = seed * 1103515245u + 12345u;
+            uint8_t b = (uint8_t)(seed >> 16);
+            if ((seed >> 8) & 1u) b = (uint8_t)("\x1b[O;1~A\r\n\xE3\x81"[(seed >> 24) % 11]);
+            e200_key_event k = {E200_KEY_NONE, 0, 0};
+            if (e200_keyseq_feed(&ks, b, &k)) {
+                CHECK(k.key != E200_KEY_NONE && k.key != E200_KEY_QUIT);
+                CHECK(k.key != E200_KEY_CHAR || (k.ch > 0 && k.ch <= 0x10FFFF));
+            }
+            CHECK(ks.len <= sizeof ks.buf);
+        }
+        e200_key_event k;
+        e200_keyseq_flush(&ks, &k);
+        CHECK(!e200_keyseq_pending(&ks));
+    }
+}
+
 int main(void)
 {
     test_utf8();
@@ -435,5 +624,6 @@ int main(void)
     test_grid_and_layout();
     test_profiles();
     test_demo_keys();
+    test_keyseq();
     return check_report("test_core");
 }

@@ -22,5 +22,13 @@ esp_err_t port_backlight(uint8_t level);
 /* hal_display.c: bring up the ILI9342C, clear it and switch the backlight
  * on. Until it succeeds, flushes are dropped. */
 esp_err_t port_display_init(void);
+/* Write what the panel shows to the console, for tools/device_screenshot.py
+ * (format in hal_display.c). Call it from the task that flushes. */
+void port_display_dump(void);
+
+/* hal_keys.c: install the USB Serial/JTAG driver, move the console's
+ * output onto it and read keys from its input. Until it succeeds, no key
+ * arrives. */
+esp_err_t port_keys_init(void);
 
 #endif

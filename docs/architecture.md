@@ -812,6 +812,49 @@ never still in flight; the turn is kept across flushes for the same reason.
 A full-screen flush takes about 31 ms, which is the wire time of 153,600
 bytes at 40 MHz.
 
+The editor draws the whole screen afresh for each key, so the dirty
+rectangle is nearly always the whole panel. The driver therefore keeps a
+copy of what the panel shows (9,600 bytes, internal RAM, taken at the first
+flush) and sends only rows that differ from it, narrowed to the bytes that
+differ and grouped into bands where changed rows are fewer than five apart.
+A key then costs about 1 ms of flushing instead of 31. After a failed
+flush every row is compared on the next one.
+
+Until a real keyboard works (13h), keys come from the serial console
+(`hal_keys.c`): the USB Serial/JTAG driver is installed so that input can
+be read with a timeout, and the console's output moves onto it (with no host
+listening, output is dropped after a short wait rather than blocking). The
+bytes go through `e200_keyseq` (`core/src/keyseq.c`), a portable decoder of
+what xterm-style terminals send: UTF-8, control characters as Ctrl chords
+(0x00 is Ctrl+Space, 0x1C is Ctrl+\\), CR, LF and CR LF each as one Enter,
+Esc and a key as Alt with that key, the CSI and SS3 forms of the cursor,
+editing and function keys up to F10, and xterm's modifier parameter.
+Sequences it does not know (F11, F12, mouse and focus reports) are dropped
+whole rather than typed. A lone Esc is told from the start of a sequence by
+a 30 ms gap. `test_core` checks it, including that what the terminal app
+sends for each key decodes back to that key.
+
+The screen dump is the device's debugging view, the counterpart of the
+simulator's `--screenshot`. With `CONFIG_ESP200_SCREEN_DUMP` (on by
+default), the byte 0x1D (Ctrl+]) on the console is not a key: the key
+reader calls `port_display_dump`, which writes the display driver's copy of
+what the panel shows as hex rows between a header and a line with a 32-bit
+FNV-1a checksum. Dumping that copy rather than the app's framebuffer shows
+what the panel really got, and it outlives the editor's run loop. The byte
+is taken in order with the keys, so every key sent before it has been drawn
+when the dump goes out. `tools/device_screenshot.py` sends keys (in the
+simulator's key script syntax, encoded as a terminal would send them, with
+a pause after a lone Esc), asks for the dump, checks it, asks again if a log
+line or a dropped byte broke it, and saves the image. idf.py monitor uses
+Ctrl+] to exit and never sends it, so the dump does not get in the way of
+typing.
+
+With the CPU at 240 MHz and `-O2` (from 160 MHz and `-Og`, which took
+19-34 ms), a key takes 12 ms from arrival to the end of the flush on a short
+note, rising about 3 ms per 500 characters in the note (38 ms at 3,000);
+almost all of it is drawing the screen, not the flush. Measure it again in
+13g, with real notes and the dictionary.
+
 D/C shares G35 with the SD card's MISO. The bus is set up without MISO for
 now; when the card arrives (13e) the pin must be switched between the two
 roles around each LCD transfer, as M5GFX does.

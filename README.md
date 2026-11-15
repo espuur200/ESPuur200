@@ -13,8 +13,9 @@ This project is not affiliated with or endorsed by HP.
 
 Early development. The working implementation is a desktop simulator. The
 device port is being brought up on an M5Stack CoreS3-SE: the core builds
-as an ESP-IDF component and runs on the board and shows the demo screen
-on its LCD, with keys and storage still to come. What exists today:
+as an ESP-IDF component and the editor runs on the board's LCD, typed from
+the dev machine over the USB console; storage and a real keyboard are still
+to come. What exists today:
 
 - A portable C core: 1-bit framebuffer, bitmap fonts with Japanese support,
   UTF-8 handling, a character-cell grid, display profiles and a first set of
@@ -85,9 +86,33 @@ idf.py -C port/cores3 build                    # build output in port/cores3/bui
 idf.py -C port/cores3 -p /dev/ttyACM0 flash monitor
 ```
 
-So far the firmware powers up the LCD, shows the demo screen on it and
-logs the first flush's time and the memory use on the USB console; keys
-and storage come next. If flashing fails because the running firmware has taken the USB
+So far the firmware powers up the LCD and runs the editor on it, with
+keys typed into `idf.py monitor`: what you type there goes to the board as
+key presses (arrows, function keys, Ctrl and Alt chords as your terminal
+sends them, Enter, and UTF-8 text). The monitor keeps Ctrl+] (exit) and
+Ctrl+T (its menu) for itself; press Ctrl+T twice to send one. Notes cannot
+be saved yet, because storage comes next; saving says "Save failed".
+Japanese input gives kana only, as there is no dictionary on the board
+yet. The console also logs start-up, the first flush's time and, every
+30 seconds, the memory use.
+
+To capture the board's screen, close the monitor and run:
+
+```sh
+python3 tools/device_screenshot.py shot.png
+python3 tools/device_screenshot.py --reset --keys 'F9 "nihongo" Enter' --scale 2 shot.png
+```
+
+The board sends what its panel shows over the USB console when it gets
+Ctrl+] (which the monitor never sends), and the tool saves it as PBM, or as
+PNG when Pillow is installed. `--keys` presses keys first, in the same
+script syntax as the simulator's (see below), as a terminal would send
+them; keys a terminal cannot send, such as Ctrl+Enter, are refused.
+`--reset` restarts the board and waits for the editor first; `--dry-run`
+prints the bytes a script sends. The dump can be switched off with
+`CONFIG_ESP200_SCREEN_DUMP` (under "ESP200" in `idf.py menuconfig`).
+
+If flashing fails because the running firmware has taken the USB
 port, hold the reset button for about two seconds until the green LED
 lights (download mode) and try again.
 
@@ -388,6 +413,7 @@ The images are binary PBM files, which most image viewers open.
 | `tools/bdf2c.py` | Converts BDF fonts to C sources at build time. |
 | `tools/fetch_mozc.py` | Downloads the dictionary sources into `third_party/mozc`. |
 | `tools/mkdict.py` | Builds the conversion dictionary (`build/dict.bin`) from them. |
+| `tools/device_screenshot.py` | Captures the device's screen over its USB console, after pressing keys from a script. |
 | `tests/` | Unit tests and reference images. |
 | `third_party/shinonome/` | Shinonome bitmap fonts (public domain). |
 | `third_party/misaki/` | Misaki 8-dot bitmap font (free to use, change and distribute). |
