@@ -8,6 +8,8 @@
 
 #include "esp_err.h"
 
+#include "e200/hidkbd.h"
+
 /* Log free and minimum internal heap, the largest free internal block,
  * PSRAM use and the calling task's stack margin, tagged with `when`. */
 void port_report_memory(const char *when);
@@ -75,5 +77,16 @@ void port_trace_key(const char *name, int64_t arrived_us);
  * output onto it and read keys from its input. Until it succeeds, no key
  * arrives. */
 esp_err_t port_keys_init(void);
+/* A keyboard's input report (boot format, at least 8 bytes), the keyboard
+ * gone (every key up), and its layout. Any task may call them; the report
+ * is decoded on the editor's task. */
+void port_keys_post_report(const uint8_t *report, size_t len);
+void port_keys_post_release(void);
+void port_keys_set_layout(e200_hid_layout layout);
+
+/* ble_keyboard.c: start Bluetooth LE and look for a keyboard in the
+ * background (CONFIG_ESP200_BLE_KEYBOARD). Call it after the flash
+ * partition is mounted: the layout is in the settings. */
+esp_err_t port_ble_keyboard_start(void);
 
 #endif

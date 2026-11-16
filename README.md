@@ -13,9 +13,10 @@ This project is not affiliated with or endorsed by HP.
 
 Early development. The working implementation is a desktop simulator. The
 device port is being brought up on an M5Stack CoreS3-SE: the core builds
-as an ESP-IDF component and the editor runs on the board's LCD, typed from
-the dev machine over the USB console; storage and a real keyboard are still
-to come. What exists today:
+as an ESP-IDF component and the editor runs on the board's LCD, with notes
+on the SD card, completion over Wi-Fi and keys from a Bluetooth LE keyboard
+or the dev machine's USB console; a USB keyboard is still to come. What
+exists today:
 
 - A portable C core: 1-bit framebuffer, bitmap fonts with Japanese support,
   UTF-8 handling, a character-cell grid, display profiles and a first set of
@@ -87,7 +88,8 @@ idf.py -C port/cores3 -p /dev/ttyACM0 flash monitor
 ```
 
 So far the firmware powers up the LCD and runs the editor on it, with
-keys typed into `idf.py monitor`: what you type there goes to the board as
+keys from a Bluetooth LE keyboard (below) or typed into `idf.py monitor`,
+both at once: what you type into the monitor goes to the board as
 key presses (arrows, function keys, Ctrl and Alt chords as your terminal
 sends them, Enter, and UTF-8 text). The monitor keeps Ctrl+] (exit) and
 Ctrl+T (its menu) for itself; press Ctrl+T twice to send one. Notes are
@@ -109,6 +111,19 @@ ESP-IDF's bundle of root certificates. The log has a line for each Wi-Fi
 join, each TLS handshake (its time and the memory left) and each request
 (`[e200-complete]`: when the first text and the whole answer arrived,
 counted from the end of the pause or from Space).
+
+A Bluetooth LE keyboard is found by itself. Put it in pairing mode within
+two minutes of the board starting (or at any time while the board is
+paired with none); the board pairs with it without a passkey, keeps the
+bond, and from then on connects whenever the keyboard wakes and
+advertises. The log says `ble-kbd: keyboard "NAME" ... connected`. To pair
+another keyboard, restart the board and put that one in pairing mode. Keys
+repeat after 500 ms, 30 times a second; Caps Lock works (its light does
+not). The layout is US unless the settings say `E200_KEYBOARD=jis`; on a
+JIS keyboard Hankaku/Zenkaku and Katakana/Hiragana switch Japanese input
+(as F9 and Ctrl+\ do), and on a Mac keyboard the Kana key does. F11, F12
+and keys held with the Windows or Command key give nothing. It can be
+switched off with `CONFIG_ESP200_BLE_KEYBOARD`.
 
 The board has no settings screen yet. To give it the settings, close the
 monitor and run:
@@ -294,6 +309,7 @@ keys that only move the cursor.
 | `E200_API_URL` | Chat completions endpoint. An `http://` URL sends the key unencrypted, so use one only on a network you trust. | OpenRouter |
 | `E200_WIFI_SSID` | Device only: the 2.4 GHz Wi-Fi network to join, 1 to 32 bytes. Without it the device stays offline. | none |
 | `E200_WIFI_PASSWORD` | Device only: its password, 8 to 63 characters (or the key as 64 hex digits); empty for an open network | empty |
+| `E200_KEYBOARD` | Device only: the layout of a Bluetooth keyboard, `us` or `jis` | `us` |
 
 In a key script for `--screenshot`, the word `Wait` waits for a suggestion
 to arrive, so `--keys '"Dear Tom," Wait'` captures the ghost text. This

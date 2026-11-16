@@ -41,6 +41,7 @@ idf.py -C port/cores3 -p /dev/ttyACM0 flash monitor
 - Storage checks on the board: build with `CONFIG_ESP200_STORAGE_TEST` (and `CONFIG_ESP200_STORAGE_TEST_LOOP` for resets during saves), then `python3 tools/storage_test.py` (or `--loop N`, `--watch`). To set them without menuconfig, append `CONFIG_ESP200_STORAGE_TEST=y` to `port/cores3/sdkconfig` (git-ignored) and remove it afterwards. The SD card in the bench board is the owner's and holds other files: the checks write only in `e200test` folders, and anything else on the card must not be read, changed or filled.
 - The board's settings (API key, `E200_WIFI_SSID`, `E200_WIFI_PASSWORD`) are copied over the console with `python3 tools/device_settings.py` (by default `~/.config/esp200/settings.env`; it prints only the names and restarts the board). With Wi-Fi up, the log has a `tls:` line per handshake and an `[e200-complete]` line per request with its timings. Each request is real and paid, so keep runs short.
 - The dictionary goes on the board's card as `.esp200/dict.bin`: `python3 tools/device_dict.py` (about 90 s, then the board restarts). That one file and its folder are all it writes on the card. To measure conversion, build with `CONFIG_ESP200_LATENCY_TRACE=y` (append it to `port/cores3/sdkconfig` and remove it afterwards, as for the storage checks) and run `python3 tools/ime_bench.py`; it switches completion off with F1 first, so it makes no paid requests. The device build always logs `[e200-dict]` at open and one `[e200-kkc]` line per conversion (`E200_KKC_TRACE`).
+- The board pairs with a BLE keyboard in pairing mode by itself, within two minutes of starting or while it has no bond (`ble-kbd:` lines in the log). Its keys and the console's arrive together, so scripts that type over the console still work with a keyboard connected. Bonds are in NVS; `idf.py -C port/cores3 erase-flash` would also wipe the settings partition, so to forget a keyboard erase only the `nvs` partition (`python $IDF_PATH/components/partition_table/parttool.py -p /dev/ttyACM0 erase_partition --partition-name nvs`; NVS holds nothing else of the project's but Wi-Fi's calibration).
 - To see the board's screen: `python3 tools/device_screenshot.py --reset --keys 'F9 "nihongo" Enter' --scale 2 out.png` (close `idf.py monitor` first). `--keys` takes the simulator's key script syntax and refuses keys a terminal cannot send; the byte 0x1D (Ctrl+]) is the dump request, not a key, while `CONFIG_ESP200_SCREEN_DUMP` is on. The keys act for real on the board, as they do in the simulator.
 
 ### Rendering tests and golden images
@@ -70,11 +71,13 @@ terminal        term.c (emulator: control sequences, cells, keys out, drawing), 
                 worker thread, host keys, login, byte buffers), app_term.c (terminal app)
 UI / text       layout.c (docked regions), grid.c (cell grid), font.c, utf8.c
 keys            keys.c (names), keyseq.c (terminal bytes to key events, for the device's
-                serial console)
+                serial console), hidkbd.c (HID keyboard reports to key events: layouts,
+                Caps Lock, repeat)
 framebuffer     fb.c (1 bit per pixel, dirty rectangle)
 hardware layer  core/include/e200/hal.h
 target          sim/ (SDL2)  |  port/cores3 (ESP-IDF, CoreS3-SE: display, keys from the serial
-                console, SD card and flash FAT storage, Wi-Fi station and mbedTLS)
+                console and a BLE keyboard, SD card and flash FAT storage, Wi-Fi station
+                and mbedTLS)
 ```
 
 Rules that hold across the code:

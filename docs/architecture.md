@@ -934,8 +934,8 @@ differ and grouped into bands where changed rows are fewer than five apart.
 A key then costs about 1 ms of flushing instead of 31. After a failed
 flush every row is compared on the next one.
 
-Until a real keyboard works (13h), keys come from the serial console
-(`hal_keys.c`): the USB Serial/JTAG driver is installed so that input can
+Keys come from the serial console and, since 13h, from a Bluetooth LE
+keyboard (below), both at once (`hal_keys.c`): the USB Serial/JTAG driver is installed so that input can
 be read with a timeout, and the console's output moves onto it (with no host
 listening, output is dropped after a short wait rather than blocking). The
 bytes go through `e200_keyseq` (`core/src/keyseq.c`), a portable decoder of
@@ -1069,6 +1069,84 @@ Memory with the dictionary open, after the first flush: internal heap free
 152,667 B (minimum 120,636, largest block 79,872), PSRAM 4,350,092 of
 8,388,608 B free (the cache 3.2 MB of it), main-task stack margin 7,840 of
 16,384 B. Image 1.9 MB of 4 MB.
+
+The keyboard (13h). A HID keyboard reports only which keys are down: a
+modifier byte, a reserved byte and up to six usages (the boot format, which
+BLE keyboards also use in report mode). `e200_hidkbd`
+(`core/src/hidkbd.c`, no HAL, tested in `test_core`) is shared by every
+board: it finds the keys newly down, maps them through the US or JIS layout
+(`E200_KEYBOARD`), applies Caps Lock (letters only), and repeats the last
+key held after 500 ms at 33 ms, as a PC does; a caller that falls behind
+gets one repeat, not a burst. Plain typing comes out as text with Shift
+applied and no modifiers, as from the simulator and a terminal; a Ctrl or
+Alt chord names the unshifted key and keeps Shift (Ctrl+Shift+S is `s`
+with both). A report of all 0x01 usages (too many keys down) changes
+nothing. On a JIS keyboard Hankaku/Zenkaku (0x35) and Katakana/Hiragana
+are the Kana key, the yen key gives a backslash (so Ctrl+\ works from it),
+and Shift+0 gives nothing; LANG1 (Kana on a Mac) is the Kana key in either
+layout. Keys held with the GUI key give nothing.
+
+`hal_keys.c` takes keys from one FreeRTOS queue: a reader task moves the
+console's bytes into it (at most 126 per item, blocking when the queue is
+full, so the driver's ring fills and the upload flow control works as
+before), and the keyboard code posts reports into it as they are. The
+editor's task decodes both and waits on the queue until the next key, the
+caller's deadline or the next repeat. Bytes for a console command (screen
+dump, uploads) are read from the same queue; keyboard reports that arrive
+during one are dropped and every key counts as up.
+
+`ble_keyboard.c` uses ESP-IDF's HID host on NimBLE. ESP-IDF builds the host
+only with NimBLE's HID service, which needs the GATT server and so the
+peripheral role, though only the central role is used. A task scans (active,
+30 ms in every 120, 30 s at a time) until it sees a keyboard to take: one it
+is bonded to, advertising (also directed) to be connected again, or one
+advertising the HID service or a HID appearance in discoverable mode,
+while pairing is allowed: while no keyboard is bonded, and in the first
+two minutes after start-up, so that a neighbour's keyboard in pairing mode
+is not taken later. It then opens the device through the HID host, which
+connects, starts security and reads the report maps. The HID host sets
+pairing up for a passkey typed on this side and injects a fixed one; the
+device has nothing to type it on, so the port changes that to Just Works
+(no input, no output), with Secure Connections, bonding, and the
+encryption and identity keys both ways. Bonds are kept in NVS (four at
+most; a keyboard that lost its bond may pair again). Keyboard reports of
+at least 8 bytes go to `hal_keys.c`; a shorter or N-key bitmap report is
+logged once and not understood. When the keyboard goes away every key is
+let go and the scan starts again. The log names the keyboard but gives only
+the last two bytes of its address. A keyboard with a resolvable private
+address is not recognised when it reconnects unless it advertises to this
+device directly (the port has no resolving list); not seen yet.
+
+Memory is the cost of BLE. The controller takes about 28 KB of internal RAM
+when started (33.5 KB before advertising, BLE 5 features, the test mode and
+most of the duplicate filter were turned off, with at most three
+activities), and about 19 KB of static RAM; the HID host's event task and
+NimBLE's host task about 9 KB more. NimBLE's own allocations and the keyboard
+task's stack are in PSRAM. That left 57 KB of internal heap at worst after
+the first flush, because ESP-IDF serves every `malloc` of up to 16 KB from
+internal RAM first, and the editor's small buffers took 64 KB of it. With
+`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL` at 2 KB they go to PSRAM (the editor
+then takes 19.5 KB); drivers that need internal or DMA memory ask for it.
+Typing did not get slower measurably: in `tools/ime_bench.py` with BLE
+scanning, a warm conversion is 48 ms median from Space to the end of the
+flush (p90 67-70, worst 74; 45-48 in 13g), a key while composing 14 ms
+(p90 16, worst 40), a candidate list 25 ms, and cold conversions are as
+before.
+
+Memory with Wi-Fi, BLE scanning and the dictionary, after the first flush:
+internal heap free 138,339 B (minimum 106,308, largest block 65,536), PSRAM
+4,269,472 B free; while completion requests ran, 98,732 B at the lowest.
+Completion with BLE on: the TLS handshake 1,615 ms; a full suggestion 3.49 s
+after the pause on a new connection and 0.83-0.91 s on the kept one (four
+requests). Image 2.2 MB of 4 MB.
+
+USB keyboards are not done. ESP-IDF 6.1 no longer includes the USB Host
+Library; it comes from the component registry (`espressif/usb`, and
+`espressif/usb_host_hid` for HID), so it adds a downloaded dependency to
+pin. The board's 5 V output for the keyboard (the AXP2101 and AW9523B lines
+behind BUS_OUT and USB OTG) has to be confirmed against M5Stack's sources,
+and while the Type-C port is a USB host the console and flashing need a
+USB-serial adapter on Port C (G17/G18).
 
 
 Validate the MicroLink revision against the chosen IDF version early. Its

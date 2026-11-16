@@ -5,6 +5,7 @@
 #include "e200/fb.h"
 #include "e200/font.h"
 #include "e200/grid.h"
+#include "e200/hidkbd.h"
 #include "e200/keyseq.h"
 #include "e200/layout.h"
 #include "e200/profile.h"
@@ -615,6 +616,172 @@ static void test_keyseq(void)
     }
 }
 
+/* A boot keyboard report: the modifier byte and up to six usages. */
+static void report(e200_hidkbd *k, uint8_t mods, const char *usages, uint64_t now)
+{
+    uint8_t r[8] = {mods, 0, 0, 0, 0, 0, 0, 0};
+    for (size_t i = 0; usages[i] && i < 6; i++) r[2 + i] = (uint8_t)usages[i];
+    CHECK(e200_hidkbd_report(k, r, sizeof r, now));
+}
+
+static bool next_is(e200_hidkbd *k, uint64_t now, e200_key key, uint32_t ch, uint8_t mods)
+{
+    e200_key_event ev;
+    if (!e200_hidkbd_next(k, &ev, now)) {
+        fprintf(stderr, "  hidkbd: no key at %llu\n", (unsigned long long)now);
+        return false;
+    }
+    bool ok = ev.key == key && ev.ch == ch && ev.mods == mods;
+    if (!ok) fprintf(stderr, "  hidkbd: key %d ch %u mods %u\n", (int)ev.key, ev.ch, ev.mods);
+    return ok;
+}
+
+static bool hid_gives(e200_hid_layout layout, uint8_t usage, uint8_t mods, e200_key key,
+                      uint32_t ch, uint8_t emods)
+{
+    e200_key_event ev;
+    if (!e200_hidkbd_key(layout, usage, mods, false, &ev)) return key == E200_KEY_NONE;
+    bool ok = ev.key == key && ev.ch == ch && ev.mods == emods;
+    if (!ok) fprintf(stderr, "  usage 0x%02x mods 0x%02x: key %d ch %u mods %u\n", usage, mods,
+                     (int)ev.key, ev.ch, ev.mods);
+    return ok;
+}
+
+static void test_hidkbd(void)
+{
+    const e200_hid_layout US = E200_HID_LAYOUT_US, JIS = E200_HID_LAYOUT_JIS;
+    const uint8_t C = E200_MOD_CTRL, S = E200_MOD_SHIFT, A = E200_MOD_ALT;
+    const uint8_t LSHIFT = 0x02, RSHIFT = 0x20, LCTRL = 0x01, RALT = 0x40, LGUI = 0x08;
+
+    e200_hid_layout l;
+    CHECK(e200_hid_layout_parse("jis", &l) && l == JIS);
+    CHECK(e200_hid_layout_parse("us", &l) && l == US);
+    CHECK(!e200_hid_layout_parse("de", &l));
+
+    /* Letters, digits and Shift. */
+    CHECK(hid_gives(US, 0x04, 0, E200_KEY_CHAR, 'a', 0));
+    CHECK(hid_gives(US, 0x1D, LSHIFT, E200_KEY_CHAR, 'Z', 0));
+    CHECK(hid_gives(US, 0x1E, 0, E200_KEY_CHAR, '1', 0));
+    CHECK(hid_gives(US, 0x1F, RSHIFT, E200_KEY_CHAR, '@', 0));
+    CHECK(hid_gives(US, 0x2C, LSHIFT, E200_KEY_CHAR, ' ', 0));
+    CHECK(hid_gives(US, 0x34, LSHIFT, E200_KEY_CHAR, '"', 0));
+    CHECK(hid_gives(US, 0x35, 0, E200_KEY_CHAR, '`', 0));
+    /* The same keys on a JIS keyboard. */
+    CHECK(hid_gives(JIS, 0x1F, LSHIFT, E200_KEY_CHAR, '"', 0));
+    CHECK(hid_gives(JIS, 0x2F, 0, E200_KEY_CHAR, '@', 0));
+    CHECK(hid_gives(JIS, 0x34, 0, E200_KEY_CHAR, ':', 0));
+    CHECK(hid_gives(JIS, 0x34, LSHIFT, E200_KEY_CHAR, '*', 0));
+    CHECK(hid_gives(JIS, 0x2E, LSHIFT, E200_KEY_CHAR, '~', 0));
+    CHECK(hid_gives(JIS, 0x31, 0, E200_KEY_CHAR, ']', 0));
+    CHECK(hid_gives(JIS, 0x32, LSHIFT, E200_KEY_CHAR, '}', 0));
+    CHECK(hid_gives(JIS, 0x27, LSHIFT, E200_KEY_NONE, 0, 0)); /* Shift+0 */
+    CHECK(hid_gives(JIS, 0x87, 0, E200_KEY_CHAR, '\\', 0));
+    CHECK(hid_gives(JIS, 0x87, LSHIFT, E200_KEY_CHAR, '_', 0));
+    CHECK(hid_gives(JIS, 0x89, LSHIFT, E200_KEY_CHAR, '|', 0));
+    /* Switching input: Hankaku/Zenkaku, Katakana/Hiragana, Kana on a Mac. */
+    CHECK(hid_gives(JIS, 0x35, 0, E200_KEY_KANA, 0, 0));
+    CHECK(hid_gives(JIS, 0x88, 0, E200_KEY_KANA, 0, 0));
+    CHECK(hid_gives(US, 0x90, 0, E200_KEY_KANA, 0, 0));
+    /* Chords name the unshifted key and keep Shift; Ctrl+\ from the yen key. */
+    CHECK(hid_gives(US, 0x16, LCTRL, E200_KEY_CHAR, 's', C));
+    CHECK(hid_gives(US, 0x16, LCTRL | LSHIFT, E200_KEY_CHAR, 's', C | S));
+    CHECK(hid_gives(US, 0x1F, LCTRL | LSHIFT, E200_KEY_CHAR, '2', C | S));
+    CHECK(hid_gives(US, 0x31, LCTRL, E200_KEY_CHAR, '\\', C));
+    CHECK(hid_gives(JIS, 0x89, LCTRL, E200_KEY_CHAR, '\\', C));
+    CHECK(hid_gives(US, 0x04, RALT, E200_KEY_CHAR, 'a', A));
+    CHECK(hid_gives(US, 0x04, LGUI, E200_KEY_NONE, 0, 0));
+    /* Other keys keep every modifier. */
+    CHECK(hid_gives(US, 0x52, LSHIFT, E200_KEY_UP, 0, S));
+    CHECK(hid_gives(US, 0x4F, LCTRL | LSHIFT, E200_KEY_RIGHT, 0, C | S));
+    CHECK(hid_gives(US, 0x3A, 0, E200_KEY_F1, 0, 0));
+    CHECK(hid_gives(US, 0x43, 0, E200_KEY_F10, 0, 0));
+    CHECK(hid_gives(US, 0x44, 0, E200_KEY_NONE, 0, 0)); /* F11 */
+    CHECK(hid_gives(US, 0x28, 0, E200_KEY_ENTER, 0, 0));
+    CHECK(hid_gives(US, 0x58, 0, E200_KEY_ENTER, 0, 0));
+    CHECK(hid_gives(US, 0x29, 0, E200_KEY_ESC, 0, 0));
+    CHECK(hid_gives(US, 0x2A, 0, E200_KEY_BACKSPACE, 0, 0));
+    CHECK(hid_gives(US, 0x2B, LSHIFT, E200_KEY_TAB, 0, S));
+    CHECK(hid_gives(US, 0x4C, 0, E200_KEY_DELETE, 0, 0));
+    CHECK(hid_gives(US, 0x65, 0, E200_KEY_MENU, 0, 0));
+    CHECK(hid_gives(US, 0x59, 0, E200_KEY_CHAR, '1', 0));
+    CHECK(hid_gives(US, 0x62, 0, E200_KEY_CHAR, '0', 0));
+    CHECK(hid_gives(US, 0x63, 0, E200_KEY_CHAR, '.', 0));
+    CHECK(hid_gives(US, 0x54, 0, E200_KEY_CHAR, '/', 0));
+    CHECK(hid_gives(US, 0xE1, 0, E200_KEY_NONE, 0, 0)); /* a modifier as a usage */
+
+    /* Reports: only keys newly down give events, in report order. */
+    e200_hidkbd k;
+    e200_hidkbd_init(&k, US);
+    e200_key_event ev;
+    CHECK(!e200_hidkbd_next(&k, &ev, 0));
+    CHECK_EQ(e200_hidkbd_wait_ms(&k, 0), -1);
+    report(&k, 0, "\x0b", 0); /* h */
+    CHECK(next_is(&k, 0, E200_KEY_CHAR, 'h', 0));
+    CHECK(!e200_hidkbd_next(&k, &ev, 10));
+    report(&k, 0, "\x0b\x0c", 20); /* h held, i pressed: rollover */
+    CHECK(next_is(&k, 20, E200_KEY_CHAR, 'i', 0));
+    report(&k, 0, "\x0c", 30);
+    report(&k, 0, "", 40);
+    CHECK(!e200_hidkbd_next(&k, &ev, 40));
+    CHECK_EQ(e200_hidkbd_wait_ms(&k, 40), -1);
+    report(&k, 0, "\x04\x05", 50); /* two in one report */
+    CHECK_EQ(e200_hidkbd_wait_ms(&k, 50), 0);
+    CHECK(next_is(&k, 50, E200_KEY_CHAR, 'a', 0));
+    CHECK(next_is(&k, 50, E200_KEY_CHAR, 'b', 0));
+    /* Phantom state changes nothing: no key, and a and b are still down. */
+    report(&k, 0, "\x01\x01\x01\x01\x01\x01", 60);
+    CHECK(!e200_hidkbd_next(&k, &ev, 60));
+    report(&k, 0, "\x04\x05", 70);
+    CHECK(!e200_hidkbd_next(&k, &ev, 70));
+    report(&k, 0, "", 80);
+    uint8_t short_report[4] = {0};
+    CHECK(!e200_hidkbd_report(&k, short_report, sizeof short_report, 80));
+
+    /* Caps Lock: letters only, and Shift undoes it. */
+    report(&k, 0, "\x39", 100);
+    report(&k, 0, "", 110);
+    report(&k, 0, "\x04", 120);
+    report(&k, LSHIFT, "\x04\x05", 130);
+    report(&k, 0, "\x1e", 140);
+    report(&k, LCTRL, "\x1e\x16", 150);
+    CHECK(next_is(&k, 150, E200_KEY_CHAR, 'A', 0));
+    CHECK(next_is(&k, 150, E200_KEY_CHAR, 'b', 0));
+    CHECK(next_is(&k, 150, E200_KEY_CHAR, '1', 0));
+    CHECK(next_is(&k, 150, E200_KEY_CHAR, 's', C));
+    report(&k, 0, "\x39", 160);
+    report(&k, 0, "\x04", 170);
+    CHECK(next_is(&k, 170, E200_KEY_CHAR, 'a', 0));
+    report(&k, 0, "", 180);
+
+    /* Repeat: the last key pressed, after the delay, at the rate, until it
+     * is let go; a slow caller gets one repeat, not a burst. */
+    const uint64_t t0 = 1000, D = E200_HIDKBD_REPEAT_DELAY_MS, R = E200_HIDKBD_REPEAT_RATE_MS;
+    report(&k, 0, "\x51", t0); /* Down */
+    CHECK(next_is(&k, t0, E200_KEY_DOWN, 0, 0));
+    CHECK_EQ(e200_hidkbd_wait_ms(&k, t0), (int)D);
+    CHECK(!e200_hidkbd_next(&k, &ev, t0 + D - 1));
+    CHECK(next_is(&k, t0 + D, E200_KEY_DOWN, 0, 0));
+    CHECK_EQ(e200_hidkbd_wait_ms(&k, t0 + D), (int)R);
+    CHECK(next_is(&k, t0 + D + R, E200_KEY_DOWN, 0, 0));
+    CHECK(next_is(&k, t0 + D + 10 * R, E200_KEY_DOWN, 0, 0));
+    CHECK(!e200_hidkbd_next(&k, &ev, t0 + D + 10 * R));
+    report(&k, 0, "\x51\x52", t0 + 2000); /* Up pressed too: it repeats */
+    CHECK(next_is(&k, t0 + 2000, E200_KEY_UP, 0, 0));
+    CHECK(next_is(&k, t0 + 2000 + D, E200_KEY_UP, 0, 0));
+    report(&k, 0, "\x51", t0 + 3000); /* Up let go: nothing repeats */
+    CHECK(!e200_hidkbd_next(&k, &ev, t0 + 4000));
+    report(&k, 0, "\x51\x88", t0 + 5000); /* Kana does not repeat */
+    CHECK(next_is(&k, t0 + 5000, E200_KEY_KANA, 0, 0));
+    CHECK(!e200_hidkbd_next(&k, &ev, t0 + 6000));
+    report(&k, 0, "\x04", t0 + 7000);
+    CHECK(next_is(&k, t0 + 7000, E200_KEY_CHAR, 'a', 0));
+    e200_hidkbd_release(&k); /* the keyboard went away */
+    CHECK_EQ(e200_hidkbd_wait_ms(&k, t0 + 7000), -1);
+    CHECK(!e200_hidkbd_next(&k, &ev, t0 + 9000));
+    report(&k, 0, "\x04", t0 + 9000); /* down again after it came back */
+    CHECK(next_is(&k, t0 + 9000, E200_KEY_CHAR, 'a', 0));
+}
+
 int main(void)
 {
     test_utf8();
@@ -625,5 +792,6 @@ int main(void)
     test_profiles();
     test_demo_keys();
     test_keyseq();
+    test_hidkbd();
     return check_report("test_core");
 }

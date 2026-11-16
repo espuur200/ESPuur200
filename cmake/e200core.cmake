@@ -27,6 +27,7 @@ set(E200_CORE_FILES
   ime.c
   ime_ui.c
   grid.c
+  hidkbd.c
   keys.c
   keyseq.c
   kkc.c

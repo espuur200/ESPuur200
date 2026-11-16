@@ -38,6 +38,9 @@ typedef struct {
     char wifi_ssid[33];              /* E200_WIFI_SSID: 1 to 32 bytes */
     char wifi_password[65];          /* E200_WIFI_PASSWORD: empty for an open network,
                                         else 8 to 63 characters or 64 hex digits */
+    /* The layout of a USB or Bluetooth keyboard ("us" or "jis"), for a
+     * target that reads such keyboards (see hidkbd.h). */
+    char keyboard[8];                /* E200_KEYBOARD */
 } e200_settings;
 
 void e200_settings_defaults(e200_settings *s);

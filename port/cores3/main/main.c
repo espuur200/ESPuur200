@@ -9,6 +9,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "sdkconfig.h"
 
 #include "e200/app.h"
 #include "e200/demo.h"
@@ -44,6 +45,13 @@ void app_main(void)
     port_report_memory("storage");
     /* Wi-Fi joins in the background; completion starts once it is up. */
     if (port_net_start() == ESP_OK) port_report_memory("wifi");
+#if CONFIG_ESP200_BLE_KEYBOARD
+    err = port_ble_keyboard_start();
+    if (err == ESP_OK)
+        port_report_memory("bluetooth");
+    else
+        ESP_LOGE(TAG, "no Bluetooth keyboard (%s)", esp_err_to_name(err));
+#endif
 #if CONFIG_ESP200_STORAGE_TEST
     port_storage_test();
     port_report_memory("storage test");

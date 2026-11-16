@@ -1,5 +1,16 @@
 menu "ESP200"
 
+config ESP200_BLE_KEYBOARD
+    bool "Take keys from a Bluetooth LE keyboard"
+    default y
+    depends on BT_NIMBLE_HID_SERVICE
+    help
+        Step 13h. Look for a BLE HID keyboard in the background and take
+        its keys beside the serial console's. A keyboard not yet bonded
+        is paired (Just Works) only while none is bonded, or in the first
+        two minutes after start-up. The layout is E200_KEYBOARD in the
+        settings ("us" or "jis").
+
 config ESP200_SCREEN_DUMP
     bool "Send the screen over the console on Ctrl+]"
     default y

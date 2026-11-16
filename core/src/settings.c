@@ -1,5 +1,7 @@
 #include "e200/settings.h"
 
+#include "e200/hidkbd.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,6 +16,7 @@ void e200_settings_defaults(e200_settings *s)
     strcpy(s->reasoning, "none");
     s->complete = true;
     s->complete_delay_ms = 400;
+    strcpy(s->keyboard, "us");
 }
 
 static bool set_text(char *dst, size_t cap, const char *value)
@@ -54,6 +57,11 @@ bool e200_settings_set(e200_settings *s, const char *key, const char *value)
             return false;
         }
         return set_text(s->wifi_password, sizeof s->wifi_password, value);
+    }
+    if (strcmp(key, "E200_KEYBOARD") == 0) {
+        e200_hid_layout layout;
+        return e200_hid_layout_parse(value, &layout) &&
+               set_text(s->keyboard, sizeof s->keyboard, value);
     }
     if (strcmp(key, "E200_COMPLETE") == 0) {
         if (is_word(value, "on", "1", "true"))

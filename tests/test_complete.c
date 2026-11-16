@@ -105,6 +105,14 @@ static void test_settings(void)
     CHECK(e200_settings_set(&s, "E200_WIFI_PASSWORD", psk)); /* 63: a passphrase */
     CHECK(e200_settings_set(&s, "E200_WIFI_PASSWORD", ""));
     CHECK(s.wifi_password[0] == '\0');
+
+    /* A keyboard's layout: US unless set. */
+    e200_settings d;
+    e200_settings_defaults(&d);
+    CHECK(strcmp(d.keyboard, "us") == 0);
+    CHECK(e200_settings_set(&s, "E200_KEYBOARD", "jis"));
+    CHECK(!e200_settings_set(&s, "E200_KEYBOARD", "dvorak"));
+    CHECK(strcmp(s.keyboard, "jis") == 0);
 }
 
 static void test_url(void)

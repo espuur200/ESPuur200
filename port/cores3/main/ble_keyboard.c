@@ -1,0 +1,281 @@
+/* A Bluetooth LE keyboard (step 13h), through ESP-IDF's HID host on NimBLE.
+ *
+ * A task scans until it sees a keyboard it may take: one it is bonded to,
+ * advertising to be connected again, or, while pairing is allowed, any
+ * keyboard advertising the HID service in discoverable (pairing) mode.
+ * It connects, the HID host finds the reports and pairs if needed (Just
+ * Works: the device has no way to show or take a passkey before the
+ * keyboard works; the bond goes to NVS), and the keyboard's input reports
+ * go to hal_keys.c as they are, to be decoded on the editor's task. When
+ * the keyboard goes away the task scans again.
+ *
+ * Pairing with a keyboard not yet bonded is allowed while none is bonded,
+ * and for PAIR_WINDOW_MS after start-up, so that a neighbour's keyboard
+ * left in pairing mode is not taken at any other time. To pair another
+ * keyboard, restart the board and put the keyboard in pairing mode.
+ *
+ * The keyboard's address is not logged in full; its name is. */
+#include <string.h>
+
+#include "esp_check.h"
+#include "esp_heap_caps.h"
+#include "esp_hidh.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/idf_additions.h"
+#include "freertos/task.h"
+#include "host/ble_gap.h"
+#include "host/ble_hs.h"
+#include "host/ble_hs_adv.h"
+#include "host/ble_store.h"
+#include "host/util/util.h"
+#include "nimble/nimble_port.h"
+#include "nimble/nimble_port_freertos.h"
+#include "nvs_flash.h"
+
+#include "e200/hal.h"
+#include "e200/hidkbd.h"
+#include "e200/safefile.h"
+#include "e200/settings.h"
+#include "port.h"
+
+static const char *TAG = "ble-kbd";
+
+#define PAIR_WINDOW_MS   (2 * 60 * 1000)
+#define HID_SERVICE_UUID 0x1812
+#define APPEARANCE_HID   0x03C0 /* generic HID */
+#define APPEARANCE_KBD   0x03C1
+#define MAX_BONDS        8
+
+void ble_store_config_init(void);
+
+static SemaphoreHandle_t synced, wake;
+static volatile bool connected;
+/* What the scan found, for the task to open. */
+static ble_addr_t found;
+static volatile bool have_found;
+static bool warned_report;
+
+static void on_sync(void)
+{
+    ble_hs_util_ensure_addr(0);
+    xSemaphoreGive(synced);
+}
+
+static void on_reset(int reason)
+{
+    ESP_LOGW(TAG, "host reset (%d)", reason);
+}
+
+static bool bonded(const ble_addr_t *addr)
+{
+    ble_addr_t peers[MAX_BONDS];
+    int n = 0;
+    if (ble_store_util_bonded_peers(peers, &n, MAX_BONDS) != 0) return false;
+    for (int i = 0; i < n; i++)
+        if (ble_addr_cmp(&peers[i], addr) == 0) return true;
+    return false;
+}
+
+static int bond_count(void)
+{
+    ble_addr_t peers[MAX_BONDS];
+    int n = 0;
+    return ble_store_util_bonded_peers(peers, &n, MAX_BONDS) == 0 ? n : 0;
+}
+
+static bool pairing_allowed(void)
+{
+    return e200_hal_millis() < PAIR_WINDOW_MS || bond_count() == 0;
+}
+
+/* An advertisement from a keyboard to take: a bonded one (it advertises to
+ * be connected again, often directed to this device), or a HID device in
+ * pairing mode while pairing is allowed. */
+static bool wanted(const struct ble_gap_disc_desc *d)
+{
+    if (d->event_type != BLE_HCI_ADV_RPT_EVTYPE_ADV_IND &&
+        d->event_type != BLE_HCI_ADV_RPT_EVTYPE_DIR_IND)
+        return false;
+    if (bonded(&d->addr)) return true;
+    if (d->event_type == BLE_HCI_ADV_RPT_EVTYPE_DIR_IND) return false;
+
+    struct ble_hs_adv_fields f;
+    if (ble_hs_adv_parse_fields(&f, d->data, d->length_data) != 0) return false;
+    bool hid = f.appearance_is_present &&
+               (f.appearance == APPEARANCE_KBD || f.appearance == APPEARANCE_HID);
+    for (int i = 0; i < f.num_uuids16; i++)
+        if (ble_uuid_u16(&f.uuids16[i].u) == HID_SERVICE_UUID) hid = true;
+    if (!hid || !(f.flags & (BLE_HS_ADV_F_DISC_LTD | BLE_HS_ADV_F_DISC_GEN))) return false;
+    if (!pairing_allowed()) {
+        static bool told;
+        if (!told) ESP_LOGI(TAG, "a keyboard is in pairing mode; restart to pair it");
+        told = true;
+        return false;
+    }
+    return true;
+}
+
+static int on_scan(struct ble_gap_event *event, void *arg)
+{
+    (void)arg;
+    switch (event->type) {
+    case BLE_GAP_EVENT_DISC:
+        if (!have_found && wanted(&event->disc)) {
+            found = event->disc.addr;
+            have_found = true;
+            ble_gap_disc_cancel(); /* no DISC_COMPLETE follows a cancel */
+            xSemaphoreGive(wake);
+        }
+        return 0;
+    case BLE_GAP_EVENT_DISC_COMPLETE:
+        xSemaphoreGive(wake);
+        return 0;
+    default:
+        return 0;
+    }
+}
+
+static void start_scan(void)
+{
+    uint8_t own;
+    if (ble_hs_id_infer_auto(0, &own) != 0) return;
+    /* Active, so that names come in scan responses; 30 ms in every 120,
+     * leaving the radio to Wi-Fi most of the time. */
+    const struct ble_gap_disc_params p = {
+        .itvl = 0xC0,   /* 120 ms */
+        .window = 0x30, /* 30 ms */
+        .filter_duplicates = 0,
+        .passive = 0,
+    };
+    int rc = ble_gap_disc(own, 30000, &p, on_scan, NULL);
+    if (rc != 0 && rc != BLE_HS_EALREADY) ESP_LOGW(TAG, "scan did not start (%d)", rc);
+}
+
+static void hidh_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    (void)arg;
+    (void)base;
+    esp_hidh_event_data_t *p = data;
+    switch ((esp_hidh_event_t)id) {
+    case ESP_HIDH_OPEN_EVENT:
+        if (p->open.status == ESP_OK) {
+            const uint8_t *a = esp_hidh_dev_bda_get(p->open.dev);
+            const char *name = esp_hidh_dev_name_get(p->open.dev);
+            ESP_LOGI(TAG, "keyboard \"%s\" (..:%02x:%02x) connected", name ? name : "",
+                     a ? a[1] : 0, a ? a[0] : 0);
+            connected = true;
+            port_report_memory("keyboard");
+        }
+        break;
+    case ESP_HIDH_INPUT_EVENT:
+        if (p->input.usage == ESP_HID_USAGE_KEYBOARD && p->input.length >= 8) {
+            port_keys_post_report(p->input.data, p->input.length);
+        } else if (p->input.usage == ESP_HID_USAGE_KEYBOARD && !warned_report) {
+            ESP_LOGW(TAG, "keyboard report of %u bytes not understood", p->input.length);
+            warned_report = true;
+        }
+        break;
+    case ESP_HIDH_CLOSE_EVENT:
+        ESP_LOGI(TAG, "keyboard gone (reason %d)", p->close.reason);
+        port_keys_post_release();
+        connected = false;
+        xSemaphoreGive(wake);
+        break;
+    default:
+        break;
+    }
+}
+
+static void host_task(void *arg)
+{
+    (void)arg;
+    nimble_port_run();
+    nimble_port_freertos_deinit();
+}
+
+static void keyboard_task(void *arg)
+{
+    (void)arg;
+    xSemaphoreTake(synced, portMAX_DELAY);
+    ESP_LOGI(TAG, "looking for a keyboard (%d bonded)", bond_count());
+    for (;;) {
+        if (connected) {
+            xSemaphoreTake(wake, portMAX_DELAY);
+            continue;
+        }
+        if (!have_found) {
+            start_scan();
+            /* A scan lasts 30 s; the timeout covers one that did not start. */
+            xSemaphoreTake(wake, pdMS_TO_TICKS(31000));
+            if (!have_found) continue; /* the scan ended; start another */
+        }
+        ble_addr_t addr = found;
+        bool known = bonded(&addr);
+        ESP_LOGI(TAG, "%s keyboard (..:%02x:%02x); connecting", known ? "bonded" : "new",
+                 addr.val[1], addr.val[0]);
+        int64_t t0 = esp_timer_get_time();
+        esp_hidh_dev_t *dev = esp_hidh_dev_open(addr.val, ESP_HID_TRANSPORT_BLE, addr.type);
+        ESP_LOGI(TAG, "open %s after %lld ms", dev ? "done" : "failed",
+                 (long long)((esp_timer_get_time() - t0) / 1000));
+        have_found = false;
+        if (!dev) vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+}
+
+esp_err_t port_ble_keyboard_start(void)
+{
+    static e200_settings s;
+    const char *path = e200_hal_settings_file();
+    if (path) e200_safe_recover(path);
+    e200_settings_read(&s, path);
+    e200_hid_layout layout = E200_HID_LAYOUT_US;
+    e200_hid_layout_parse(s.keyboard, &layout);
+    port_keys_set_layout(layout);
+    ESP_LOGI(TAG, "layout %s", s.keyboard);
+    memset(&s, 0, sizeof s);
+
+    /* Bonds are kept in NVS, beside the Wi-Fi driver's calibration. */
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        nvs_flash_erase();
+        err = nvs_flash_init();
+    }
+    ESP_RETURN_ON_ERROR(err, TAG, "NVS");
+
+    synced = xSemaphoreCreateBinary();
+    wake = xSemaphoreCreateBinary();
+    if (!synced || !wake) return ESP_ERR_NO_MEM;
+
+    ESP_RETURN_ON_ERROR(nimble_port_init(), TAG, "NimBLE");
+    ble_hs_cfg.sync_cb = on_sync;
+    ble_hs_cfg.reset_cb = on_reset;
+    ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
+    ble_store_config_init();
+
+    /* The HID host chains to the callbacks above, and sets pairing up for
+     * a passkey typed on this device, with a fixed key; there is nothing to
+     * type it on, so pair with Just Works instead, bonded, with the keys
+     * that let a keyboard with a private address be found again. */
+    const esp_hidh_config_t cfg = {
+        .callback = hidh_event,
+        .event_stack_size = 4096,
+    };
+    ESP_RETURN_ON_ERROR(esp_hidh_init(&cfg), TAG, "HID host");
+    ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
+    ble_hs_cfg.sm_bonding = 1;
+    ble_hs_cfg.sm_mitm = 0;
+    ble_hs_cfg.sm_sc = 1;
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+
+    nimble_port_freertos_init(host_task);
+    /* Its stack in PSRAM: internal RAM is the scarce kind (the task never
+     * runs while the flash is being written). */
+    if (xTaskCreateWithCaps(keyboard_task, "ble kbd", 4096, NULL, 2, NULL, MALLOC_CAP_SPIRAM) !=
+        pdPASS)
+        return ESP_ERR_NO_MEM;
+    return ESP_OK;
+}
