@@ -1,26 +1,34 @@
 menu "ESP200"
 
 config ESP200_BLE_KEYBOARD
-    bool "Take keys from a Bluetooth LE keyboard"
+    bool "Build the Bluetooth LE keyboard source"
     default y
     depends on BT_NIMBLE_HID_SERVICE
     help
-        Step 13h. Look for a BLE HID keyboard in the background and take
-        its keys beside the serial console's. A keyboard not yet bonded
-        is paired (Just Works) only while none is bonded, or in the first
-        two minutes after start-up. The layout is E200_KEYBOARD in the
+        Step 13h. When the settings choose it (E200_KEYBOARD_SOURCE=ble
+        or any),
+        look for a BLE HID keyboard in the background and take its keys
+        beside the serial console's. A keyboard not yet bonded is paired
+        (Just Works) only while none is bonded, or in the first two
+        minutes after start-up. The layout is E200_KEYBOARD in the
         settings ("us" or "jis").
 
+        Turning this off leaves the source's code out, but Bluetooth's
+        own static RAM and code stay until Bluetooth is turned off too
+        (Component config > Bluetooth, CONFIG_BT_ENABLED; the file
+        sdkconfig.no_ble does both).
+
 config ESP200_I2C_KEYBOARD
-    bool "Take keys from a keyboard controller on Port A (I2C)"
+    bool "Build the I2C keyboard source (Port A)"
     default y
     help
-        Keyboard plan, step 2. Poll a keyboard controller at I2C address
-        0x6D on Port A (SDA G2, SCL G1) that queues HID boot reports, and
-        take its keys beside the serial console's and the BLE keyboard's.
-        The register frame is in i2c_keyboard.c. While nothing answers,
-        the bus is probed once a second. The layout is E200_KEYBOARD in
-        the settings, as for BLE.
+        Keyboard plan, step 2. When the settings choose it
+        (E200_KEYBOARD_SOURCE=i2c or any), read a keyboard controller at I2C
+        address 0x6D on Port A (SDA G2, SCL G1) that queues HID boot
+        reports, and take its keys beside the serial console's. The
+        register frame is in i2c_keyboard.c. While nothing answers, the
+        bus is probed once a second. The layout is E200_KEYBOARD in the
+        settings, as for BLE.
 
 config ESP200_I2C_KEYBOARD_INT_GPIO
     int "GPIO of the I2C keyboard's interrupt line (-1: none, poll)"
@@ -31,6 +39,29 @@ config ESP200_I2C_KEYBOARD_INT_GPIO
         The keyboard pulls this line low when it has reports queued; the
         board reads them on the falling edge instead of polling every
         5 ms. 8 is Port B's input pin (PB_IN). With -1 the board polls.
+
+choice ESP200_KEYBOARD_DEFAULT
+    prompt "Keyboard source when the settings choose none"
+    default ESP200_KEYBOARD_DEFAULT_ANY
+    help
+        The keyboard sources that run are the ones E200_KEYBOARD_SOURCE
+        names in the settings file: i2c, ble, any (every source built,
+        for whichever keyboard is there; BLE then costs its heap) or
+        none. Without that setting, or when it names a source this build
+        leaves out, this choice runs. The serial console's keys work in
+        every case.
+
+config ESP200_KEYBOARD_DEFAULT_ANY
+    bool "Any: every source in the build"
+config ESP200_KEYBOARD_DEFAULT_I2C
+    bool "I2C keyboard controller"
+    depends on ESP200_I2C_KEYBOARD
+config ESP200_KEYBOARD_DEFAULT_BLE
+    bool "Bluetooth LE keyboard"
+    depends on ESP200_BLE_KEYBOARD
+config ESP200_KEYBOARD_DEFAULT_NONE
+    bool "None (the serial console only)"
+endchoice
 
 config ESP200_SCREEN_DUMP
     bool "Send the screen over the console on Ctrl+]"

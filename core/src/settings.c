@@ -63,6 +63,11 @@ bool e200_settings_set(e200_settings *s, const char *key, const char *value)
         return e200_hid_layout_parse(value, &layout) &&
                set_text(s->keyboard, sizeof s->keyboard, value);
     }
+    if (strcmp(key, "E200_KEYBOARD_SOURCE") == 0) {
+        if (value[0] && !is_word(value, "i2c", "ble", "none") && strcmp(value, "any") != 0)
+            return false;
+        return set_text(s->keyboard_source, sizeof s->keyboard_source, value);
+    }
     if (strcmp(key, "E200_COMPLETE") == 0) {
         if (is_word(value, "on", "1", "true"))
             s->complete = true;

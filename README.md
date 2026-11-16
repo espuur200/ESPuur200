@@ -112,7 +112,17 @@ join, each TLS handshake (its time and the memory left) and each request
 (`[e200-complete]`: when the first text and the whole answer arrived,
 counted from the end of the pause or from Space).
 
-A Bluetooth LE keyboard is found by itself. Put it in pairing mode within
+The board starts the keyboard sources chosen by `E200_KEYBOARD_SOURCE` in
+the settings: `any` (the default: every source in the build, so either
+keyboard types when it is there; one at a time), `i2c` (a keyboard
+controller, below), `ble` or `none`. `i2c` alone leaves about 37 KB more
+memory free than `any` or `ble`. The serial console's keys work with each. Each source can
+also be left out of the build (`CONFIG_ESP200_I2C_KEYBOARD`,
+`CONFIG_ESP200_BLE_KEYBOARD`; turning Bluetooth off, as
+`port/cores3/sdkconfig.no_ble` does, removes BLE and its memory); a
+setting that names a source the build lacks starts the default instead.
+
+With `any` or `ble`, a Bluetooth LE keyboard is found by itself. Put it in pairing mode within
 two minutes of the board starting (or at any time while the board is
 paired with none); the board pairs with it without a passkey, keeps the
 bond, and from then on connects whenever the keyboard wakes and
@@ -122,8 +132,7 @@ repeat after 500 ms, 30 times a second; Caps Lock works (its light does
 not). The layout is US unless the settings say `E200_KEYBOARD=jis`; on a
 JIS keyboard Hankaku/Zenkaku and Katakana/Hiragana switch Japanese input
 (as F9 and Ctrl+\ do), and on a Mac keyboard the Kana key does. F11, F12
-and keys held with the Windows or Command key give nothing. It can be
-switched off with `CONFIG_ESP200_BLE_KEYBOARD`.
+and keys held with the Windows or Command key give nothing.
 
 For tests without hands, a Seeed XIAO nRF52840 running CircuitPython can
 stand in for the keyboard (`tools/ble_keyboard.py`, with its board-side
@@ -140,7 +149,7 @@ python3 tools/ble_keyboard.py reconnect     # the keyboard drops, goes quiet, re
 press and a release on a US layout, so Ctrl+Enter and the like work too.
 `latency` and `reconnect` restart the board and read its log as well.
 
-A keyboard controller on I2C is found by itself too: the board looks for
+With `any` or `i2c`, a keyboard controller is found by itself: the board looks for
 address 0x6D on Port A (SDA G2, SCL G1) and takes keys from a controller
 that queues HID boot reports there (the register frame is in
 `port/cores3/main/i2c_keyboard.c`). It reads them when the controller
@@ -148,8 +157,7 @@ pulls its interrupt line low, on Port B's G8
 (`CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO`; at -1 the board polls every 5 ms
 instead). The log says `i2c-kbd: keyboard at
 0x6d` when one answers and `keyboard gone` when it stops. The layout
-setting is the same as for BLE. It can be switched off with
-`CONFIG_ESP200_I2C_KEYBOARD`.
+setting is the same as for BLE.
 
 The same XIAO can stand in for that controller, with an Arduino sketch in
 place of CircuitPython (`tools/i2c_kbd/`, built with `arduino-cli` and
@@ -364,7 +372,8 @@ keys that only move the cursor.
 | `E200_API_URL` | Chat completions endpoint. An `http://` URL sends the key unencrypted, so use one only on a network you trust. | OpenRouter |
 | `E200_WIFI_SSID` | Device only: the 2.4 GHz Wi-Fi network to join, 1 to 32 bytes. Without it the device stays offline. | none |
 | `E200_WIFI_PASSWORD` | Device only: its password, 8 to 63 characters (or the key as 64 hex digits); empty for an open network | empty |
-| `E200_KEYBOARD` | Device only: the layout of a Bluetooth keyboard, `us` or `jis` | `us` |
+| `E200_KEYBOARD` | Device only: the layout of a keyboard (I2C or Bluetooth), `us` or `jis` | `us` |
+| `E200_KEYBOARD_SOURCE` | Device only: the keyboards to start, `any` (every source in the build), `i2c`, `ble` or `none` (the serial console works with each) | the build's, normally `any` |
 
 In a key script for `--screenshot`, the word `Wait` waits for a suggestion
 to arrive, so `--keys '"Dear Tom," Wait'` captures the ghost text. This

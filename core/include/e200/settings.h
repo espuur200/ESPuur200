@@ -41,6 +41,11 @@ typedef struct {
     /* The layout of a USB or Bluetooth keyboard ("us" or "jis"), for a
      * target that reads such keyboards (see hidkbd.h). */
     char keyboard[8];                /* E200_KEYBOARD */
+    /* Which keyboard a target starts: "i2c" (a keyboard controller), "ble"
+     * (a Bluetooth keyboard), "any" (every source it has, for whichever
+     * keyboard is there) or "none" (the serial console only); empty when
+     * not set, for the target's own default. */
+    char keyboard_source[8];         /* E200_KEYBOARD_SOURCE */
 } e200_settings;
 
 void e200_settings_defaults(e200_settings *s);

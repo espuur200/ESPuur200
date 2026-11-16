@@ -1,5 +1,5 @@
 /* Keys, from two places at once: a keyboard's HID reports (ble_keyboard.c
- * and i2c_keyboard.c post them; the core's e200_hidkbd decodes them here, on
+ * or i2c_keyboard.c, whichever keyboard.c started, posts them; the core's e200_hidkbd decodes them here, on
  * the editor's task, and repeats held keys), and the bytes typed into
  * `idf.py monitor` or any terminal program on the USB Serial/JTAG port
  * (decoded by the core's e200_keyseq), which the dev machine's tools use.
@@ -46,8 +46,6 @@
 #include "e200/hal.h"
 #include "e200/hidkbd.h"
 #include "e200/keyseq.h"
-#include "e200/safefile.h"
-#include "e200/settings.h"
 #include "port.h"
 
 static const char *TAG = "keys";
@@ -119,19 +117,6 @@ void port_keys_set_layout(e200_hid_layout layout)
 {
     const input in = {.kind = IN_LAYOUT, .data = {(uint8_t)layout}};
     post(&in);
-}
-
-void port_keys_load_layout(void)
-{
-    static e200_settings s;
-    const char *path = e200_hal_settings_file();
-    if (path) e200_safe_recover(path);
-    e200_settings_read(&s, path);
-    e200_hid_layout layout = E200_HID_LAYOUT_US;
-    e200_hid_layout_parse(s.keyboard, &layout);
-    port_keys_set_layout(layout);
-    ESP_LOGI(TAG, "keyboard layout %s", s.keyboard);
-    memset(&s, 0, sizeof s); /* it holds the API key */
 }
 
 static void reader_task(void *arg)

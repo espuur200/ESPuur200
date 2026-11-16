@@ -360,8 +360,6 @@ static void keyboard_task(void *arg)
 
 esp_err_t port_ble_keyboard_start(void)
 {
-    port_keys_load_layout();
-
     /* Bonds are kept in NVS, beside the Wi-Fi driver's calibration. */
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {

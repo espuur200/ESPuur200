@@ -1210,7 +1210,7 @@ behind BUS_OUT and USB OTG) has to be confirmed against M5Stack's sources,
 and while the Type-C port is a USB host the console and flashing need a
 USB-serial adapter on Port C (G17/G18).
 
-#### Keyboard plan: a keyboard controller on I2C (decided, not built)
+#### Keyboard plan: a keyboard controller on I2C (decided; the I2C source built)
 
 The finished device's keyboard gets its own microcontroller, which scans
 the keys and sends HID boot-format reports to the ESP32-S3 over I2C with an
@@ -1232,11 +1232,10 @@ dropped: the nRF54L15 (no USB), the ESP32-C3, C6 and H2 (their USB port is
 serial/JTAG only and cannot be a keyboard), and any ESP32 for the current
 it draws while holding a BLE connection.
 
-On the main chip all three sources (I2C, BLE, USB host) post boot reports
-into the queue in `hal_keys.c`, and `e200_hidkbd` decodes them all. Which
-one runs is to be a setting, so that only the chosen one is started (BLE
-then takes no heap), with a Kconfig switch per source to leave the others
-out of the build (BLE's static RAM, about 19 KB, and 0.3 MB of image).
+On the main chip every source (I2C and BLE now, a USB host perhaps later)
+posts boot reports into the queue in `hal_keys.c`, and `e200_hidkbd`
+decodes them all. The settings choose which run; see "Keyboard sources"
+below.
 
 The I2C side is built first against M5Stack's Tab5 Keyboard (70 keys in a
 14 × 5 matrix, STM32F030, 3.3 V, address 0x6D, an interrupt pin; firmware
@@ -1360,10 +1359,65 @@ Next steps, in order:
    ESP32-S3's pull-up; G8 is free on the CoreS3-SE and can wake the chip
    (an RTC GPIO), which is not used yet.
 3. The source setting and the Kconfig switches; internal heap measured
-   for each configuration.
+   for each configuration. Done 2026-11-17 ("Keyboard sources" below).
 4. The Tab5 Keyboard in normal mode with the key map, when it arrives.
 5. ZMK on the XIAO with an I2C output.
 6. USB host last; it may be dropped.
+
+#### Keyboard sources
+
+The setting `E200_KEYBOARD_SOURCE` (core `settings.c`: `i2c`, `ble`,
+`any` or `none`; empty when not set) names the keyboard sources the board
+starts. `port/cores3/main/keyboard.c` reads it with the layout
+(`E200_KEYBOARD`) once, after the flash partition is mounted, and calls
+the chosen sources' start functions and no others, so a source not chosen
+has no task, no driver and no heap. `any` starts every source in the
+build, so that whichever keyboard is there types without the file being
+changed: the I2C source probes Port A once a second and BLE scans for its
+bonded keyboard. It is meant for one keyboard at a time: both sources post
+into one decoder, so keys held on two keyboards at once would mix up, and
+a keyboard going away lets go of every key. The serial console's keys work
+with any choice, `none` included. Without the setting the build's default
+runs (`CONFIG_ESP200_KEYBOARD_DEFAULT_*`, `any` unless changed; the final
+device will want `i2c`, to keep BLE's heap free). A setting that names a source the build leaves out is
+logged (`keyboard: this build has no ble keyboard; using i2c`) and the
+default runs instead, so a settings file shared between builds cannot
+leave the board without its keyboard. The log line `keyboard: source i2c,
+layout us` says which one runs.
+
+Each source has a Kconfig switch, `CONFIG_ESP200_I2C_KEYBOARD` and
+`CONFIG_ESP200_BLE_KEYBOARD`; a source switched off is left out of the
+build (`main/CMakeLists.txt` drops its file, and BLE's `--wrap` goes with
+it). The BLE switch depends on NimBLE's HID service, so it goes when
+Bluetooth is turned off, and only that removes Bluetooth's own static RAM
+and code. `port/cores3/sdkconfig.no_ble` holds that one line, to be added
+after the defaults in a build directory of its own:
+
+```sh
+idf.py -C port/cores3 -B build_no_ble -D SDKCONFIG=build_no_ble/sdkconfig \
+    -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.no_ble" build
+```
+
+Measured on the CoreS3-SE (2026-11-17), with Wi-Fi joining and the
+dictionary open, internal heap free after the first flush (minimum so far,
+largest block), and the image:
+
+| Build | Source | Internal free | Minimum | Largest | Image |
+|---|---|---|---|---|---|
+| Both sources, Bluetooth on | `i2c` | 172,231 | 140,200 | 98,304 | 2,262,928 |
+| Both sources, Bluetooth on | `ble` (scanning, one bond) | 135,743 | 103,712 | 63,488 | 2,262,928 |
+| Both sources, Bluetooth on | `none` | 173,279 | 141,248 | 98,304 | 2,262,928 |
+| Both sources, Bluetooth on | `any` (I2C keyboard found, BLE scanning) | 134,695 | 102,664 | 61,440 | 2,262,928 |
+| Bluetooth off (`sdkconfig.no_ble`) | `i2c` | 191,943 | 159,912 | 118,784 | 2,016,400 |
+| I2C source off | (not run) | | | | 2,258,752 |
+
+So BLE costs 36.5 KB of heap when started and 19.7 KB of static RAM
+whenever Bluetooth is built (56 KB in all, as estimated in 13h), plus 246
+KB of image; the I2C source 1 KB of heap and 4 KB of image. The build
+without Bluetooth with `E200_KEYBOARD_SOURCE=ble` fell back to I2C as
+above. With `any`, the XIAO typed over I2C, then (switched to
+CircuitPython) over BLE, then over I2C again, into the same note with no
+change to the settings or a restart.
 
 
 Validate the MicroLink revision against the chosen IDF version early. Its

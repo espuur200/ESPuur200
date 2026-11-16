@@ -1,7 +1,15 @@
+# A keyboard source switched off in menuconfig is left out of the build.
+set(srcs main.c board.c hal_display.c hal_keys.c hal_net.c hal_system.c hal_tls.c
+         settings_upload.c dict_upload.c storage.c storage_test.c keyboard.c)
+if(CONFIG_ESP200_BLE_KEYBOARD)
+  list(APPEND srcs ble_keyboard.c)
+endif()
+if(CONFIG_ESP200_I2C_KEYBOARD)
+  list(APPEND srcs i2c_keyboard.c)
+endif()
+
 idf_component_register(
-  SRCS main.c board.c hal_display.c hal_keys.c hal_net.c hal_system.c hal_tls.c
-       settings_upload.c dict_upload.c storage.c storage_test.c ble_keyboard.c
-       i2c_keyboard.c
+  SRCS ${srcs}
   INCLUDE_DIRS .
   REQUIRES e200core esp_timer heap freertos log esp_driver_i2c esp_driver_spi esp_lcd
            esp_driver_usb_serial_jtag esp_driver_gpio esp_driver_sdspi
@@ -14,9 +22,10 @@ idf_component_register(
 target_compile_options(${COMPONENT_LIB} PRIVATE
   -std=gnu11 -Wextra -Wshadow -Wconversion -Wno-sign-conversion)
 
-# ble_keyboard.c sees the HID host's link events first, to encrypt the link
-# before the host reads the keyboard (see link_event there).
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=ble_gap_connect")
-
-# NimBLE's headers do not build with -Wconversion.
-set_source_files_properties(ble_keyboard.c PROPERTIES COMPILE_OPTIONS -Wno-conversion)
+if(CONFIG_ESP200_BLE_KEYBOARD)
+  # ble_keyboard.c sees the HID host's link events first, to encrypt the
+  # link before the host reads the keyboard (see link_event there).
+  target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=ble_gap_connect")
+  # NimBLE's headers do not build with -Wconversion.
+  set_source_files_properties(ble_keyboard.c PROPERTIES COMPILE_OPTIONS -Wno-conversion)
+endif()

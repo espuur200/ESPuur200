@@ -198,7 +198,6 @@ static esp_err_t line_start(void)
 
 esp_err_t port_i2c_keyboard_start(void)
 {
-    port_keys_load_layout();
     const i2c_master_bus_config_t bus_cfg = {
         .i2c_port = -1,
         .sda_io_num = PORTA_SDA,

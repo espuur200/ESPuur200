@@ -113,6 +113,20 @@ static void test_settings(void)
     CHECK(e200_settings_set(&s, "E200_KEYBOARD", "jis"));
     CHECK(!e200_settings_set(&s, "E200_KEYBOARD", "dvorak"));
     CHECK(strcmp(s.keyboard, "jis") == 0);
+
+    /* Which keyboard the target starts: its own default unless set. */
+    CHECK(d.keyboard_source[0] == '\0');
+    CHECK(e200_settings_set(&s, "E200_KEYBOARD_SOURCE", "ble"));
+    CHECK(strcmp(s.keyboard_source, "ble") == 0);
+    CHECK(!e200_settings_set(&s, "E200_KEYBOARD_SOURCE", "usb"));
+    CHECK(!e200_settings_set(&s, "E200_KEYBOARD_SOURCE", "I2C"));
+    CHECK(strcmp(s.keyboard_source, "ble") == 0);
+    CHECK(e200_settings_set(&s, "E200_KEYBOARD_SOURCE", "none"));
+    CHECK(e200_settings_set(&s, "E200_KEYBOARD_SOURCE", "any"));
+    CHECK(strcmp(s.keyboard_source, "any") == 0);
+    CHECK(!e200_settings_set(&s, "E200_KEYBOARD_SOURCE", "i2c,ble"));
+    CHECK(e200_settings_set(&s, "E200_KEYBOARD_SOURCE", ""));
+    CHECK(s.keyboard_source[0] == '\0');
 }
 
 static void test_url(void)
