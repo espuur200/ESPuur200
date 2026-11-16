@@ -154,6 +154,134 @@ static void start_scan(void)
     if (rc != 0 && rc != BLE_HS_EALREADY) ESP_LOGW(TAG, "scan did not start (%d)", rc);
 }
 
+/* Encryption before the HID host looks at the keyboard.
+ *
+ * ESP-IDF's HID host (nimble_hidh.c) starts pairing when the link comes up
+ * but reads the keyboard's services at once, without waiting for it. A
+ * keyboard that lets only an encrypted link read its report map (HOGP asks
+ * for that) then opens with no reports, and its keys never arrive; NimBLE's
+ * GATTC_AUTO_PAIR does not help, as pairing is already under way.
+ *
+ * So the HID host's call to ble_gap_connect is wrapped (-Wl,--wrap in
+ * CMakeLists.txt; nothing else here calls it): the link's events come here
+ * first, encryption is started here, and the connect event goes on to the
+ * HID host only once the link is encrypted, which then runs as usual (its
+ * own security request on the encrypted link is refused as already done,
+ * and it logs a warning about that). If
+ * encryption fails or the link drops first, the HID host is told the
+ * connection failed. Bonds are kept as before: a keyboard that has lost
+ * its half of the bond is paired again only while pairing is allowed. */
+int __real_ble_gap_connect(uint8_t own_addr_type, const ble_addr_t *peer_addr,
+                           int32_t duration_ms, const struct ble_gap_conn_params *params,
+                           ble_gap_event_fn *cb, void *cb_arg);
+int __wrap_ble_gap_connect(uint8_t own_addr_type, const ble_addr_t *peer_addr,
+                           int32_t duration_ms, const struct ble_gap_conn_params *params,
+                           ble_gap_event_fn *cb, void *cb_arg);
+
+/* One connection at a time, and only the host task touches these after
+ * __wrap_ble_gap_connect has set them. */
+static ble_gap_event_fn *hidh_cb;
+static void *hidh_arg;
+static bool holding;                /* the connect event is held */
+static struct ble_gap_event held;   /* the connect event */
+static int64_t connect_us;
+
+/* The link's timing: interval and timeout in ms, peripheral latency in
+ * intervals. */
+static void log_params(const char *what, uint16_t conn)
+{
+    struct ble_gap_conn_desc d;
+    if (ble_gap_conn_find(conn, &d) != 0) return;
+    ESP_LOGI(TAG, "%s: interval %u.%02u ms, latency %u, timeout %u ms", what,
+             d.conn_itvl * 125 / 100, d.conn_itvl * 125 % 100, d.conn_latency,
+             d.supervision_timeout * 10);
+}
+
+/* Tell the HID host that the connection failed. */
+static int fail_connect(int status)
+{
+    holding = false;
+    struct ble_gap_event ev = {.type = BLE_GAP_EVENT_CONNECT};
+    ev.connect.status = status ? status : BLE_HS_ENOTCONN;
+    ev.connect.conn_handle = BLE_HS_CONN_HANDLE_NONE;
+    return hidh_cb(&ev, hidh_arg);
+}
+
+static int link_event(struct ble_gap_event *ev, void *arg)
+{
+    (void)arg;
+    switch (ev->type) {
+    case BLE_GAP_EVENT_CONNECT:
+        if (ev->connect.status != 0) break;
+        connect_us = esp_timer_get_time();
+        if (ble_gap_security_initiate(ev->connect.conn_handle) != 0) {
+            ESP_LOGW(TAG, "encryption did not start; reading the keyboard anyway");
+            break;
+        }
+        held = *ev;
+        holding = true;
+        return 0;
+
+    case BLE_GAP_EVENT_ENC_CHANGE:
+        if (!holding) break;
+        if (ev->enc_change.status == BLE_HS_ERR_HCI_BASE + BLE_ERR_PINKEY_MISSING &&
+            pairing_allowed()) {
+            /* The keyboard has forgotten the bond: pair again. */
+            struct ble_gap_conn_desc d;
+            if (ble_gap_conn_find(ev->enc_change.conn_handle, &d) == 0) {
+                ESP_LOGI(TAG, "the keyboard lost its bond; pairing again");
+                ble_store_util_delete_peer(&d.peer_id_addr);
+                if (ble_gap_security_initiate(ev->enc_change.conn_handle) == 0) return 0;
+            }
+        }
+        if (ev->enc_change.status != 0) {
+            ESP_LOGW(TAG, "encryption failed (%d)", ev->enc_change.status);
+            /* The disconnect event tells the HID host. */
+            ble_gap_terminate(ev->enc_change.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+            return 0;
+        }
+        ESP_LOGI(TAG, "encrypted %lld ms after connecting",
+                 (long long)((esp_timer_get_time() - connect_us) / 1000));
+        log_params("link", ev->enc_change.conn_handle);
+        holding = false;
+        hidh_cb(&held, hidh_arg);
+        break; /* and the HID host sees the change too */
+
+    case BLE_GAP_EVENT_DISCONNECT:
+        if (holding) return fail_connect(ev->disconnect.reason);
+        break;
+
+    case BLE_GAP_EVENT_CONN_UPDATE:
+        if (ev->conn_update.status == 0) log_params("link changed", ev->conn_update.conn_handle);
+        break;
+
+    case BLE_GAP_EVENT_REPEAT_PAIRING:
+        /* The keyboard asks to pair though it is bonded. */
+        if (!pairing_allowed()) return BLE_GAP_REPEAT_PAIRING_IGNORE;
+        {
+            struct ble_gap_conn_desc d;
+            if (ble_gap_conn_find(ev->repeat_pairing.conn_handle, &d) == 0)
+                ble_store_util_delete_peer(&d.peer_id_addr);
+        }
+        return BLE_GAP_REPEAT_PAIRING_RETRY;
+
+    default:
+        break;
+    }
+    return hidh_cb(ev, hidh_arg);
+}
+
+int __wrap_ble_gap_connect(uint8_t own_addr_type, const ble_addr_t *peer_addr,
+                           int32_t duration_ms, const struct ble_gap_conn_params *params,
+                           ble_gap_event_fn *cb, void *cb_arg)
+{
+    hidh_cb = cb;
+    hidh_arg = cb_arg;
+    holding = false;
+    return __real_ble_gap_connect(own_addr_type, peer_addr, duration_ms, params, link_event,
+                                  NULL);
+}
+
 static void hidh_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
@@ -221,7 +349,14 @@ static void keyboard_task(void *arg)
         ESP_LOGI(TAG, "open %s after %lld ms", dev ? "done" : "failed",
                  (long long)((esp_timer_get_time() - t0) / 1000));
         have_found = false;
-        if (!dev) vTaskDelay(pdMS_TO_TICKS(1000));
+        /* The open event comes on the HID host's own task, maybe after this
+         * returns; scanning again before it would find the keyboard's last
+         * advertisement and open it a second time. A close event later sets
+         * this back. */
+        if (dev)
+            connected = true;
+        else
+            vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }
 

@@ -1104,7 +1104,32 @@ advertising the HID service or a HID appearance in discoverable mode,
 while pairing is allowed: while no keyboard is bonded, and in the first
 two minutes after start-up, so that a neighbour's keyboard in pairing mode
 is not taken later. It then opens the device through the HID host, which
-connects, starts security and reads the report maps. The HID host sets
+connects, starts security and reads the report maps.
+
+Two faults in ESP-IDF v6.1's HID host on NimBLE (`nimble_hidh.c`) kept
+every key from arriving; both were found with the scripted keyboard below.
+A misplaced brace from the commit "Address review comments for hidd / hidh
+code" makes service discovery skip every characteristic of the HID
+service, so a keyboard opens with no reports. v6.1.1 fixes it ("Fix nimble
+HID service discovery"); until the project moves to it,
+`port/components/esp_hid` overrides IDF's component with IDF's own sources
+and v6.1.1's `nimble_hidh.c`, and builds IDF's file with any other version.
+The second fault is still there in v6.1.1: the host starts security when
+the link comes up but reads the services at once, and a keyboard that
+lets only an encrypted link read its report map (HOGP asks for that) gives
+an empty one. NimBLE's `GATTC_AUTO_PAIR` does not help, since pairing is
+already under way when the read fails. The port wraps the host's call to
+`ble_gap_connect` (`-Wl,--wrap`), so that the link's events reach
+`ble_keyboard.c` first: it starts encryption itself and passes the connect
+event on only once the link is encrypted (240-270 ms after connecting to a
+bonded keyboard); a failure or a drop before that reaches the host as a
+failed connection. The host's own security request then fails harmlessly
+as already done (it logs a warning). A keyboard that has lost its half of
+the bond is paired again while pairing is allowed and dropped otherwise,
+and the same holds when one asks to pair again. The open call also
+returns before the host's open event, so the task counts the keyboard as
+connected as soon as the call succeeds; before, it scanned again, found the
+keyboard's last advertisement and tried to open it a second time. The HID host sets
 pairing up for a passkey typed on this side and injects a fixed one; the
 device has nothing to type it on, so the port changes that to Just Works
 (no input, no output), with Secure Connections, bonding, and the
@@ -1139,6 +1164,43 @@ internal heap free 138,339 B (minimum 106,308, largest block 65,536), PSRAM
 Completion with BLE on: the TLS handshake 1,615 ms; a full suggestion 3.49 s
 after the pause on a new connection and 0.83-0.91 s on the kept one (four
 requests). Image 2.2 MB of 4 MB.
+
+Tried with a scripted keyboard: a Seeed XIAO nRF52840 running CircuitPython
+10.3.2 with `tools/ble_kbd/code.py` (a keyboard-only report map, report ID
+1, key codes up to 0xFF so that LANG1 is in range), driven over USB by
+`tools/ble_keyboard.py`, which also reads the board's log. It pairs with
+Just Works and bonds; the link runs at the 30 ms interval the XIAO asks
+for, with no peripheral latency. Key to display (from the command leaving
+the dev machine to the board's `[e200-lat]` line arriving back, 200 keys
+at random gaps, completion off): 34 ms median, p90 54, worst 88, of which
+the board's own part, from the report reaching `hal_keys.c` to the end of
+the flush, is 9.6 ms median (p90 12.8); the USB legs take about 3 ms. With
+the board asking for a 15 ms interval it was 24 ms median, p90 34, worst
+56; the port leaves the interval to the keyboard for now. Reconnecting
+(three times each): from the keyboard advertising again to the board
+finding it 0.01-0.3 s, and to the keyboard open 2.2-2.8 s, whether the link
+was dropped or the keyboard was quiet for 5 or 30 s; after the keyboard
+restarts, 6.8-7.2 s from its reset (4.4 s of that its own start-up). Of the
+2.4 s, connecting takes about 0.9 s and encryption 0.25 s, and the rest is
+the HID host discovering and reading the services, which it does again on
+every connection (NimBLE's GATT cache is not used). After the board
+restarts, the keyboard is back 2.8-5.2 s after the editor is up, depending
+on when the keyboard notices that the old link is gone (4 s supervision
+timeout). The first key after a reconnection arrives as quickly as any
+other. Japanese input works from it (Kana, romaji, Space, Enter), and so
+do keys the console cannot send, such as Ctrl+Enter. With the keyboard
+connected, completion took 2.98 s on a new connection (1.73 s connecting
+and TLS) and 1.29-1.58 s on the kept one (three requests); internal heap
+132,347 B free afterwards, 95,648 B at the lowest, largest block 57,344 B.
+
+CircuitPython on the XIAO has three traps: its BLE file-transfer workflow
+holds the only advertising set until `boot.py` turns it off; its
+`advertising` flag can stay set after an advertisement became a connection,
+so the script restarts advertising itself whenever the link goes; and after
+a soft reload (Ctrl+D) its advertisement may not go out at all, so the tool
+restarts it with a hard reset (`reset`). The XIAO's own bootloader carries
+SoftDevice S140 7.3.0, which CircuitPython's build for this board (S140
+7.0.1) works with.
 
 USB keyboards are not done. ESP-IDF 6.1 no longer includes the USB Host
 Library; it comes from the component registry (`espressif/usb`, and
@@ -1225,9 +1287,9 @@ Next steps, in order:
 1. BLE half of 13h, scripted: a XIAO nRF52840 on the dev machine's USB
    running CircuitPython with a script that takes key names over USB
    serial and sends them as a BLE HID keyboard (ZMK cannot take keys from
-   the host). Measure time to connect, key-to-display latency, reconnect
-   after the keyboard sleeps or restarts, and Japanese input. The owner's
-   own keyboard is still to be paired by hand.
+   the host). Done 2026-11-16 (results above, where it found two faults in
+   ESP-IDF's HID host). The owner's own keyboard is still to be paired by
+   hand.
 2. I2C source in the port (`i2c_keyboard.c`), with the same XIAO as a
    stand-in that queues boot reports in the frame above. It is wired to
    Port A (G2 SDA, G1 SCL, ground; not the 5 V wire while the XIAO is

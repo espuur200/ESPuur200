@@ -125,6 +125,21 @@ JIS keyboard Hankaku/Zenkaku and Katakana/Hiragana switch Japanese input
 and keys held with the Windows or Command key give nothing. It can be
 switched off with `CONFIG_ESP200_BLE_KEYBOARD`.
 
+For tests without hands, a Seeed XIAO nRF52840 running CircuitPython can
+stand in for the keyboard (`tools/ble_keyboard.py`, with its board-side
+script in `tools/ble_kbd/`):
+
+```sh
+python3 tools/ble_keyboard.py install       # copy the script to the XIAO's drive, then reset it
+python3 tools/ble_keyboard.py keys 'F9 "nihongo" Space Enter'
+python3 tools/ble_keyboard.py latency -n 200   # needs CONFIG_ESP200_LATENCY_TRACE
+python3 tools/ble_keyboard.py reconnect     # the keyboard drops, goes quiet, restarts
+```
+
+`keys` takes the simulator's key script syntax and sends each key as a
+press and a release on a US layout, so Ctrl+Enter and the like work too.
+`latency` and `reconnect` restart the board and read its log as well.
+
 The board has no settings screen yet. To give it the settings, close the
 monitor and run:
 

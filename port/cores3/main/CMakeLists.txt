@@ -13,5 +13,9 @@ idf_component_register(
 target_compile_options(${COMPONENT_LIB} PRIVATE
   -std=gnu11 -Wextra -Wshadow -Wconversion -Wno-sign-conversion)
 
+# ble_keyboard.c sees the HID host's link events first, to encrypt the link
+# before the host reads the keyboard (see link_event there).
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=ble_gap_connect")
+
 # NimBLE's headers do not build with -Wconversion.
 set_source_files_properties(ble_keyboard.c PROPERTIES COMPILE_OPTIONS -Wno-conversion)
