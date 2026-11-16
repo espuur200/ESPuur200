@@ -140,10 +140,13 @@ python3 tools/ble_keyboard.py reconnect     # the keyboard drops, goes quiet, re
 press and a release on a US layout, so Ctrl+Enter and the like work too.
 `latency` and `reconnect` restart the board and read its log as well.
 
-A keyboard controller on I2C is found by itself too: the board polls
+A keyboard controller on I2C is found by itself too: the board looks for
 address 0x6D on Port A (SDA G2, SCL G1) and takes keys from a controller
 that queues HID boot reports there (the register frame is in
-`port/cores3/main/i2c_keyboard.c`). The log says `i2c-kbd: keyboard at
+`port/cores3/main/i2c_keyboard.c`). It reads them when the controller
+pulls its interrupt line low, on Port B's G8
+(`CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO`; at -1 the board polls every 5 ms
+instead). The log says `i2c-kbd: keyboard at
 0x6d` when one answers and `keyboard gone` when it stops. The layout
 setting is the same as for BLE. It can be switched off with
 `CONFIG_ESP200_I2C_KEYBOARD`.

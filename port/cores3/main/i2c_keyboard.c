@@ -8,7 +8,8 @@
  * project's own keyboard will:
  *
  *   0x00 R/W  interrupt enable; bit 3 is the report mode's
- *   0x01 R/W  interrupt status, the same bits; writing 0 clears it
+ *   0x01 R/W  interrupt status, the same bits; writing 0 clears it (and
+ *             bit 3 comes back at once while reports are still queued)
  *   0x02 R/W  reports queued, 0-32; writing 0 empties the queue
  *   0x10 R/W  mode; 3 is the report mode (the Tab5's are 0-2), and
  *             setting it empties the queue
@@ -17,19 +18,29 @@
  *             when the queue is empty
  *   0xFE R    firmware version
  *
- * Port A has no wire for the interrupt, so a task polls the count every
- * POLL_MS and reads what is queued; the reports go to hal_keys.c as they
- * are, to be decoded on the editor's task like a BLE keyboard's. While no
- * keyboard answers, the task looks for one every PROBE_MS (a probe that
- * finds nothing logs nothing). A keyboard that stops answering is taken as
- * gone: every key goes up. */
+ * The interrupt line (open drain, low while an enabled status bit is set)
+ * is wired to CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO, G8 on Port B, as Port A
+ * has no wire for it. A falling edge wakes a task, which reads the queue
+ * until it is empty and then clears the status; if a report came in
+ * between, the line stays low and the task goes round again. Without an
+ * edge the task still reads the count every IDLE_MS, to notice a keyboard
+ * that has gone and any edge it missed. With no line (the option at -1)
+ * it reads the count every POLL_MS instead.
+ *
+ * The reports go to hal_keys.c as they are, to be decoded on the editor's
+ * task like a BLE keyboard's. While no keyboard answers, the task looks
+ * for one every PROBE_MS (a probe that finds nothing logs nothing). A
+ * keyboard that stops answering is taken as gone: every key goes up. */
+#include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_check.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "sdkconfig.h"
 
 #include "port.h"
 
@@ -44,14 +55,18 @@ static const char *TAG = "i2c-kbd";
 /* How long the keyboard may stretch the clock while it gets a byte ready. */
 #define STRETCH_US   10000
 #define POLL_MS      5
+#define IDLE_MS      1000
 #define PROBE_MS     1000
-/* Failed polls in a row before the keyboard is taken as gone. */
+/* Failed reads in a row before the keyboard is taken as gone; after a
+ * failure the next read comes POLL_MS later. */
 #define MAX_FAILS    3
+#define INT_GPIO     CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO
 /* Reports read in one poll at most, so that a keyboard that never says
  * its queue is empty cannot hold the task. */
 #define MAX_READS    32
 
 #define REG_INT_ENABLE 0x00
+#define REG_INT_STATUS 0x01
 #define REG_COUNT      0x02
 #define REG_MODE       0x10
 #define REG_REPORT     0x70
@@ -61,6 +76,26 @@ static const char *TAG = "i2c-kbd";
 
 static i2c_master_bus_handle_t bus;
 static i2c_master_dev_handle_t dev;
+static SemaphoreHandle_t edge;
+
+#if INT_GPIO >= 0
+static void line_isr(void *arg)
+{
+    (void)arg;
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(edge, &woken);
+    portYIELD_FROM_ISR(woken);
+}
+#endif
+
+static bool line_low(void)
+{
+#if INT_GPIO >= 0
+    return gpio_get_level(INT_GPIO) == 0;
+#else
+    return false;
+#endif
+}
 
 static esp_err_t reg_write(uint8_t reg, uint8_t value)
 {
@@ -86,23 +121,30 @@ static bool start_keyboard(void)
         told = true;
         return false;
     }
-    /* The line is not wired yet; this is for when it is. */
-    reg_write(REG_INT_ENABLE, INT_REPORTS);
-    ESP_LOGI(TAG, "keyboard at 0x%02x, firmware %u", KBD_ADDR, version);
+    if (reg_write(REG_INT_ENABLE, INT_REPORTS) != ESP_OK) return false;
+    ESP_LOGI(TAG, "keyboard at 0x%02x, firmware %u, %s", KBD_ADDR, version,
+             INT_GPIO >= 0 ? "interrupt line" : "polled");
     return true;
 }
 
-/* Read what is queued. False when the keyboard did not answer. */
-static bool poll(void)
+/* Read what is queued, then clear the status (which lets the line go,
+ * unless a report came in meanwhile). False when the keyboard did not
+ * answer. */
+static bool drain(void)
 {
-    uint8_t count = 0;
-    if (reg_read(REG_COUNT, &count, 1) != ESP_OK) return false;
-    for (int i = 0; i < count && i < MAX_READS; i++) {
-        uint8_t r[8];
-        if (reg_read(REG_REPORT, r, sizeof r) != ESP_OK) return false;
-        if (r[1] == 0xFF) break; /* empty: no boot report has 0xFF there */
-        port_keys_post_report(r, sizeof r);
+    for (;;) {
+        uint8_t count = 0;
+        if (reg_read(REG_COUNT, &count, 1) != ESP_OK) return false;
+        if (count == 0) break;
+        for (int i = 0; i < count && i < MAX_READS; i++) {
+            uint8_t r[8];
+            if (reg_read(REG_REPORT, r, sizeof r) != ESP_OK) return false;
+            if (r[1] == 0xFF) break; /* empty: no boot report has 0xFF there */
+            port_keys_post_report(r, sizeof r);
+        }
+        if (INT_GPIO < 0) break; /* polled: the next poll reads the rest */
     }
+    if (INT_GPIO >= 0 && reg_write(REG_INT_STATUS, 0) != ESP_OK) return false;
     return true;
 }
 
@@ -114,12 +156,44 @@ static void keyboard_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(PROBE_MS));
         int fails = 0;
         while (fails < MAX_FAILS) {
-            fails = poll() ? 0 : fails + 1;
-            vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+            fails = drain() ? 0 : fails + 1;
+            if (fails) {
+                vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+            } else if (INT_GPIO < 0) {
+                vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+            } else if (!line_low()) {
+                /* An edge after the level was read is not lost: it gives
+                 * the semaphore, and the take returns at once. */
+                xSemaphoreTake(edge, pdMS_TO_TICKS(IDLE_MS));
+            } else {
+                /* Still low after the clear: a report came in meanwhile,
+                 * or the keyboard holds the line; not a busy loop. */
+                vTaskDelay(1);
+            }
         }
         ESP_LOGI(TAG, "keyboard gone");
         port_keys_post_release();
     }
+}
+
+static esp_err_t line_start(void)
+{
+#if INT_GPIO < 0
+    return ESP_OK;
+#else
+    edge = xSemaphoreCreateBinary();
+    if (!edge) return ESP_ERR_NO_MEM;
+    const gpio_config_t io = {
+        .pin_bit_mask = 1ULL << INT_GPIO,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .intr_type = GPIO_INTR_NEGEDGE,
+    };
+    ESP_RETURN_ON_ERROR(gpio_config(&io), TAG, "interrupt pin");
+    esp_err_t err = gpio_install_isr_service(0);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err; /* already there is fine */
+    return gpio_isr_handler_add(INT_GPIO, line_isr, NULL);
+#endif
 }
 
 esp_err_t port_i2c_keyboard_start(void)
@@ -141,6 +215,7 @@ esp_err_t port_i2c_keyboard_start(void)
         .scl_wait_us = STRETCH_US,
     };
     ESP_RETURN_ON_ERROR(i2c_master_bus_add_device(bus, &dev_cfg, &dev), TAG, "keyboard");
+    ESP_RETURN_ON_ERROR(line_start(), TAG, "interrupt line");
     /* Its stack in PSRAM, as the BLE keyboard's: internal RAM is the scarce
      * kind, and the task never runs while the flash is being written. */
     if (xTaskCreateWithCaps(keyboard_task, "i2c kbd", 3072, NULL, 2, NULL, MALLOC_CAP_SPIRAM) !=

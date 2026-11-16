@@ -1301,11 +1301,18 @@ on Port A (SDA G2, SCL G1, 100 kHz, the chip's own pull-ups). While nothing
 answers at 0x6D, a task probes once a second; a probe that finds nothing
 logs nothing. When a device answers, the task reads its version, sets mode
 3 and reads the mode back; a device without the mode (the Tab5 Keyboard
-today) is left alone. Then, with no interrupt wire on Port A, it polls the
-count every 5 ms and reads what is queued, at most 32 reports a poll. The
-reports go into `hal_keys.c`'s queue as the BLE keyboard's do. Three failed
-polls in a row mean the keyboard is gone: every key goes up and probing
-starts again. It costs about 1 KB of internal RAM (the bus driver; the
+today) is left alone. The interrupt line comes in on Port B's G8
+(`CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO`): a falling edge wakes the task,
+which reads the count and the reports until the count is 0, then writes 0
+to the status. As on the Tab5, the keyboard sets the status bit again at
+once if a report came in meanwhile, so the line stays low and the task
+goes round again; an edge between reading the level and waiting is kept
+by the semaphore the interrupt gives. Without an edge the task still reads
+the count once a second, which notices a keyboard that has gone and any
+edge that was missed. With the option at -1 (no line) it polls the count
+every 5 ms instead. The reports go into `hal_keys.c`'s queue as the BLE
+keyboard's do. Three failed reads in a row, 5 ms apart, mean the keyboard
+is gone: every key goes up and probing starts again. It costs about 1 KB of internal RAM (the bus driver; the
 task's 3 KB stack is in PSRAM): internal heap free after the first flush
 135,111 B, with BLE scanning and Wi-Fi as in 13h.
 
@@ -1327,6 +1334,13 @@ and takes the register number at the READ event. Results on the bench
   ms median at the keyboard's 30 ms interval.
 - A key held while the keyboard went away stopped repeating; the board saw
   it gone about 20 ms later and found it again within the probe interval.
+- With the interrupt line (same day, sketch version 2): key to display
+  13.4 ms median, p90 16.5 (200 keys); the part off the board fell from
+  5.4 to 3.2 ms median, the 5 ms poll's wait gone. Idle traffic fell from
+  200 reads a second to one. A keyboard that goes away is now seen at the
+  next once-a-second read (220 ms in the runs, by chance of timing), and
+  its held keys still go up. Typing and Japanese input as before; no bus
+  errors. The polled build (`-1`) builds clean.
 
 Next steps, in order:
 
@@ -1341,10 +1355,10 @@ Next steps, in order:
    Port A (G2 SDA, G1 SCL, ground; not the 5 V wire while the XIAO is
    powered from USB), which has no wire for the interrupt, so the port
    polls at first; the interrupt goes to a Port B pin later. Done
-   2026-11-17 (results above). The interrupt is wired since then: XIAO D2
+   2026-11-17 (results above), and the interrupt the same day: XIAO D2
    to Port B's G8 (PB_IN), open drain on the XIAO's side with the
    ESP32-S3's pull-up; G8 is free on the CoreS3-SE and can wake the chip
-   (an RTC GPIO).
+   (an RTC GPIO), which is not used yet.
 3. The source setting and the Kconfig switches; internal heap measured
    for each configuration.
 4. The Tab5 Keyboard in normal mode with the key map, when it arrives.

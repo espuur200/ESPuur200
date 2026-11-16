@@ -71,26 +71,42 @@ def find_sketch_port():
     raise SystemExit("no XIAO running the I2C sketch (run 'flash' first)")
 
 
-def boot_drive(timeout=20):
-    """The mounted bootloader drive, waiting for it to appear."""
+def boot_drive(timeout=30):
+    """The mounted bootloader drive, waiting for it to appear. The desktop
+    usually mounts it; if it has not a few seconds after the device came,
+    mount it through udisks."""
     end = time.monotonic() + timeout
+    dev = f"/dev/disk/by-label/{BOOT_LABEL}"
+    seen = None
     while time.monotonic() < end:
         for d in glob.glob(f"/media/{os.environ.get('USER', '*')}/{BOOT_LABEL}*"):
             if os.path.exists(os.path.join(d, "INFO_UF2.TXT")):
                 return d
+        if os.path.exists(dev):
+            seen = seen or time.monotonic()
+            if time.monotonic() - seen > 3:
+                subprocess.run(["udisksctl", "mount", "--no-user-interaction", "-b", dev],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                seen = time.monotonic()
         time.sleep(0.5)
     raise SystemExit(f"no {BOOT_LABEL} drive mounted (a password prompt on the desktop?)")
 
 
 def to_bootloader():
     """Restart the XIAO into its UF2 bootloader from whatever it runs."""
+    if glob.glob(f"/dev/disk/by-label/{BOOT_LABEL}"):
+        return boot_drive()  # there already
     for p in xiao_ports():
         try:
-            if "ok i2c" in ask(p, b"\nst\n"):
-                ask(p, b"uf2\n")
-                return boot_drive()
+            sketch = "ok i2c" in ask(p, b"\nst\n")
         except Exception:
-            pass
+            continue
+        if sketch:
+            try:
+                ask(p, b"uf2\n")
+            except Exception:
+                pass  # the port goes away as it restarts
+            return boot_drive()
     for p in xiao_ports():  # CircuitPython's REPL
         try:
             ask(p, b"\x03\x03\r", 0.8)
@@ -108,7 +124,9 @@ def copy_uf2(path):
         info = f.read()
     if "SoftDevice: S140 7.3.0" not in info:
         raise SystemExit(f"unexpected bootloader:\n{info}")
-    shutil.copy(path, os.path.join(drive, os.path.basename(path)))
+    # copyfile, not copy: the bootloader restarts once the data is in, and
+    # setting the mode afterwards would fail on a file that has gone.
+    shutil.copyfile(path, os.path.join(drive, os.path.basename(path)))
     os.sync()
     print(f"copied {os.path.basename(path)}; the XIAO restarts")
 

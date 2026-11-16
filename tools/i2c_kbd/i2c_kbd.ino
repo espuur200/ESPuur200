@@ -4,12 +4,17 @@
 // port/cores3/main/i2c_keyboard.c reads:
 //
 //   0x00 R/W  interrupt enable (bit 3: reports)
-//   0x01 R/W  interrupt status; writing 0 clears it
+//   0x01 R/W  interrupt status (bit 3 is set when a report is queued);
+//             writing 0 clears it, but bit 3 comes back at once while
+//             reports are still queued
 //   0x02 R/W  reports queued, 0-32; writing 0 empties the queue
 //   0x10 R/W  mode; 3 is the report mode, and setting it empties the queue
 //   0x70 R    the oldest report (8 bytes), taken off the queue by the read;
 //             all 0xFF when the queue is empty
 //   0xFE R    firmware version
+//
+// The interrupt line is D2, open drain (the device pulls it up): low while
+// the status has a bit that is enabled, as on the Tab5 Keyboard.
 //
 // Over its USB serial port it takes lines, as tools/ble_kbd/code.py does,
 // and answers each with one line starting with "ok" or "err":
@@ -32,7 +37,8 @@
 #include <Adafruit_TinyUSB.h> // Serial is the TinyUSB library's
 
 #define KBD_ADDRESS  0x6D
-#define VERSION      1
+#define VERSION      2
+#define INT_PIN      2 // D2
 #define QUEUE_LEN    32
 #define MODE_REPORTS 3
 #define INT_REPORTS  0x08
@@ -47,12 +53,25 @@ static uint8_t reg;                // the register the next read starts at
 static uint8_t rx[8];
 static uint8_t tx[8];
 static volatile bool rx_pending;   // a write's bytes not yet acted on
+static volatile bool line_low;
+
+// Pull the interrupt line low, or let it go, as the status says.
+static void update_line(void)
+{
+  uint32_t pin = g_ADigitalPinMap[INT_PIN];
+  line_low = answering && (int_status & int_enable) != 0;
+  if (line_low)
+    NRF_P0->OUTCLR = 1UL << pin;
+  else
+    NRF_P0->OUTSET = 1UL << pin; // open drain: a 1 lets the line go
+}
 
 static void empty_queue(void)
 {
   q_head = 0;
   q_len = 0;
   int_status = 0;
+  update_line();
 }
 
 // What the device wrote: a register number, then maybe a value for it.
@@ -64,8 +83,12 @@ static void take_write(uint32_t n)
   if (n < 2) return;
   uint8_t v = rx[1];
   switch (reg) {
-  case 0x00: int_enable = v; break;
-  case 0x01: int_status = v; break;
+  case 0x00: int_enable = v; update_line(); break;
+  case 0x01:
+    int_status = v;
+    if (mode == MODE_REPORTS && q_len > 0) int_status |= INT_REPORTS;
+    update_line();
+    break;
   case 0x02: if (v == 0) empty_queue(); break;
   case 0x10: mode = v; empty_queue(); break;
   default: break;
@@ -88,8 +111,7 @@ static uint32_t prepare_read(void)
     } else {
       memcpy(tx, queue[q_head], 8);
       q_head = (uint8_t)((q_head + 1) % QUEUE_LEN);
-      q_len--;
-      if (q_len == 0) int_status = 0;
+      q_len--; // the status stays set until the device clears it
       n_taken++;
     }
     return 8;
@@ -201,6 +223,7 @@ static void command(char *line)
       memcpy(queue[(q_head + q_len) % QUEUE_LEN], r, 8);
       q_len++;
       int_status |= INT_REPORTS;
+      update_line();
     }
     NVIC_EnableIRQ(SPIM0_SPIS0_TWIM0_TWIS0_SPI0_TWI0_IRQn);
     if (ok)
@@ -210,15 +233,19 @@ static void command(char *line)
   } else if (strncmp(line, "gone ", 5) == 0) {
     float secs = atof(line + 5);
     twis_stop();
+    answering = false;
+    update_line();
     Serial.println("ok");
     delay((uint32_t)(secs * 1000));
     mode = 0;
+    answering = true;
     empty_queue();
     twis_start();
     Serial.printf("back %lu\n", (unsigned long)micros());
   } else if (strcmp(line, "st") == 0) {
-    Serial.printf("ok i2c mode=%u queued=%u reads=%lu writes=%lu taken=%lu errors=%lu\n", mode,
-                  q_len, (unsigned long)n_reads, (unsigned long)n_writes,
+    Serial.printf("ok i2c mode=%u queued=%u status=0x%02x line=%s reads=%lu writes=%lu"
+                  " taken=%lu errors=%lu\n", mode, q_len, int_status,
+                  line_low ? "low" : "high", (unsigned long)n_reads, (unsigned long)n_writes,
                   (unsigned long)n_taken, (unsigned long)n_errors);
   } else if (strcmp(line, "uf2") == 0) {
     Serial.println("ok");
@@ -238,6 +265,13 @@ static void command(char *line)
 void setup()
 {
   Serial.begin(115200);
+  // The interrupt line: an output that drives low only, let go at first.
+  uint32_t pin = g_ADigitalPinMap[INT_PIN];
+  NRF_P0->OUTSET = 1UL << pin;
+  NRF_P0->PIN_CNF[pin] = (GPIO_PIN_CNF_DIR_Output << GPIO_PIN_CNF_DIR_Pos) |
+                         (GPIO_PIN_CNF_INPUT_Disconnect << GPIO_PIN_CNF_INPUT_Pos) |
+                         (GPIO_PIN_CNF_PULL_Disabled << GPIO_PIN_CNF_PULL_Pos) |
+                         (GPIO_PIN_CNF_DRIVE_S0D1 << GPIO_PIN_CNF_DRIVE_Pos);
   twis_start();
 }
 

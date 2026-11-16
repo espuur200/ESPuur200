@@ -22,6 +22,16 @@ config ESP200_I2C_KEYBOARD
         the bus is probed once a second. The layout is E200_KEYBOARD in
         the settings, as for BLE.
 
+config ESP200_I2C_KEYBOARD_INT_GPIO
+    int "GPIO of the I2C keyboard's interrupt line (-1: none, poll)"
+    default 8
+    range -1 48
+    depends on ESP200_I2C_KEYBOARD
+    help
+        The keyboard pulls this line low when it has reports queued; the
+        board reads them on the falling edge instead of polling every
+        5 ms. 8 is Port B's input pin (PB_IN). With -1 the board polls.
+
 config ESP200_SCREEN_DUMP
     bool "Send the screen over the console on Ctrl+]"
     default y
