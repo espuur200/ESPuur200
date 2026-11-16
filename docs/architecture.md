@@ -1148,6 +1148,97 @@ behind BUS_OUT and USB OTG) has to be confirmed against M5Stack's sources,
 and while the Type-C port is a USB host the console and flashing need a
 USB-serial adapter on Port C (G17/G18).
 
+#### Keyboard plan: a keyboard controller on I2C (decided, not built)
+
+The finished device's keyboard gets its own microcontroller, which scans
+the keys and sends HID boot-format reports to the ESP32-S3 over I2C with an
+interrupt line. The reasons:
+
+- Memory. A BLE keyboard costs the main chip about 57 KB of internal RAM
+  (above), more than half of what is left for MicroLink and SSH. I2C costs
+  almost nothing: the driver is already there for the power chips. A USB
+  host has not been measured (an estimate is 10-20 KB) and takes the
+  ESP32-S3's only USB port.
+- Wake-up. The interrupt line can wake the main chip from sleep; a BLE
+  radio that is off cannot.
+- The keyboard can become its own project: I2C inside this device, BLE and
+  a USB cable to any other computer.
+
+The controller is an nRF52840 (prototype board: Seeed XIAO nRF52840) with
+ZMK as its firmware and an I2C output to be added to it. Considered and
+dropped: the nRF54L15 (no USB), the ESP32-C3, C6 and H2 (their USB port is
+serial/JTAG only and cannot be a keyboard), and any ESP32 for the current
+it draws while holding a BLE connection.
+
+On the main chip all three sources (I2C, BLE, USB host) post boot reports
+into the queue in `hal_keys.c`, and `e200_hidkbd` decodes them all. Which
+one runs is to be a setting, so that only the chosen one is started (BLE
+then takes no heap), with a Kconfig switch per source to leave the others
+out of the build (BLE's static RAM, about 19 KB, and 0.3 MB of image).
+
+The I2C side is built first against M5Stack's Tab5 Keyboard (70 keys in a
+14 × 5 matrix, STM32F030, 3.3 V, address 0x6D, an interrupt pin; firmware
+under MIT in `m5stack/M5Tab5-Keyboard-Internal-FW`). Its protocol, read
+from the protocol sheet (V1.0) and the firmware source:
+
+| Register | Access | Content |
+|---|---|---|
+| 0x00 | R/W | Interrupt enable: bit 0 normal mode, bit 1 HID mode, bit 2 character mode (default 0x07) |
+| 0x01 | R/W | Interrupt status, the same bits; writing 0 clears it and lets the line go high |
+| 0x02 | R/W | Events queued in the current mode, 0-32; one less after each event read; writing 0 empties the queue |
+| 0x03 | R/W | LED brightness, 0-100 |
+| 0x10 | R/W | Mode: 0 normal, 1 HID, 2 character; changing it empties the queue |
+| 0x11 | R/W | LED mode |
+| 0x20 | R | Normal-mode event, 1 byte: bit 7 pressed, bits 6-4 row (0-4), bits 3-0 column (0-13); 0xFF when the queue is empty |
+| 0x30 | R | HID-mode event, 2 bytes: modifier, key code; 0xFF 0xFF when empty |
+| 0x40, 0x50 | R | Character mode: length, then modifier and up to 9 characters |
+| 0x60 | R/W | LED colours |
+| 0xFE | R | Firmware version |
+| 0xFF | R/W | I2C address |
+
+The interrupt line is high at rest, goes low when an event is queued and
+stays low until the status register is cleared; it goes low again if
+events are still queued.
+
+The register frame suits this project and its own keyboard will copy it.
+The HID mode does not suit an editor:
+
+- An event is one modifier byte and one key code, not the set of keys down.
+- A release is key code 0 and does not say which key, so letting one key
+  go while another is held ends the held key's repeat.
+- There is no Shift key. Aa and Sym are sticky layers inside the firmware,
+  which adds Shift to the modifier for symbols by itself; Shift with an
+  arrow key cannot be typed. Only Ctrl and Alt are real modifiers.
+- There are no function keys, and the editor's screens are on F1-F10.
+
+The normal mode loses nothing (every key's press and release, including
+Aa, Sym, Ctrl and Alt), so the test bed uses it, with a key map on the
+port's side that keeps the set of keys down and builds boot reports: Aa as
+Shift and Sym as a layer for F1-F10 and the missing keys. The project's
+own keyboard should queue whole 8-byte boot reports in the same frame,
+which ZMK already makes for USB and BLE. The addresses are the firmware
+source's (`user_i2c_reg.h`, which also has a firmware-update register at
+0xFD); nothing here has been tried on a board yet.
+
+Next steps, in order:
+
+1. BLE half of 13h, scripted: a XIAO nRF52840 on the dev machine's USB
+   running CircuitPython with a script that takes key names over USB
+   serial and sends them as a BLE HID keyboard (ZMK cannot take keys from
+   the host). Measure time to connect, key-to-display latency, reconnect
+   after the keyboard sleeps or restarts, and Japanese input. The owner's
+   own keyboard is still to be paired by hand.
+2. I2C source in the port (`i2c_keyboard.c`), with the same XIAO as a
+   stand-in that queues boot reports in the frame above. It is wired to
+   Port A (G2 SDA, G1 SCL, ground; not the 5 V wire while the XIAO is
+   powered from USB), which has no wire for the interrupt, so the port
+   polls at first; the interrupt goes to a Port B pin later.
+3. The source setting and the Kconfig switches; internal heap measured
+   for each configuration.
+4. The Tab5 Keyboard in normal mode with the key map, when it arrives.
+5. ZMK on the XIAO with an I2C output.
+6. USB host last; it may be dropped.
+
 
 Validate the MicroLink revision against the chosen IDF version early. Its
 upstream README names IDF 5.3 as tested, which does not establish compatibility
