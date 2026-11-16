@@ -83,10 +83,17 @@ esp_err_t port_keys_init(void);
 void port_keys_post_report(const uint8_t *report, size_t len);
 void port_keys_post_release(void);
 void port_keys_set_layout(e200_hid_layout layout);
+/* Set the layout from the settings file (E200_KEYBOARD). */
+void port_keys_load_layout(void);
 
 /* ble_keyboard.c: start Bluetooth LE and look for a keyboard in the
  * background (CONFIG_ESP200_BLE_KEYBOARD). Call it after the flash
  * partition is mounted: the layout is in the settings. */
 esp_err_t port_ble_keyboard_start(void);
+
+/* i2c_keyboard.c: look for a keyboard controller on Port A's I2C bus in
+ * the background and poll it (CONFIG_ESP200_I2C_KEYBOARD). Call it after
+ * the flash partition is mounted, as for BLE. */
+esp_err_t port_i2c_keyboard_start(void);
 
 #endif

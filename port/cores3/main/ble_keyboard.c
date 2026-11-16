@@ -37,8 +37,6 @@
 
 #include "e200/hal.h"
 #include "e200/hidkbd.h"
-#include "e200/safefile.h"
-#include "e200/settings.h"
 #include "port.h"
 
 static const char *TAG = "ble-kbd";
@@ -362,15 +360,7 @@ static void keyboard_task(void *arg)
 
 esp_err_t port_ble_keyboard_start(void)
 {
-    static e200_settings s;
-    const char *path = e200_hal_settings_file();
-    if (path) e200_safe_recover(path);
-    e200_settings_read(&s, path);
-    e200_hid_layout layout = E200_HID_LAYOUT_US;
-    e200_hid_layout_parse(s.keyboard, &layout);
-    port_keys_set_layout(layout);
-    ESP_LOGI(TAG, "layout %s", s.keyboard);
-    memset(&s, 0, sizeof s);
+    port_keys_load_layout();
 
     /* Bonds are kept in NVS, beside the Wi-Fi driver's calibration. */
     esp_err_t err = nvs_flash_init();

@@ -140,6 +140,43 @@ python3 tools/ble_keyboard.py reconnect     # the keyboard drops, goes quiet, re
 press and a release on a US layout, so Ctrl+Enter and the like work too.
 `latency` and `reconnect` restart the board and read its log as well.
 
+A keyboard controller on I2C is found by itself too: the board polls
+address 0x6D on Port A (SDA G2, SCL G1) and takes keys from a controller
+that queues HID boot reports there (the register frame is in
+`port/cores3/main/i2c_keyboard.c`). The log says `i2c-kbd: keyboard at
+0x6d` when one answers and `keyboard gone` when it stops. The layout
+setting is the same as for BLE. It can be switched off with
+`CONFIG_ESP200_I2C_KEYBOARD`.
+
+The same XIAO can stand in for that controller, with an Arduino sketch in
+place of CircuitPython (`tools/i2c_kbd/`, built with `arduino-cli` and
+Seeed's `Seeeduino:nrf52` core). Wire it to Port A and Port B, but not
+either port's 5 V wire while the XIAO is powered from USB:
+
+| Signal | XIAO nRF52840 | CoreS3-SE |
+|---|---|---|
+| SDA | D4 | Port A, G2 |
+| SCL | D5 | Port A, G1 |
+| Ground | GND | Port A, GND |
+| Interrupt | D2 | Port B, G8 (PB_IN) |
+
+The interrupt line is pulled low by the XIAO only (open drain) and held
+high by the ESP32-S3's pull-up; both sides are 3.3 V.
+
+```sh
+python3 tools/i2c_keyboard.py flash         # build the sketch and copy it to the XIAO
+python3 tools/i2c_keyboard.py keys 'F9 "nihongo" Space Enter'
+python3 tools/i2c_keyboard.py latency -n 200   # needs CONFIG_ESP200_LATENCY_TRACE
+python3 tools/i2c_keyboard.py gone          # it goes away with a key held, and comes back
+python3 tools/i2c_keyboard.py circuitpython IMAGE.uf2   # back to CircuitPython for BLE
+```
+
+`flash` and `circuitpython` restart the XIAO into its UF2 bootloader
+without a button and copy the image to its drive, so that drive has to
+mount without a password prompt. CircuitPython's own files on the XIAO are
+kept. Save the bootloader drive's `CURRENT.UF2` before the first `flash`
+to get CircuitPython back exactly as it was.
+
 The board has no settings screen yet. To give it the settings, close the
 monitor and run:
 

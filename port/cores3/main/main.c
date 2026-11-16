@@ -52,6 +52,13 @@ void app_main(void)
     else
         ESP_LOGE(TAG, "no Bluetooth keyboard (%s)", esp_err_to_name(err));
 #endif
+#if CONFIG_ESP200_I2C_KEYBOARD
+    err = port_i2c_keyboard_start();
+    if (err == ESP_OK)
+        port_report_memory("i2c keyboard");
+    else
+        ESP_LOGE(TAG, "no I2C keyboard (%s)", esp_err_to_name(err));
+#endif
 #if CONFIG_ESP200_STORAGE_TEST
     port_storage_test();
     port_report_memory("storage test");

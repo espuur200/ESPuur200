@@ -1,0 +1,151 @@
+/* A keyboard with its own controller on I2C (keyboard plan, step 2), on
+ * Port A (SDA G2, SCL G1), a bus of its own apart from the internal one in
+ * board.c.
+ *
+ * The keyboard is an I2C target at 0x6D with the register frame of
+ * M5Stack's Tab5 Keyboard (docs/architecture.md, "Keyboard plan"), and one
+ * mode added for keyboards that send whole HID boot reports, as this
+ * project's own keyboard will:
+ *
+ *   0x00 R/W  interrupt enable; bit 3 is the report mode's
+ *   0x01 R/W  interrupt status, the same bits; writing 0 clears it
+ *   0x02 R/W  reports queued, 0-32; writing 0 empties the queue
+ *   0x10 R/W  mode; 3 is the report mode (the Tab5's are 0-2), and
+ *             setting it empties the queue
+ *   0x70 R    the oldest report, 8 bytes in boot format (modifiers, 0,
+ *             six key codes), taken off the queue by the read; all 0xFF
+ *             when the queue is empty
+ *   0xFE R    firmware version
+ *
+ * Port A has no wire for the interrupt, so a task polls the count every
+ * POLL_MS and reads what is queued; the reports go to hal_keys.c as they
+ * are, to be decoded on the editor's task like a BLE keyboard's. While no
+ * keyboard answers, the task looks for one every PROBE_MS (a probe that
+ * finds nothing logs nothing). A keyboard that stops answering is taken as
+ * gone: every key goes up. */
+#include "driver/i2c_master.h"
+#include "esp_check.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
+#include "freertos/task.h"
+
+#include "port.h"
+
+static const char *TAG = "i2c-kbd";
+
+#define PORTA_SDA    2
+#define PORTA_SCL    1
+/* Loose wires and the chip's own weak pull-ups only. */
+#define BUS_HZ       100000
+#define KBD_ADDR     0x6D
+#define TIMEOUT_MS   50
+/* How long the keyboard may stretch the clock while it gets a byte ready. */
+#define STRETCH_US   10000
+#define POLL_MS      5
+#define PROBE_MS     1000
+/* Failed polls in a row before the keyboard is taken as gone. */
+#define MAX_FAILS    3
+/* Reports read in one poll at most, so that a keyboard that never says
+ * its queue is empty cannot hold the task. */
+#define MAX_READS    32
+
+#define REG_INT_ENABLE 0x00
+#define REG_COUNT      0x02
+#define REG_MODE       0x10
+#define REG_REPORT     0x70
+#define REG_VERSION    0xFE
+#define MODE_REPORTS   3
+#define INT_REPORTS    0x08
+
+static i2c_master_bus_handle_t bus;
+static i2c_master_dev_handle_t dev;
+
+static esp_err_t reg_write(uint8_t reg, uint8_t value)
+{
+    const uint8_t b[2] = {reg, value};
+    return i2c_master_transmit(dev, b, sizeof b, TIMEOUT_MS);
+}
+
+static esp_err_t reg_read(uint8_t reg, uint8_t *out, size_t len)
+{
+    return i2c_master_transmit_receive(dev, &reg, 1, out, len, TIMEOUT_MS);
+}
+
+/* Something answers at the address: put it in the report mode. */
+static bool start_keyboard(void)
+{
+    uint8_t version = 0, mode = 0;
+    if (reg_read(REG_VERSION, &version, 1) != ESP_OK) return false;
+    if (reg_write(REG_MODE, MODE_REPORTS) != ESP_OK) return false;
+    if (reg_read(REG_MODE, &mode, 1) != ESP_OK) return false;
+    if (mode != MODE_REPORTS) {
+        static bool told;
+        if (!told) ESP_LOGW(TAG, "the device at 0x%02x has no report mode (mode %u)", KBD_ADDR, mode);
+        told = true;
+        return false;
+    }
+    /* The line is not wired yet; this is for when it is. */
+    reg_write(REG_INT_ENABLE, INT_REPORTS);
+    ESP_LOGI(TAG, "keyboard at 0x%02x, firmware %u", KBD_ADDR, version);
+    return true;
+}
+
+/* Read what is queued. False when the keyboard did not answer. */
+static bool poll(void)
+{
+    uint8_t count = 0;
+    if (reg_read(REG_COUNT, &count, 1) != ESP_OK) return false;
+    for (int i = 0; i < count && i < MAX_READS; i++) {
+        uint8_t r[8];
+        if (reg_read(REG_REPORT, r, sizeof r) != ESP_OK) return false;
+        if (r[1] == 0xFF) break; /* empty: no boot report has 0xFF there */
+        port_keys_post_report(r, sizeof r);
+    }
+    return true;
+}
+
+static void keyboard_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        while (i2c_master_probe(bus, KBD_ADDR, TIMEOUT_MS) != ESP_OK || !start_keyboard())
+            vTaskDelay(pdMS_TO_TICKS(PROBE_MS));
+        int fails = 0;
+        while (fails < MAX_FAILS) {
+            fails = poll() ? 0 : fails + 1;
+            vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+        }
+        ESP_LOGI(TAG, "keyboard gone");
+        port_keys_post_release();
+    }
+}
+
+esp_err_t port_i2c_keyboard_start(void)
+{
+    port_keys_load_layout();
+    const i2c_master_bus_config_t bus_cfg = {
+        .i2c_port = -1,
+        .sda_io_num = PORTA_SDA,
+        .scl_io_num = PORTA_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    ESP_RETURN_ON_ERROR(i2c_new_master_bus(&bus_cfg, &bus), TAG, "Port A bus");
+    const i2c_device_config_t dev_cfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = KBD_ADDR,
+        .scl_speed_hz = BUS_HZ,
+        .scl_wait_us = STRETCH_US,
+    };
+    ESP_RETURN_ON_ERROR(i2c_master_bus_add_device(bus, &dev_cfg, &dev), TAG, "keyboard");
+    /* Its stack in PSRAM, as the BLE keyboard's: internal RAM is the scarce
+     * kind, and the task never runs while the flash is being written. */
+    if (xTaskCreateWithCaps(keyboard_task, "i2c kbd", 3072, NULL, 2, NULL, MALLOC_CAP_SPIRAM) !=
+        pdPASS)
+        return ESP_ERR_NO_MEM;
+    ESP_LOGI(TAG, "looking for a keyboard on Port A");
+    return ESP_OK;
+}

@@ -1276,11 +1276,57 @@ The HID mode does not suit an editor:
 The normal mode loses nothing (every key's press and release, including
 Aa, Sym, Ctrl and Alt), so the test bed uses it, with a key map on the
 port's side that keeps the set of keys down and builds boot reports: Aa as
-Shift and Sym as a layer for F1-F10 and the missing keys. The project's
-own keyboard should queue whole 8-byte boot reports in the same frame,
-which ZMK already makes for USB and BLE. The addresses are the firmware
-source's (`user_i2c_reg.h`, which also has a firmware-update register at
-0xFD); nothing here has been tried on a board yet.
+Shift and Sym as a layer for F1-F10 and the missing keys. The addresses
+are the firmware source's (`user_i2c_reg.h`, which also has a
+firmware-update register at 0xFD); the Tab5 Keyboard has not been tried on
+a board yet.
+
+The project's own keyboard queues whole 8-byte boot reports in the same
+frame, which ZMK already makes for USB and BLE. It adds one mode and one
+register:
+
+| Register | Access | Content |
+|---|---|---|
+| 0x00, 0x01 | R/W | Interrupt enable and status: bit 3 is the report mode's |
+| 0x02 | R/W | Reports queued, 0-32 |
+| 0x10 | R/W | Mode 3: boot reports (setting it empties the queue) |
+| 0x70 | R | The oldest report, 8 bytes (modifiers, 0, six key codes), taken off the queue by the read; all 0xFF when it is empty |
+
+A read of a register is a write of its number, then a read after a
+repeated start. Empty is told by the second byte, which is 0 in every boot
+report.
+
+`i2c_keyboard.c` (step 2 below, done 2026-11-17) runs this on its own bus
+on Port A (SDA G2, SCL G1, 100 kHz, the chip's own pull-ups). While nothing
+answers at 0x6D, a task probes once a second; a probe that finds nothing
+logs nothing. When a device answers, the task reads its version, sets mode
+3 and reads the mode back; a device without the mode (the Tab5 Keyboard
+today) is left alone. Then, with no interrupt wire on Port A, it polls the
+count every 5 ms and reads what is queued, at most 32 reports a poll. The
+reports go into `hal_keys.c`'s queue as the BLE keyboard's do. Three failed
+polls in a row mean the keyboard is gone: every key goes up and probing
+starts again. It costs about 1 KB of internal RAM (the bus driver; the
+task's 3 KB stack is in PSRAM): internal heap free after the first flush
+135,111 B, with BLE scanning and Wi-Fi as in 13h.
+
+The stand-in is the XIAO nRF52840 with an Arduino sketch
+(`tools/i2c_kbd/i2c_kbd.ino`, Seeed's nRF52 core 1.1.13) that takes report
+lines over USB serial as the CircuitPython BLE script does, and is driven
+by `tools/i2c_keyboard.py`. CircuitPython could not do it: its nRF port has
+no I2C target module. The core's `Wire` library could not either: as a
+target it passes on what was written only at a STOP, so it cannot tell
+which register a write-then-read asks for. The sketch drives TWIS0 itself
+and takes the register number at the READ event. Results on the bench
+(2026-11-17), with the XIAO wired to Port A by loose wires:
+
+- Typing, F-keys, Japanese input (F9, romaji, Space, Enter) work; no bus
+  errors over some 14,000 transactions.
+- Key to display 15.7 ms median, p90 19.5, worst 61 (200 keys); the board's
+  own part 10.7 ms median. The other 5.4 ms is USB both ways, the XIAO and
+  the wait for the next poll (2.5 ms on average). BLE, for comparison: 34
+  ms median at the keyboard's 30 ms interval.
+- A key held while the keyboard went away stopped repeating; the board saw
+  it gone about 20 ms later and found it again within the probe interval.
 
 Next steps, in order:
 
@@ -1294,7 +1340,11 @@ Next steps, in order:
    stand-in that queues boot reports in the frame above. It is wired to
    Port A (G2 SDA, G1 SCL, ground; not the 5 V wire while the XIAO is
    powered from USB), which has no wire for the interrupt, so the port
-   polls at first; the interrupt goes to a Port B pin later.
+   polls at first; the interrupt goes to a Port B pin later. Done
+   2026-11-17 (results above). The interrupt is wired since then: XIAO D2
+   to Port B's G8 (PB_IN), open drain on the XIAO's side with the
+   ESP32-S3's pull-up; G8 is free on the CoreS3-SE and can wake the chip
+   (an RTC GPIO).
 3. The source setting and the Kconfig switches; internal heap measured
    for each configuration.
 4. The Tab5 Keyboard in normal mode with the key map, when it arrives.

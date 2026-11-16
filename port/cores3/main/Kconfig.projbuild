@@ -11,6 +11,17 @@ config ESP200_BLE_KEYBOARD
         two minutes after start-up. The layout is E200_KEYBOARD in the
         settings ("us" or "jis").
 
+config ESP200_I2C_KEYBOARD
+    bool "Take keys from a keyboard controller on Port A (I2C)"
+    default y
+    help
+        Keyboard plan, step 2. Poll a keyboard controller at I2C address
+        0x6D on Port A (SDA G2, SCL G1) that queues HID boot reports, and
+        take its keys beside the serial console's and the BLE keyboard's.
+        The register frame is in i2c_keyboard.c. While nothing answers,
+        the bus is probed once a second. The layout is E200_KEYBOARD in
+        the settings, as for BLE.
+
 config ESP200_SCREEN_DUMP
     bool "Send the screen over the console on Ctrl+]"
     default y
