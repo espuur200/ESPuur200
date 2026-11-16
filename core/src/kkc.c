@@ -1,8 +1,13 @@
+#define _POSIX_C_SOURCE 200809L /* clock_gettime, for E200_KKC_TRACE */
+
 #include "e200/kkc.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef E200_KKC_TRACE
+#include <time.h>
+#endif
 
 #include "e200/romaji.h"
 #include "e200/safefile.h"
@@ -131,6 +136,56 @@ bool e200_kkc_has_dict(const e200_kkc *k)
 {
     return k->dict != NULL;
 }
+
+/* ---- Measurements ------------------------------------------------------- */
+
+/* With E200_KKC_TRACE defined, one line to stderr per conversion and per
+ * candidate list: its time, the reading's length and the dictionary's work
+ * (blocks and connection rows found in memory or read, the bytes read and
+ * the time spent reading). Never the text. */
+#ifdef E200_KKC_TRACE
+typedef struct {
+    uint64_t t0;
+    e200_dict_stats st;
+} trace_mark;
+
+static uint64_t trace_us(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)(ts.tv_nsec / 1000);
+}
+
+static void trace_begin(const e200_kkc *k, trace_mark *m)
+{
+    memset(m, 0, sizeof *m);
+    if (k->dict) e200_dict_get_stats(k->dict, &m->st);
+    m->t0 = trace_us();
+}
+
+static void trace_end(const e200_kkc *k, const trace_mark *m, const char *what, size_t len)
+{
+    uint64_t us = trace_us() - m->t0;
+    e200_dict_stats a = m->st, b = m->st;
+    if (k->dict) e200_dict_get_stats(k->dict, &b);
+    fprintf(stderr,
+            "[e200-kkc] %s %lu bytes: %lu us, %d words; blocks %lu read %lu cached,"
+            " rows %lu read %lu cached, %lu bytes in %lu us, %lu failed\n",
+            what, (unsigned long)len, (unsigned long)us, k->n_nodes,
+            (unsigned long)(b.block_reads - a.block_reads),
+            (unsigned long)(b.block_hits - a.block_hits),
+            (unsigned long)(b.row_reads - a.row_reads), (unsigned long)(b.row_hits - a.row_hits),
+            (unsigned long)(b.bytes_read - a.bytes_read), (unsigned long)(b.read_us - a.read_us),
+            (unsigned long)(b.failures - a.failures));
+}
+#define TRACE_BEGIN(k) \
+    trace_mark trace_m; \
+    trace_begin(k, &trace_m)
+#define TRACE_END(k, what, len) trace_end(k, &trace_m, what, len)
+#else
+#define TRACE_BEGIN(k) ((void)0)
+#define TRACE_END(k, what, len) ((void)0)
+#endif
 
 /* ---- Small helpers ------------------------------------------------------ */
 
@@ -564,6 +619,7 @@ bool e200_kkc_convert(e200_kkc *k, const char *reading, size_t len)
 {
     e200_kkc_cancel(k);
     if (len == 0 || len > E200_KKC_READING_MAX) return false;
+    TRACE_BEGIN(k);
     memcpy(k->reading, reading, len);
     k->reading[len] = '\0';
     k->len = len;
@@ -571,6 +627,7 @@ bool e200_kkc_convert(e200_kkc *k, const char *reading, size_t len)
     k->cut = 0;
     solve(k, 0, len, 0);
     make_segments(k, 0, 0, 0);
+    TRACE_END(k, "convert", len);
     return k->n_segs > 0;
 }
 
@@ -767,6 +824,7 @@ int e200_kkc_candidates(e200_kkc *k, int seg)
 {
     if (seg < 0 || seg >= k->n_segs) return 0;
     if (k->cand_seg == seg) return k->n_cands;
+    TRACE_BEGIN(k);
     segment *s = &k->segs[seg];
     const char *reading = k->reading + s->start;
     size_t reading_len = (size_t)(s->end - s->start);
@@ -828,6 +886,7 @@ int e200_kkc_candidates(e200_kkc *k, int seg)
 
     k->cand_seg = seg;
     k->cand_sel = 0;
+    TRACE_END(k, "candidates", reading_len);
     return k->n_cands;
 }
 

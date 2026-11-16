@@ -37,9 +37,34 @@ typedef struct {
 typedef bool (*e200_dict_visit)(void *ctx, size_t reading_len, const e200_dict_entry *entry);
 
 /* Open a dictionary file. Returns NULL if it is missing, damaged or of
- * another version, or if memory ran out. */
+ * another version, or if memory ran out.
+ *
+ * The file stays open. If a read fails (an SD card taken out and put
+ * back leaves the old handle dead), the file is opened again by its path
+ * and used if its header is the same; while that fails, lookups find
+ * nothing and connections cost 0, and it is tried again at most about once
+ * a second. A different dictionary put at the path is not used until the
+ * next open. */
 e200_dict *e200_dict_open(const char *path);
 void e200_dict_close(e200_dict *d);
+
+/* The same, keeping up to `blocks` blocks (about 4 KB each) and `rows`
+ * rows of the connection table (one byte per id each, 2.6 KB with Mozc's
+ * ids) in memory; e200_dict_open keeps the defaults below. The memory is
+ * taken here, at once. */
+#define E200_DICT_BLOCKS_DEFAULT 8
+#define E200_DICT_ROWS_DEFAULT 48
+e200_dict *e200_dict_open_cached(const char *path, unsigned blocks, unsigned rows);
+
+/* Counts since the dictionary was opened, for measurements. */
+typedef struct {
+    uint32_t block_hits, block_reads; /* blocks found in memory, read from the file */
+    uint32_t row_hits, row_reads;     /* the same for connection rows */
+    uint64_t bytes_read, read_us;     /* read from the file, and the time it took */
+    uint32_t failures;                /* reads that failed, even after opening it again */
+    uint32_t reopens;                 /* times the file was opened again and used */
+} e200_dict_stats;
+void e200_dict_get_stats(const e200_dict *d, e200_dict_stats *out);
 
 /* Visit every entry whose reading is a beginning of `key`, shorter readings
  * first and, within a reading, cheaper entries first. With exact_only, only

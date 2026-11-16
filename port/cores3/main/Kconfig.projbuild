@@ -23,6 +23,27 @@ config ESP200_SETTINGS_UPLOAD
         it. The file is never sent back. Turn this off for a build that
         should not take settings from whatever is on the USB port.
 
+config ESP200_DICT_UPLOAD
+    bool "Take a new dictionary over the console"
+    default y
+    help
+        A development aid. After the bytes 0x1D 'D' on the serial console,
+        the board reads a conversion dictionary (with its length and
+        checksum, in acknowledged pieces), saves it on the SD card as
+        .esp200/dict.bin through safefile.c, reads it back to check it
+        and restarts. tools/device_dict.py sends it. It refuses when the
+        card would be left with less than 32 MB free.
+
+config ESP200_LATENCY_TRACE
+    bool "Log the time from each key to the end of its screen update"
+    default n
+    help
+        A bench aid for step 13g. One log line per key: the time from
+        reading the key's bytes on the console to the end of the next
+        flush, and the flush's own time. tools/ime_bench.py reads them,
+        together with the conversion lines that the core always writes on
+        the device ([e200-kkc]).
+
 config ESP200_STORAGE_TEST
     bool "Check storage at start-up"
     default n

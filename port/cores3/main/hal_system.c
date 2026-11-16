@@ -1,6 +1,6 @@
-/* Clock and storage paths. The notes are on the SD card, the settings and
- * the files kept apart from them in the flash partition (storage.c mounts
- * both). The network is in hal_net.c and hal_tls.c. */
+/* Clock and storage paths. The notes and the dictionary are on the SD
+ * card, the settings and the files kept apart from them in the flash
+ * partition (storage.c mounts both). The network is in hal_net.c and hal_tls.c. */
 #include <time.h>
 
 #include "esp_timer.h"
@@ -37,9 +37,21 @@ const char *e200_hal_settings_file(void)
     return flash_file(PORT_FLASH_ROOT "/settings.env");
 }
 
+/* On the card. Without one when the editor starts there is no dictionary
+ * until it starts again (F8); a card taken out and put back while it runs
+ * is picked up by dict.c. */
 const char *e200_hal_dict_file(void)
 {
-    return NULL;
+    return port_storage_sd_ready() ? PORT_DICT_FILE : NULL;
+}
+
+/* In PSRAM: 1.5 MB of blocks and 1.6 MB of rows, about 3.2 MB of the 8.
+ * With the default 8 blocks and 48 rows, a conversion on the card took
+ * 0.8-1.3 s, nearly all of it reading (step 13g). */
+void e200_hal_dict_cache(unsigned *blocks, unsigned *rows)
+{
+    *blocks = 384;
+    *rows = 640;
 }
 
 const char *e200_hal_learn_file(void)

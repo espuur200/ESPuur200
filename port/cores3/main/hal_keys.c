@@ -16,6 +16,9 @@
  *   0x1D 'S' ...   write the settings file (settings_upload.c,
  *                  tools/device_settings.py), with
  *                  CONFIG_ESP200_SETTINGS_UPLOAD
+ *   0x1D 'D' ...   write the dictionary to the card and restart
+ *                  (dict_upload.c, tools/device_dict.py), with
+ *                  CONFIG_ESP200_DICT_UPLOAD
  *   0x1D           anything else, or nothing within 100 ms: send the
  *                  screen (hal_display.c, tools/device_screenshot.py),
  *                  with CONFIG_ESP200_SCREEN_DUMP; the byte after it, if
@@ -28,6 +31,7 @@
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
@@ -42,16 +46,31 @@ static const char *TAG = "keys";
 /* The rest of an escape sequence comes in the same USB packet, or within a
  * few milliseconds; after this long, an Esc is the Esc key. */
 #define SEQUENCE_GAP_MS 30
-#define RX_RING 1024
+/* Bytes that arrive while the ring is full are dropped by the driver. The
+ * dictionary upload keeps at most 2 KB in flight. */
+#define RX_RING 4096
 #define TX_RING 2048
 #define COMMAND_BYTE 0x1Du
 #define COMMAND_WAIT_MS 100
-#define HAVE_COMMANDS (CONFIG_ESP200_SCREEN_DUMP || CONFIG_ESP200_SETTINGS_UPLOAD)
+#define HAVE_COMMANDS \
+    (CONFIG_ESP200_SCREEN_DUMP || CONFIG_ESP200_SETTINGS_UPLOAD || CONFIG_ESP200_DICT_UPLOAD)
 
 static bool ready;
 static e200_keyseq seq;
 static uint8_t rx[64];
 static size_t rx_pos, rx_len;
+static int64_t rx_time; /* when rx was read */
+
+/* A key is ready to go to the app. */
+static bool key_out(const e200_key_event *ev)
+{
+#if CONFIG_ESP200_LATENCY_TRACE
+    port_trace_key(e200_key_name(ev->key), rx_time);
+#else
+    (void)ev;
+#endif
+    return true;
+}
 
 esp_err_t port_keys_init(void)
 {
@@ -92,6 +111,7 @@ static int next_byte(int timeout_ms)
         if (n <= 0) return -1;
         rx_pos = 0;
         rx_len = (size_t)n;
+        rx_time = esp_timer_get_time();
     }
     return rx[rx_pos++];
 }
@@ -102,6 +122,12 @@ static void command(void)
 #if CONFIG_ESP200_SETTINGS_UPLOAD
     if (b == 'S') {
         port_settings_receive(next_byte);
+        return;
+    }
+#endif
+#if CONFIG_ESP200_DICT_UPLOAD
+    if (b == 'D') {
+        port_dict_receive(next_byte);
         return;
     }
 #endif
@@ -132,7 +158,7 @@ bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
                 continue;
             }
 #endif
-            if (e200_keyseq_feed(&seq, b, ev)) return true;
+            if (e200_keyseq_feed(&seq, b, ev)) return key_out(ev);
         }
 
         /* Part of a sequence waits only for its own end, even past the
@@ -149,8 +175,9 @@ bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
         if (n > 0) {
             rx_pos = 0;
             rx_len = (size_t)n;
+            rx_time = esp_timer_get_time();
         } else if (e200_keyseq_pending(&seq)) {
-            if (e200_keyseq_flush(&seq, ev)) return true;
+            if (e200_keyseq_flush(&seq, ev)) return key_out(ev);
         }
     }
     maybe_report();

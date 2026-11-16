@@ -103,6 +103,12 @@ const char *e200_hal_settings_file(void);
  * target has none. It is only read, so it may sit on read-only storage. */
 const char *e200_hal_dict_file(void);
 
+/* How much of the dictionary to keep in memory: `blocks` of its entries
+ * (4 KB each at most) and `rows` of its connection table (2.6 KB each with
+ * Mozc's ids). What a conversion needs and is not kept is read again from
+ * storage, which on an SD card takes most of a conversion's time. */
+void e200_hal_dict_cache(unsigned *blocks, unsigned *rows);
+
 /* The file that keeps the conversions the user chose (see kkc.h), or NULL
  * to keep them only until power-off. It is written now and then, and like
  * the settings it is kept apart from the storage root. */

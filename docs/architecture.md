@@ -40,7 +40,7 @@ implementation of `core/include/e200/hal.h`.
 | Clock | Milliseconds since start, and wall-clock time when known. |
 | Storage | The target names a root directory. The core uses the C standard library for files beneath it. |
 | Settings | The target names the settings file, which is kept apart from the storage root. |
-| Japanese input | The target names the dictionary file and the file for learned conversions. A key event can be the Kana key. |
+| Japanese input | The target names the dictionary file, how much of it to keep in memory, and the file for learned conversions. A key event can be the Kana key. |
 | Network | The target reports link state. The core uses BSD sockets. |
 | TLS | The target supplies a handshake, read, write and close over a socket that the core has connected. |
 | SSH | The same for SSH: key exchange, host key fingerprint, login by key file or password, a shell channel with a terminal, read, write and resize. The target also names the known-hosts file. |
@@ -462,17 +462,38 @@ stay on an SD card or in flash and be read a little at a time:
 - Entries are sorted by reading and packed into blocks of about 4 KB.
   Readings are stored as the difference from the one before; a word that is
   its own reading, or the reading in katakana, is stored as a flag. An
-  index of each block's first reading is loaded into memory (about 100 KB).
+  index of each block's first reading is loaded into memory (140 KB).
 - The cost table is one byte per pair (the cost divided by 60), stored so
   that one row holds the cost of following every possible earlier word.
-  Rows are read as needed; 48 are kept in memory (128 KB).
+  Rows are read as needed.
 - One flag byte per id says how a word joins its neighbours: particles,
   endings and closing signs attach to the word before, prefixes to the word
   after, a "suru" verb to its noun, a number to a number.
 
 A lookup finds every word whose reading begins at one place in the kana:
-for each longer beginning it searches the index, reads one block (eight are
-cached) and stops once no reading continues that way.
+for each longer beginning it searches the index, reads one block and stops
+once no reading continues that way.
+
+Blocks and rows that have been read are kept in memory, the least recently
+used dropped first; the target says how many of each
+(`e200_hal_dict_cache`), and the memory is taken in one allocation when the
+dictionary is opened, so that on the ESP32-S3 all of it goes to PSRAM. The
+simulator and the CoreS3-SE keep 384 blocks and 640 rows (3.2 MB);
+`e200_dict_open` alone keeps 8 and 48. One conversion of a sentence reads
+around 100 rows and 30 blocks, and later sentences share many of them, so
+on an SD card the cache is what makes conversion fast (see the CoreS3-SE
+measurements below). The file is read without a stream buffer, as every
+read is a seek and a whole block or row.
+
+The file stays open. When a read fails, as it does after an SD card is
+taken out and put back (FatFs mounts the volume afresh and the old handle
+is dead), the file is opened again by its path and used if its header is
+byte for byte the same; the caches stay valid. While it cannot be opened,
+lookups find nothing and joins cost nothing, so conversion gives kana, and
+it is tried again at most about once a second, since looking for a missing
+card can itself take seconds. A different dictionary put at the path is
+never mixed in: the ids and the index in memory are the old one's, so it
+is used from the next start.
 
 ### Conversion
 
@@ -768,7 +789,11 @@ also accepts any `WIDTHxHEIGHT`.
   made-up costs, built with small blocks so that it has several. They cover
   romaji, lookups, conversions, candidates, phrase lengths, learning and
   its file, the input method's keys, random readings checked against
-  invariants, and the editor with the mode on.
+  invariants, and the editor with the mode on. The dictionary is also read
+  with a one-block, one-row cache, and through a file that goes bad under
+  it (opened again at once, nothing found while it is empty, used again a
+  second after it comes back, and never when another dictionary takes its
+  place).
 - Completion tests run the real client against a stub server started on
   the local machine, with a made-up key. They cover the request, the
   streamed answer cut at awkward places, connection reuse, cancelling and
@@ -987,8 +1012,63 @@ screen dump, as before, and the byte after it is read as a key.
 With the CPU at 240 MHz and `-O2` (from 160 MHz and `-Og`, which took
 19-34 ms), a key takes 12 ms from arrival to the end of the flush on a short
 note, rising about 3 ms per 500 characters in the note (38 ms at 3,000);
-almost all of it is drawing the screen, not the flush. Measure it again in
-13g, with real notes and the dictionary.
+almost all of it is drawing the screen, not the flush.
+
+The dictionary (13g) is the full 31 MB file on the SD card, at
+`/sdcard/.esp200/dict.bin`; the vault does not list names that start with a
+dot. A card reader can put it there, or `tools/device_dict.py` sends it over
+the console (`dict_upload.c`, `CONFIG_ESP200_DICT_UPLOAD`): after 0x1D `D`
+and a header line with the length and FNV-1a checksum, the file comes in
+1 KB pieces, each answered by the board, with at most two unanswered,
+because the USB Serial/JTAG driver drops what arrives while its receive ring
+(4 KB) is full. The board writes it through `safefile.c`, refuses if the
+card would keep less than 32 MB free, reads the file back against the
+checksum and restarts: the editor still holds the previous dictionary open,
+and its clusters are free once it has been replaced. The 31 MB took 68 s
+(440 KB/s) and 20 s to read back. Without a card when the editor starts
+there is no dictionary until it starts again (F8).
+
+FatFs fast seek is on (`CONFIG_FATFS_USE_FASTSEEK`): a file opened for
+reading gets a map of its clusters (64 words, enough for about 30
+fragments), so a seek does not follow the cluster chain through the FAT.
+The bench card (512 MB) does not take the 40 MHz high-speed mode and runs
+at 20 MHz.
+
+Measured with `tools/ime_bench.py` (firmware with
+`CONFIG_ESP200_LATENCY_TRACE`, Wi-Fi joined, completion off): twelve
+sentences of 4 to 26 kana typed key by key, each converted (Space), its
+first phrase's candidates listed (Space), converted again after Esc, and
+accepted, three passes after a restart. The core logs each conversion and
+candidate list with the dictionary's reads (`E200_KKC_TRACE`), and the
+port the time from reading a key's bytes to the end of its flush.
+
+| Space to the end of the flush | median | p90 | worst |
+|---|---|---|---|
+| Conversion, first pass after a restart (cold) | 232 ms | 464 ms | 548 ms |
+| Conversion, later passes and the same kana again (warm) | 45-48 ms | 64-67 ms | 72 ms |
+| Candidate list | 19-23 ms | 22-24 ms | 29 ms |
+| A key while composing (not converting) | 10-14 ms | 14-15 ms | 40 ms |
+
+A warm conversion takes 30 ms of CPU (median; 54 ms worst) and reads
+nothing. A cold one is mostly reading: 175 ms median of its 216 ms, with
+the slowest the first sentence after the restart (107 rows and 24 blocks,
+0.54-0.6 s). The first pass read 362 rows and 256 blocks, 1.96 MB at
+about 800 KB/s, a few KB at a time, each a seek and an SD command. With
+the old cache (8 blocks, 48 rows) conversions took 0.8-1.3 s in every pass,
+as the cache was too small to keep anything between them (3,190 rows read
+per pass); with the cache and no fast seek, 274 ms median cold and 590
+KB/s. The dictionary opens in 134 ms (the index and the id flags).
+
+The LCD and the card share SPI2 but are driven from the editor's one task,
+one transaction at a time, so they only meet when a conversion's first
+read waits for the tail of the previous flush (at most one 12.8 KB strip,
+about 2.6 ms). A key's flush takes 0.6 ms median and 27 ms worst (a full
+redraw), so sharing the bus does not slow typing or conversion noticeably.
+
+Memory with the dictionary open, after the first flush: internal heap free
+152,667 B (minimum 120,636, largest block 79,872), PSRAM 4,350,092 of
+8,388,608 B free (the cache 3.2 MB of it), main-task stack margin 7,840 of
+16,384 B. Image 1.9 MB of 4 MB.
 
 
 Validate the MicroLink revision against the chosen IDF version early. Its

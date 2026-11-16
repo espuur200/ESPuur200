@@ -96,8 +96,8 @@ vault; without a card the editor runs but cannot save, and a card put in
 later is found when the editor next starts (F8). A card pulled out and put
 back while the editor runs is picked up again by itself. The settings
 (`settings.env`) and learned conversions live in a small FAT partition in
-the board's flash, apart from the notes. Japanese input gives kana only,
-as there is no dictionary on the board yet. The console also logs
+the board's flash, apart from the notes. Japanese input converts with the
+dictionary on the card (below); without it, it gives kana only. The console also logs
 start-up, the storage mounts, the first flush's time and, every 30
 seconds, the memory use.
 
@@ -123,6 +123,28 @@ settings file in flash, and the tool restarts the board (`--no-reset` to
 leave it running; the settings then apply at its next start). Only the
 names of the settings are printed, and the board never sends the file
 back. The upload can be switched off with `CONFIG_ESP200_SETTINGS_UPLOAD`.
+
+The dictionary is `build/dict.bin`, the same file the simulator uses,
+copied onto the card as `.esp200/dict.bin` (the vault does not list
+names starting with a dot). Copy it with a card reader, or close the
+monitor and send it over the USB console:
+
+```sh
+python3 tools/device_dict.py               # build/dict.bin; about 90 s
+```
+
+The board writes it to the card, reads it back to check it and restarts
+(an unsaved note is lost). It refuses when the card would be left with
+less than 32 MB free; `CONFIG_ESP200_DICT_UPLOAD` switches the upload off.
+A conversion takes about 50 ms once what it needs has been read, and
+0.1-0.6 s when it first needs words and rows from the card; the board keeps
+3.2 MB of the dictionary in memory.
+
+To measure conversion and key-to-screen times, turn on "Log the time from
+each key to the end of its screen update" (`CONFIG_ESP200_LATENCY_TRACE`)
+under ESP200 in menuconfig, flash, close the monitor and run
+`python3 tools/ime_bench.py` (`--passes N`, `--json FILE`). It restarts the
+board, switches completion off and types a fixed set of sentences.
 
 A save never leaves a half-written note: it writes `NAME.e200new`, then
 puts it in place of the note (on FAT by way of `NAME.e200old`). If power
@@ -474,6 +496,8 @@ The images are binary PBM files, which most image viewers open.
 | `tools/device_screenshot.py` | Captures the device's screen over its USB console, after pressing keys from a script. |
 | `tools/device_settings.py` | Copies settings files to the device over its USB console. |
 | `tools/storage_test.py` | Runs the device's storage bench checks and reads their results. |
+| `tools/device_dict.py` | Copies the conversion dictionary to the device's SD card over its USB console. |
+| `tools/ime_bench.py` | Measures conversion and key-to-screen times on the device. |
 | `tests/` | Unit tests and reference images. |
 | `third_party/shinonome/` | Shinonome bitmap fonts (public domain). |
 | `third_party/misaki/` | Misaki 8-dot bitmap font (free to use, change and distribute). |

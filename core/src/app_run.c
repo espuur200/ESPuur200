@@ -57,7 +57,9 @@ int e200_app_run(const char *path)
     memset(&settings, 0, sizeof settings); /* the client has its own copy */
 
     /* Japanese input. Without a dictionary it still gives kana. */
-    e200_dict *dict = e200_dict_open(e200_hal_dict_file());
+    unsigned dict_blocks, dict_rows;
+    e200_hal_dict_cache(&dict_blocks, &dict_rows);
+    e200_dict *dict = e200_dict_open_cached(e200_hal_dict_file(), dict_blocks, dict_rows);
     e200_kkc *kkc = e200_kkc_new(dict);
     if (kkc) e200_kkc_set_learn_file(kkc, e200_hal_learn_file());
     e200_app_set_japanese(&app, kkc);

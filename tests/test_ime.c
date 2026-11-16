@@ -195,6 +195,97 @@ static void test_dict(void)
     CHECK(e200_dict_connection_row(d, 17) == NULL);
     CHECK_EQ(e200_dict_connection(d, 99, 4), 0);
     e200_dict_close(d);
+
+    /* With one block and one row in memory everything is read again and
+     * again, and comes out the same. */
+    d = e200_dict_open_cached(E200_TEST_DICT, 1, 1);
+    CHECK(d != NULL);
+    if (!d) return;
+    for (int i = 0; i < 2; i++) {
+        expect_lookup(d, "きしゃが", false, "9:記者 9:汽車 9:帰社 9:貴社 ");
+        expect_lookup(d, "を", true, "3:を ");
+        expect_lookup(d, "、", true, "3:、 ");
+        CHECK(abs(e200_dict_connection(d, 1, 4) - 300) <= scale / 2);
+        CHECK(abs(e200_dict_connection(d, 9, 16) - 4000) <= scale / 2);
+    }
+    e200_dict_stats st;
+    e200_dict_get_stats(d, &st);
+    CHECK(st.row_reads == 4 && st.row_hits == 0);
+    CHECK(st.block_reads >= 4);
+    e200_dict_close(d);
+}
+
+/* Write `n` bytes to `path`, replacing what it held (in place, so a file
+ * open on it sees the change), with byte `at` changed to `poke` if at < n. */
+static bool write_file(const char *path, const char *data, size_t n, size_t at, char poke)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) return false;
+    bool ok = fwrite(data, 1, n, f) == n;
+    if (at < n) ok = ok && fseek(f, (long)at, SEEK_SET) == 0 && fputc(poke, f) != EOF;
+    return fclose(f) == 0 && ok;
+}
+
+/* A read that fails opens the file again, as after an SD card was taken
+ * out and put back; while that fails the dictionary finds nothing. */
+static void test_dict_reopen(void)
+{
+    FILE *f = fopen(E200_TEST_DICT, "rb");
+    CHECK(f != NULL);
+    if (!f) return;
+    static char data[1 << 16];
+    size_t n = fread(data, 1, sizeof data, f);
+    fclose(f);
+    CHECK(n > 48 && n < sizeof data);
+    const char *path = "ti_reopen.bin", *held = "ti_reopen_held.bin";
+    remove(path);
+    remove(held);
+    CHECK(write_file(path, data, n, n, 0));
+    CHECK(link(path, held) == 0); /* a second name for the file the dictionary holds */
+    e200_dict *d = e200_dict_open(path);
+    CHECK(d != NULL);
+    if (!d) return;
+    e200_dict_stats st;
+
+    /* The held file goes bad and a good copy is put at the path: the first
+     * read fails, and the copy is used at once. */
+    CHECK(remove(path) == 0);
+    CHECK(write_file(path, data, n, n, 0));
+    CHECK(truncate(held, 0) == 0);
+    expect_lookup(d, "はし", true, "6:橋 6:箸 6:端 ");
+    e200_dict_get_stats(d, &st);
+    CHECK_EQ(st.reopens, 1);
+    CHECK_EQ(st.failures, 0);
+    CHECK(st.block_reads >= 1);
+
+    /* Now the path is empty too: nothing comes back, without a crash. */
+    CHECK(truncate(path, 0) == 0);
+    CHECK_EQ(e200_dict_connection(d, 1, 4), 0);
+    e200_dict_get_stats(d, &st);
+    CHECK_EQ(st.failures, 1);
+
+    /* The file comes back: after a second, it is used again. */
+    CHECK(write_file(path, data, n, n, 0));
+    sleep(1);
+    CHECK(abs(e200_dict_connection(d, 1, 4) - 300) <= e200_dict_scale(d) / 2);
+    e200_dict_get_stats(d, &st);
+    CHECK_EQ(st.reopens, 2);
+
+    /* Another dictionary at the path (here the stamp differs) is never
+     * used by this one, whose ids and index are of the first. */
+    CHECK(truncate(path, 0) == 0);
+    CHECK_EQ(e200_dict_connection(d, 1, 5), 0);
+    CHECK(write_file(path, data, n, 40, (char)(data[40] ^ 1)));
+    sleep(1);
+    CHECK_EQ(e200_dict_connection(d, 1, 5), 0);
+    sleep(1);
+    CHECK_EQ(e200_dict_connection(d, 1, 6), 0);
+    e200_dict_get_stats(d, &st);
+    CHECK_EQ(st.reopens, 2);
+    CHECK_EQ(st.failures, 4);
+    e200_dict_close(d);
+    remove(path);
+    remove(held);
 }
 
 /* ---- Conversion --------------------------------------------------------- */
@@ -1157,6 +1248,7 @@ int main(void)
 {
     test_romaji();
     test_dict();
+    test_dict_reopen();
     test_convert();
     test_learning();
     test_no_dict();

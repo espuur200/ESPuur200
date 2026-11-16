@@ -247,7 +247,36 @@ static esp_err_t flush_changes(const e200_fb *fb, int y0, int y1, int width, int
     return ESP_OK;
 }
 
+/* For the latency trace: the key waiting for its screen update. */
+static const char *trace_name;
+static int64_t trace_arrived;
+static int64_t last_flush_us; /* of the last flush, 0 when nothing was sent */
+static int last_flush_rows;
+
+void port_trace_key(const char *name, int64_t arrived_us)
+{
+    trace_name = name;
+    trace_arrived = arrived_us;
+}
+
+static void flush(const e200_fb *fb, e200_rect dirty);
+
 void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
+{
+    last_flush_us = 0;
+    last_flush_rows = 0;
+    flush(fb, dirty);
+    if (trace_name) {
+        /* Straight to the console, like the screen dump, for
+         * tools/ime_bench.py. */
+        printf("[e200-lat] %s: %lld us to the end of the flush; flush %lld us, %d rows\n",
+               trace_name, (long long)(esp_timer_get_time() - trace_arrived),
+               (long long)last_flush_us, last_flush_rows);
+        trace_name = NULL;
+    }
+}
+
+static void flush(const e200_fb *fb, e200_rect dirty)
 {
     static bool first = true;
 
@@ -281,6 +310,8 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
                         ? flush_changes(fb, y0, y1, width, &rows)
                         : flush_rect(fb, d);
     int64_t us = esp_timer_get_time() - t0;
+    last_flush_us = us;
+    last_flush_rows = rows;
     if (err != ESP_OK) {
         /* What the panel shows is not known now; send everything next time. */
         if (shown) {

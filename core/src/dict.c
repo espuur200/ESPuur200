@@ -1,17 +1,23 @@
+#define _POSIX_C_SOURCE 200809L /* clock_gettime */
+
 #include "e200/dict.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "e200/romaji.h"
 
 #define HEADER_LEN 48
 #define VERSION 1
 #define BLOCK_LIMIT 65536u
-#define BLOCK_SLOTS 8 /* blocks kept in memory */
-#define ROW_SLOTS 48  /* rows of the connection table kept in memory */
+#define SLOTS_MAX 65535u
 #define NO_BLOCK 0xFFFFFFFFu
+/* After the file could not be opened again, reads fail at once for this
+ * long before the next try: opening a file on a card that is not there can
+ * itself take seconds. */
+#define RETRY_SECONDS 1
 
 typedef struct {
     uint32_t block; /* NO_BLOCK when empty */
@@ -27,7 +33,12 @@ typedef struct {
 } row_slot;
 
 struct e200_dict {
-    FILE *f;
+    FILE *f;               /* NULL while the file cannot be read */
+    char *path;
+    uint8_t header[HEADER_LEN];
+    bool other;            /* the file at path is now another dictionary */
+    time_t failed_at;      /* when opening it again last failed */
+    e200_dict_stats stats;
     unsigned ids, scale, noun;
     uint32_t n_blocks, conn_off, blocks_off, max_block, stamp, n_entries;
     uint8_t *flags;        /* one byte per id */
@@ -35,9 +46,12 @@ struct e200_dict {
     const uint8_t **keys;  /* first reading of each block: a length byte, then the bytes */
     uint8_t *index;        /* the index as it is in the file */
     unsigned long clock;   /* counts uses, for dropping the least recent */
-    block_slot blocks[BLOCK_SLOTS];
-    row_slot rows[ROW_SLOTS];
-    uint8_t *store;        /* memory behind the two caches */
+    unsigned n_block_slots, n_row_slots;
+    block_slot *blocks;
+    row_slot *rows;
+    uint16_t *block_map;   /* per block: its slot + 1, or 0 when not in memory */
+    uint16_t *row_map;     /* per id: the slot + 1 of its row, or 0 */
+    void *store;           /* one allocation behind the caches and their maps */
 };
 
 static uint32_t get32(const uint8_t *p)
@@ -55,16 +69,89 @@ static bool read_at(FILE *f, uint32_t off, void *buf, size_t n)
     return fseek(f, (long)off, SEEK_SET) == 0 && fread(buf, 1, n, f) == n;
 }
 
+/* Every read is a seek and a whole block or row, so a stream buffer would
+ * only copy it twice; without one, a dead handle also shows at once. */
+static FILE *open_unbuffered(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (f) setvbuf(f, NULL, _IONBF, 0);
+    return f;
+}
+
+static uint64_t now_us(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)(ts.tv_nsec / 1000);
+}
+
+/* Open the file again after a read failed. On an SD card that was taken
+ * out and put back, the old handle stays dead (FatFs mounts the volume
+ * afresh), while the file itself is fine. It must still be the same
+ * dictionary, header for header, as the ids and the index in memory
+ * belong to it. */
+static bool reopen(e200_dict *d)
+{
+    if (d->f) {
+        fclose(d->f);
+        d->f = NULL;
+    } else if (d->other || time(NULL) - d->failed_at < RETRY_SECONDS) {
+        return false;
+    }
+    FILE *f = open_unbuffered(d->path);
+    uint8_t h[HEADER_LEN];
+    if (f && read_at(f, 0, h, sizeof h) && memcmp(h, d->header, sizeof h) == 0) {
+        d->f = f;
+        d->stats.reopens++;
+        return true;
+    }
+    if (f) {
+        /* Readable but different: a new dictionary was put there. It is
+         * used from the next start; this one stays without words. */
+        d->other = read_at(f, 0, h, sizeof h);
+        fclose(f);
+    }
+    d->failed_at = time(NULL);
+    return false;
+}
+
+/* Read from the dictionary file, opening it again once if that fails. */
+static bool dict_read(e200_dict *d, uint32_t off, void *buf, size_t n)
+{
+    uint64_t t0 = now_us();
+    bool ok = (d->f && read_at(d->f, off, buf, n)) || (reopen(d) && read_at(d->f, off, buf, n));
+    d->stats.read_us += now_us() - t0;
+    if (ok)
+        d->stats.bytes_read += n;
+    else
+        d->stats.failures++;
+    return ok;
+}
+
 e200_dict *e200_dict_open(const char *path)
 {
+    return e200_dict_open_cached(path, E200_DICT_BLOCKS_DEFAULT, E200_DICT_ROWS_DEFAULT);
+}
+
+e200_dict *e200_dict_open_cached(const char *path, unsigned blocks, unsigned rows)
+{
     if (!path) return NULL;
-    FILE *f = fopen(path, "rb");
+    if (blocks < 1) blocks = 1;
+    if (blocks > SLOTS_MAX) blocks = SLOTS_MAX;
+    if (rows < 1) rows = 1;
+    if (rows > SLOTS_MAX) rows = SLOTS_MAX;
+    uint64_t t0 = now_us();
+    FILE *f = open_unbuffered(path);
     if (!f) return NULL;
     e200_dict *d = calloc(1, sizeof *d);
-    uint8_t h[HEADER_LEN];
-    if (!d || !read_at(f, 0, h, sizeof h) || memcmp(h, "E2DC", 4) != 0 || get16(h + 4) != VERSION)
+    uint8_t *h = d ? d->header : NULL;
+    if (!d || !read_at(f, 0, h, HEADER_LEN) || memcmp(h, "E2DC", 4) != 0 ||
+        get16(h + 4) != VERSION)
         goto fail;
     d->f = f;
+    d->path = malloc(strlen(path) + 1);
+    if (!d->path) goto fail;
+    strcpy(d->path, path);
     d->ids = get16(h + 6);
     d->scale = get16(h + 8);
     d->noun = get16(h + 10);
@@ -86,7 +173,25 @@ e200_dict *e200_dict_open(const char *path)
     d->offsets = malloc((d->n_blocks + 1) * sizeof *d->offsets);
     d->keys = malloc((d->n_blocks ? d->n_blocks : 1) * sizeof *d->keys);
     size_t block_cap = d->max_block ? d->max_block : 1;
-    d->store = malloc(BLOCK_SLOTS * block_cap + ROW_SLOTS * (size_t)d->ids);
+    if (blocks > d->n_blocks) blocks = d->n_blocks ? d->n_blocks : 1;
+    if (rows > d->ids) rows = d->ids;
+    d->n_block_slots = blocks;
+    d->n_row_slots = rows;
+    /* One allocation, so that on a target where large ones go to slower,
+     * plentiful memory (PSRAM on the ESP32-S3) the small parts go there too. */
+    size_t slots_len = blocks * sizeof *d->blocks + rows * sizeof *d->rows;
+    size_t maps_len = ((size_t)(d->n_blocks ? d->n_blocks : 1) + d->ids) * sizeof *d->block_map;
+    size_t data_len = blocks * block_cap + rows * (size_t)d->ids;
+    d->store = malloc(slots_len + maps_len + data_len);
+    if (d->store) {
+        uint8_t *at = d->store;
+        memset(at, 0, slots_len + maps_len); /* the cached data needs no clearing */
+        d->blocks = (block_slot *)(void *)at;
+        d->rows = (row_slot *)(void *)(at + blocks * sizeof *d->blocks);
+        d->block_map = (uint16_t *)(void *)(at + slots_len);
+        d->row_map = d->block_map + (d->n_blocks ? d->n_blocks : 1);
+    }
+    uint8_t *data = d->store ? (uint8_t *)d->store + slots_len + maps_len : NULL;
     if (!d->flags || !d->index || !d->offsets || !d->keys || !d->store ||
         !read_at(f, flags_off, d->flags, d->ids) || !read_at(f, index_off, d->index, index_len))
         goto fail;
@@ -103,14 +208,24 @@ e200_dict *e200_dict_open(const char *path)
         d->keys[i] = p;
         p += 1 + p[0];
     }
-    for (int i = 0; i < BLOCK_SLOTS; i++) {
+    for (unsigned i = 0; i < blocks; i++) {
         d->blocks[i].block = NO_BLOCK;
-        d->blocks[i].data = d->store + (size_t)i * block_cap;
+        d->blocks[i].data = data + (size_t)i * block_cap;
     }
-    for (int i = 0; i < ROW_SLOTS; i++) {
+    for (unsigned i = 0; i < rows; i++) {
         d->rows[i].lid = NO_BLOCK;
-        d->rows[i].data = d->store + BLOCK_SLOTS * block_cap + (size_t)i * d->ids;
+        d->rows[i].data = data + blocks * block_cap + (size_t)i * d->ids;
     }
+#ifdef E200_KKC_TRACE
+    fprintf(stderr,
+            "[e200-dict] opened in %lu ms: %lu entries, %lu blocks, index %lu bytes;"
+            " cache %u blocks and %u rows, %lu KB\n",
+            (unsigned long)((now_us() - t0) / 1000), (unsigned long)d->n_entries,
+            (unsigned long)d->n_blocks, (unsigned long)index_len, blocks, rows,
+            (unsigned long)((slots_len + maps_len + data_len) / 1024));
+#else
+    (void)t0;
+#endif
     return d;
 
 fail:
@@ -131,7 +246,13 @@ void e200_dict_close(e200_dict *d)
     free(d->offsets);
     free(d->keys);
     free(d->store);
+    free(d->path);
     free(d);
+}
+
+void e200_dict_get_stats(const e200_dict *d, e200_dict_stats *out)
+{
+    *out = d->stats;
 }
 
 unsigned e200_dict_ids(const e200_dict *d) { return d->ids; }
@@ -150,20 +271,24 @@ unsigned e200_dict_flags(const e200_dict *d, unsigned id)
 const uint8_t *e200_dict_connection_row(e200_dict *d, unsigned lid)
 {
     if (lid >= d->ids) return NULL;
-    row_slot *oldest = &d->rows[0];
-    for (int i = 0; i < ROW_SLOTS; i++) {
-        row_slot *s = &d->rows[i];
-        if (s->lid == lid) {
-            s->used = ++d->clock;
-            return s->data;
-        }
-        if (s->used < oldest->used) oldest = s;
+    if (d->row_map[lid]) {
+        row_slot *s = &d->rows[d->row_map[lid] - 1];
+        s->used = ++d->clock;
+        d->stats.row_hits++;
+        return s->data;
     }
-    oldest->lid = NO_BLOCK;
-    if (!read_at(d->f, d->conn_off + (uint32_t)lid * d->ids, oldest->data, d->ids)) return NULL;
-    oldest->lid = lid;
-    oldest->used = ++d->clock;
-    return oldest->data;
+    unsigned oldest = 0;
+    for (unsigned i = 1; i < d->n_row_slots; i++)
+        if (d->rows[i].used < d->rows[oldest].used) oldest = i;
+    row_slot *s = &d->rows[oldest];
+    if (s->lid != NO_BLOCK) d->row_map[s->lid] = 0;
+    s->lid = NO_BLOCK;
+    d->stats.row_reads++;
+    if (!dict_read(d, d->conn_off + (uint32_t)lid * d->ids, s->data, d->ids)) return NULL;
+    s->lid = lid;
+    s->used = ++d->clock;
+    d->row_map[lid] = (uint16_t)(oldest + 1);
+    return s->data;
 }
 
 int e200_dict_connection(e200_dict *d, unsigned rid, unsigned lid)
@@ -176,22 +301,26 @@ int e200_dict_connection(e200_dict *d, unsigned rid, unsigned lid)
 
 static const block_slot *load_block(e200_dict *d, uint32_t block)
 {
-    block_slot *oldest = &d->blocks[0];
-    for (int i = 0; i < BLOCK_SLOTS; i++) {
-        block_slot *s = &d->blocks[i];
-        if (s->block == block) {
-            s->used = ++d->clock;
-            return s;
-        }
-        if (s->used < oldest->used) oldest = s;
+    if (d->block_map[block]) {
+        block_slot *s = &d->blocks[d->block_map[block] - 1];
+        s->used = ++d->clock;
+        d->stats.block_hits++;
+        return s;
     }
+    unsigned oldest = 0;
+    for (unsigned i = 1; i < d->n_block_slots; i++)
+        if (d->blocks[i].used < d->blocks[oldest].used) oldest = i;
+    block_slot *s = &d->blocks[oldest];
+    if (s->block != NO_BLOCK) d->block_map[s->block] = 0;
     size_t len = d->offsets[block + 1] - d->offsets[block];
-    oldest->block = NO_BLOCK;
-    if (!read_at(d->f, d->blocks_off + d->offsets[block], oldest->data, len)) return NULL;
-    oldest->block = block;
-    oldest->len = len;
-    oldest->used = ++d->clock;
-    return oldest;
+    s->block = NO_BLOCK;
+    d->stats.block_reads++;
+    if (!dict_read(d, d->blocks_off + d->offsets[block], s->data, len)) return NULL;
+    s->block = block;
+    s->len = len;
+    s->used = ++d->clock;
+    d->block_map[block] = (uint16_t)(oldest + 1);
+    return s;
 }
 
 /* Compare a reading with the first n bytes of the key, as byte strings. */

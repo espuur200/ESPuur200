@@ -308,7 +308,9 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
             free(storage);
             return 1;
         }
-        e200_dict *dict = e200_dict_open(cfg->dict);
+        unsigned dict_blocks, dict_rows;
+        e200_hal_dict_cache(&dict_blocks, &dict_rows);
+        e200_dict *dict = e200_dict_open_cached(cfg->dict, dict_blocks, dict_rows);
         e200_kkc *kkc = e200_kkc_new(dict);
         if (kkc) e200_kkc_set_learn_file(kkc, cfg->learn);
         e200_app_set_japanese(&app, kkc);

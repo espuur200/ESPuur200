@@ -45,6 +45,11 @@ bool port_storage_sd_ready(void);
 esp_err_t port_storage_flash_mount(void);
 bool port_storage_flash_ready(void);
 
+/* The conversion dictionary, on the card in a folder the vault does not
+ * list (names starting with a dot are hidden). */
+#define PORT_DICT_DIR   PORT_SD_ROOT "/.esp200"
+#define PORT_DICT_FILE  PORT_DICT_DIR "/dict.bin"
+
 /* storage_test.c: bench checks of storage (CONFIG_ESP200_STORAGE_TEST). */
 void port_storage_test(void);
 
@@ -56,6 +61,15 @@ esp_err_t port_net_start(void);
 /* settings_upload.c: read a new settings file from the console, after its
  * command bytes, with `next_byte` (-1 when nothing comes in time). */
 void port_settings_receive(int (*next_byte)(int timeout_ms));
+
+/* dict_upload.c: read a new dictionary from the console, after its command
+ * bytes, save it as PORT_DICT_FILE and restart the board. */
+void port_dict_receive(int (*next_byte)(int timeout_ms));
+
+/* Latency trace (CONFIG_ESP200_LATENCY_TRACE): hal_keys.c reports each key
+ * with the time its bytes were read (esp_timer microseconds), and the next
+ * flush logs the time from then to its end. */
+void port_trace_key(const char *name, int64_t arrived_us);
 
 /* hal_keys.c: install the USB Serial/JTAG driver, move the console's
  * output onto it and read keys from its input. Until it succeeds, no key

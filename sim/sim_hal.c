@@ -248,6 +248,13 @@ const char *e200_hal_dict_file(void)
     return cfg.dict;
 }
 
+void e200_hal_dict_cache(unsigned *blocks, unsigned *rows)
+{
+    /* As on the CoreS3-SE, so that the simulator reads the same. */
+    *blocks = 384;
+    *rows = 640;
+}
+
 const char *e200_hal_learn_file(void)
 {
     return cfg.learn;

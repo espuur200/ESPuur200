@@ -56,3 +56,10 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY=y
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
 CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=6
 CONFIG_ESP_WIFI_RX_BA_WIN=6
+
+# The dictionary (step 13g) is read a block or a connection row at a time,
+# each at a seek, from a 31 MB file. Without fast seek, FatFs follows the
+# file's cluster chain through the FAT to every seek's position. Read-only
+# files get a cluster link map when opened (64 words: up to about 30
+# fragments; a file in more falls back to the slow seek).
+CONFIG_FATFS_USE_FASTSEEK=y
