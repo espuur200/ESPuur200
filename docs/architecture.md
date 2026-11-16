@@ -841,7 +841,8 @@ Planned, in execution order (hardware behavior is not yet validated):
 ### Device platform and acceptance gates
 
 Use ESP-IDF in C with its integrated FreeRTOS and no Arduino layer. The
-initial version pin is v6.1; v5.5.6 is a fallback candidate requiring its own
+version pin is v6.1.1 (v6.1 until 2026-11-16, moved for a fix to the BLE
+keyboard host); v5.5.6 is a fallback candidate requiring its own
 component/API validation. Keep the portable core as a shared component and
 reuse the host source list and font generation. Zephyr is worth revisiting
 if other MCU families become a concrete requirement; standalone FreeRTOS
@@ -1111,10 +1112,9 @@ every key from arriving; both were found with the scripted keyboard below.
 A misplaced brace from the commit "Address review comments for hidd / hidh
 code" makes service discovery skip every characteristic of the HID
 service, so a keyboard opens with no reports. v6.1.1 fixes it ("Fix nimble
-HID service discovery"); until the project moves to it,
-`port/components/esp_hid` overrides IDF's component with IDF's own sources
-and v6.1.1's `nimble_hidh.c`, and builds IDF's file with any other version.
-The second fault is still there in v6.1.1: the host starts security when
+HID service discovery"), and the project moved its pin to v6.1.1 for it
+(2026-11-16; for one commit before that, an override component built
+v6.1.1's file on v6.1). The second fault is still there in v6.1.1: the host starts security when
 the link comes up but reads the services at once, and a keyboard that
 lets only an encrypted link read its report map (HOGP asks for that) gives
 an empty one. NimBLE's `GATTC_AUTO_PAIR` does not help, since pairing is

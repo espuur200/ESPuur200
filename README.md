@@ -77,7 +77,7 @@ only needed for the terminal: without it the terminal cannot connect.
 
 ## Building the firmware
 
-The device port is an ESP-IDF v6.1 project in `port/cores3` for the M5Stack
+The device port is an ESP-IDF v6.1.1 project in `port/cores3` for the M5Stack
 CoreS3-SE. With ESP-IDF installed under `~/esp` (the setup is in the
 ESP-IDF documentation; install it for the `esp32s3` target):
 

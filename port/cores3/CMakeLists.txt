@@ -1,4 +1,4 @@
-# ESP200 on the M5Stack CoreS3-SE. Build with ESP-IDF v6.1:
+# ESP200 on the M5Stack CoreS3-SE. Build with ESP-IDF v6.1.1:
 #   . ~/esp/esp-idf/export.sh
 #   idf.py -C port/cores3 build
 #   idf.py -C port/cores3 -p /dev/ttyACM0 flash monitor
