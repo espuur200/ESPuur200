@@ -584,6 +584,7 @@ The images are binary PBM files, which most image viewers open.
 | `third_party/mozc/` | Where the Mozc open-source dictionary is downloaded to. Only its README is checked in. |
 | `third_party/naga10/` | Naga10 10-dot bitmap font, the complete upstream archive (its own terms; see below). |
 | `docs/` | Design notes. |
+| `hardware/case/` | Printed cases that join the CoreS3-SE to M5Stack's Tab5 Keyboard, as build123d scripts (straight, tilting and clamshell). Its README has the wiring and the build. |
 
 ## Licence
 
