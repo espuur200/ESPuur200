@@ -585,6 +585,7 @@ The images are binary PBM files, which most image viewers open.
 | `third_party/naga10/` | Naga10 10-dot bitmap font, the complete upstream archive (its own terms; see below). |
 | `docs/` | Design notes. |
 | `hardware/case/` | Printed cases that join M5Stack's Tab5 Keyboard to the CoreS3-SE, or to Waveshare's ESP32-S3-Touch-LCD-5 with a battery, as build123d scripts (straight, tilting and clamshell for each). Its README has the wiring and the build. |
+| `hardware/board_split.md` | Design notes for own boards with a 5 inch panel: which parts go in the lid, which in the base, and what crosses the hinge. |
 
 ## Licence
 
