@@ -38,6 +38,7 @@ set(E200_CORE_FILES
   profile.c
   romaji.c
   safefile.c
+  session.c
   settings.c
   ssh.c
   term.c

@@ -246,6 +246,43 @@ such as typing over a selection, share a group and undo as one step. A run of
 typing merges into one step per word. The history is capped at 256 KB and
 2,000 records, dropping the oldest steps first.
 
+### Session and recovery copy
+
+The editor's session is kept in a file the target names
+(`e200_hal_session_file`), apart from the vault like the settings:
+`session.c` writes and reads it, and its format is at the top of
+`session.h`. It holds the open note (relative to the vault root), the
+cursor and, while the note has unsaved changes, the whole text as the
+buffer holds it, with its length and an FNV-1a hash. It is replaced
+through `safefile.c`, so a write cut short leaves the previous one.
+
+The note itself changes only when the user saves; the session's text is a
+recovery copy beside it. The app decides when to write by a mark of the
+open note and its text (`e200_session_mark`: which note, the edit count,
+the undo depth, modified or not). `e200_app_tick` writes once the mark has
+stood still for 2 s and differs from what the file holds, or at the latest
+30 s after it first differed while typing goes on; moving the cursor alone
+writes nothing. Saving and changing notes change the mark, so the file
+then follows without text. Quitting writes it at once, without text, also
+when the changes are thrown away. `e200_app_checkpoint` writes it now, with
+the cursor, before the power goes (deep standby, step 13j). A failed write
+shows `Backup failed` once and is tried again after 10 s.
+
+At start-up (`e200_app_run`) `e200_app_resume` reads it. Unsaved text wins
+over the note asked for: its note is opened, and the text replaces the
+note's as one undo step, so Ctrl+Z goes back to the note as saved; it stays
+unsaved and `Recovered` shows. Without text the session's note opens at its
+cursor, unless the caller named a note of its own. A note outside the vault
+is refused, as a link would be, and a damaged file shows `Recovery bad`
+and is left alone until the next write.
+
+Known limits: the text being composed by the input method is not part of
+the document and is not kept. A write blocks the main loop for as long as a
+save of the same size (on the CoreS3-SE's flash partition about 0.3 s for
+a small note); keys pressed meanwhile wait in the queue. The session does
+not notice if the note was changed elsewhere since it was written: the
+recovered text simply replaces it, unsaved.
+
 ### Known limits
 
 - The whole screen is redrawn after each key. That is fine for an LCD and
@@ -1432,14 +1469,38 @@ Measure cold/warm conversion and input-to-display latency under shared SPI
 traffic, then with BLE, TLS handshakes and VPN reconnects. Define numeric
 latency and memory-margin limits before accepting the combined workload.
 
-Define offline writing, connected writing, short idle and deep standby as
-separate power states. Set current, wake-to-edit latency and acceptable
-unsaved-text-loss targets before testing. Deep standby needs a recoverable
-checkpoint and reconnects after wake; ordinary RAM and wireless sessions
-cannot be assumed to survive. For connected short idle, evaluate automatic
-light sleep with modem sleep. Choose compatible wake sources; a powered-down
-BLE radio cannot receive a keyboard wake event. Measure development-board
-current separately from estimates for final hardware.
+Power states and targets (step 13j, agreed 2026-11-17; figures for the
+CoreS3-SE development board, measured at its 5 V USB input with a logging
+USB meter, not targets for the final device):
+
+| State | When | What is on | Wakes on |
+|---|---|---|---|
+| Offline writing | typing, Wi-Fi off | CPU scaled 80-240 MHz with automatic light sleep between keys, backlight on | the I2C keyboard's interrupt (G8), timers |
+| Connected writing | typing, Wi-Fi joined | as offline, with Wi-Fi modem sleep and the connection kept | as offline, and Wi-Fi |
+| Short idle | 60 s without a key | backlight off, panel asleep, light sleep; Wi-Fi in modem sleep, dropped after 5 minutes | any key; RAM is kept, nothing to restore |
+| Deep standby | 15 minutes without a key, or the power button | the session written (`e200_app_checkpoint`), then everything off and deep sleep | the I2C keyboard's G8 (EXT1) or the power button, then a full start |
+
+- Wake to edit: from short idle the screen is back within 150 ms and the
+  key that woke it is kept; from deep standby the editor is usable within
+  2.5 s with the note, the cursor and any unsaved text back (the waking key
+  may be lost), and Wi-Fi is back in the background within 8 s.
+- Unsaved text: the session's recovery copy (see "Session and recovery
+  copy"): a reset or power cut loses at most what was typed since the last
+  2 s pause (30 s of steady typing at worst); deep standby loses nothing.
+- Current, provisional until today's firmware is measured as a baseline:
+  offline writing at most 120 mA on average, short idle at most 25 mA, deep
+  standby at most 3 mA.
+- A BLE keyboard wakes the board from short idle only; from deep standby
+  the power button does. Its radio is off there.
+- The ESP32-S3's USB Serial/JTAG console stops working in light sleep.
+  `CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION` (off by default) keeps the chip out
+  of automatic light sleep while a host is connected, so that the bench
+  tools keep working; deep sleep powers the USB block down whatever is
+  connected, and the host sees the device go. Current runs therefore power
+  the board from a Power Profiler Kit II on VUSB (the USB-C socket's 5 V)
+  with no data connection and the internal LiPo unplugged (otherwise its
+  charging is measured and a power cut cuts nothing), and type through the
+  I2C stand-in.
 
 Verification proceeds from existing host tests to board storage fault tests,
 then combined-load latency/memory tests and power/resume tests. Preserve the

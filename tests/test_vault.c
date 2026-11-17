@@ -9,6 +9,7 @@
 #include "e200/app.h"
 #include "e200/grid.h"
 #include "e200/markdown.h"
+#include "e200/session.h"
 #include "e200/vault.h"
 
 #define D E200_ATTR_DIM
@@ -688,6 +689,225 @@ static void test_app_browser_and_switcher(void)
     CHECK_EQ(e200_path_stat(V), E200_PATH_MISSING);
 }
 
+/* ---- Session and recovery copy ------------------------------------------ */
+
+#define SESSION "tv_session.txt"
+
+static bool note_text_is(const char *expect)
+{
+    size_t len = e200_buf_len(&app.ed.buf);
+    char buf[256];
+    if (len != strlen(expect) || len >= sizeof buf) return false;
+    e200_buf_copy(&app.ed.buf, 0, len, buf);
+    return memcmp(buf, expect, len) == 0;
+}
+
+static bool session_has_text(void)
+{
+    e200_session s;
+    if (e200_session_read(SESSION, &s) != E200_SESSION_OK) return false;
+    bool has = s.text != NULL;
+    e200_session_free(&s);
+    return has;
+}
+
+static void open_with_session(const char *note, bool keep)
+{
+    const e200_display_profile *profile = e200_profile_find("640x200");
+    CHECK(e200_app_open(&app, profile, V, note));
+    e200_app_set_session(&app, SESSION);
+    e200_app_resume(&app, keep);
+}
+
+static void test_session_file(void)
+{
+    remove(SESSION);
+    e200_session s;
+    CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_NONE);
+    CHECK_EQ(e200_session_read(NULL, &s), E200_SESSION_NONE);
+
+    CHECK(e200_session_write(SESSION, "sub/a.md", 7, NULL));
+    CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
+    CHECK(strcmp(s.note, "sub/a.md") == 0);
+    CHECK_EQ(s.cursor, 7);
+    CHECK(s.text == NULL);
+    e200_session_free(&s);
+
+    /* Text with a malformed byte and no line end round-trips as it is. */
+    e200_buf b;
+    e200_buf_init(&b);
+    const char text[] = "line\n\xff\xe6\x97\xa5 end";
+    CHECK(e200_buf_insert(&b, 0, text, sizeof text - 1));
+    CHECK(e200_session_write(SESSION, "\xe6\x97\xa5.md", 3, &b));
+    CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
+    CHECK(s.text && s.len == sizeof text - 1 && memcmp(s.text, text, s.len) == 0);
+    e200_session_free(&s);
+    /* Empty unsaved text is still text. */
+    e200_buf_delete(&b, 0, e200_buf_len(&b));
+    CHECK(e200_session_write(SESSION, "a.md", 0, &b));
+    CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
+    CHECK(s.text != NULL && s.len == 0);
+    e200_session_free(&s);
+    e200_buf_free(&b);
+
+    /* Damage is noticed: a changed byte, a cut file, a bad header. */
+    put(SESSION, "esp200-session 1\nnote a.md\ncursor 0\ntext 3 00000000\nabc");
+    CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_BAD);
+    put(SESSION, "esp200-session 1\nnote a.md\ncursor 0\ntext 3 1a47e90b\nab");
+    CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_BAD);
+    put(SESSION, "esp200-session 2\nnote a.md\ncursor 0\ntext none\n");
+    CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_BAD);
+    put(SESSION, "esp200-session 1\nnote a.md\ncursor x\ntext none\n");
+    CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_BAD);
+    CHECK(!e200_session_write(SESSION, "bad\nname.md", 0, NULL));
+    remove(SESSION);
+}
+
+static void test_app_session(void)
+{
+    vault_create();
+    remove(SESSION);
+    uint64_t t = 1000;
+
+    /* Nothing to resume: the note asked for opens. */
+    open_with_session(V "/Home.md", false);
+    CHECK(at_note(V "/Home.md"));
+    CHECK(app.msg[0] == '\0');
+
+    /* Typing writes the session only after a pause, with the text. */
+    app.ed.cursor = 0;
+    type("Hi ");
+    e200_app_tick(&app, t, false);
+    CHECK_EQ(e200_path_stat(SESSION), E200_PATH_MISSING);
+    e200_app_tick(&app, t + E200_APP_SESSION_PAUSE_MS - 1, false);
+    CHECK_EQ(e200_path_stat(SESSION), E200_PATH_MISSING);
+    e200_app_tick(&app, t + E200_APP_SESSION_PAUSE_MS, false);
+    CHECK(session_has_text());
+    CHECK(file_is(V "/Home.md", HOME_TEXT)); /* the note itself is untouched */
+
+    /* Steady typing still writes, after the longest wait. */
+    t += 10000;
+    remove(SESSION);
+    for (uint64_t ms = 0; ms <= E200_APP_SESSION_MAX_WAIT_MS; ms += 500) {
+        type("x");
+        e200_app_tick(&app, t + ms, false);
+    }
+    CHECK(session_has_text());
+    t += E200_APP_SESSION_MAX_WAIT_MS + 10000;
+    press(E200_KEY_BACKSPACE, 0, 0); /* undo is a change too */
+    for (int i = 0; i < 61; i++) press(E200_KEY_BACKSPACE, 0, 0);
+    press(E200_KEY_CHAR, 'z', E200_MOD_CTRL);
+    e200_app_tick(&app, t, false);
+    e200_app_tick(&app, t + E200_APP_SESSION_PAUSE_MS, false);
+    size_t cursor = app.ed.cursor;
+    size_t len = e200_buf_len(&app.ed.buf);
+    char *unsaved = malloc(len + 1);
+    e200_buf_copy(&app.ed.buf, 0, len, unsaved);
+    unsaved[len] = '\0';
+    {
+        e200_session s;
+        CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
+        CHECK(s.text && s.len == len && memcmp(s.text, unsaved, len) == 0);
+        CHECK(strcmp(s.note, "Home.md") == 0);
+        e200_session_free(&s);
+    }
+
+    /* The power goes: the next start asks for another note, but the
+     * unsaved text wins and comes back unsaved, at its cursor. */
+    e200_app_close(&app);
+    open_with_session(V "/Projects.md", true);
+    CHECK(at_note(V "/Home.md"));
+    CHECK(strcmp(app.msg, "Recovered") == 0);
+    CHECK(app.ed.modified);
+    CHECK(note_text_is(unsaved));
+    CHECK_EQ(app.ed.cursor, cursor);
+    CHECK(file_is(V "/Home.md", HOME_TEXT));
+    /* One undo goes back to the note as saved. */
+    press(E200_KEY_CHAR, 'z', E200_MOD_CTRL);
+    CHECK(note_text_is(HOME_TEXT));
+    press(E200_KEY_CHAR, 'y', E200_MOD_CTRL);
+    CHECK(note_text_is(unsaved));
+    /* Nothing changed since the file was read, so nothing is written. */
+    remove(SESSION);
+    e200_app_tick(&app, t + 100000, false);
+    CHECK_EQ(e200_path_stat(SESSION), E200_PATH_MISSING);
+
+    /* Saving leaves a session without text, after the pause. */
+    press(E200_KEY_CHAR, 's', E200_MOD_CTRL);
+    CHECK(file_is(V "/Home.md", unsaved));
+    t += 200000;
+    e200_app_tick(&app, t, false);
+    e200_app_tick(&app, t + E200_APP_SESSION_PAUSE_MS, false);
+    CHECK_EQ(e200_path_stat(SESSION), E200_PATH_FILE);
+    CHECK(!session_has_text());
+
+    /* Another note, and a checkpoint with the cursor: the next start
+     * without a note of its own opens there. */
+    cursor_in("[[Projects]]");
+    press(E200_KEY_F6, 0, 0);
+    CHECK(at_note(V "/Projects.md"));
+    app.ed.cursor = 5;
+    CHECK(e200_app_checkpoint(&app));
+    e200_app_close(&app);
+    open_with_session(V "/untitled.md", false);
+    CHECK(at_note(V "/Projects.md"));
+    CHECK_EQ(app.ed.cursor, 5);
+    CHECK(!app.ed.modified);
+    CHECK(app.msg[0] == '\0');
+    e200_app_close(&app);
+    /* A note given by the caller is kept when there is no text. */
+    open_with_session(V "/Zeta.md", true);
+    CHECK(at_note(V "/Zeta.md"));
+    free(unsaved);
+
+    /* Quitting without saving throws the recovery copy away too. */
+    type("q");
+    t += 100000;
+    e200_app_tick(&app, t, false);
+    e200_app_tick(&app, t + E200_APP_SESSION_PAUSE_MS, false);
+    CHECK(session_has_text());
+    CHECK(press(E200_KEY_CHAR, 'q', E200_MOD_CTRL));
+    CHECK(!press(E200_KEY_CHAR, 'n', 0));
+    CHECK(!session_has_text());
+    CHECK(file_is(V "/Zeta.md", "z\n"));
+    e200_app_close(&app);
+
+    /* Unsaved text of a note never saved comes back too. */
+    open_with_session(V "/idea.md", true);
+    type("draft");
+    CHECK(e200_app_checkpoint(&app));
+    e200_app_close(&app);
+    open_with_session(V "/Home.md", false);
+    CHECK(at_note(V "/idea.md"));
+    CHECK(note_text_is("draft"));
+    CHECK(strcmp(app.msg, "Recovered") == 0);
+    CHECK_EQ(e200_path_stat(V "/idea.md"), E200_PATH_MISSING);
+    e200_app_close(&app);
+
+    /* A session naming a note outside the vault is refused. */
+    put(SESSION, "esp200-session 1\nnote ../tv_outside.md\ncursor 0\ntext 1 fd0c5087\nx");
+    open_with_session(V "/Home.md", false);
+    CHECK(at_note(V "/Home.md"));
+    CHECK(strcmp(app.msg, "Recovery bad") == 0);
+    CHECK(file_is("tv_outside.md", "outside\n"));
+    e200_app_close(&app);
+
+    /* A failed write says so once and tries again later. */
+    remove(SESSION);
+    open_with_session(V "/Home.md", true);
+    e200_app_set_session(&app, V "/nope/dir/session.txt");
+    type("w");
+    t += 100000;
+    e200_app_tick(&app, t, false);
+    CHECK(e200_app_tick(&app, t + E200_APP_SESSION_PAUSE_MS, false));
+    CHECK(strcmp(app.msg, "Backup failed") == 0);
+    app.msg[0] = '\0';
+    CHECK(!e200_app_tick(&app, t + E200_APP_SESSION_PAUSE_MS + E200_APP_SESSION_RETRY_MS, false));
+    CHECK(app.msg[0] == '\0');
+    e200_app_close(&app);
+    remove(SESSION);
+}
+
 int main(void)
 {
     test_md_style();
@@ -696,5 +916,7 @@ int main(void)
     test_vault_listing();
     test_app_links();
     test_app_browser_and_switcher();
+    test_session_file();
+    test_app_session();
     return check_report("test_vault");
 }

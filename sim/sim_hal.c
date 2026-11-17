@@ -260,6 +260,11 @@ const char *e200_hal_learn_file(void)
     return cfg.learn;
 }
 
+const char *e200_hal_session_file(void)
+{
+    return cfg.session;
+}
+
 e200_net_state e200_hal_net_state(void)
 {
     return E200_NET_UP; /* the simulator uses the host's network */

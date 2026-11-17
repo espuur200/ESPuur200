@@ -59,6 +59,14 @@ const char *e200_hal_learn_file(void)
     return flash_file(PORT_FLASH_ROOT "/learn.tsv");
 }
 
+/* In flash rather than on the card, so that unsaved text is kept while no
+ * card is in. Wear levelling spreads the writes, one after each pause in
+ * typing. */
+const char *e200_hal_session_file(void)
+{
+    return flash_file(PORT_FLASH_ROOT "/session.txt");
+}
+
 const char *e200_hal_ssh_config_file(void)
 {
     return flash_file(PORT_FLASH_ROOT "/ssh_config");

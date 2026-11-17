@@ -29,6 +29,7 @@ int e200_app_run(const char *path)
 
     const char *root = e200_hal_storage_root();
     char fallback[E200_PATH_MAX];
+    bool asked = path != NULL;
     if (!path) {
         if (!e200_path_join(fallback, sizeof fallback, root, "untitled.md")) {
             free(fb_storage);
@@ -64,6 +65,11 @@ int e200_app_run(const char *path)
     if (kkc) e200_kkc_set_learn_file(kkc, e200_hal_learn_file());
     e200_app_set_japanese(&app, kkc);
     e200_term_app_set_japanese(&term_app, kkc);
+
+    /* Back where the last run left off; unsaved text comes back even when
+     * another note was asked for. */
+    e200_app_set_session(&app, e200_hal_session_file());
+    e200_app_resume(&app, asked);
 
     e200_app_render(&app, &fb);
     e200_hal_display_flush(&fb, e200_fb_take_dirty(&fb));

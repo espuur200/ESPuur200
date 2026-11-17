@@ -44,6 +44,22 @@ typedef struct {
     size_t cursor;
 } e200_nav_entry;
 
+/* Pause in typing after which the session is written, and the longest it
+ * waits while typing goes on (see e200_app_set_session). */
+#define E200_APP_SESSION_PAUSE_MS 2000
+#define E200_APP_SESSION_MAX_WAIT_MS 30000
+/* After a failed write, the next try. */
+#define E200_APP_SESSION_RETRY_MS 10000
+
+/* What the session file records, as far as deciding when to write it
+ * goes: which note is open and the state of its text. */
+typedef struct {
+    unsigned doc;        /* app->doc_serial */
+    unsigned long edits; /* the editor's edit count */
+    size_t undo;         /* undo records: changes with undo and redo */
+    bool modified;
+} e200_session_mark;
+
 typedef struct {
     e200_nav_entry items[E200_APP_HISTORY];
     int count;
@@ -108,6 +124,17 @@ typedef struct {
      * ticks go to it. */
     e200_term_app *term; /* NULL when there is none; not owned */
     bool in_term;
+
+    /* The session file (session.h): the open note, the cursor and a
+     * recovery copy of unsaved text. */
+    const char *session_file;    /* NULL when there is none; not owned */
+    unsigned doc_serial;         /* counts the notes opened */
+    e200_session_mark session_kept; /* what the file holds */
+    e200_session_mark session_seen; /* the state at the last tick */
+    uint64_t session_changed_at;    /* when session_seen last changed */
+    uint64_t session_dirty_since;   /* when the state first differed from the file */
+    uint64_t session_retry_at;      /* after a failed write, no new one before this */
+    bool session_failed;            /* the last write failed */
 } e200_app;
 
 /* Open `path` with `root` as the vault folder. A path that does not exist
@@ -148,6 +175,28 @@ bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online);
  * or for one to arrive, which is when e200_app_tick should be called
  * often. */
 bool e200_app_wants_tick(const e200_app *app);
+
+/* Keep the session in `file` (see session.h), or in none when NULL; the
+ * string must outlive the app. From now on e200_app_tick writes it after a
+ * pause in typing of E200_APP_SESSION_PAUSE_MS once the note or its text
+ * has changed (at the latest E200_APP_SESSION_MAX_WAIT_MS after the first
+ * change), and quitting writes it at once. While the note has unsaved
+ * changes the file holds the whole text. Notes outside the vault are not
+ * recorded. */
+void e200_app_set_session(e200_app *app, const char *file);
+
+/* Bring back the session in the file given to e200_app_set_session. If it
+ * holds unsaved text, its note is opened and the text put in place of the
+ * note's as one undo step, so that Ctrl+Z goes back to the saved note; it
+ * stays unsaved until the user saves it, and app->msg says "Recovered".
+ * Otherwise the session's note is opened at its cursor, unless `keep_note`
+ * (the caller asked for a note of its own) or the note is gone. Returns
+ * true if the screen changed. */
+bool e200_app_resume(e200_app *app, bool keep_note);
+
+/* Write the session now, with the cursor where it is: before the power
+ * goes (deep standby). Returns false if it could not be written. */
+bool e200_app_checkpoint(e200_app *app);
 
 /* Open `path` (or untitled.md in the storage root when NULL) and run until
  * the user quits. Returns a process exit status. */

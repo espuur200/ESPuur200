@@ -14,6 +14,7 @@ typedef struct {
     const char *settings;   /* settings file, or NULL for none */
     const char *dict;       /* conversion dictionary, or NULL for none */
     const char *learn;      /* file for remembered conversions, or NULL */
+    const char *session;    /* the editor's session and recovery copy, or NULL */
     const char *known_hosts; /* SSH host keys the user trusted, or NULL */
     const char *ssh_config;  /* SSH host aliases, or NULL */
     int exit_after_ms;      /* > 0: post a quit after this long (test aid) */

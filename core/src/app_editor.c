@@ -9,6 +9,7 @@
 #include "e200/layout.h"
 #include "e200/llmconv.h"
 #include "e200/markdown.h"
+#include "e200/session.h"
 #include "e200/utf8.h"
 
 #define LINK_LINE_MAX 16384
@@ -126,6 +127,18 @@ static void set_document_path(e200_app *app, const char *path)
     app->ed.markdown = e200_path_is_note(app->path);
 }
 
+/* Put the cursor at `cursor`, or the nearest character boundary before it,
+ * of whatever the note holds now. */
+static void place_cursor(e200_app *app, size_t cursor)
+{
+    size_t len = e200_buf_len(&app->ed.buf);
+    if (cursor > len) cursor = len;
+    size_t p = e200_buf_line_start(&app->ed.buf, cursor);
+    while (p < cursor) p = e200_buf_next(&app->ed.buf, p);
+    app->ed.cursor = p;
+    app->ed.selecting = false;
+}
+
 /* Replace the note on screen with the one at `path`. The current note is
  * saved first if it has changes. The new note is loaded before the old one
  * is let go, so a failure leaves the screen as it was. */
@@ -156,14 +169,9 @@ static bool load_document(e200_app *app, const char *path, bool allow_new, size_
     app->ed.clip_len = 0;
     e200_editor_free(&app->ed);
     app->ed = fresh;
+    app->doc_serial++;
     set_document_path(app, path);
-
-    /* Restore the cursor on a character boundary of whatever is there now. */
-    size_t len = e200_buf_len(&app->ed.buf);
-    if (cursor > len) cursor = len;
-    size_t p = e200_buf_line_start(&app->ed.buf, cursor);
-    while (p < cursor) p = e200_buf_next(&app->ed.buf, p);
-    app->ed.cursor = p;
+    place_cursor(app, cursor);
 
     app->msg[0] = '\0';
     if (st == E200_BUF_NOT_FOUND) set_msg(app, "New file");
@@ -977,14 +985,17 @@ bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
     return app->in_term ? term : editor;
 }
 
+static bool session_tick(e200_app *app, uint64_t now_ms);
+
 static bool editor_tick(e200_app *app, uint64_t now_ms, bool online)
 {
+    bool redraw = session_tick(app, now_ms);
     if (app->ai_touched) {
         app->ai_touched = false;
         app->ai_idle_from = now_ms;
     }
-    if (!app->ai) return false;
-    if (app->conv_busy) return conv_collect(app, now_ms);
+    if (!app->ai) return redraw;
+    if (app->conv_busy) return conv_collect(app, now_ms) || redraw;
     if (conv_due(app)) {
         /* Asked about when the conversion starts or not at all, so that a
          * conversion made offline does not keep the loop awake. */
@@ -994,14 +1005,145 @@ static bool editor_tick(e200_app *app, uint64_t now_ms, bool online)
             memcpy(app->conv_kana, app->ime.kana, app->ime.kana_len);
             app->conv_kana_len = app->ime.kana_len;
         }
-        return false;
+        return redraw;
     }
-    if (app->ai_busy) return ai_collect(app, now_ms);
+    if (app->ai_busy) return ai_collect(app, now_ms) || redraw;
     if (app->ai_armed && now_ms - app->ai_idle_from >= (uint64_t)app->ai_delay_ms) {
         app->ai_armed = false;
         if (app->ai_on && online && now_ms >= app->ai_retry_at) ai_request(app);
     }
-    return false;
+    return redraw;
+}
+
+/* ---- Session ------------------------------------------------------------ */
+
+static e200_session_mark session_mark(const e200_app *app)
+{
+    e200_session_mark m = {app->doc_serial, app->ed.edits, app->ed.undo.count, app->ed.modified};
+    return m;
+}
+
+static bool mark_same(e200_session_mark a, e200_session_mark b)
+{
+    return a.doc == b.doc && a.edits == b.edits && a.undo == b.undo && a.modified == b.modified;
+}
+
+/* Write the session file, with the text when `with_text`. A note outside
+ * the vault is not recorded, and the file is left as it is. */
+static bool session_write(e200_app *app, bool with_text)
+{
+    if (!app->session_file) return true;
+    e200_session_mark now = session_mark(app);
+    const char *rel = e200_path_inside(app->root, app->path);
+    if (rel && !e200_session_write(app->session_file, rel, app->ed.cursor,
+                                   with_text ? &app->ed.buf : NULL))
+        return false;
+    app->session_kept = now;
+    app->session_failed = false;
+    return true;
+}
+
+static bool session_tick(e200_app *app, uint64_t now_ms)
+{
+    if (!app->session_file) return false;
+    e200_session_mark cur = session_mark(app);
+    if (!mark_same(cur, app->session_seen)) {
+        if (mark_same(app->session_seen, app->session_kept)) app->session_dirty_since = now_ms;
+        app->session_seen = cur;
+        app->session_changed_at = now_ms;
+    }
+    if (mark_same(cur, app->session_kept) || now_ms < app->session_retry_at) return false;
+    if (now_ms - app->session_changed_at < E200_APP_SESSION_PAUSE_MS &&
+        now_ms - app->session_dirty_since < E200_APP_SESSION_MAX_WAIT_MS)
+        return false;
+    if (session_write(app, app->ed.modified)) return false;
+    app->session_retry_at = now_ms + E200_APP_SESSION_RETRY_MS;
+    if (app->session_failed) return false; /* said so already */
+    app->session_failed = true;
+    set_msg(app, "Backup failed");
+    return true;
+}
+
+void e200_app_set_session(e200_app *app, const char *file)
+{
+    app->session_file = file;
+    app->session_kept = app->session_seen = session_mark(app);
+    app->session_failed = false;
+    app->session_retry_at = 0;
+}
+
+bool e200_app_checkpoint(e200_app *app)
+{
+    return session_write(app, app->ed.modified);
+}
+
+bool e200_app_resume(e200_app *app, bool keep_note)
+{
+    e200_session s;
+    e200_session_status st = e200_session_read(app->session_file, &s);
+    if (st == E200_SESSION_BAD) {
+        set_msg(app, "Recovery bad");
+        return true;
+    }
+    if (st != E200_SESSION_OK) return false;
+
+    /* The note must be inside the vault, as a link's would be. */
+    char path[E200_PATH_MAX];
+    if (!e200_path_join(path, sizeof path, app->root, s.note) || !e200_path_normalize(path) ||
+        !e200_path_inside(app->root, path)) {
+        e200_session_free(&s);
+        set_msg(app, "Recovery bad");
+        return true;
+    }
+    bool here = strcmp(path, app->path) == 0;
+
+    if (!s.text) {
+        bool changed = false;
+        if (!keep_note && !here && e200_path_stat(path) == E200_PATH_FILE)
+            changed = load_document(app, path, false, s.cursor);
+        else if (!keep_note && here) {
+            place_cursor(app, s.cursor);
+            changed = true;
+        }
+        e200_session_free(&s);
+        app->session_kept = app->session_seen = session_mark(app);
+        return changed;
+    }
+
+    /* Unsaved text: it wins over the note asked for, which is not lost. */
+    if (!here && !load_document(app, path, true, 0)) {
+        e200_session_free(&s); /* the message says why; the file stays */
+        return true;
+    }
+    e200_editor *ed = &app->ed;
+    size_t len = e200_buf_len(&ed->buf);
+    bool same = len == s.len;
+    if (same && len) {
+        char *now = malloc(len);
+        same = now && e200_buf_copy(&ed->buf, 0, len, now) == len && memcmp(now, s.text, len) == 0;
+        free(now);
+    }
+    bool ok = true;
+    if (!same) {
+        /* One undo step back to the note as saved. */
+        ed->typing_run = false;
+        e200_editor_select_all(ed);
+        ok = s.len ? e200_editor_insert(ed, s.text, s.len) : e200_editor_backspace(ed);
+        ed->typing_run = false;
+        ed->selecting = false;
+    }
+    place_cursor(app, s.cursor);
+    e200_session_free(&s);
+    if (!ok) {
+        set_msg(app, "Out of memory");
+        return true;
+    }
+    /* The file holds this state already, unless the text was the saved
+     * note's: then it is written again without the text. */
+    app->session_kept = app->session_seen = session_mark(app);
+    if (same) app->session_kept.modified = true;
+    else set_msg(app, "Recovered");
+    return true;
 }
 
 /* ---- Japanese input ----------------------------------------------------- */
@@ -1090,7 +1232,10 @@ void e200_app_close(e200_app *app)
 /* Returns false when the app should exit now. */
 static bool request_quit(e200_app *app)
 {
-    if (!app->ed.modified) return false;
+    if (!app->ed.modified) {
+        session_write(app, false);
+        return false;
+    }
     app->mode = E200_APP_CONFIRM_QUIT;
     set_msg(app, "Save? Y/N/Esc");
     return true;
@@ -1105,11 +1250,18 @@ static bool is_char(const e200_key_event *ev, char lower_case)
 static bool handle_confirm_quit(e200_app *app, const e200_key_event *ev)
 {
     if (is_char(ev, 'y')) {
-        if (save(app)) return false;
+        if (save(app)) {
+            session_write(app, false);
+            return false;
+        }
         app->mode = E200_APP_EDIT; /* stay, with "Save failed" showing */
         return true;
     }
-    if (is_char(ev, 'n')) return false;
+    if (is_char(ev, 'n')) {
+        /* The changes are thrown away, so is their recovery copy. */
+        session_write(app, false);
+        return false;
+    }
     if (ev->key == E200_KEY_ESC) {
         app->mode = E200_APP_EDIT;
         app->msg[0] = '\0';

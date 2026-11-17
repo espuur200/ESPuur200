@@ -179,7 +179,7 @@ if(E200_BUILD_TESTS)
   if(E200_HAVE_SIM)
     # Opens a window on SDL's dummy video driver, so it needs no display.
     # --no-config keeps the tests away from the user's settings and API key.
-    add_test(NAME sim_smoke COMMAND esp200-sim --no-config --no-dict --no-learn
+    add_test(NAME sim_smoke COMMAND esp200-sim --no-config --no-dict --no-learn --no-session
       --exit-after-ms 200)
     add_test(NAME sim_smoke_demo COMMAND esp200-sim --no-config --demo --exit-after-ms 200)
     set_tests_properties(sim_smoke sim_smoke_demo PROPERTIES

@@ -114,6 +114,13 @@ void e200_hal_dict_cache(unsigned *blocks, unsigned *rows);
  * the settings it is kept apart from the storage root. */
 const char *e200_hal_learn_file(void);
 
+/* The file that keeps the editor's session (see session.h): the open note,
+ * the cursor and a recovery copy of unsaved text, so that they come back
+ * after a restart or a power cut. NULL for none. It is written after
+ * pauses in typing, and like the settings it is kept apart from the
+ * storage root. */
+const char *e200_hal_session_file(void);
+
 /* ---- Network ---------------------------------------------------------- */
 
 typedef enum {

@@ -41,6 +41,11 @@ static void usage(const char *argv0)
            "                       ~/.local/share/esp200/learn.tsv; none with\n"
            "                       --screenshot)\n"
            "  --no-learn           remember them only until the simulator exits\n"
+           "  --session FILE       where the open note, the cursor and a recovery copy\n"
+           "                       of unsaved text are kept between runs (default one\n"
+           "                       file per vault in ~/.local/share/esp200; none\n"
+           "                       with --screenshot)\n"
+           "  --no-session         keep no session: start at the note given\n"
            "  --ssh-config FILE    SSH host aliases, in OpenSSH's config form (default\n"
            "                       ~/.config/esp200/ssh_config)\n"
            "  --known-hosts FILE   SSH host keys trusted in the terminal (default\n"
@@ -448,7 +453,7 @@ int main(int argc, char **argv)
     cfg.settings = default_settings();
     cfg.ssh_config = default_ssh_config();
     cfg.dict = default_dict();
-    bool learn_set = false, known_set = false;
+    bool learn_set = false, known_set = false, session_set = false;
     const char *display = "640x200";
     const char *shot = NULL;
     const char *script = NULL;
@@ -502,6 +507,13 @@ int main(int argc, char **argv)
         } else if (strcmp(a, "--no-learn") == 0) {
             cfg.learn = NULL;
             learn_set = true;
+        } else if (strcmp(a, "--session") == 0 && v) {
+            cfg.session = v;
+            session_set = true;
+            i++;
+        } else if (strcmp(a, "--no-session") == 0) {
+            cfg.session = NULL;
+            session_set = true;
         } else if (strcmp(a, "--ssh-config") == 0 && v) {
             cfg.ssh_config = v;
             i++;
@@ -585,6 +597,22 @@ int main(int argc, char **argv)
         data_file(known_path, sizeof known_path, "known_hosts")) {
         mkdir(learn_dir, 0700);
         cfg.known_hosts = known_path;
+    }
+
+    /* One session per vault, since it names its note relative to the
+     * vault: session-<hash of the vault's real path>.txt. */
+    static char session_path[1024];
+    char real_root[4096];
+    if (!session_set && !demo && realpath(cfg.root, real_root) &&
+        data_file(learn_dir, sizeof learn_dir, "")) {
+        uint32_t h = 2166136261u;
+        for (const char *c = real_root; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+        char name[32];
+        snprintf(name, sizeof name, "session-%08x.txt", (unsigned)h);
+        if (data_file(session_path, sizeof session_path, name)) {
+            mkdir(learn_dir, 0700);
+            cfg.session = session_path;
+        }
     }
 
     if (!sim_init(&cfg)) {

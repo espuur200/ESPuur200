@@ -212,7 +212,7 @@ python3 tools/device_dict.py               # build/dict.bin; about 90 s
 ```
 
 The board writes it to the card, reads it back to check it and restarts
-(an unsaved note is lost). It refuses when the card would be left with
+(unsaved text comes back from the recovery copy). It refuses when the card would be left with
 less than 32 MB free; `CONFIG_ESP200_DICT_UPLOAD` switches the upload off.
 A conversion takes about 50 ms once what it needs has been read, and
 0.1-0.6 s when it first needs words and rows from the card; the board keeps
@@ -326,6 +326,19 @@ link to a note that does not exist offers to create it, together with any
 folders in the link that are missing (the question then reads `+Folder? Y/N`). Moving to another
 note saves the current one first. Links that lead outside the vault, and web
 links, are not followed.
+
+The editor starts where it was left: the last note, at the cursor. While a
+note has unsaved changes, a recovery copy of it is written after each pause
+in typing of 2 seconds (at the latest every 30 seconds), apart from the note
+itself. After a crash, a reset or a power cut the editor opens that note
+with the unsaved text back in place, still unsaved, and shows `Recovered`;
+Ctrl+Z once goes back to the note as it was saved. Quitting without saving
+throws the copy away. If the copy cannot be written, `Backup failed` shows.
+The device keeps it in its flash partition (`session.txt`). The
+simulator keeps one per vault in `~/.local/share/esp200`; `--session FILE`
+names another file, and `--no-session` keeps none and starts at the note
+given. A `--screenshot` run keeps none. A note given on the command line is
+opened instead of the last one, unless there is unsaved text to bring back.
 
 The clipboard is the editor's own and is not shared with the desktop.
 
