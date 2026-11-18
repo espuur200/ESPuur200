@@ -1016,9 +1016,23 @@ typing.
 The network (`hal_net.c`, `hal_tls.c`). At start-up, after the flash
 partition is mounted, the port reads the settings file and, if it names a
 network, starts the Wi-Fi station; with none it stays offline and starts
-nothing. The SSID and password go to the driver with RAM storage, so they
-are not copied into NVS, and the port's copies are wiped. A lost link or a
-failed join is tried again after 1 s, doubling to 30 s. `e200_hal_net_state`
+nothing. Up to four networks can be named, in order of preference
+(`E200_WIFI_SSID`, then `_2` to `_4`). With one, the driver joins it as
+before (it scans every channel and takes the strongest access point). With
+more, each join is a scan of the port's own, then the first network in the
+settings' order that was heard, on its strongest access point by BSSID and
+channel; if that join fails the next network heard in the same scan is
+tried at once. A network joined is kept while a preferred one comes into
+range; the next join picks again. The SSIDs and passwords go to the driver
+with RAM storage, so they are not copied into NVS; with one network the
+port's copies are wiped, with more they stay in RAM to be handed over at
+each join. A lost link, or a join that failed on every network heard, is
+tried again after 1 s, doubling to 30 s. Measured 2026-11-19 with two
+networks: the scan takes 4.7 s and the join on a known channel 0.1 s, so
+the network is up in 5.9-6.0 s as with one (whose 4.8 s "association" is
+the driver's own scan); a wrong password fails in 75 ms (reason 14) and
+the next network is joined. Shorter scan dwell times could save seconds
+on every join; not tried. The log names a network by its number only. `e200_hal_net_state`
 reports UP once DHCP has given an address, and the editor asks for nothing
 until then. The `wifi` log tag is kept at warnings, because its info lines
 name the network.

@@ -53,7 +53,7 @@ def main():
     names = sorted({m.group(1).decode() for m in
                     re.finditer(rb"^\s*(?:export\s+)?([A-Za-z_][A-Za-z_0-9]*)\s*=", data, re.M)})
     print("sending:", ", ".join(names) if names else "(no settings)")
-    if "E200_WIFI_SSID" not in names:
+    if not any(n.startswith("E200_WIFI_SSID") for n in names):
         print("note: no E200_WIFI_SSID, so the board will stay offline", file=sys.stderr)
 
     board = Board(args.port, args.verbose)

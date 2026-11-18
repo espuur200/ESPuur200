@@ -445,6 +445,16 @@ E200_WIFI_SSID=my network
 E200_WIFI_PASSWORD=...
 ```
 
+Up to four networks can be given, in order of preference: add
+`E200_WIFI_SSID_2` and `E200_WIFI_PASSWORD_2`, then `_3` and `_4`. The
+board then scans and joins the first one in that order that is in range,
+moving on to the next if a join fails. It stays on the network it joined
+until the link is lost or Wi-Fi is switched off in short idle, even if a
+preferred one comes into range. An iPhone's Personal Hotspot works as one
+of them with Maximize Compatibility on (the board has 2.4 GHz only) and
+the hotspot's page open on the phone, or once the board has joined it
+before.
+
 `OPENROUTER_API_KEY` in the environment takes precedence over the file.
 `--config FILE` reads another file and `--no-config` reads none. Use a key
 made for this purpose, with a spending limit.
@@ -468,6 +478,7 @@ keys that only move the cursor.
 | `E200_API_URL` | Chat completions endpoint. An `http://` URL sends the key unencrypted, so use one only on a network you trust. | OpenRouter |
 | `E200_WIFI_SSID` | Device only: the 2.4 GHz Wi-Fi network to join, 1 to 32 bytes. Without it the device stays offline. | none |
 | `E200_WIFI_PASSWORD` | Device only: its password, 8 to 63 characters (or the key as 64 hex digits); empty for an open network | empty |
+| `E200_WIFI_SSID_2` … `_4`, `E200_WIFI_PASSWORD_2` … `_4` | Device only: more networks, tried after the first in this order (see above) | none |
 | `E200_KEYBOARD` | Device only: the layout of a keyboard (I2C or Bluetooth), `us` or `jis` | `us` |
 | `E200_KEYBOARD_SOURCE` | Device only: the keyboards to start, `any` (every source in the build), `i2c`, `ble` or `none` (the serial console works with each) | the build's, normally `any` |
 

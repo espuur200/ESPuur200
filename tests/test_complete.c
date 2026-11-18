@@ -70,8 +70,8 @@ static void test_settings(void)
     CHECK(strcmp(s.api_url, "http://127.0.0.1:8080/v1/chat/completions") == 0);
     CHECK_EQ(s.complete_delay_ms, 250);
     CHECK(!s.complete);
-    CHECK(strcmp(s.wifi_ssid, "Cafe 2.4G") == 0);
-    CHECK(strcmp(s.wifi_password, "pass word") == 0);
+    CHECK(strcmp(s.wifi[0].ssid, "Cafe 2.4G") == 0);
+    CHECK(strcmp(s.wifi[0].password, "pass word") == 0);
     remove(path);
 
     CHECK(!e200_settings_load(&s, "tc_no_such_file.env"));
@@ -91,9 +91,9 @@ static void test_settings(void)
     CHECK(!e200_settings_set(&s, "E200_WIFI_SSID", ""));
     CHECK(e200_settings_set(&s, "E200_WIFI_SSID", "0123456789abcdef0123456789abcdef"));
     CHECK(!e200_settings_set(&s, "E200_WIFI_SSID", "0123456789abcdef0123456789abcdef!"));
-    CHECK(strcmp(s.wifi_ssid, "0123456789abcdef0123456789abcdef") == 0);
+    CHECK(strcmp(s.wifi[0].ssid, "0123456789abcdef0123456789abcdef") == 0);
     CHECK(!e200_settings_set(&s, "E200_WIFI_PASSWORD", "short"));
-    CHECK(strcmp(s.wifi_password, "pass word") == 0);
+    CHECK(strcmp(s.wifi[0].password, "pass word") == 0);
     CHECK(e200_settings_set(&s, "E200_WIFI_PASSWORD", "12345678"));
     char psk[65];
     memset(psk, 'a', 64);
@@ -104,7 +104,25 @@ static void test_settings(void)
     psk[63] = '\0';
     CHECK(e200_settings_set(&s, "E200_WIFI_PASSWORD", psk)); /* 63: a passphrase */
     CHECK(e200_settings_set(&s, "E200_WIFI_PASSWORD", ""));
-    CHECK(s.wifi_password[0] == '\0');
+    CHECK(s.wifi[0].password[0] == '\0');
+
+    /* More networks, in order of preference: _2 to _4, each checked as the
+     * first; other suffixes are not settings. */
+    CHECK(e200_settings_set(&s, "E200_WIFI_SSID_2", "office"));
+    CHECK(e200_settings_set(&s, "E200_WIFI_PASSWORD_2", "office pass"));
+    CHECK(e200_settings_set(&s, "E200_WIFI_SSID_4", "phone"));
+    CHECK(!e200_settings_set(&s, "E200_WIFI_PASSWORD_4", "short"));
+    CHECK(!e200_settings_set(&s, "E200_WIFI_SSID_3", ""));
+    CHECK(!e200_settings_set(&s, "E200_WIFI_SSID_1", "x"));
+    CHECK(!e200_settings_set(&s, "E200_WIFI_SSID_5", "x"));
+    CHECK(!e200_settings_set(&s, "E200_WIFI_SSID_22", "x"));
+    CHECK(!e200_settings_set(&s, "E200_WIFI_SSID2", "x"));
+    CHECK(strcmp(s.wifi[1].ssid, "office") == 0);
+    CHECK(strcmp(s.wifi[1].password, "office pass") == 0);
+    CHECK(s.wifi[2].ssid[0] == '\0');
+    CHECK(strcmp(s.wifi[3].ssid, "phone") == 0);
+    CHECK(s.wifi[3].password[0] == '\0');
+    CHECK(strcmp(s.wifi[0].ssid, "0123456789abcdef0123456789abcdef") == 0);
 
     /* A keyboard's layout: US unless set. */
     e200_settings d;

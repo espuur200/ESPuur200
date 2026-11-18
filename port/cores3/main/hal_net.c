@@ -1,17 +1,28 @@
-/* Network: the Wi-Fi station, joined to the network named in the settings
- * (E200_WIFI_SSID, E200_WIFI_PASSWORD), and the link state the core asks
- * for. The core makes its own TCP connections through lwIP's sockets and
- * gets TLS from hal_tls.c.
+/* Network: the Wi-Fi station, joined to a network named in the settings
+ * (E200_WIFI_SSID and E200_WIFI_PASSWORD, then _2 to _4 in order of
+ * preference), and the link state the core asks for. The core makes its
+ * own TCP connections through lwIP's sockets and gets TLS from hal_tls.c.
  *
- * The station keeps trying: after a lost link or a failed join it tries
- * again after 1 s, doubling up to 30 s. The credentials are given to the
- * Wi-Fi driver with RAM storage, so they are not copied into NVS, and the
- * port keeps no copy of its own.
+ * With one network the driver joins it, scanning every channel for the
+ * strongest access point. With more, each join starts with a scan of its
+ * own: the first network in the settings' order that is in range is
+ * joined, on the access point heard best, and if that fails the next one
+ * found in the same scan is tried at once. A network joined stays joined
+ * while a preferred one comes into range; the next join, after a lost link
+ * or Wi-Fi off in short idle, picks again. SSIDs are not logged, only the
+ * network's number.
+ *
+ * The station keeps trying: after a lost link, or a join that failed on
+ * every network found, it tries again after 1 s, doubling up to 30 s. The
+ * credentials are given to the Wi-Fi driver with RAM storage, so they are
+ * not copied into NVS. With one network the port keeps no copy of its
+ * own; with more it keeps them in RAM, to give the driver the one to join.
  *
  * Short idle drops Wi-Fi after a while (power.c): the driver is stopped,
  * nothing retries until it is started again, and the join then starts
  * afresh. */
 #include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "esp_event.h"
@@ -38,12 +49,105 @@ static int64_t join_started_us;
 static bool started;            /* port_net_start got Wi-Fi going */
 static _Atomic bool paused;     /* port_net_pause: stopped on purpose */
 
+/* With more than one network: the settings' networks in order, and what
+ * the last scan found of them, in the same order. */
+static struct {
+    char ssid[33];
+    char password[65];
+} nets[E200_WIFI_MAX];
+static int net_count;
+static struct {
+    int net;
+    uint8_t bssid[6];
+    uint8_t channel;
+} found[E200_WIFI_MAX];
+static int found_count, found_next;
+static int joining = -1; /* the network being joined or joined */
+
+static void schedule_retry(void)
+{
+    esp_timer_stop(retry_timer);
+    esp_timer_start_once(retry_timer, (uint64_t)retry_ms * 1000u);
+    retry_ms = retry_ms * 2 > RETRY_MAX_MS ? RETRY_MAX_MS : retry_ms * 2;
+}
+
+/* Join the next network the scan found. */
+static void join_found(void)
+{
+    const int i = found[found_next].net;
+    wifi_config_t cfg = {0};
+    memcpy(cfg.sta.ssid, nets[i].ssid, strlen(nets[i].ssid));
+    memcpy(cfg.sta.password, nets[i].password, strlen(nets[i].password));
+    cfg.sta.threshold.authmode = nets[i].password[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+    cfg.sta.pmf_cfg.capable = true;
+    cfg.sta.bssid_set = true;
+    memcpy(cfg.sta.bssid, found[found_next].bssid, sizeof cfg.sta.bssid);
+    cfg.sta.channel = found[found_next].channel;
+    found_next++;
+    joining = i;
+    esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+    memset(&cfg, 0, sizeof cfg);
+    if (err == ESP_OK) err = esp_wifi_connect();
+    if (err != ESP_OK) ESP_LOGW(TAG, "connect: %s", esp_err_to_name(err));
+    else ESP_LOGI(TAG, "joining network %d of %d", i + 1, net_count);
+}
+
 static void join(void)
 {
     atomic_store(&state, E200_NET_CONNECTING);
     join_started_us = esp_timer_get_time();
-    esp_err_t err = esp_wifi_connect();
+    esp_err_t err;
+    if (net_count > 1) {
+        const wifi_scan_config_t scan = {.show_hidden = false};
+        err = esp_wifi_scan_start(&scan, false); /* WIFI_EVENT_SCAN_DONE goes on */
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "scan: %s", esp_err_to_name(err));
+            atomic_store(&state, E200_NET_DOWN);
+            schedule_retry();
+        }
+        return;
+    }
+    err = esp_wifi_connect();
     if (err != ESP_OK) ESP_LOGW(TAG, "connect: %s", esp_err_to_name(err));
+}
+
+/* The scan is over: note the networks in range, best first, and join the
+ * first. */
+static void scan_done(void)
+{
+    uint16_t n = 0;
+    esp_wifi_scan_get_ap_num(&n);
+    if (n > 32) n = 32;
+    wifi_ap_record_t *ap = n ? calloc(n, sizeof *ap) : NULL;
+    if (ap && esp_wifi_scan_get_ap_records(&n, ap) != ESP_OK) n = 0;
+    if (!ap) {
+        n = 0;
+        esp_wifi_clear_ap_list();
+    }
+    found_count = found_next = 0;
+    for (int i = 0; i < net_count; i++) {
+        int best = -1;
+        for (int j = 0; j < n; j++)
+            if (strcmp((const char *)ap[j].ssid, nets[i].ssid) == 0 &&
+                (best < 0 || ap[j].rssi > ap[best].rssi))
+                best = j;
+        if (best < 0) continue;
+        found[found_count].net = i;
+        memcpy(found[found_count].bssid, ap[best].bssid, sizeof found[0].bssid);
+        found[found_count].channel = ap[best].primary;
+        found_count++;
+    }
+    free(ap);
+    ESP_LOGI(TAG, "scan in %lld ms: %d of %d networks in range",
+             (long long)((esp_timer_get_time() - join_started_us) / 1000), found_count, net_count);
+    if (atomic_load(&paused)) return;
+    if (found_count == 0) {
+        atomic_store(&state, E200_NET_DOWN);
+        ESP_LOGW(TAG, "trying again in %d ms", retry_ms);
+        schedule_retry();
+        return;
+    }
+    join_found();
 }
 
 static void retry_cb(void *arg)
@@ -57,17 +161,24 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     (void)arg;
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         join();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
+        if (net_count > 1) scan_done();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = data;
         bool was_up = atomic_load(&state) == E200_NET_UP;
         atomic_store(&state, E200_NET_DOWN);
         if (atomic_load(&paused)) return; /* stopped by port_net_pause */
         if (was_up) retry_ms = RETRY_FIRST_MS;
+        if (!was_up && net_count > 1 && found_next < found_count) {
+            ESP_LOGW(TAG, "could not join network %d (reason %d); trying the next",
+                     joining + 1, d ? (int)d->reason : -1);
+            atomic_store(&state, E200_NET_CONNECTING);
+            join_found();
+            return;
+        }
         ESP_LOGW(TAG, "%s (reason %d); trying again in %d ms",
                  was_up ? "link lost" : "could not join", d ? (int)d->reason : -1, retry_ms);
-        esp_timer_stop(retry_timer);
-        esp_timer_start_once(retry_timer, (uint64_t)retry_ms * 1000u);
-        retry_ms = retry_ms * 2 > RETRY_MAX_MS ? RETRY_MAX_MS : retry_ms * 2;
+        schedule_retry();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
         ESP_LOGI(TAG, "associated in %lld ms; waiting for DHCP",
                  (long long)((esp_timer_get_time() - join_started_us) / 1000));
@@ -75,8 +186,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         const ip_event_got_ip_t *ip = data;
         wifi_ap_record_t ap = {0};
         esp_wifi_sta_get_ap_info(&ap);
-        ESP_LOGI(TAG, "up in %lld ms: " IPSTR ", channel %d, RSSI %d dBm",
+        ESP_LOGI(TAG, "up in %lld ms on network %d of %d: " IPSTR ", channel %d, RSSI %d dBm",
                  (long long)((esp_timer_get_time() - join_started_us) / 1000),
+                 net_count > 1 ? joining + 1 : 1, net_count > 1 ? net_count : 1,
                  IP2STR(&ip->ip_info.ip), (int)ap.primary, (int)ap.rssi);
         retry_ms = RETRY_FIRST_MS;
         atomic_store(&state, E200_NET_UP);
@@ -91,9 +203,15 @@ esp_err_t port_net_start(void)
     const char *path = e200_hal_settings_file();
     if (path) e200_safe_recover(path);
     e200_settings_read(&s, path);
-    if (!s.wifi_ssid[0]) {
+    net_count = 0;
+    for (int i = 0; i < E200_WIFI_MAX; i++) {
+        if (!s.wifi[i].ssid[0]) continue;
+        memcpy(&nets[net_count], &s.wifi[i], sizeof nets[0]);
+        net_count++;
+    }
+    memset(&s, 0, sizeof s);
+    if (net_count == 0) {
         ESP_LOGI(TAG, "no Wi-Fi network in the settings (E200_WIFI_SSID); staying offline");
-        memset(&s, 0, sizeof s);
         return ESP_ERR_NOT_FOUND;
     }
 
@@ -117,16 +235,19 @@ esp_err_t port_net_start(void)
     if (err == ESP_OK) err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
     if (err == ESP_OK) err = esp_wifi_set_mode(WIFI_MODE_STA);
 
-    wifi_config_t cfg = {0};
-    memcpy(cfg.sta.ssid, s.wifi_ssid, strlen(s.wifi_ssid));
-    memcpy(cfg.sta.password, s.wifi_password, strlen(s.wifi_password));
-    cfg.sta.threshold.authmode = s.wifi_password[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
-    cfg.sta.pmf_cfg.capable = true;
-    cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
-    cfg.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
-    memset(&s, 0, sizeof s);
-    if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
-    memset(&cfg, 0, sizeof cfg);
+    if (net_count == 1) {
+        /* One network: the driver keeps it, and the port's copy goes. */
+        wifi_config_t cfg = {0};
+        memcpy(cfg.sta.ssid, nets[0].ssid, strlen(nets[0].ssid));
+        memcpy(cfg.sta.password, nets[0].password, strlen(nets[0].password));
+        cfg.sta.threshold.authmode = nets[0].password[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+        cfg.sta.pmf_cfg.capable = true;
+        cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+        cfg.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+        memset(nets, 0, sizeof nets);
+        if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+        memset(&cfg, 0, sizeof cfg);
+    }
 
     const esp_timer_create_args_t timer = {.callback = retry_cb, .name = "wifi retry"};
     if (err == ESP_OK) err = esp_timer_create(&timer, &retry_timer);
@@ -139,7 +260,10 @@ esp_err_t port_net_start(void)
         ESP_LOGE(TAG, "Wi-Fi start-up failed (%s)", esp_err_to_name(err));
         return err;
     }
-    ESP_LOGI(TAG, "joining the network in the settings");
+    if (net_count == 1)
+        ESP_LOGI(TAG, "joining the network in the settings");
+    else
+        ESP_LOGI(TAG, "%d networks in the settings; scanning for them", net_count);
     started = true;
     return ESP_OK;
 }

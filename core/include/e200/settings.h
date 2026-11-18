@@ -19,6 +19,9 @@ extern "C" {
 
 #define E200_SETTING_MAX 256
 
+/* Wi-Fi networks a device may join, in order of preference. */
+#define E200_WIFI_MAX 4
+
 #define E200_DEFAULT_MODEL   "openai/gpt-6-luna"
 #define E200_DEFAULT_API_URL "https://openrouter.ai/api/v1/chat/completions"
 
@@ -32,12 +35,17 @@ typedef struct {
     int complete_delay_ms;           /* E200_COMPLETE_DELAY_MS: pause before asking */
     char ssh_host[E200_SETTING_MAX]; /* E200_SSH_HOST: user@host[:port] offered first */
     char ssh_key[E200_SETTING_MAX];  /* E200_SSH_KEY: private key file to log in with */
-    /* The Wi-Fi network a device joins. The core does not use them; a
-     * target with Wi-Fi reads them from the same file. The password must
-     * never be logged or drawn. */
-    char wifi_ssid[33];              /* E200_WIFI_SSID: 1 to 32 bytes */
-    char wifi_password[65];          /* E200_WIFI_PASSWORD: empty for an open network,
-                                        else 8 to 63 characters or 64 hex digits */
+    /* The Wi-Fi networks a device may join, the first preferred: wifi[0]
+     * is E200_WIFI_SSID and E200_WIFI_PASSWORD, wifi[1] E200_WIFI_SSID_2
+     * and E200_WIFI_PASSWORD_2, and so on to _4. A network with an empty
+     * SSID is not set. The core does not use them; a target with Wi-Fi
+     * reads them from the same file. Passwords must never be logged or
+     * drawn, and SSIDs are kept out of logs too. */
+    struct {
+        char ssid[33];               /* 1 to 32 bytes */
+        char password[65];           /* empty for an open network, else 8 to 63
+                                        characters or 64 hex digits */
+    } wifi[E200_WIFI_MAX];
     /* The layout of a USB or Bluetooth keyboard ("us" or "jis"), for a
      * target that reads such keyboards (see hidkbd.h). */
     char keyboard[8];                /* E200_KEYBOARD */

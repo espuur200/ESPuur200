@@ -32,6 +32,19 @@ static bool is_word(const char *value, const char *a, const char *b, const char 
     return strcmp(value, a) == 0 || strcmp(value, b) == 0 || strcmp(value, c) == 0;
 }
 
+/* Which Wi-Fi network a key names: `base` is the first (0), `base`_2 the
+ * second and so on; -1 for any other key. */
+static int wifi_index(const char *key, const char *base)
+{
+    size_t n = strlen(base);
+    if (strncmp(key, base, n) != 0) return -1;
+    if (key[n] == '\0') return 0;
+    if (key[n] == '_' && key[n + 1] >= '2' && key[n + 1] < '1' + E200_WIFI_MAX &&
+        key[n + 2] == '\0')
+        return key[n + 1] - '1';
+    return -1;
+}
+
 bool e200_settings_set(e200_settings *s, const char *key, const char *value)
 {
     if (strcmp(key, "OPENROUTER_API_KEY") == 0)
@@ -44,9 +57,11 @@ bool e200_settings_set(e200_settings *s, const char *key, const char *value)
         return value[0] && set_text(s->reasoning, sizeof s->reasoning, value);
     if (strcmp(key, "E200_SSH_HOST") == 0) return set_text(s->ssh_host, sizeof s->ssh_host, value);
     if (strcmp(key, "E200_SSH_KEY") == 0) return set_text(s->ssh_key, sizeof s->ssh_key, value);
-    if (strcmp(key, "E200_WIFI_SSID") == 0)
-        return value[0] && set_text(s->wifi_ssid, sizeof s->wifi_ssid, value);
-    if (strcmp(key, "E200_WIFI_PASSWORD") == 0) {
+    int net = wifi_index(key, "E200_WIFI_SSID");
+    if (net >= 0)
+        return value[0] && set_text(s->wifi[net].ssid, sizeof s->wifi[net].ssid, value);
+    net = wifi_index(key, "E200_WIFI_PASSWORD");
+    if (net >= 0) {
         size_t n = strlen(value);
         /* WPA takes a passphrase of 8 to 63 characters, or the key itself
          * as 64 hex digits. */
@@ -56,7 +71,7 @@ bool e200_settings_set(e200_settings *s, const char *key, const char *value)
         } else if (n != 0 && (n < 8 || n > 63)) {
             return false;
         }
-        return set_text(s->wifi_password, sizeof s->wifi_password, value);
+        return set_text(s->wifi[net].password, sizeof s->wifi[net].password, value);
     }
     if (strcmp(key, "E200_KEYBOARD") == 0) {
         e200_hid_layout layout;
