@@ -107,24 +107,31 @@ static void from_board(void);
 static void tx_idle(void);
 static void set_baud(uint32_t reg);
 
+// D6 to D10 are on port 1 (P1.11 to P1.15), numbered 32 and up in the
+// pin map; the others used here are on port 0.
+static NRF_GPIO_Type *port_of(uint32_t p)
+{
+  return p < 32 ? NRF_P0 : NRF_P1;
+}
+
 // An open-drain line to the board: low, or let go.
 static void pull(int pin, bool low)
 {
   uint32_t p = g_ADigitalPinMap[pin];
   if (low)
-    NRF_P0->OUTCLR = 1UL << p;
+    port_of(p)->OUTCLR = 1UL << (p & 31);
   else
-    NRF_P0->OUTSET = 1UL << p;
+    port_of(p)->OUTSET = 1UL << (p & 31);
 }
 
 static void od_setup(int pin)
 {
   uint32_t p = g_ADigitalPinMap[pin];
-  NRF_P0->OUTSET = 1UL << p;
-  NRF_P0->PIN_CNF[p] = (GPIO_PIN_CNF_DIR_Output << GPIO_PIN_CNF_DIR_Pos) |
-                       (GPIO_PIN_CNF_INPUT_Disconnect << GPIO_PIN_CNF_INPUT_Pos) |
-                       (GPIO_PIN_CNF_PULL_Disabled << GPIO_PIN_CNF_PULL_Pos) |
-                       (GPIO_PIN_CNF_DRIVE_S0D1 << GPIO_PIN_CNF_DRIVE_Pos);
+  port_of(p)->OUTSET = 1UL << (p & 31);
+  port_of(p)->PIN_CNF[p & 31] = (GPIO_PIN_CNF_DIR_Output << GPIO_PIN_CNF_DIR_Pos) |
+                                (GPIO_PIN_CNF_INPUT_Disconnect << GPIO_PIN_CNF_INPUT_Pos) |
+                                (GPIO_PIN_CNF_PULL_Disabled << GPIO_PIN_CNF_PULL_Pos) |
+                                (GPIO_PIN_CNF_DRIVE_S0D1 << GPIO_PIN_CNF_DRIVE_Pos);
 }
 
 // A line of the sketch's own, marked as such while the bridge is on.

@@ -211,6 +211,30 @@ tries 460800 baud and then 115200, and restarts the board afterwards. The
 first flash of the bench build is over USB. The dictionary upload needs
 USB.
 
+For current measurements the board is powered from a Nordic Power
+Profiler Kit II in source meter mode, with no USB data cable: its VOUT and
+GND go to the board's USB-C socket (5 V and ground) through a power-only
+breakout, and the board's internal LiPo is unplugged first, or the
+AXP2101 charges it from the PPK2 and runs on it when the PPK2 is off.
+Never connect the PC's USB cable to the board while the PPK2 powers it.
+`tools/ppk2.py` drives the PPK2; it needs the `ppk2-api` package, so run
+it with a Python that has it (for example a venv):
+
+```sh
+python -m venv ~/.local/share/esp200/ppk2-venv
+~/.local/share/esp200/ppk2-venv/bin/pip install ppk2-api
+~/.local/share/esp200/ppk2-venv/bin/python tools/ppk2.py hold --log current.log &
+python3 tools/ppk2.py cycle    # output off for a second and on: the board restarts
+python3 tools/ppk2.py stop     # output off; the holder exits
+```
+
+The PPK2 keeps its output on only while a program holds its serial port
+(it drops off the bus and comes back with the output off when the port
+closes), so `hold` runs until stopped: it sets 5000 mV, turns the output
+on and prints the mean and peak current each second. The PPK2 and the
+XIAO are both `/dev/ttyACM*`; the tools find each by its name in
+`/dev/serial/by-id`.
+
 `flash` and `circuitpython` restart the XIAO into its UF2 bootloader
 without a button and copy the image to its drive, so that drive has to
 mount without a password prompt. CircuitPython's own files on the XIAO are
@@ -650,6 +674,7 @@ The images are binary PBM files, which most image viewers open.
 | `tools/device_dict.py` | Copies the conversion dictionary to the device's SD card over its USB console. |
 | `tools/ime_bench.py` | Measures conversion and key-to-screen times on the device. |
 | `tools/device_power.py` | Puts the device into short idle, deep standby or off, wakes it and times the start. |
+| `tools/ppk2.py` | Powers the board from a Power Profiler Kit II, logs its current and restarts it by a power cut. |
 | `tests/` | Unit tests and reference images. |
 | `third_party/shinonome/` | Shinonome bitmap fonts (public domain). |
 | `third_party/misaki/` | Misaki 8-dot bitmap font (free to use, change and distribute). |

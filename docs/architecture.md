@@ -1574,7 +1574,11 @@ How it is built (`port/cores3/main/power.c`, step 13j):
   bytes passed unchanged (0x1E, which marks the sketch's own lines, is
   doubled when it comes from the board) and no wake bytes. UART0 is the
   ROM loader's UART, which is why the bench console is there and not on
-  Port C's G17/G18.
+  Port C's G17/G18. On the XIAO nRF52840, D6 to D10 are on GPIO port 1
+  (P1.11 to P1.15, 43 to 47 in the core's pin map) and D0 to D5 on port
+  0, so the sketch picks the port from the pin number: the first version
+  wrote D8 and D9 on port 0, and the board's RESET and G0 never moved
+  while the XIAO answered `ok`.
 - Short idle: `port_display_sleep` turns the backlight (DLDO1) off and
   sends DISPOFF and SLPIN; the panel keeps its memory, and flushes go on.
   Waking sends SLPOUT (at least 120 ms after SLPIN), waits 5 ms, DISPON,
@@ -1626,6 +1630,27 @@ stand-in on Port A, BLE scanning, Wi-Fi joined):
 - Not yet checked: light sleep itself (needs the board off the USB data
   lines), the power button (needs a hand on it), a BLE keyboard with BLE
   modem sleep, and every current.
+
+The measurement bench was wired and checked on 2026-11-19: the PPK2 at
+5000 mV on VUSB through the power-only breakout, the LiPo out, no USB data
+to the board, the XIAO on Port A, Port B and the M5-Bus (G43, G44, RST,
+G0), the bench UART build on the board. The board's log and screenshots
+come through the bridge, `i2c_keyboard.py run` restarts it (editor ready
+1.007-1.015 s after the start, 4 starts), and `tools/ppk2.py cycle`
+(output off for 1 s) restarts it as a power cut does. Not tried yet:
+`flash-board`. A first look at the current, not yet the baseline (the
+firmware of step 13j, Wi-Fi joined, BLE scanning, the I2C stand-in
+polled, no key typed, the log on the UART; with no USB host the log says
+light sleep is allowed):
+
+- From the editor's start until light sleep is allowed (6 s, `power: no
+  USB host`): about 160 mA in each 1 s mean, peaks to 1.1 A; it falls to
+  about 115-145 mA as Wi-Fi joins.
+- Editor waiting, Wi-Fi up, before short idle: 115.5 mA (50 s; 1 s means
+  110.6-125.0 mA).
+- Short idle (backlight and panel off, from 60 s after the start; Wi-Fi
+  still on, as it stops only after 5 minutes): 45.5 mA (200 s; 1 s means
+  40.7-56.3 mA), against the provisional 25 mA target.
 
 Verification proceeds from existing host tests to board storage fault tests,
 then combined-load latency/memory tests and power/resume tests. Preserve the
