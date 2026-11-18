@@ -1,0 +1,8 @@
+file_format: "1"
+id: e200_test
+name: ESP200 test keys
+type: shield
+url: https://zmk.dev/docs/development/new-shield
+requires: [seeed_xiao]
+features:
+  - keys

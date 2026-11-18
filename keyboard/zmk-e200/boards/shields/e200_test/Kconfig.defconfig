@@ -1,0 +1,9 @@
+if SHIELD_E200_TEST
+
+config ZMK_KEYBOARD_NAME
+    default "ESP200 test"
+
+config E200_BENCH
+    default y
+
+endif

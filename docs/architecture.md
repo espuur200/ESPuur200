@@ -1448,8 +1448,141 @@ Next steps, in order:
 4. The Tab5 Keyboard in normal mode with the key map. Built 2026-11-19
    (above) and checked with the stand-in; the keyboard itself, bought the
    same day, is still to be tried.
-5. ZMK on the XIAO with an I2C output.
+5. ZMK on the XIAO with an I2C output. Planned 2026-11-19 ("Keyboard
+   firmware" below).
 6. USB host last; it may be dropped.
+
+#### Keyboard firmware (planned; K0 being built)
+
+Planned 2026-11-19. Built so far (K0, on the bench XIAO since the same
+day): the workspace, the test shield and the command port, described at
+the end of this part. The keyboard's nRF52840 runs ZMK,
+which already makes boot-format reports for USB and BLE, with an I2C output
+added.
+
+**Layout of the code.** ZMK is pinned at a release and stays unchanged
+apart from patches kept in this repository and applied by a script, so no
+public fork is needed. Under `keyboard/` (to move to a repository of its own
+when the keyboard stands alone):
+
+- `keyboard/patches/`: two small patches. ZMK's outputs are a fixed list in
+  `endpoints.c` (USB and BLE), which a module cannot extend, so the first
+  adds a third output that hands each keyboard report to a hook. The second
+  adds a hook that keeps BLE from starting.
+- `keyboard/zmk-e200/`: a Zephyr module with the I2C output, the mode
+  switch and a test key injector.
+- `keyboard/config/`: the board overlay (XIAO nRF52840 first) and the
+  keymap.
+
+**Modes.** A three-position slide switch:
+
+| Position | What runs |
+|---|---|
+| Off | The supply is cut |
+| I2C | The I2C target at 0x6D with the interrupt line. BLE is never started, so the radio stays off. USB still enumerates when a cable is in, but reports go to I2C only |
+| Wireless | Stock ZMK: USB when a cable is in, otherwise BLE with its profiles, the ESP200's BLE source being one of them |
+
+The I2C and Wireless positions are read at start-up on a GPIO with a
+pull-up, and moving between them restarts the chip (well under a second),
+so BLE is never switched on and off while running. Meanwhile the ESP32-S3
+sees the keyboard gone, lets go of every key and finds it again within its
+once-a-second probe, as it already does.
+
+**The I2C output** uses Zephyr's I2C target API on TWIS and serves the
+frame in "Keyboard plan" above as it stands: 0x00 and 0x01 interrupt enable
+and status (bit 3), 0x02 the count, 0x10 mode 3, 0x70 the oldest report,
+0xFE the version. It queues up to 32 boot reports and holds the line low
+until the status is cleared. A full queue has its newest report replaced
+rather than a report dropped, so a release is never lost. The report is
+ZMK's 6-key HKRO keyboard report, whose body is the 8-byte boot report;
+consumer (media) reports do not go over I2C for now. `i2c_keyboard.c`
+needs no change; it may log the version to tell the ZMK firmware from the
+stand-in.
+
+**The bench bridge and testing without hands.** The module also does
+what the stand-in sketch does for the bench, so the ZMK XIAO takes the
+sketch's place on the same wires (Port A, G8, UART0, RESET and G0) and
+`tools/i2c_keyboard.py`, `tools/board_port.py` and the PPK2 runs do not
+change:
+
+- A USB CDC port beside ZMK's HID speaks the sketch's protocol as it is:
+  command lines answered with `ok` or `err`, the board's console framed
+  with 0x1E and 0x1F, and the commands `bridge`, `run`, `boot`, `baud`,
+  `raw`, `wake`, `uf2` (the restart into the UF2 bootloader that ZMK's
+  `&bootloader` does), `gone` and `r HEX16` (a raw report, past the
+  keymap).
+- New commands `kbd press POS` and `kbd release POS` raise ZMK's position
+  events, so the host types through the whole of ZMK (keymap, HID, output).
+- The UART is UARTE0 on D6 and D7 (it does not share an instance with
+  TWIS0), suspended between frames with a sleep pin state of input with no
+  pull, so it does not feed the board when the board has no power; the
+  baud is changed with `uart_configure`; the 0xF8 wake bytes keep the
+  sketch's timing. RESET and G0 are open drain on D8 and D9.
+- ZMK prefers USB when a cable is in, so in Wireless mode on the bench keys
+  would go to the dev machine instead of over BLE. A bench build leaves
+  ZMK's USB HID out and keeps only the CDC port.
+- Pins on the XIAO: D2 interrupt, D4 and D5 I2C, D6 and D7 UART, D8 and D9
+  RESET and G0; of D0, D1, D3 and D10, one takes the switch's I2C/Wireless
+  pole and the rest test buttons on direct GPIOs. A real matrix needs a
+  larger nRF52840 module. Off cannot be tried on the bench, where the XIAO
+  runs from the PC's USB.
+- A restart of the nRF52840 (the switch moved, a flash, a fault) takes the
+  bridge and the board's log down for that moment; RESET and G0 float
+  meanwhile and the board's pull-ups hold them.
+
+The sketch stays for playing the Tab5 Keyboard, on the other XIAO. In the
+final device the same module is how the nRF52840 resets and flashes the
+ESP32-S3 (`hardware/board_split.md`).
+
+**What K0 built.** `tools/zmk.py setup` makes the west workspace with
+`keyboard/` as its top (`keyboard/config/west.yml`; `zmk/`, `zephyr/`
+and `modules/`, about 3 GB, are git-ignored), installs Zephyr's Python
+requirements into `~/.local/share/esp200/zmk-venv` and applies
+`keyboard/patches/` (none yet) as commits over the pin. ZMK is pinned at a
+commit on main (2026-11-13) rather than the v0.3.0 tag: v0.3.0 is on Zephyr
+3.5, main moved to Zephyr 4.1 in December 2025, and the patches are to be
+written once. The toolchain is Zephyr SDK 0.16.9 with only the ARM
+toolchain (`~/.local/share/esp200/zephyr-sdk-0.16.9`), as ZMK's CI uses.
+`tools/zmk.py build` builds for `xiao_ble/nrf52840/zmk` with the shield
+`e200_test` (`keyboard/zmk-e200/boards/shields/`): four keys on direct
+GPIOs D0, D1, D3 and D10 (positions 0-3: E, 2, 0, Enter), and positions
+4-11 with no pin (Space, Shift, Backspace, the output, BLE bonds, the
+bootloader). ZMK's USB name is "ESP200 test", and its USB is still the
+legacy Zephyr stack, so the command port is a `zephyr,cdc-acm-uart` node
+(`e200_bench_uart`) as in ZMK's own logging snippet. The port
+(`src/bench.c`) has `st` (`ok zmk e200 v1 out=USB|BLE:n connected=0|1
+up=MS`), `uf2`, `reset`, `kbd press POS` and `kbd release POS` (a
+position event raised on the system work queue, so it goes through the
+keymap as a scanned key does), `out usb|ble|tog`, `bt clear` and `bt sel N`.
+`tools/zmk.py flash` and `i2c_keyboard.py flash` each find the other's
+firmware by its `st` answer and send `uf2`, so the XIAO moves between the
+sketch and ZMK without a button (sketch to ZMK checked). On USB it is five
+interfaces: the board's Zephyr console (`-if00`, where a crash report
+would go), HID (`-if02`) and the command port (`-if03`). Checked from the
+dev machine on 2026-11-19: it pairs with BlueZ (Just Works, bonded, an
+input device made from its HID service), taps go out over USB and over
+BLE without errors, and it reconnects 4.2-8.5 s after a restart (BlueZ's
+scan is most of it). The reports themselves were not seen: the dev
+machine's only desktop is a remote one with no input devices, and its
+`/dev/input` and `hidraw` nodes are root's. The image is 205 KB of flash and 55 KB of
+RAM.
+
+**Open points:**
+
+- Zephyr's nRF TWIS target driver works in buffer mode only. Whether it
+  hands over the register number of a write-then-read before the read must
+  be served is to be tried first (step K1 of the plan); Arduino's `Wire`
+  could not. If not: a target driver of the module's own on nrfx TWIS, as
+  the stand-in sketch drives it, or a frame in which every read of one
+  fixed register returns the count and a report.
+- Whether ESP-IDF's HID host takes ZMK's BLE report map (report IDs, as
+  CircuitPython's had): to be checked early in Wireless mode.
+- Sleep in I2C mode. A wake from ZMK's system off restarts the chip and
+  loses the key that woke it, which is also the key meant to wake the
+  ESP32-S3 through the line. Idle with interrupt-driven scanning may be low
+  enough; to be measured with the PPK2 powering the XIAO before deciding.
+- The key matrix and keymap wait on the key layout. The Tab5 Keyboard
+  cannot run ZMK (its STM32F030 has its own firmware).
 
 #### Keyboard sources
 

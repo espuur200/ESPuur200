@@ -1,0 +1,19 @@
+# The keyboard firmware's west workspace (step K0 of the keyboard plan).
+# The workspace's top is keyboard/: `tools/zmk.py setup` runs
+# `west init -l keyboard/config` and `west update`, which put zmk/, zephyr/
+# and modules/ there (git-ignored), and then applies keyboard/patches/.
+#
+# ZMK is pinned at a commit on main rather than the v0.3.0 tag: v0.3.0 is
+# on Zephyr 3.5, main moved to Zephyr 4.1 in December 2025, and the patches
+# are written once, against 4.1. Zephyr SDK 0.16.9, as ZMK's CI uses.
+manifest:
+  remotes:
+    - name: zmkfirmware
+      url-base: https://github.com/zmkfirmware
+  projects:
+    - name: zmk
+      remote: zmkfirmware
+      revision: 3acf67a990f34f033343aae1a93ef3c3984d997a # main, 2026-11-13
+      import: app/west.yml
+  self:
+    path: config

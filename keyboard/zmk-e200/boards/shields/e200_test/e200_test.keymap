@@ -1,0 +1,28 @@
+/*
+ * Test keymap. The four pins type "e200" and Enter; the other positions
+ * are for scripts: Space, Shift, Backspace, the output (USB or BLE), BLE
+ * bonds and the bootloader.
+ */
+#include <behaviors.dtsi>
+#include <dt-bindings/zmk/keys.h>
+#include <dt-bindings/zmk/outputs.h>
+#include <dt-bindings/zmk/bt.h>
+
+/ {
+    keymap {
+        compatible = "zmk,keymap";
+
+        default_layer {
+            bindings = <
+            //  0 D0   1 D1    2 D3    3 D10
+                &kp E  &kp N2  &kp N0  &kp ENTER
+            //  4          5          6
+                &kp SPACE  &kp LSHFT  &kp BSPC
+            //  7             8             9
+                &out OUT_USB  &out OUT_BLE  &out OUT_TOG
+            //  10           11
+                &bt BT_CLR   &bootloader
+            >;
+        };
+    };
+};

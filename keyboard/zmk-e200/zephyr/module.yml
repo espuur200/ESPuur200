@@ -1,0 +1,6 @@
+name: zmk-e200
+build:
+  cmake: .
+  kconfig: Kconfig
+  settings:
+    board_root: .

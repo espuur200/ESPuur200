@@ -1,0 +1,45 @@
+/*
+ * Test keys on a bare XIAO nRF52840 (step K0 of the keyboard plan).
+ *
+ * Four keys on direct GPIOs, each a pin shorted to ground: D0, D1, D3 and
+ * D10, the pins the bench leaves free (D2 is the interrupt line, D4 and D5
+ * I2C, D6 and D7 the board's UART, D8 and D9 its RESET and G0). They are
+ * positions 0-3. Positions 4-11 have no pin and are pressed only through
+ * the command port ("kbd press POS").
+ */
+#include <dt-bindings/zmk/matrix_transform.h>
+
+/ {
+    chosen {
+        zmk,kscan = &kscan0;
+        zmk,matrix-transform = &transform0;
+    };
+
+    kscan0: kscan {
+        compatible = "zmk,kscan-gpio-direct";
+        wakeup-source;
+        input-gpios
+            = <&xiao_d 0 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>
+            , <&xiao_d 1 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>
+            , <&xiao_d 3 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>
+            , <&xiao_d 10 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>
+            ;
+    };
+
+    transform0: keymap_transform {
+        compatible = "zmk,matrix-transform";
+        columns = <12>;
+        rows = <1>;
+        map = <
+            RC(0,0) RC(0,1) RC(0,2) RC(0,3) RC(0,4) RC(0,5)
+            RC(0,6) RC(0,7) RC(0,8) RC(0,9) RC(0,10) RC(0,11)
+        >;
+    };
+};
+
+/* The command port (keyboard/zmk-e200/src/bench.c), beside the HID. */
+&zephyr_udc0 {
+    e200_bench_uart: e200_bench_uart {
+        compatible = "zephyr,cdc-acm-uart";
+    };
+};

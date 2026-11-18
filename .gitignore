@@ -22,3 +22,11 @@ third_party/mozc/*
 /port/*/sdkconfig.old
 /port/*/dependencies.lock
 /port/*/managed_components/
+# The keyboard firmware's west workspace and build output (tools/zmk.py)
+/keyboard/.west/
+/keyboard/zmk/
+/keyboard/zephyr/
+/keyboard/modules/
+/keyboard/optional/
+/keyboard/build/
+/keyboard/build-*/

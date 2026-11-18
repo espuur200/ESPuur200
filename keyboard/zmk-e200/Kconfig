@@ -1,0 +1,26 @@
+# ESP200's additions to ZMK.
+
+config E200_BENCH
+    bool "ESP200 command port on USB serial"
+    depends on ZMK_USB
+    select SERIAL
+    select UART_INTERRUPT_DRIVEN
+    select UART_LINE_CTRL
+    select USB_CDC_ACM
+    select RING_BUFFER
+    help
+      A USB serial port beside the HID keyboard that takes command lines
+      and answers each with one line starting with "ok" or "err": st, uf2,
+      reset, kbd press|release POS, out usb|ble, bt clear|sel N. Its
+      device tree node is e200_bench_uart (a zephyr,cdc-acm-uart under
+      zephyr_udc0). Driven by tools/zmk.py.
+
+if E200_BENCH
+
+config E200_BENCH_VERSION
+    int
+    default 1
+    help
+      Sent in the answer to "st"; raised when the commands change.
+
+endif

@@ -19,8 +19,9 @@ the sketch. It is wired to the CoreS3-SE's Port A: SDA G2 to D4, SCL G1 to
 D5, and ground (not the 5 V wire while the XIAO is powered from USB).
 
 "flash" builds the sketch with arduino-cli and copies it to the XIAO's UF2
-bootloader drive, getting there from CircuitPython (over its REPL) or from
-the sketch (its "uf2" command) without a button. CircuitPython's files on
+bootloader drive, getting there from CircuitPython (over its REPL), from
+the sketch or from the ZMK firmware (tools/zmk.py; their "uf2" commands)
+without a button. CircuitPython's files on
 the XIAO's QSPI flash are kept; "circuitpython FILE" puts its firmware
 back from a UF2 image (the bootloader's CURRENT.UF2, saved before the
 first flash, or a download). The bootloader drive must mount without a
@@ -134,6 +135,18 @@ def to_bootloader():
         except Exception:
             continue
         if sketch:
+            try:
+                ask(p, b"uf2\n")
+            except Exception:
+                pass  # the port goes away as it restarts
+            return boot_drive()
+    # The ZMK firmware (tools/zmk.py): its command port is named ESP200.
+    for p in sorted(glob.glob("/dev/serial/by-id/usb-*ESP200*-if0[1-9]")):
+        try:
+            zmk = "ok zmk" in ask(p, b"\nst\n")
+        except Exception:
+            continue
+        if zmk:
             try:
                 ask(p, b"uf2\n")
             except Exception:
