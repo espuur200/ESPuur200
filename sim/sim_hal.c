@@ -233,6 +233,17 @@ int64_t e200_hal_unix_time(void)
     return (int64_t)time(NULL);
 }
 
+/* The desktop never powers down. */
+bool e200_hal_power_down_due(void)
+{
+    return false;
+}
+
+void e200_hal_power_down(bool saved)
+{
+    (void)saved;
+}
+
 const char *e200_hal_storage_root(void)
 {
     return cfg.root ? cfg.root : ".";

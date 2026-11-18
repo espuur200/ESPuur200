@@ -30,6 +30,8 @@ import re
 import sys
 import time
 
+import board_port
+
 FOUND = re.compile(r"storage-test: loop found (version (-?\d+)|BROKEN)")
 SAVED = re.compile(r"storage-test: loop saved (\d+) \((\d+) bytes, (\d+) ms\)")
 DONE = re.compile(r"storage-test: done: (\d+) failures")
@@ -44,10 +46,7 @@ class Board:
         self.buf = b""
 
     def reset(self):
-        self.s.dtr = False
-        self.s.rts = True
-        time.sleep(0.05)
-        self.s.rts = False
+        board_port.restart(self.s)
 
     def lines(self, seconds):
         """Yield log lines for up to `seconds`, and "" whenever nothing

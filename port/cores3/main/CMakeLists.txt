@@ -1,6 +1,6 @@
 # A keyboard source switched off in menuconfig is left out of the build.
 set(srcs main.c board.c hal_display.c hal_keys.c hal_net.c hal_system.c hal_tls.c
-         settings_upload.c dict_upload.c storage.c storage_test.c keyboard.c)
+         settings_upload.c dict_upload.c storage.c storage_test.c keyboard.c power.c)
 if(CONFIG_ESP200_BLE_KEYBOARD)
   list(APPEND srcs ble_keyboard.c)
 endif()
@@ -12,8 +12,8 @@ idf_component_register(
   SRCS ${srcs}
   INCLUDE_DIRS .
   REQUIRES e200core esp_timer heap freertos log esp_driver_i2c esp_driver_spi esp_lcd
-           esp_driver_usb_serial_jtag esp_driver_gpio esp_driver_sdspi
-           sdmmc fatfs wear_levelling esp_hw_support
+           esp_driver_usb_serial_jtag esp_driver_uart esp_driver_gpio esp_driver_sdspi
+           sdmmc fatfs wear_levelling esp_hw_support esp_pm
            esp_wifi esp_netif esp_event nvs_flash mbedtls bt esp_hid
   # The core calls the e200_hal_* functions defined here, and it links after
   # this component, so keep every object.

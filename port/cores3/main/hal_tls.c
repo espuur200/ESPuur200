@@ -18,11 +18,13 @@
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_pm.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mbedtls/net_sockets.h"
 #include "mbedtls/ssl.h"
+#include "sdkconfig.h"
 
 #include "e200/hal.h"
 
@@ -98,6 +100,22 @@ static void tls_stop(void *session_ptr)
     ESP_LOGI(TAG, "closed; stack margin %u", (unsigned)uxTaskGetStackHighWaterMark(NULL));
 }
 
+/* A handshake takes about 1.6 s of CPU at 240 MHz; frequency scaling
+ * (power.c) would otherwise run it at 80. */
+static void hold_full_speed(bool on)
+{
+#if CONFIG_PM_ENABLE
+    static esp_pm_lock_handle_t lock;
+    if (!lock && esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "tls", &lock) != ESP_OK) return;
+    if (on)
+        esp_pm_lock_acquire(lock);
+    else
+        esp_pm_lock_release(lock);
+#else
+    (void)on;
+#endif
+}
+
 static void *tls_start(int fd, const char *host, int timeout_ms)
 {
     if (!setup_conf()) return NULL;
@@ -111,8 +129,10 @@ static void *tls_start(int fd, const char *host, int timeout_ms)
     if (rc == 0) rc = mbedtls_ssl_set_hostname(&s->ssl, host);
     if (rc == 0) {
         mbedtls_ssl_set_bio(&s->ssl, &s->net, mbedtls_net_send, mbedtls_net_recv, NULL);
+        hold_full_speed(true);
         while ((rc = mbedtls_ssl_handshake(&s->ssl)) != 0)
             if (!wait_for(s, rc, deadline)) break;
+        hold_full_speed(false);
     }
     if (rc != 0) {
         uint32_t flags = mbedtls_ssl_get_verify_result(&s->ssl);

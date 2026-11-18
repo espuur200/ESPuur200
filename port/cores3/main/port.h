@@ -25,6 +25,41 @@ esp_err_t port_lcd_reset(void);
 esp_err_t port_sd_power(bool on);
 /* Backlight level 1..255 (M5GFX's scale), or 0 for off. */
 esp_err_t port_backlight(uint8_t level);
+/* True once after each short press of the power key (the AXP2101's PWRON);
+ * a long press is cleared and ignored, as the AXP2101 itself powers off
+ * after 4 s. */
+bool port_power_key_pressed(void);
+/* Every AXP2101 LDO off (backlight, LCD, SD slot and the rest), before deep
+ * sleep; port_board_init puts them back. */
+esp_err_t port_rails_off(void);
+/* The AXP2101 off: everything loses power, and the power key starts the
+ * board again from scratch. */
+esp_err_t port_pmic_off(void);
+
+/* hal_display.c: the panel asleep (backlight off, display off, sleep in)
+ * or awake again; what it showed is kept. */
+esp_err_t port_display_sleep(bool sleep);
+
+/* power.c: frequency scaling and automatic light sleep, and the idle
+ * states (docs/architecture.md, "Power states"). Call port_power_init
+ * after port_board_init. */
+esp_err_t port_power_init(void);
+/* Around the key wait's blocking: false before it blocks lets the CPU drop
+ * to its lowest speed and the chip sleep, true after holds full speed
+ * until the next wait. Main task only. */
+void port_power_busy(bool busy);
+/* A key went to the app: leave short idle (the screen back on). */
+void port_power_key(void);
+/* Called on each key wait: the idle timers and the power key. Returns the
+ * longest the wait may block, at most `wait_ms`. */
+int port_power_poll(int wait_ms);
+/* A bench command (0x1D 'P' and this byte): 'i' short idle now, 's' deep
+ * standby now, 'b' as the power key, 'w' the wake cause and when the editor
+ * was ready, 'l' the power-management locks. */
+void port_power_command(int c);
+
+/* hal_net.c: drop Wi-Fi (true), or join again (false). */
+void port_net_pause(bool pause);
 
 /* hal_display.c: bring up the ILI9342C, clear it and switch the backlight
  * on. Until it succeeds, flushes are dropped. */

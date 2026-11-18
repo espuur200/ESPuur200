@@ -195,7 +195,9 @@ void e200_app_set_session(e200_app *app, const char *file);
 bool e200_app_resume(e200_app *app, bool keep_note);
 
 /* Write the session now, with the cursor where it is: before the power
- * goes (deep standby). Returns false if it could not be written. */
+ * goes (deep standby). Returns false, with "Backup failed" in app->msg, if
+ * it could not be written, or if there is no session file and the note
+ * has unsaved changes. */
 bool e200_app_checkpoint(e200_app *app);
 
 /* Open `path` (or untitled.md in the storage root when NULL) and run until

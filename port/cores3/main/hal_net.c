@@ -6,7 +6,11 @@
  * The station keeps trying: after a lost link or a failed join it tries
  * again after 1 s, doubling up to 30 s. The credentials are given to the
  * Wi-Fi driver with RAM storage, so they are not copied into NVS, and the
- * port keeps no copy of its own. */
+ * port keeps no copy of its own.
+ *
+ * Short idle drops Wi-Fi after a while (power.c): the driver is stopped,
+ * nothing retries until it is started again, and the join then starts
+ * afresh. */
 #include <stdatomic.h>
 #include <string.h>
 
@@ -31,6 +35,8 @@ static _Atomic int state = E200_NET_DOWN;
 static esp_timer_handle_t retry_timer;
 static int retry_ms = RETRY_FIRST_MS;
 static int64_t join_started_us;
+static bool started;            /* port_net_start got Wi-Fi going */
+static _Atomic bool paused;     /* port_net_pause: stopped on purpose */
 
 static void join(void)
 {
@@ -43,7 +49,7 @@ static void join(void)
 static void retry_cb(void *arg)
 {
     (void)arg;
-    join();
+    if (!atomic_load(&paused)) join();
 }
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -55,12 +61,16 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         const wifi_event_sta_disconnected_t *d = data;
         bool was_up = atomic_load(&state) == E200_NET_UP;
         atomic_store(&state, E200_NET_DOWN);
+        if (atomic_load(&paused)) return; /* stopped by port_net_pause */
         if (was_up) retry_ms = RETRY_FIRST_MS;
         ESP_LOGW(TAG, "%s (reason %d); trying again in %d ms",
                  was_up ? "link lost" : "could not join", d ? (int)d->reason : -1, retry_ms);
         esp_timer_stop(retry_timer);
         esp_timer_start_once(retry_timer, (uint64_t)retry_ms * 1000u);
         retry_ms = retry_ms * 2 > RETRY_MAX_MS ? RETRY_MAX_MS : retry_ms * 2;
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        ESP_LOGI(TAG, "associated in %lld ms; waiting for DHCP",
+                 (long long)((esp_timer_get_time() - join_started_us) / 1000));
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *ip = data;
         wifi_ap_record_t ap = {0};
@@ -130,7 +140,24 @@ esp_err_t port_net_start(void)
         return err;
     }
     ESP_LOGI(TAG, "joining the network in the settings");
+    started = true;
     return ESP_OK;
+}
+
+void port_net_pause(bool pause)
+{
+    if (!started || atomic_load(&paused) == pause) return;
+    atomic_store(&paused, pause);
+    if (pause) {
+        esp_timer_stop(retry_timer);
+        esp_err_t err = esp_wifi_stop();
+        atomic_store(&state, E200_NET_DOWN);
+        ESP_LOGI(TAG, "Wi-Fi off (%s)", esp_err_to_name(err));
+    } else {
+        retry_ms = RETRY_FIRST_MS;
+        esp_err_t err = esp_wifi_start(); /* the start event joins */
+        ESP_LOGI(TAG, "Wi-Fi on again (%s)", esp_err_to_name(err));
+    }
 }
 
 e200_net_state e200_hal_net_state(void)

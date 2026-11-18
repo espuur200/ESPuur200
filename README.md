@@ -170,6 +170,10 @@ either port's 5 V wire while the XIAO is powered from USB:
 | SCL | D5 | Port A, G1 |
 | Ground | GND | Port A, GND |
 | Interrupt | D2 | Port B, G8 (PB_IN) |
+| Board's console out (bridge only) | D7 | M5-Bus, G43 (TXD0) |
+| Board's console in (bridge only) | D6 | M5-Bus, G44 (RXD0) |
+| Board's reset (bridge only) | D8 | M5-Bus, RST |
+| Board's boot strap (bridge only) | D9 | M5-Bus, G0 |
 
 The interrupt line is pulled low by the XIAO only (open drain) and held
 high by the ESP32-S3's pull-up; both sides are 3.3 V.
@@ -180,7 +184,32 @@ python3 tools/i2c_keyboard.py keys 'F9 "nihongo" Space Enter'
 python3 tools/i2c_keyboard.py latency -n 200   # needs CONFIG_ESP200_LATENCY_TRACE
 python3 tools/i2c_keyboard.py gone          # it goes away with a key held, and comes back
 python3 tools/i2c_keyboard.py circuitpython IMAGE.uf2   # back to CircuitPython for BLE
+python3 tools/i2c_keyboard.py wake          # pull G8 low: wakes the board from deep standby
+python3 tools/i2c_keyboard.py bridge        # the board's UART console through the XIAO
+python3 tools/i2c_keyboard.py flash-board   # esptool through the bridge (export.sh first)
+python3 tools/i2c_keyboard.py run           # restart the board through the bridge
 ```
+
+`bridge` is for running the board with no USB data connection, as for
+current measurements. The board needs a build with its console on UART0
+(G43/G44), kept apart from the usual build:
+
+```sh
+idf.py -C port/cores3 -B port/cores3/build-uart -D SDKCONFIG=build-uart/sdkconfig \
+    -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.bench_uart" build flash
+```
+
+In that build the log also goes out over USB and keys come from both, so
+it can be tried with the cable in. While `bridge` runs, it makes two ports
+in `$XDG_RUNTIME_DIR`: `esp200-console`, the board's console, which the
+other tools take with `-p` (`device_power.py`, `device_screenshot.py`
+without `--reset`), and `esp200-kbd`, which `i2c_keyboard.py` uses by
+itself. The tools restart the board through it (the XIAO pulses RESET
+where USB would use RTS), and `flash-board` flashes `port/cores3/build-uart`
+with esptool: the XIAO holds G0 low across a reset to start the ROM loader,
+tries 460800 baud and then 115200, and restarts the board afterwards. The
+first flash of the bench build is over USB. The dictionary upload needs
+USB.
 
 `flash` and `circuitpython` restart the XIAO into its UF2 bootloader
 without a button and copy the image to its drive, so that drive has to
@@ -262,6 +291,35 @@ prints the bytes a script sends. The dump can be switched off with
 If flashing fails because the running firmware has taken the USB
 port, hold the reset button for about two seconds until the green LED
 lights (download mode) and try again.
+
+The board saves power by itself. Between keys the CPU slows down, and
+with no USB host connected it sleeps lightly. After a minute without a key
+the screen goes dark; any key brings it back, and that key is typed as
+usual. After 5 minutes like that Wi-Fi is switched off, and it joins again
+on the next key. After 15 minutes the board writes its session (the note,
+the cursor and any unsaved text) and goes into deep standby, from which a
+key on the I2C keyboard (its interrupt line) or the reset button starts it
+again, with everything back. A short press of the power button writes the
+session and switches the board off; the power button starts it again. A
+BLE keyboard cannot wake the board from deep standby or off. On this board
+the power button cannot wake the chip from deep standby, only switch it on
+from off. If the session cannot be written, the board stays on and shows
+"Backup failed". Holding the power button for 4 seconds still cuts the
+power at once, losing what was typed in the last 2 seconds.
+
+To try the states without waiting, close the monitor and run:
+
+```sh
+python3 tools/device_power.py idle                    # the screen off now
+python3 tools/device_power.py standby --wake Right    # deep standby, then a key on the I2C stand-in
+python3 tools/device_power.py standby --wake Right --net   # also wait for Wi-Fi
+python3 tools/device_power.py button                  # as a press of the power button
+```
+
+The board leaves the USB bus in deep standby and when off, and comes back
+as a new device; pass `-p /dev/serial/by-id/...` if it no longer appears as
+`/dev/ttyACM0`. The tool prints when the editor was ready after the wake
+(counted from the chip's start) and when Wi-Fi was up.
 
 ## Running the simulator
 
@@ -591,6 +649,7 @@ The images are binary PBM files, which most image viewers open.
 | `tools/storage_test.py` | Runs the device's storage bench checks and reads their results. |
 | `tools/device_dict.py` | Copies the conversion dictionary to the device's SD card over its USB console. |
 | `tools/ime_bench.py` | Measures conversion and key-to-screen times on the device. |
+| `tools/device_power.py` | Puts the device into short idle, deep standby or off, wakes it and times the start. |
 | `tests/` | Unit tests and reference images. |
 | `third_party/shinonome/` | Shinonome bitmap fonts (public domain). |
 | `third_party/misaki/` | Misaki 8-dot bitmap font (free to use, change and distribute). |

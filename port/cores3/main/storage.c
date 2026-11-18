@@ -80,6 +80,10 @@ esp_err_t port_spi_init(size_t max_transfer)
     ESP_RETURN_ON_ERROR(spi_bus_initialize(SPI_HOST_ID, &bus, SPI_DMA_CH_AUTO), TAG, "SPI bus");
     /* The card's data out needs a pull-up while it starts. */
     gpio_pullup_en(SPI_MISO);
+    /* Automatic light sleep (power.c) would otherwise let every pin float,
+     * the card's CS among them, while the bus is idle. */
+    const int pins[] = {SPI_SCK, SPI_MOSI, SPI_MISO, SD_CS};
+    for (size_t i = 0; i < sizeof pins / sizeof pins[0]; i++) gpio_sleep_sel_dis(pins[i]);
     bus_up = true;
     return ESP_OK;
 }

@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "esp_check.h"
 #include "esp_heap_caps.h"
@@ -56,6 +57,9 @@ static const char *TAG = "display";
 #define INK   0x0000u
 
 #define MADCTL_BGR 0x08u
+
+/* port_backlight's scale, 1..255. */
+#define BACKLIGHT 200
 
 static esp_lcd_panel_io_handle_t io;
 static uint16_t *strip[2];
@@ -95,6 +99,9 @@ esp_err_t port_display_init(void)
     };
     ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)LCD_HOST, &io_cfg, &io),
                         TAG, "panel IO");
+    /* CS held high through light sleep (power.c), so that the panel never
+     * clocks in noise from a floating bus. */
+    gpio_sleep_sel_dis(LCD_CS);
 
     for (int i = 0; i < 2; i++) {
         strip[i] = heap_caps_malloc(STRIP_BYTES, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
@@ -130,8 +137,35 @@ esp_err_t port_display_init(void)
     }
     next_strip = 1;
     ESP_RETURN_ON_ERROR(cmd(LCD_CMD_DISPON, NULL, 0), TAG, "DISPON");
-    ESP_RETURN_ON_ERROR(port_backlight(200), TAG, "backlight");
+    ESP_RETURN_ON_ERROR(port_backlight(BACKLIGHT), TAG, "backlight");
     ESP_LOGI(TAG, "ILI9342C ready, %dx%d", LCD_W, LCD_H);
+    return ESP_OK;
+}
+
+/* Short idle (power.c). In sleep the panel keeps its memory, and its
+ * interface still takes writes, so flushes go on as usual. The ILI9342C
+ * wants 5 ms after sleep out before the next command, and 120 ms between
+ * sleep in and sleep out. */
+static bool asleep;
+static int64_t slept_at_us;
+
+esp_err_t port_display_sleep(bool sleep)
+{
+    if (!io || sleep == asleep) return ESP_OK;
+    if (sleep) {
+        ESP_RETURN_ON_ERROR(port_backlight(0), TAG, "backlight off");
+        ESP_RETURN_ON_ERROR(cmd(LCD_CMD_DISPOFF, NULL, 0), TAG, "DISPOFF");
+        ESP_RETURN_ON_ERROR(cmd(LCD_CMD_SLPIN, NULL, 0), TAG, "SLPIN");
+        slept_at_us = esp_timer_get_time();
+    } else {
+        int64_t since_us = esp_timer_get_time() - slept_at_us;
+        if (since_us < 120000) vTaskDelay(pdMS_TO_TICKS((120000 - since_us) / 1000 + 1));
+        ESP_RETURN_ON_ERROR(cmd(LCD_CMD_SLPOUT, NULL, 0), TAG, "SLPOUT");
+        vTaskDelay(pdMS_TO_TICKS(5));
+        ESP_RETURN_ON_ERROR(cmd(LCD_CMD_DISPON, NULL, 0), TAG, "DISPON");
+        ESP_RETURN_ON_ERROR(port_backlight(BACKLIGHT), TAG, "backlight on");
+    }
+    asleep = sleep;
     return ESP_OK;
 }
 

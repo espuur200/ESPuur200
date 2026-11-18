@@ -1,0 +1,310 @@
+/* Power (step 13j; docs/architecture.md, "Power states"):
+ *
+ *   writing       the CPU at 240 MHz from each key until the app waits for
+ *                 the next one; while it waits, 80 MHz and automatic light
+ *                 sleep (frequency scaling, CONFIG_PM_ENABLE)
+ *   short idle    IDLE_MS without a key: backlight off and the panel
+ *                 asleep, waits stretched to IDLE_WAIT_MS; Wi-Fi dropped
+ *                 after WIFI_OFF_MS. Any key brings the screen back and is
+ *                 kept
+ *   deep standby  STANDBY_MS without a key: the session written (the run
+ *                 loop's e200_app_checkpoint), every AXP2101 LDO off and
+ *                 deep sleep until the I2C keyboard's interrupt line (G8)
+ *                 goes low (EXT1); the next start is a full one
+ *   power key     a short press: the session written, then the AXP2101
+ *                 off; the power key starts the board again
+ *
+ * The power key reaches only the AXP2101's PWRON, and its IRQ pin no GPIO
+ * (M5Unified's notes on the CoreS3 say the same), so the key cannot wake
+ * the chip from deep sleep: it is read over I2C every KEY_POLL_MS while the
+ * board runs, and a press turns the PMIC off instead, which the key itself
+ * undoes. From deep standby, the reset button or the I2C keyboard starts
+ * the board.
+ *
+ * Light sleep never happens while a USB host is connected, because the USB
+ * Serial/JTAG console does not work across it: a lock holds the chip awake
+ * until the host has looked absent (no frames, usb_serial_jtag_is_connected)
+ * at every key wait for USB_GRACE_MS. ESP-IDF's own option for this,
+ * CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION, lets go after 3 ms without a frame,
+ * which a flash erase or the radios cause while the host is still there.
+ * The idle states and deep standby work either way. With the console on
+ * the bench UART (hal_keys.c), each byte that comes on it holds light sleep
+ * off for two seconds instead. */
+#include <stdio.h>
+
+#include "driver/gpio.h"
+#include "driver/rtc_io.h"
+#include "driver/usb_serial_jtag.h"
+#include "esp_log.h"
+#include "esp_pm.h"
+#include "esp_sleep.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "sdkconfig.h"
+
+#include "e200/hal.h"
+#include "port.h"
+
+static const char *TAG = "power";
+
+#define IDLE_MS       (60 * 1000)
+#define WIFI_OFF_MS   (5 * 60 * 1000)
+#define STANDBY_MS    (15 * 60 * 1000)
+#define KEY_POLL_MS   250
+/* In short idle a wait the app gives of at least this long is stretched to
+ * IDLE_WAIT_MS, so the chip wakes once a second rather than four times. */
+#define STRETCH_FROM_MS 250
+#define IDLE_WAIT_MS  1000
+/* After a session write failed, the next try at standby. */
+#define RETRY_MS      60000
+/* How long the USB host must look absent before light sleep is let in,
+ * and at start-up, where the host takes about 2.5 s to have the board
+ * enumerated again after deep standby. */
+#define USB_GRACE_MS  2000
+#define USB_START_GRACE_MS 5000
+
+#if CONFIG_ESP200_I2C_KEYBOARD && CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO >= 0
+#define WAKE_GPIO CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO
+#else
+#define WAKE_GPIO -1
+#endif
+
+enum { DOWN_NONE, DOWN_STANDBY, DOWN_OFF };
+
+#if CONFIG_PM_ENABLE
+static esp_pm_lock_handle_t cpu_lock, usb_lock;
+static bool usb_held;
+static uint64_t usb_seen_ms;
+#endif
+static bool busy;
+static uint64_t last_key_ms;
+static uint64_t next_key_poll;
+static uint64_t down_retry_at;
+static bool idle, wifi_off;
+static int down;
+
+static uint64_t ready_ms; /* when the editor first waited for a key */
+
+static const char *wake_cause(void)
+{
+    static char other[24];
+    uint32_t causes = esp_sleep_get_wakeup_causes();
+    if (causes & (1u << ESP_SLEEP_WAKEUP_EXT1)) return "keyboard line";
+    if (causes & ~(1u << ESP_SLEEP_WAKEUP_UNDEFINED)) {
+        snprintf(other, sizeof other, "0x%lx", (unsigned long)causes);
+        return other;
+    }
+    return "none";
+}
+
+esp_err_t port_power_init(void)
+{
+    port_power_key_pressed(); /* a press from before the start is not for us */
+    last_key_ms = e200_hal_millis();
+#if CONFIG_PM_ENABLE
+    const esp_pm_config_t cfg = {
+        .max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+        .min_freq_mhz = 80,
+        .light_sleep_enable = true,
+    };
+    esp_err_t err = esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "busy", &cpu_lock);
+    if (err == ESP_OK) err = esp_pm_lock_acquire(cpu_lock);
+    if (err == ESP_OK) busy = true;
+    /* A host is taken to be there at first, as ESP-IDF does. */
+    if (err == ESP_OK) err = esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "usb host", &usb_lock);
+    if (err == ESP_OK) err = esp_pm_lock_acquire(usb_lock);
+    if (err == ESP_OK) {
+        usb_held = true;
+        usb_seen_ms = e200_hal_millis() + USB_START_GRACE_MS - USB_GRACE_MS;
+    }
+    if (err == ESP_OK) err = esp_pm_configure(&cfg);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "frequency scaling: %s", esp_err_to_name(err));
+        return err;
+    }
+    ESP_LOGI(TAG, "CPU %d-%d MHz, light sleep between keys", cfg.min_freq_mhz,
+             cfg.max_freq_mhz);
+#else
+    ESP_LOGI(TAG, "no frequency scaling (CONFIG_PM_ENABLE is off)");
+#endif
+    return ESP_OK;
+}
+
+void port_power_busy(bool on)
+{
+#if CONFIG_PM_ENABLE
+    if (!cpu_lock || on == busy) return;
+    if (on)
+        esp_pm_lock_acquire(cpu_lock);
+    else
+        esp_pm_lock_release(cpu_lock);
+    busy = on;
+#else
+    (void)on;
+#endif
+}
+
+static void wake(void)
+{
+    if (idle) {
+        port_display_sleep(false);
+        idle = false;
+        ESP_LOGI(TAG, "short idle over");
+    }
+    if (wifi_off) {
+        port_net_pause(false);
+        wifi_off = false;
+    }
+}
+
+void port_power_key(void)
+{
+    last_key_ms = e200_hal_millis();
+    wake();
+}
+
+static void enter_idle(void)
+{
+    if (idle) return;
+    port_display_sleep(true);
+    idle = true;
+    ESP_LOGI(TAG, "short idle");
+}
+
+static void watch_usb(uint64_t now)
+{
+#if CONFIG_PM_ENABLE
+    if (!usb_lock) return;
+    if (usb_serial_jtag_is_connected()) usb_seen_ms = now;
+    bool want = now < usb_seen_ms || now - usb_seen_ms < USB_GRACE_MS; /* seen_ms may be ahead at start */
+    if (want == usb_held) return;
+    if (want)
+        esp_pm_lock_acquire(usb_lock);
+    else
+        esp_pm_lock_release(usb_lock);
+    usb_held = want;
+    ESP_LOGI(TAG, "%s", want ? "USB host back: no light sleep" : "no USB host: light sleep allowed");
+#else
+    (void)now;
+#endif
+}
+
+int port_power_poll(int wait_ms)
+{
+    uint64_t now = e200_hal_millis();
+    if (!ready_ms) {
+        ready_ms = now;
+        ESP_LOGI(TAG, "editor ready at %llu ms; woken by: %s", (unsigned long long)now,
+                 wake_cause());
+    }
+    watch_usb(now);
+    if (now >= next_key_poll) {
+        next_key_poll = now + KEY_POLL_MS;
+        if (port_power_key_pressed() && down == DOWN_NONE) {
+            ESP_LOGI(TAG, "power key");
+            down = DOWN_OFF;
+        }
+    }
+    uint64_t quiet = now - last_key_ms;
+    if (quiet >= IDLE_MS) enter_idle();
+    if (idle && !wifi_off && quiet >= WIFI_OFF_MS) {
+        port_net_pause(true);
+        wifi_off = true;
+    }
+    if (down == DOWN_NONE && quiet >= STANDBY_MS && now >= down_retry_at) down = DOWN_STANDBY;
+    if (idle && wait_ms >= STRETCH_FROM_MS && wait_ms < IDLE_WAIT_MS) wait_ms = IDLE_WAIT_MS;
+    return wait_ms;
+}
+
+void port_power_command(int c)
+{
+    switch (c) {
+    case 'i':
+        /* As if the last key had come IDLE_MS ago. */
+        last_key_ms = e200_hal_millis() - IDLE_MS;
+        enter_idle();
+        break;
+    case 's':
+        down = DOWN_STANDBY;
+        break;
+    case 'b':
+        down = DOWN_OFF;
+        break;
+    case 'w':
+        /* The start, for tools/device_power.py: after deep standby it is
+         * over before the host has the console open again. */
+        printf("[e200-power wake=%s ready=%llu]\n", wake_cause(), (unsigned long long)ready_ms);
+        break;
+    case 'l':
+        /* Which locks keep the chip awake (and, with CONFIG_PM_PROFILING,
+         * the time spent in each mode). */
+#if CONFIG_PM_ENABLE
+        esp_pm_dump_locks(stdout);
+#endif
+        break;
+    default:
+        ESP_LOGW(TAG, "unknown power command 0x%02x", c & 0xFF);
+        break;
+    }
+}
+
+bool e200_hal_power_down_due(void)
+{
+    return down != DOWN_NONE;
+}
+
+static void deep_sleep(void)
+{
+    /* Nothing armed for light sleep (a timer among them) carries over. */
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+#if CONFIG_ESP_CONSOLE_UART && CONFIG_ESP_CONSOLE_UART_TX_GPIO >= 0
+    /* The bench UART's TX floats in deep sleep, and the XIAO's input on it
+     * has no pull of its own: hold it high (it idles high), or the XIAO
+     * reads noise. The hold lasts into the next start, until hal_keys.c
+     * lets go, so the start's first lines are not sent on it. */
+    gpio_hold_en(CONFIG_ESP_CONSOLE_UART_TX_GPIO);
+#endif
+#if WAKE_GPIO >= 0
+    /* The line idles high on the keyboard's pull-up or, without one, on
+     * the chip's own, which needs the RTC peripherals powered. */
+    esp_sleep_enable_ext1_wakeup_io(1ULL << WAKE_GPIO, ESP_EXT1_WAKEUP_ANY_LOW);
+    rtc_gpio_pullup_en(WAKE_GPIO);
+    rtc_gpio_pulldown_dis(WAKE_GPIO);
+    esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+#else
+    ESP_LOGW(TAG, "no keyboard line in this build: only the reset button wakes the board");
+#endif
+    port_rails_off();
+    esp_deep_sleep_start();
+}
+
+void e200_hal_power_down(bool saved)
+{
+    int why = down;
+    down = DOWN_NONE;
+    if (why == DOWN_NONE) return;
+    if (!saved) {
+        /* Never lose unsaved text to standby: stay on and try again later.
+         * After the power key, show the message the app left. */
+        ESP_LOGW(TAG, "the session was not written; staying on");
+        down_retry_at = e200_hal_millis() + RETRY_MS;
+        if (why == DOWN_OFF) port_power_key();
+        return;
+    }
+    ESP_LOGI(TAG, "%s", why == DOWN_OFF ? "off until the power key" : "deep standby");
+    port_display_sleep(true);
+    port_net_pause(true);
+    fflush(stdout);
+    vTaskDelay(pdMS_TO_TICKS(50)); /* the log lines out */
+    if (why == DOWN_OFF) {
+        port_rails_off();
+        port_pmic_off();
+        /* The chip loses power within milliseconds. If it is still here,
+         * the AXP2101 stayed on: deep standby instead. */
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        ESP_LOGW(TAG, "the AXP2101 stayed on; deep standby instead");
+        fflush(stdout);
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    deep_sleep();
+}

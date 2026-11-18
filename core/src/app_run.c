@@ -84,6 +84,13 @@ int e200_app_run(const char *path)
         }
         if (e200_app_tick(&app, e200_hal_millis(), e200_hal_net_state() == E200_NET_UP))
             redraw = true;
+        /* Deep standby: the session first, with the cursor where it is.
+         * When the target stays on (the write failed), the editor goes on
+         * and says why. */
+        if (e200_hal_power_down_due()) {
+            e200_hal_power_down(e200_app_checkpoint(&app));
+            redraw = true;
+        }
         if (redraw) {
             e200_app_render(&app, &fb);
             e200_hal_display_flush(&fb, e200_fb_take_dirty(&fb));

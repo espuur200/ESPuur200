@@ -20,12 +20,16 @@
  *
  * The interrupt line (open drain, low while an enabled status bit is set)
  * is wired to CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO, G8 on Port B, as Port A
- * has no wire for it. A falling edge wakes a task, which reads the queue
+ * has no wire for it. The line low wakes a task, which reads the queue
  * until it is empty and then clears the status; if a report came in
- * between, the line stays low and the task goes round again. Without an
- * edge the task still reads the count every IDLE_MS, to notice a keyboard
- * that has gone and any edge it missed. With no line (the option at -1)
- * it reads the count every POLL_MS instead.
+ * between, the line stays low and the task goes round again. The interrupt
+ * is on the level rather than the edge, because only a level wakes the
+ * chip from light sleep (power.c), and an edge during light sleep could be
+ * missed; the interrupt masks itself and the task unmasks it when it waits
+ * again. Without one the task still reads the count every IDLE_MS, to
+ * notice a keyboard that has gone. With no line (the option at -1) it
+ * reads the count every POLL_MS instead. In deep standby, power.c makes the
+ * same line the wake-up (EXT1).
  *
  * The reports go to hal_keys.c as they are, to be decoded on the editor's
  * task like a BLE keyboard's. While no keyboard answers, the task looks
@@ -36,6 +40,7 @@
 #include "esp_check.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_sleep.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
@@ -83,10 +88,21 @@ static void line_isr(void *arg)
 {
     (void)arg;
     BaseType_t woken = pdFALSE;
+    gpio_intr_disable(INT_GPIO); /* until line_wait: the level would go on firing */
     xSemaphoreGiveFromISR(edge, &woken);
     portYIELD_FROM_ISR(woken);
 }
 #endif
+
+/* Wait for the line to go low, at most IDLE_MS. The interrupt is on the
+ * level, so a fall before it is unmasked fires as soon as it is. */
+static void line_wait(void)
+{
+#if INT_GPIO >= 0
+    gpio_intr_enable(INT_GPIO);
+    xSemaphoreTake(edge, pdMS_TO_TICKS(IDLE_MS));
+#endif
+}
 
 static bool line_low(void)
 {
@@ -162,9 +178,7 @@ static void keyboard_task(void *arg)
             } else if (INT_GPIO < 0) {
                 vTaskDelay(pdMS_TO_TICKS(POLL_MS));
             } else if (!line_low()) {
-                /* An edge after the level was read is not lost: it gives
-                 * the semaphore, and the take returns at once. */
-                xSemaphoreTake(edge, pdMS_TO_TICKS(IDLE_MS));
+                line_wait();
             } else {
                 /* Still low after the clear: a report came in meanwhile,
                  * or the keyboard holds the line; not a busy loop. */
@@ -187,12 +201,16 @@ static esp_err_t line_start(void)
         .pin_bit_mask = 1ULL << INT_GPIO,
         .mode = GPIO_MODE_INPUT,
         .pull_up_en = GPIO_PULLUP_ENABLE,
-        .intr_type = GPIO_INTR_NEGEDGE,
+        .intr_type = GPIO_INTR_LOW_LEVEL,
     };
     ESP_RETURN_ON_ERROR(gpio_config(&io), TAG, "interrupt pin");
+    gpio_intr_disable(INT_GPIO); /* line_wait unmasks it */
     esp_err_t err = gpio_install_isr_service(0);
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err; /* already there is fine */
-    return gpio_isr_handler_add(INT_GPIO, line_isr, NULL);
+    ESP_RETURN_ON_ERROR(gpio_isr_handler_add(INT_GPIO, line_isr, NULL), TAG, "handler");
+    /* The same level wakes the chip from light sleep. */
+    ESP_RETURN_ON_ERROR(gpio_wakeup_enable(INT_GPIO, GPIO_INTR_LOW_LEVEL), TAG, "wake-up");
+    return esp_sleep_enable_gpio_wakeup();
 #endif
 }
 
@@ -207,6 +225,10 @@ esp_err_t port_i2c_keyboard_start(void)
         .flags.enable_internal_pullup = true,
     };
     ESP_RETURN_ON_ERROR(i2c_new_master_bus(&bus_cfg, &bus), TAG, "Port A bus");
+    /* Its pull-ups are the chip's own: keep them through light sleep
+     * (power.c), which would otherwise float the pins. */
+    gpio_sleep_sel_dis(PORTA_SDA);
+    gpio_sleep_sel_dis(PORTA_SCL);
     const i2c_device_config_t dev_cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
         .device_address = KBD_ADDR,

@@ -40,6 +40,8 @@ void app_main(void)
     if (err == ESP_OK) err = port_display_init();
     if (err != ESP_OK)
         ESP_LOGE(TAG, "display start-up failed (%s); running without it", esp_err_to_name(err));
+    /* Frequency scaling, light sleep and the idle states (power.c). */
+    port_power_init();
     port_storage_flash_mount();
     port_storage_sd_mount();
     port_report_memory("storage");

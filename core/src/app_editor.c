@@ -1074,7 +1074,10 @@ void e200_app_set_session(e200_app *app, const char *file)
 
 bool e200_app_checkpoint(e200_app *app)
 {
-    return session_write(app, app->ed.modified);
+    /* Without a session file, unsaved text has nowhere to go. */
+    bool ok = app->session_file ? session_write(app, app->ed.modified) : !app->ed.modified;
+    if (!ok) set_msg(app, "Backup failed");
+    return ok;
 }
 
 bool e200_app_resume(e200_app *app, bool keep_note)

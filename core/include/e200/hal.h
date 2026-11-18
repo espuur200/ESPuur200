@@ -88,6 +88,20 @@ uint64_t e200_hal_millis(void);
 /* Seconds since 1970-01-01 UTC, or 0 if the time is not known yet. */
 int64_t e200_hal_unix_time(void);
 
+/* ---- Power ------------------------------------------------------------ */
+
+/* True when the target wants to power down (deep standby, or its power
+ * button). The run loop asks after every wait for a key; it then writes
+ * the session (e200_app_checkpoint) and calls e200_hal_power_down. A
+ * target that never powers down returns false. */
+bool e200_hal_power_down_due(void);
+
+/* Power down now that the session has been written, or stay on if `saved`
+ * is false, so that unsaved text is never lost to standby; the target
+ * asks again later. On the device it does not return when it powers down:
+ * the next start is a full one, which brings the session back. */
+void e200_hal_power_down(bool saved);
+
 /* ---- Storage ---------------------------------------------------------- */
 
 /* Directory that holds the user's files. Core code opens files beneath it

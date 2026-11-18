@@ -1,0 +1,18 @@
+# The console on UART0 (G43 TX, G44 RX, on the M5-Bus), for current
+# measurements with no USB data connection (tools/i2c_keyboard.py bridge;
+# hal_keys.c, "The bench UART"). Build it apart from the usual one, with
+# its own sdkconfig:
+#
+#   idf.py -C port/cores3 -B port/cores3/build-uart \
+#       -D SDKCONFIG=build-uart/sdkconfig \
+#       -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.bench_uart" build
+#
+# G43 to the XIAO's D7, G44 to its D6, RESET to D8 and G0 to D9; then
+# "i2c_keyboard.py flash-board" flashes it through the XIAO. The log also
+# goes out on USB Serial/JTAG while a cable is in, and keys come from both.
+CONFIG_ESP_CONSOLE_UART_CUSTOM=y
+CONFIG_ESP_CONSOLE_UART_CUSTOM_NUM_0=y
+CONFIG_ESP_CONSOLE_UART_TX_GPIO=43
+CONFIG_ESP_CONSOLE_UART_RX_GPIO=44
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=460800
+CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y

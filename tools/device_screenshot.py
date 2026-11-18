@@ -26,6 +26,8 @@ import argparse
 import sys
 import time
 
+import board_port
+
 DUMP_BYTE = b"\x1d"
 ESC = "\x1b"
 
@@ -166,6 +168,10 @@ class Board:
         import serial  # only needed when talking to a board
 
         self.s = serial.Serial(port, 115200, timeout=0.05)
+        # The board drops input for 250 ms after a program starts reading a
+        # port it had stopped draining: what the tty echoed before raw mode
+        # was set (hal_keys.c, "Echo at open").
+        time.sleep(0.3)
         self.verbose = verbose
         self.pending = b""
 
@@ -187,10 +193,7 @@ class Board:
             print("board:", line, file=sys.stderr)
 
     def reset(self):
-        self.s.dtr = False
-        self.s.rts = True
-        time.sleep(0.1)
-        self.s.rts = False
+        board_port.restart(self.s)
         for line in self.lines(15):
             self.log(line)
             if "first flush" in line:  # the editor is on the screen

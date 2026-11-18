@@ -265,8 +265,14 @@ stood still for 2 s and differs from what the file holds, or at the latest
 writes nothing. Saving and changing notes change the mark, so the file
 then follows without text. Quitting writes it at once, without text, also
 when the changes are thrown away. `e200_app_checkpoint` writes it now, with
-the cursor, before the power goes (deep standby, step 13j). A failed write
-shows `Backup failed` once and is tried again after 10 s.
+the cursor, before the power goes (deep standby, step 13j); it fails, with
+`Backup failed`, also when there is no session file and the note has
+unsaved changes. The run loop asks the hardware layer after every wait
+whether it is about to power down (`e200_hal_power_down_due`), writes the
+checkpoint and hands the result to `e200_hal_power_down`, which powers
+down only when it was written; otherwise the editor goes on and the target
+asks again later. The simulator never powers down. A failed write in
+`e200_app_tick` shows `Backup failed` once and is tried again after 10 s.
 
 At start-up (`e200_app_run`) `e200_app_resume` reads it. Unsaved text wins
 over the note asked for: its note is opened, and the text replaces the
@@ -1470,15 +1476,16 @@ traffic, then with BLE, TLS handshakes and VPN reconnects. Define numeric
 latency and memory-margin limits before accepting the combined workload.
 
 Power states and targets (step 13j, agreed 2026-11-17; figures for the
-CoreS3-SE development board, measured at its 5 V USB input with a logging
-USB meter, not targets for the final device):
+CoreS3-SE development board, measured at its 5 V USB input, not targets for
+the final device):
 
 | State | When | What is on | Wakes on |
 |---|---|---|---|
 | Offline writing | typing, Wi-Fi off | CPU scaled 80-240 MHz with automatic light sleep between keys, backlight on | the I2C keyboard's interrupt (G8), timers |
 | Connected writing | typing, Wi-Fi joined | as offline, with Wi-Fi modem sleep and the connection kept | as offline, and Wi-Fi |
 | Short idle | 60 s without a key | backlight off, panel asleep, light sleep; Wi-Fi in modem sleep, dropped after 5 minutes | any key; RAM is kept, nothing to restore |
-| Deep standby | 15 minutes without a key, or the power button | the session written (`e200_app_checkpoint`), then everything off and deep sleep | the I2C keyboard's G8 (EXT1) or the power button, then a full start |
+| Deep standby | 15 minutes without a key | the session written (`e200_app_checkpoint`), every AXP2101 LDO off, deep sleep | the I2C keyboard's G8 (EXT1) or the reset button, then a full start |
+| Off | a short press of the power button | the session written, then the AXP2101 off | the power button, then a full start |
 
 - Wake to edit: from short idle the screen is back within 150 ms and the
   key that woke it is kept; from deep standby the editor is usable within
@@ -1486,21 +1493,133 @@ USB meter, not targets for the final device):
   may be lost), and Wi-Fi is back in the background within 8 s.
 - Unsaved text: the session's recovery copy (see "Session and recovery
   copy"): a reset or power cut loses at most what was typed since the last
-  2 s pause (30 s of steady typing at worst); deep standby loses nothing.
+  2 s pause (30 s of steady typing at worst); deep standby and off lose
+  nothing. If the session cannot be written the board stays on.
 - Current, provisional until today's firmware is measured as a baseline:
   offline writing at most 120 mA on average, short idle at most 25 mA, deep
   standby at most 3 mA.
-- A BLE keyboard wakes the board from short idle only; from deep standby
-  the power button does. Its radio is off there.
-- The ESP32-S3's USB Serial/JTAG console stops working in light sleep.
-  `CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION` (off by default) keeps the chip out
-  of automatic light sleep while a host is connected, so that the bench
-  tools keep working; deep sleep powers the USB block down whatever is
-  connected, and the host sees the device go. Current runs therefore power
-  the board from a Power Profiler Kit II on VUSB (the USB-C socket's 5 V)
-  with no data connection and the internal LiPo unplugged (otherwise its
-  charging is measured and a power cut cuts nothing), and type through the
-  I2C stand-in.
+- A BLE keyboard wakes the board from short idle only; its radio is off in
+  deep standby and off.
+- The power button reaches only the AXP2101's PWRON, and the AXP2101's IRQ
+  pin no GPIO (M5Unified's CoreS3 notes say the same; touch, through the
+  AW9523B on G21, is the only wake pin it uses). So the button cannot wake
+  the chip from deep sleep. While the board runs, `power.c` reads the
+  AXP2101's latched key status (register 0x49) every 250 ms over I2C; a
+  short press writes the session and turns the AXP2101 off (register 0x10
+  bit 0), which the button itself undoes. From deep standby the button does
+  nothing until it is held for 4 s, the AXP2101's own power-off, after
+  which a press starts the board. The final device should route its power
+  key to a GPIO that can wake the chip. Not done: ESP32-S3's ULP could read
+  the AXP2101 over I2C in deep sleep and wake the chip on a press.
+
+How it is built (`port/cores3/main/power.c`, step 13j):
+
+- Frequency scaling and light sleep: `CONFIG_PM_ENABLE` with tickless idle,
+  80-240 MHz. The key wait (`hal_keys.c`) holds a CPU-at-maximum lock from
+  each key until it blocks for the next, so that the editor's work runs at
+  240 MHz and only the waits run at 80 and may sleep; a TLS handshake holds
+  one too (about 1.6 s of CPU at 240 MHz). BLE's controller keeps the chip
+  out of light sleep unless it may sleep between connection events itself
+  (`CONFIG_BT_CTRL_MODEM_SLEEP`, timed from the main crystal, which then
+  stays on in light sleep).
+- Pins in light sleep: ESP-IDF puts every GPIO in an isolated state in
+  light sleep (`CONFIG_PM_SLP_DISABLE_GPIO`, selected with tickless idle on
+  the S3), which would float the shared SPI bus with the LCD's and card's
+  chip selects and the I2C buses (Port A's pull-ups are the chip's own).
+  Each driver exempts its pins (`gpio_sleep_sel_dis`). The keyboard's
+  interrupt line is a level interrupt rather than an edge, because only a
+  level wakes the chip from light sleep; its handler masks it until the
+  task waits again.
+- USB host: the USB Serial/JTAG console stops working across light sleep.
+  ESP-IDF's `CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION` holds the chip awake
+  while the host sends USB frames, but lets go after 3 ms without one,
+  counted in ticks; a flash erase or the radios hold the tick off that
+  long, and in short idle the chip then slept with the host connected and
+  dropped off the bus (seen at once on the bench). `power.c` instead holds
+  its own lock until `usb_serial_jtag_is_connected()` has been false at
+  every key wait for 2 s (5 s after a start, while the host enumerates the
+  board again). So on the bench, with the USB cable in, light sleep never
+  happens; current runs power the board from a Power Profiler Kit II on
+  VUSB (the USB-C socket's 5 V) with no data connection and the internal
+  LiPo unplugged (otherwise its charging is measured and a power cut cuts
+  nothing), and type through the I2C stand-in.
+- Bench UART: for those runs, a build with `sdkconfig.bench_uart` makes
+  UART0 on the M5-Bus (G43 TX, G44 RX, 460800 baud) the console, with USB
+  Serial/JTAG as ESP-IDF's secondary output, and `hal_keys.c` reads it as
+  a second console. The XIAO passes it through its one USB serial port
+  (`i2c_keyboard.py bridge`, which splits it into two ports on the PC
+  again). UART0's RX on G44 is its IO_MUX pin, and its edges wake the chip
+  from light sleep (three at the least), losing the bytes that do it: so
+  after half a second with nothing sent, the XIAO sends six 0xF8 bytes
+  (never in UTF-8, dropped by the board) over 6 ms before a frame, and
+  each byte the board receives holds light sleep off for 2 s. The UART
+  driver has no transmit ring, so it holds its APB lock only while a
+  write fills the FIFO, and light sleep waits for the FIFO to empty: the
+  log is never left in a ring across a sleep. The XIAO drives D6 only while
+  it sends and puts no pull on D7, so neither feeds the board through its
+  pins when the board has no power; in deep standby the board holds G43
+  high (a pad hold, as G43 has no RTC pull; released by `hal_keys.c`, so
+  the start's first lines after a wake are not sent) so that the XIAO does
+  not read noise. With the log on the UART the start takes about 40 ms
+  longer (editor ready 0.996 s after deep standby). The XIAO also has the
+  board's RESET (D8) and G0 (D9), open drain: the tools restart the board
+  through it (`tools/board_port.py`), and `i2c_keyboard.py flash-board`
+  holds G0 low across a reset and runs esptool on the bridge, with the
+  bytes passed unchanged (0x1E, which marks the sketch's own lines, is
+  doubled when it comes from the board) and no wake bytes. UART0 is the
+  ROM loader's UART, which is why the bench console is there and not on
+  Port C's G17/G18.
+- Short idle: `port_display_sleep` turns the backlight (DLDO1) off and
+  sends DISPOFF and SLPIN; the panel keeps its memory, and flushes go on.
+  Waking sends SLPOUT (at least 120 ms after SLPIN), waits 5 ms, DISPON,
+  backlight. In short idle the app's 250 ms waits are stretched to 1 s.
+  Wi-Fi is stopped after 5 minutes (`port_net_pause`: no retries until it
+  starts again) and started on the next key.
+- Deep standby: every wake source is cleared first (automatic light sleep
+  leaves a timer armed, which woke the board after a few seconds), then
+  EXT1 on G8 low with the chip's pull-up, every AXP2101 LDO off and
+  `esp_deep_sleep_start`. The start after it is an ordinary one, which
+  finds the session; `CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP` skips
+  the image check on that start (0.4 s) and the PSRAM test is off
+  (`CONFIG_SPIRAM_MEMTEST=n`, 0.9 s of every start). The I2C keyboard's
+  queue, with the key that woke the board, is emptied when the port takes
+  the keyboard again.
+- Bench commands: 0x1D 'P' and a letter on the console: `i` short idle now,
+  `s` deep standby, `b` as the power button, `w` the wake cause and when the
+  editor first waited, `l` the power-management locks
+  (`tools/device_power.py`).
+- Echo at open: when the board comes back on the USB bus, the host's new
+  tty starts with echo on (and 9600 baud), and the first program to open it
+  sends back whatever arrives before it sets raw mode: log text sitting in
+  the board's FIFO, which became keys in the note (seen: one `I`, once a
+  whole `I (2836) power: U...`). `hal_keys.c` notes, from a tick hook, when
+  its TX FIFO drains after being full for 20 ms (no program reading) and
+  drops console input for 250 ms after that; the tools wait 0.3 s after
+  opening the port before sending. The start no longer logs as the host
+  takes the board back, which is what put text in the FIFO at that moment.
+
+Measured on the bench (2026-11-18, USB connected, so no light sleep; I2C
+stand-in on Port A, BLE scanning, Wi-Fi joined):
+
+- Deep standby, woken by a key on the I2C stand-in: the editor waiting for
+  keys 0.96 s after the chip starts (955-964 ms in some 80 wakes; 2.35 s
+  before the PSRAM test and the image check were cut), with the note,
+  the cursor and unsaved text back (`Recovered`). Wi-Fi up 6.7-6.8 s
+  after the start, of which association 4.8 s (a scan of every channel)
+  and DHCP 1.2 s; remembering the access point's channel and BSSID across
+  deep sleep could cut the association.
+- Short idle, woken by a key on the I2C stand-in: 18-21 ms from the key
+  arriving to the end of its flush, the panel's wake included (5 runs).
+  Left in short idle, Wi-Fi went off 5 minutes after the last key; the
+  next key started it again, and it was up 6.06 s later (association 4.85
+  s, one run).
+- Typing with frequency scaling, over I2C: key to display 13.7 ms median,
+  p90 17.2, worst 29 (200 keys; 13.4 median before).
+- Internal heap after the first flush with BLE and Wi-Fi: 116,059 B free,
+  minimum 84,028, largest block 43,008.
+- Not yet checked: light sleep itself (needs the board off the USB data
+  lines), the power button (needs a hand on it), a BLE keyboard with BLE
+  modem sleep, and every current.
 
 Verification proceeds from existing host tests to board storage fault tests,
 then combined-load latency/memory tests and power/resume tests. Preserve the

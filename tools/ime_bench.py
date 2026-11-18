@@ -36,6 +36,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import board_port  # noqa: E402
 from device_screenshot import Board, encode_key  # noqa: E402
 
 # Hepburn romaji as the core's table takes it; "nn" for ん before a vowel.
@@ -110,10 +111,7 @@ class Bench:
 
     def restart(self):
         b = self.board
-        b.s.dtr = False
-        b.s.rts = True
-        time.sleep(0.1)
-        b.s.rts = False
+        board_port.restart(b.s)
         opened = None
         while True:
             text = self.line(20)

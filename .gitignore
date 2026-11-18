@@ -17,6 +17,7 @@ third_party/mozc/*
 !third_party/mozc/README.md
 # ESP-IDF build output and generated configuration for the device ports
 /port/*/build/
+/port/*/build-*/
 /port/*/sdkconfig
 /port/*/sdkconfig.old
 /port/*/dependencies.lock

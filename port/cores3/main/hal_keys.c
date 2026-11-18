@@ -24,23 +24,64 @@
  *   0x1D 'D' ...   write the dictionary to the card and restart
  *                  (dict_upload.c, tools/device_dict.py), with
  *                  CONFIG_ESP200_DICT_UPLOAD
+ *   0x1D 'P' c     power (power.c, tools/device_power.py): 'i' short
+ *                  idle now, 's' deep standby, 'b' as the power key, 'w'
+ *                  report the start, 'l' list the power locks
  *   0x1D           anything else, or nothing within 100 ms: send the
  *                  screen (hal_display.c, tools/device_screenshot.py),
  *                  with CONFIG_ESP200_SCREEN_DUMP; the byte after it, if
  *                  any, is read as usual
  *
- * The screen it shows has every key sent before it drawn. */
+ * The screen it shows has every key sent before it drawn.
+ *
+ * Power (power.c): the CPU runs at full speed from each key until the
+ * next wait blocks, and may drop to its lowest speed and sleep while it
+ * does. Each key, from any source, ends short idle.
+ *
+ * Echo at open: after the board comes back on the USB bus (deep standby,
+ * the power key), the host's new tty starts with echo on, and the program
+ * that opens it first sends back what arrives before it sets raw mode: the
+ * first bytes of the log waiting in the board's FIFO, which would be typed
+ * into the note (seen: "I (2836) power: U..."). While no program reads,
+ * that FIFO stays full; a tick hook notes when it drains after being
+ * stuck, and console input in the OPEN_GUARD_MS after that is dropped. The
+ * tools wait that long after opening the port before sending anything.
+ *
+ * The bench UART: a build with the console on a UART (sdkconfig.bench_uart:
+ * UART0 on the M5-Bus, G43 TX and G44 RX, for current measurements with no USB
+ * data connection) reads that UART as well, as a second console, through
+ * the XIAO's bridge (tools/i2c_keyboard.py bridge). The log goes out on
+ * both, USB Serial/JTAG being ESP-IDF's secondary console. Its edges wake
+ * the chip from light sleep, the bytes that do it being lost, so the bridge
+ * sends a few 0xF8 before a frame after a quiet spell; bytes from
+ * WAKE_BYTE_MIN up (never in UTF-8) are dropped here. Each byte holds light
+ * sleep off for UART_AWAKE_MS, so that the rest of a command arrives. The
+ * dictionary upload, whose bytes can be anything, needs USB. */
 #include <stdbool.h> /* usb_serial_jtag.h uses bool without it */
 #include <string.h>
 
+#include "driver/gpio.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
+#if CONFIG_ESP_CONSOLE_UART
+#include "driver/uart.h"
+#include "driver/uart_vfs.h"
+#include "driver/uart_wakeup.h"
+#include "esp_pm.h"
+#include "esp_sleep.h"
+#endif
 #include "esp_check.h"
+#include "esp_freertos_hooks.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+/* The register header does not build with -Wconversion. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+#include "hal/usb_serial_jtag_ll.h"
+#pragma GCC diagnostic pop
 #include "sdkconfig.h"
 
 #include "e200/hal.h"
@@ -61,8 +102,22 @@ static const char *TAG = "keys";
 #define QUEUE_LEN 16
 #define COMMAND_BYTE 0x1Du
 #define COMMAND_WAIT_MS 100
-#define HAVE_COMMANDS \
-    (CONFIG_ESP200_SCREEN_DUMP || CONFIG_ESP200_SETTINGS_UPLOAD || CONFIG_ESP200_DICT_UPLOAD)
+/* The FIFO full this long means no program has the port open (one that
+ * has it open drains it every 1 ms USB frame); console input in the next
+ * OPEN_GUARD_MS after it drains is the open's echo. Short, because the
+ * FIFO fills only once the host has the board enumerated, which can be a
+ * moment before a program opens the port. */
+#define STUCK_TICKS 20
+/* Long, because what counts is when the reader task gets the bytes, and
+ * at start-up the radios' tasks can keep it waiting. */
+#define OPEN_GUARD_MS 250
+#if CONFIG_ESP_CONSOLE_UART
+#define BENCH_UART      CONFIG_ESP_CONSOLE_UART_NUM
+#define WAKE_BYTE_MIN   0xF8
+#define UART_AWAKE_MS   2000
+/* Edges on RX that wake the chip: the fewest the hardware takes. */
+#define UART_WAKE_EDGES 3
+#endif
 
 enum { IN_CONSOLE, IN_REPORT, IN_RELEASE, IN_LAYOUT };
 
@@ -86,6 +141,7 @@ static int64_t key_time; /* when the key being made arrived */
 /* A key is ready to go to the app. */
 static bool key_out(const e200_key_event *ev)
 {
+    port_power_key();
 #if CONFIG_ESP200_LATENCY_TRACE
     port_trace_key(e200_key_name(ev->key), key_time);
 #else
@@ -119,6 +175,25 @@ void port_keys_set_layout(e200_hid_layout layout)
     post(&in);
 }
 
+static volatile uint32_t stuck_ticks;
+static volatile bool stuck;
+static volatile TickType_t opened_at;
+
+/* Each tick while the chip is awake: is a program reading the port? */
+static void IRAM_ATTR watch_reader(void)
+{
+    if (!usb_serial_jtag_ll_txfifo_writable()) {
+        if (stuck_ticks < STUCK_TICKS)
+            stuck_ticks++;
+        else
+            stuck = true;
+    } else {
+        if (stuck) opened_at = xTaskGetTickCountFromISR();
+        stuck = false;
+        stuck_ticks = 0;
+    }
+}
+
 static void reader_task(void *arg)
 {
     (void)arg;
@@ -126,11 +201,92 @@ static void reader_task(void *arg)
     for (;;) {
         int n = usb_serial_jtag_read_bytes(in.data, sizeof in.data, portMAX_DELAY);
         if (n <= 0) continue;
+        TickType_t since = xTaskGetTickCount() - opened_at;
+        if (opened_at && since < pdMS_TO_TICKS(OPEN_GUARD_MS)) {
+            ESP_LOGW(TAG, "dropped %d bytes that came as the port was opened (its echo)", n);
+            continue;
+        }
         in.len = (uint8_t)n;
         in.time_us = esp_timer_get_time();
         xQueueSend(queue, &in, portMAX_DELAY);
     }
 }
+
+#if CONFIG_ESP_CONSOLE_UART
+static esp_pm_lock_handle_t uart_lock;
+
+static void uart_reader_task(void *arg)
+{
+    (void)arg;
+    input in = {.kind = IN_CONSOLE};
+    bool held = false;
+    TickType_t last = 0;
+    for (;;) {
+        uint8_t buf[sizeof in.data];
+        int n = uart_read_bytes(BENCH_UART, buf, 1,
+                                held ? pdMS_TO_TICKS(UART_AWAKE_MS / 4) : portMAX_DELAY);
+        TickType_t now = xTaskGetTickCount();
+        if (n <= 0) {
+            if (held && now - last >= pdMS_TO_TICKS(UART_AWAKE_MS)) {
+                esp_pm_lock_release(uart_lock);
+                held = false;
+            }
+            continue;
+        }
+        if (!held && uart_lock) {
+            esp_pm_lock_acquire(uart_lock);
+            held = true;
+        }
+        last = now;
+        size_t more = 0;
+        uart_get_buffered_data_len(BENCH_UART, &more);
+        if (more > sizeof buf - 1) more = sizeof buf - 1;
+        if (more > 0) {
+            int got = uart_read_bytes(BENCH_UART, buf + 1, more, 0);
+            if (got > 0) n += got;
+        }
+        in.len = 0;
+        for (int i = 0; i < n; i++)
+            if (buf[i] < WAKE_BYTE_MIN) in.data[in.len++] = buf[i];
+        if (in.len == 0) continue;
+        in.time_us = esp_timer_get_time();
+        xQueueSend(queue, &in, portMAX_DELAY);
+    }
+}
+
+/* The console's UART, read as a second console. Its output keeps going
+ * through the driver, which (with no ring) holds the APB lock only while it
+ * writes; light sleep waits for the FIFO to empty. */
+static esp_err_t bench_uart_init(void)
+{
+    ESP_RETURN_ON_ERROR(uart_driver_install(BENCH_UART, RX_RING, 0, 0, NULL, 0), TAG,
+                        "UART driver");
+    uart_vfs_dev_use_driver(BENCH_UART);
+#if CONFIG_ESP_CONSOLE_UART_RX_GPIO >= 0
+    /* The XIAO lets go of the line between frames. */
+    gpio_pullup_en(CONFIG_ESP_CONSOLE_UART_RX_GPIO);
+    gpio_sleep_sel_dis(CONFIG_ESP_CONSOLE_UART_RX_GPIO);
+#endif
+#if CONFIG_ESP_CONSOLE_UART_TX_GPIO >= 0
+    gpio_hold_dis(CONFIG_ESP_CONSOLE_UART_TX_GPIO); /* held high in deep standby (power.c) */
+    gpio_sleep_sel_dis(CONFIG_ESP_CONSOLE_UART_TX_GPIO);
+#endif
+    const uart_wakeup_cfg_t wake = {
+        .wakeup_mode = UART_WK_MODE_ACTIVE_THRESH,
+        .rx_edge_threshold = UART_WAKE_EDGES,
+    };
+    ESP_RETURN_ON_ERROR(uart_wakeup_setup(BENCH_UART, &wake), TAG, "UART wake-up");
+    ESP_RETURN_ON_ERROR(esp_sleep_enable_uart_wakeup(BENCH_UART), TAG, "UART wake-up");
+#if CONFIG_PM_ENABLE
+    ESP_RETURN_ON_ERROR(esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "bench uart", &uart_lock),
+                        TAG, "lock");
+#endif
+    if (xTaskCreate(uart_reader_task, "uart in", 2560, NULL, 2, NULL) != pdPASS)
+        return ESP_ERR_NO_MEM;
+    ESP_LOGI(TAG, "reading keys from UART%d as well", BENCH_UART);
+    return ESP_OK;
+}
+#endif
 
 esp_err_t port_keys_init(void)
 {
@@ -147,6 +303,10 @@ esp_err_t port_keys_init(void)
      * they come. */
     if (xTaskCreate(reader_task, "console in", 2560, NULL, 2, NULL) != pdPASS)
         return ESP_ERR_NO_MEM;
+    ESP_RETURN_ON_ERROR(esp_register_freertos_tick_hook(watch_reader), TAG, "tick hook");
+#if CONFIG_ESP_CONSOLE_UART
+    ESP_RETURN_ON_ERROR(bench_uart_init(), TAG, "bench UART");
+#endif
     ready = true;
     ESP_LOGI(TAG, "reading keys from the serial console");
     return ESP_OK;
@@ -187,7 +347,6 @@ static void take(const input *in)
     }
 }
 
-#if HAVE_COMMANDS
 /* The next byte from the console, or -1 if none came in time. It is taken
  * from rx, so that rx_pos - 1 is where it was. A keyboard's keys while a
  * command runs are dropped. */
@@ -222,19 +381,25 @@ static void command(void)
         return;
     }
 #endif
+    if (b == 'P') {
+        port_power_command(next_byte(COMMAND_WAIT_MS));
+        return;
+    }
     if (b >= 0) rx_pos--; /* not a command: a key, read as usual */
 #if CONFIG_ESP200_SCREEN_DUMP
     port_display_dump();
 #endif
 }
-#endif
 
 bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
 {
     /* Waiting forever would keep the memory report from ever running. */
     if (timeout_ms < 0 || timeout_ms > 1000) timeout_ms = 1000;
+    timeout_ms = port_power_poll(timeout_ms);
     if (!ready) {
+        port_power_busy(false);
         vTaskDelay(ticks(timeout_ms));
+        port_power_busy(true);
         maybe_report();
         return false;
     }
@@ -243,12 +408,10 @@ bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
     for (;;) {
         while (rx_pos < rx.len) {
             uint8_t b = rx.data[rx_pos++];
-#if HAVE_COMMANDS
             if (b == COMMAND_BYTE) {
                 command();
                 continue;
             }
-#endif
             if (e200_keyseq_feed(&seq, b, ev)) {
                 key_time = rx.time_us;
                 return key_out(ev);
@@ -276,7 +439,10 @@ bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
         if (repeat >= 0 && repeat < wait) wait = repeat;
 
         input in;
-        if (xQueueReceive(queue, &in, ticks(wait)) == pdTRUE) {
+        port_power_busy(false);
+        BaseType_t got = xQueueReceive(queue, &in, ticks(wait));
+        port_power_busy(true);
+        if (got == pdTRUE) {
             if (in.kind == IN_CONSOLE) {
                 rx = in;
                 rx_pos = 0;

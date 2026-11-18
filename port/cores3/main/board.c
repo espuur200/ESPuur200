@@ -4,6 +4,7 @@
  * (P1_1) among other lines. The register values follow M5GFX's CoreS3
  * start-up for a board powered from USB (BUS_OUT and the 5 V boost are left
  * off; 13h switches them on for a USB keyboard). */
+#include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_check.h"
 #include "esp_log.h"
@@ -29,6 +30,10 @@ static const char *TAG = "board";
 #define AXP_ALDO3_V      0x94
 #define AXP_ALDO4_V      0x95
 #define AXP_DLDO1_V      0x99 /* 0.5 V + 0.1 V per step */
+#define AXP_COMMON       0x10 /* bit 0: power off now */
+#define AXP_IRQ_STATUS1  0x49 /* bit 3 power key short press, bit 2 long; write 1 to clear */
+#define AXP_KEY_SHORT    0x08
+#define AXP_KEY_BITS     0x0C
 
 /* AW9523B registers. */
 #define AW_OUT_P0   0x02
@@ -84,6 +89,9 @@ esp_err_t port_board_init(void)
         .flags.enable_internal_pullup = true,
     };
     ESP_RETURN_ON_ERROR(i2c_new_master_bus(&bus_cfg, &bus), TAG, "I2C bus");
+    /* Kept as they are through light sleep (power.c), not floated. */
+    gpio_sleep_sel_dis(I2C_SDA);
+    gpio_sleep_sel_dis(I2C_SCL);
     ESP_RETURN_ON_ERROR(add_device(AXP2101_ADDR, &axp), TAG, "AXP2101");
     ESP_RETURN_ON_ERROR(add_device(AW9523B_ADDR, &aw), TAG, "AW9523B");
 
@@ -129,6 +137,32 @@ esp_err_t port_sd_power(bool on)
     if (!axp) return ESP_ERR_INVALID_STATE;
     return on ? reg_update(axp, AXP_LDO_ON, AXP_ALDO4_ON, 0)
               : reg_update(axp, AXP_LDO_ON, 0, AXP_ALDO4_ON);
+}
+
+/* The AXP2101 latches presses of the power key in its interrupt status,
+ * with or without its IRQ pin enabled, and the pin reaches no GPIO on this
+ * board: the status is read here instead. */
+bool port_power_key_pressed(void)
+{
+    uint8_t v;
+    if (!axp || reg_read(axp, AXP_IRQ_STATUS1, &v) != ESP_OK) return false;
+    if (!(v & AXP_KEY_BITS)) return false;
+    reg_write(axp, AXP_IRQ_STATUS1, v & AXP_KEY_BITS);
+    return (v & AXP_KEY_SHORT) != 0;
+}
+
+esp_err_t port_rails_off(void)
+{
+    if (!axp) return ESP_ERR_INVALID_STATE;
+    /* Every LDO: the backlight, the SD slot and the rest that
+     * port_board_init switches on. The chip's own 3.3 V (DCDC1) stays. */
+    return reg_write(axp, AXP_LDO_ON, 0);
+}
+
+esp_err_t port_pmic_off(void)
+{
+    if (!axp) return ESP_ERR_INVALID_STATE;
+    return reg_update(axp, AXP_COMMON, 0x01, 0);
 }
 
 esp_err_t port_backlight(uint8_t level)

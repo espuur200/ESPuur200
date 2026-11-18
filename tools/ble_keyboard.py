@@ -40,6 +40,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import board_port  # noqa: E402
 from device_screenshot import ALIASES, MODS, SHIFT, CTRL, ALT, FN, ScriptError  # noqa: E402
 
 # Modifier byte of a boot report.
@@ -280,11 +281,7 @@ class Board:
         return None, None
 
     def restart(self):
-        s = self.port.s
-        s.dtr = False
-        s.rts = True
-        time.sleep(0.1)
-        s.rts = False
+        board_port.restart(self.port.s)
         t0 = time.monotonic()
         t, _ = self.wait_for("first flush", 20)
         if t is None:

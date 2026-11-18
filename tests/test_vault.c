@@ -882,6 +882,14 @@ static void test_app_session(void)
     CHECK(note_text_is("draft"));
     CHECK(strcmp(app.msg, "Recovered") == 0);
     CHECK_EQ(e200_path_stat(V "/idea.md"), E200_PATH_MISSING);
+    /* With no session file, a checkpoint fails only while there is unsaved
+     * text, which standby would otherwise lose. */
+    e200_app_set_session(&app, NULL);
+    CHECK(!e200_app_checkpoint(&app));
+    CHECK(strcmp(app.msg, "Backup failed") == 0);
+    press(E200_KEY_CHAR, 's', E200_MOD_CTRL);
+    CHECK(!app.ed.modified);
+    CHECK(e200_app_checkpoint(&app));
     e200_app_close(&app);
 
     /* A session naming a note outside the vault is refused. */
