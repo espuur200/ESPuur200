@@ -18,6 +18,13 @@
  *             when the queue is empty
  *   0xFE R    firmware version
  *
+ * M5Stack's Tab5 Keyboard itself has no mode 3 (it ignores the write), so
+ * it is put in its normal mode (0) instead, where register 0x20 gives one
+ * key's press or release at a time, as a row and a column (0xFF when the
+ * queue is empty) and interrupt bit 0 goes with it; the core's
+ * e200_tab5kbd turns those into the same boot reports, with Aa as Shift and
+ * Sym as a layer (core/include/e200/tab5kbd.h). Its usages are US ones.
+ *
  * The interrupt line (open drain, low while an enabled status bit is set)
  * is wired to CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO, G8 on Port B, as Port A
  * has no wire for it. The line low wakes a task, which reads the queue
@@ -47,6 +54,7 @@
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
+#include "e200/tab5kbd.h"
 #include "port.h"
 
 static const char *TAG = "i2c-kbd";
@@ -74,14 +82,21 @@ static const char *TAG = "i2c-kbd";
 #define REG_INT_STATUS 0x01
 #define REG_COUNT      0x02
 #define REG_MODE       0x10
+#define REG_KEY_EVENT  0x20
 #define REG_REPORT     0x70
 #define REG_VERSION    0xFE
+#define MODE_KEYS      0
 #define MODE_REPORTS   3
+#define INT_KEYS       0x01
 #define INT_REPORTS    0x08
 
 static i2c_master_bus_handle_t bus;
 static i2c_master_dev_handle_t dev;
 static SemaphoreHandle_t edge;
+/* The keyboard found is a Tab5 Keyboard in its normal mode, and its keys
+ * so far. */
+static bool tab5;
+static e200_tab5kbd tab5_state;
 
 #if INT_GPIO >= 0
 static void line_isr(void *arg)
@@ -124,22 +139,62 @@ static esp_err_t reg_read(uint8_t reg, uint8_t *out, size_t len)
     return i2c_master_transmit_receive(dev, &reg, 1, out, len, TIMEOUT_MS);
 }
 
-/* Something answers at the address: put it in the report mode. */
+/* Something answers at the address: put it in the report mode, or a Tab5
+ * Keyboard in its normal mode. */
 static bool start_keyboard(void)
 {
     uint8_t version = 0, mode = 0;
     if (reg_read(REG_VERSION, &version, 1) != ESP_OK) return false;
     if (reg_write(REG_MODE, MODE_REPORTS) != ESP_OK) return false;
     if (reg_read(REG_MODE, &mode, 1) != ESP_OK) return false;
+    tab5 = false;
     if (mode != MODE_REPORTS) {
-        static bool told;
-        if (!told) ESP_LOGW(TAG, "the device at 0x%02x has no report mode (mode %u)", KBD_ADDR, mode);
-        told = true;
-        return false;
+        if (reg_write(REG_MODE, MODE_KEYS) != ESP_OK) return false;
+        if (reg_read(REG_MODE, &mode, 1) != ESP_OK) return false;
+        if (mode != MODE_KEYS) {
+            static bool told;
+            if (!told)
+                ESP_LOGW(TAG, "the device at 0x%02x takes neither mode 3 nor 0 (mode %u)",
+                         KBD_ADDR, mode);
+            told = true;
+            return false;
+        }
+        tab5 = true;
+        e200_tab5kbd_init(&tab5_state);
     }
-    if (reg_write(REG_INT_ENABLE, INT_REPORTS) != ESP_OK) return false;
-    ESP_LOGI(TAG, "keyboard at 0x%02x, firmware %u, %s", KBD_ADDR, version,
-             INT_GPIO >= 0 ? "interrupt line" : "polled");
+    /* Keys pressed before now are dropped (setting the mode emptied the
+     * queue only if it changed). */
+    if (reg_write(REG_COUNT, 0) != ESP_OK) return false;
+    if (reg_write(REG_INT_ENABLE, tab5 ? INT_KEYS : INT_REPORTS) != ESP_OK) return false;
+    ESP_LOGI(TAG, "%s at 0x%02x, firmware %u, %s", tab5 ? "Tab5 Keyboard (matrix mode)" : "keyboard",
+             KBD_ADDR, version, INT_GPIO >= 0 ? "interrupt line" : "polled");
+    return true;
+}
+
+/* One queued item: a report, or a Tab5 key event made into reports. False
+ * when the keyboard did not answer, and *empty when the queue was empty. */
+static bool read_one(bool *empty)
+{
+    *empty = false;
+    if (tab5) {
+        uint8_t e;
+        if (reg_read(REG_KEY_EVENT, &e, 1) != ESP_OK) return false;
+        if (e == 0xFF) {
+            *empty = true;
+            return true;
+        }
+        uint8_t out[2][8];
+        int n = e200_tab5kbd_event(&tab5_state, e, out);
+        for (int i = 0; i < n; i++) port_keys_post_report(out[i], sizeof out[i]);
+        return true;
+    }
+    uint8_t r[8];
+    if (reg_read(REG_REPORT, r, sizeof r) != ESP_OK) return false;
+    if (r[1] == 0xFF) {
+        *empty = true; /* no boot report has 0xFF there */
+        return true;
+    }
+    port_keys_post_report(r, sizeof r);
     return true;
 }
 
@@ -153,10 +208,9 @@ static bool drain(void)
         if (reg_read(REG_COUNT, &count, 1) != ESP_OK) return false;
         if (count == 0) break;
         for (int i = 0; i < count && i < MAX_READS; i++) {
-            uint8_t r[8];
-            if (reg_read(REG_REPORT, r, sizeof r) != ESP_OK) return false;
-            if (r[1] == 0xFF) break; /* empty: no boot report has 0xFF there */
-            port_keys_post_report(r, sizeof r);
+            bool empty;
+            if (!read_one(&empty)) return false;
+            if (empty) break;
         }
         if (INT_GPIO < 0) break; /* polled: the next poll reads the rest */
     }
@@ -186,6 +240,7 @@ static void keyboard_task(void *arg)
             }
         }
         ESP_LOGI(TAG, "keyboard gone");
+        e200_tab5kbd_release_all(&tab5_state);
         port_keys_post_release();
     }
 }

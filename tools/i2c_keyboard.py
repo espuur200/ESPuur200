@@ -56,6 +56,7 @@ Needs pyserial, and arduino-cli with the Seeeduino:nrf52 core for "flash".
 import argparse
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -468,6 +469,23 @@ def cmd_gone(args, board, kbd):
     kbd.release()
 
 
+def cmd_tab5(args, kbd):
+    """Play the Tab5 Keyboard: 'on' or 'off', or key events as ROW.COL (a
+    press and release), +ROW.COL (press) and -ROW.COL (release), rows 0-4
+    and columns 0-13 of its matrix (Sym 3.0, Aa 3.1, Ctrl 4.0, Alt 4.1)."""
+    for item in args.events:
+        if item in ("on", "off"):
+            kbd.command("tab5 %d" % (item == "on"))
+            continue
+        m = re.fullmatch(r"([+-]?)([0-4])\.(\d{1,2})", item)
+        if not m or int(m.group(3)) > 13:
+            raise SystemExit(f"not a key event: {item}")
+        code = int(m.group(2)) << 4 | int(m.group(3))
+        for down in ((True, False) if not m.group(1) else (m.group(1) == "+",)):
+            kbd.command("k %02X" % (code | (0x80 if down else 0)))
+            time.sleep(args.gap)
+
+
 def main():
     ap = argparse.ArgumentParser(description="A scripted I2C keyboard on a XIAO nRF52840.",
                                  epilog="The keys act for real on the board.")
@@ -494,6 +512,9 @@ def main():
     p.add_argument("--baud", type=int, default=460800,
                    help="tried first, then 115200 (default %(default)s)")
     sub.add_parser("run", help="restart the board through the bridge (its RESET)")
+    p = sub.add_parser("tab5", help="play the Tab5 Keyboard: on, off, or key events ROW.COL, +ROW.COL, -ROW.COL")
+    p.add_argument("events", nargs="+")
+    p.add_argument("--gap", type=float, default=0.03, help="seconds between events")
     p = sub.add_parser("gone", help="the keyboard goes away with a key held (restarts the board)")
     p.add_argument("-n", type=int, default=3, help="times (default %(default)s)")
     p.add_argument("--secs", type=float, default=2.0, help="seconds away (default 2)")
@@ -527,6 +548,8 @@ def main():
             kbd.command("wake")
         elif args.cmd == "keys":
             type_keys(kbd, steps, args.wait, args.gap)
+        elif args.cmd == "tab5":
+            cmd_tab5(args, kbd)
         else:
             board = Board(args.port, args.verbose)
             try:

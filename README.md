@@ -160,6 +160,27 @@ instead). The log says `i2c-kbd: keyboard at
 0x6d` when one answers and `keyboard gone` when it stops. The layout
 setting is the same as for BLE.
 
+M5Stack's Tab5 Keyboard works there too, with its own firmware as it comes:
+the board reads its keys one by one (`i2c-kbd: Tab5 Keyboard (matrix mode)`
+in the log) and maps them itself, for the US layout (leave `E200_KEYBOARD`
+unset or `us`). Wire its 2×5 header to the CoreS3-SE's M-Bus with five
+wires: 3V3 (header pin 5) to M-Bus pin 12, GND (pin 2) to pin 1, SDA (pin 8)
+to pin 19 (G2), SCL (pin 7) to pin 20 (G1) and INT (pin 9) to pin 4 (G8)
+(`hardware/case/README.md`); not from a Grove port, which carries 5 V. Keys:
+
+| Key | Gives |
+|---|---|
+| Aa held | Shift, also with arrows and Tab |
+| Aa tapped | Shift for the next key; tapped twice, Caps Lock until the next tap |
+| Sym held | the key's second symbol: `? / < > { } \| : " = , ~` |
+| Sym + 1 … 0, -, + | F1 … F10, F11, F12 (F9 switches Japanese input) |
+| Sym + ↑ ↓ ← → | Page Up, Page Down, Home, End |
+| Sym + Del | Insert |
+| Ctrl, Alt | themselves (Ctrl+\\ also switches Japanese input) |
+
+Its LEDs are left as they are: the Aa light does not show Shift or Caps
+Lock.
+
 The same XIAO can stand in for that controller, with an Arduino sketch in
 place of CircuitPython (`tools/i2c_kbd/`, built with `arduino-cli` and
 Seeed's `Seeeduino:nrf52` core). Wire it to Port A and Port B, but not
@@ -189,6 +210,8 @@ python3 tools/i2c_keyboard.py wake          # pull G8 low: wakes the board from 
 python3 tools/i2c_keyboard.py bridge        # the board's UART console through the XIAO
 python3 tools/i2c_keyboard.py flash-board   # esptool through the bridge (export.sh first)
 python3 tools/i2c_keyboard.py run           # restart the board through the bridge
+python3 tools/i2c_keyboard.py tab5 on       # play the Tab5 Keyboard (then run, to find it)
+python3 tools/i2c_keyboard.py tab5 3.1 3.7 +3.0 0.1 -3.0   # its keys: Aa tap, h, Sym held with 1 (F1)
 ```
 
 `bridge` is for running the board with no USB data connection, as for

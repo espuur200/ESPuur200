@@ -1370,8 +1370,22 @@ report.
 on Port A (SDA G2, SCL G1, 100 kHz, the chip's own pull-ups). While nothing
 answers at 0x6D, a task probes once a second; a probe that finds nothing
 logs nothing. When a device answers, the task reads its version, sets mode
-3 and reads the mode back; a device without the mode (the Tab5 Keyboard
-today) is left alone. The interrupt line comes in on Port B's G8
+3 and reads the mode back. The Tab5 Keyboard ignores the write (it takes
+modes 0-2 only), so the task then sets its normal mode, 0, and reads the
+mode back again; a device that takes neither is left alone. In mode 0 the
+task reads register 0x20 one byte at a time (0xFF when empty; interrupt
+bit 0) and the core's `e200_tab5kbd` (`core/src/tab5kbd.c`) makes each
+press or release into a boot report: it keeps every key held with the
+usage it had when pressed, Ctrl and Alt as modifiers, Aa as Shift while
+held, a tap of Aa alone as Shift for the next key and a second tap as Caps
+Lock (sent as a press and release of the Caps Lock usage), and Sym as a
+layer with the second symbols printed on the keys, F1-F12 on the top row,
+Page Up and Down, Home and End on the arrows and Insert on Del. Keys whose
+printed symbol is shifted (`+`, the row of `! @ #`, `_`, and Sym's `? < >`)
+carry Shift in the report while held. The usages are US ones. Checked
+2026-11-19 with the XIAO stand-in playing the Tab5 Keyboard (`tab5 1` in
+the sketch: it ignores modes above 2 and serves single events at 0x20);
+not yet on the keyboard itself. The interrupt line comes in on Port B's G8
 (`CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO`): a falling edge wakes the task,
 which reads the count and the reports until the count is 0, then writes 0
 to the status. As on the Tab5, the keyboard sets the status bit again at
@@ -1431,7 +1445,9 @@ Next steps, in order:
    (an RTC GPIO), which is not used yet.
 3. The source setting and the Kconfig switches; internal heap measured
    for each configuration. Done 2026-11-17 ("Keyboard sources" below).
-4. The Tab5 Keyboard in normal mode with the key map, when it arrives.
+4. The Tab5 Keyboard in normal mode with the key map. Built 2026-11-19
+   (above) and checked with the stand-in; the keyboard itself, bought the
+   same day, is still to be tried.
 5. ZMK on the XIAO with an I2C output.
 6. USB host last; it may be dropped.
 

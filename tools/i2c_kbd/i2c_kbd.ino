@@ -13,6 +13,11 @@
 //             all 0xFF when the queue is empty
 //   0xFE R    firmware version
 //
+// With "tab5 1" it plays M5Stack's Tab5 Keyboard instead: it ignores a
+// mode above 2, takes mode 0, and in mode 0 queues single key events
+// (bit 7 pressed, bits 6-4 row, bits 3-0 column) read at 0x20, one per
+// read and 0xFF when the queue is empty, with interrupt bit 0.
+//
 // The interrupt line is D2, open drain (the device pulls it up): low while
 // the status has a bit that is enabled, as on the Tab5 Keyboard.
 //
@@ -21,6 +26,9 @@
 //
 //   r HEX16    queue this 8-byte boot report (only in the report mode,
 //              that is once the device has found the keyboard)
+//   k HEX2     queue this Tab5 key event (only as the Tab5, in mode 0)
+//   tab5 1     play the Tab5 Keyboard ("tab5 0": the report keyboard);
+//              both start over in mode 0, as at power-up
 //   gone SECS  stop answering on I2C for SECS seconds, then come back in
 //              mode 0, as a keyboard unplugged and plugged in again
 //   st         say how things are
@@ -73,12 +81,25 @@
 #define QUEUE_LEN    32
 #define MODE_REPORTS 3
 #define INT_REPORTS  0x08
+#define INT_KEYS     0x01
 
 static volatile uint8_t int_enable = INT_REPORTS, int_status, mode;
 static uint8_t queue[QUEUE_LEN][8];
 static volatile uint8_t q_head, q_len;
 static volatile uint32_t n_reads, n_writes, n_errors, n_taken;
 static volatile bool answering = true;
+static volatile bool tab5;         // playing the Tab5 Keyboard
+
+// Whether the queue holds items in the current mode, and their interrupt bit.
+static bool queue_mode(void)
+{
+  return tab5 ? mode == 0 : mode == MODE_REPORTS;
+}
+
+static uint8_t queue_bit(void)
+{
+  return tab5 ? INT_KEYS : INT_REPORTS;
+}
 
 static uint8_t reg;                // the register the next read starts at
 static uint8_t rx[8];
@@ -178,11 +199,15 @@ static void take_write(uint32_t n)
   case 0x00: int_enable = v; update_line(); break;
   case 0x01:
     int_status = v;
-    if (mode == MODE_REPORTS && q_len > 0) int_status |= INT_REPORTS;
+    if (queue_mode() && q_len > 0) int_status |= queue_bit();
     update_line();
     break;
   case 0x02: if (v == 0) empty_queue(); break;
-  case 0x10: mode = v; empty_queue(); break;
+  case 0x10:
+    if (tab5 && v > 2) break; // the Tab5 has modes 0-2 only
+    mode = v;
+    empty_queue();
+    break;
   default: break;
   }
 }
@@ -194,11 +219,21 @@ static uint32_t prepare_read(void)
   switch (reg) {
   case 0x00: tx[0] = int_enable; return 1;
   case 0x01: tx[0] = int_status; return 1;
-  case 0x02: tx[0] = mode == MODE_REPORTS ? q_len : 0; return 1;
+  case 0x02: tx[0] = queue_mode() ? q_len : 0; return 1;
   case 0x10: tx[0] = mode; return 1;
   case 0xFE: tx[0] = VERSION; return 1;
+  case 0x20:
+    if (!tab5 || mode != 0 || q_len == 0) {
+      tx[0] = 0xFF;
+    } else {
+      tx[0] = queue[q_head][0];
+      q_head = (uint8_t)((q_head + 1) % QUEUE_LEN);
+      q_len--;
+      n_taken++;
+    }
+    return 1;
   case 0x70:
-    if (mode != MODE_REPORTS || q_len == 0) {
+    if (tab5 || mode != MODE_REPORTS || q_len == 0) {
       memset(tx, 0xFF, 8);
     } else {
       memcpy(tx, queue[q_head], 8);
@@ -304,7 +339,7 @@ static void command(char *line)
       }
       r[i] = (uint8_t)(a << 4 | b);
     }
-    if (!answering || mode != MODE_REPORTS) {
+    if (!answering || tab5 || mode != MODE_REPORTS) {
       say("err mode %u", mode);
       return;
     }
@@ -322,6 +357,38 @@ static void command(char *line)
       say("ok %lu %lu", (unsigned long)t0, (unsigned long)micros());
     else
       say("err full");
+  } else if (line[0] == 'k' && line[1] == ' ' && strlen(line) == 4) {
+    uint32_t t0 = micros();
+    int a = hex(line[2]), b = hex(line[3]);
+    if (a < 0 || b < 0) {
+      say("err bad event");
+      return;
+    }
+    if (!answering || !tab5 || mode != 0) {
+      say("err mode %u", mode);
+      return;
+    }
+    bool ok;
+    NVIC_DisableIRQ(SPIM0_SPIS0_TWIM0_TWIS0_SPI0_TWI0_IRQn);
+    ok = q_len < QUEUE_LEN;
+    if (ok) {
+      queue[(q_head + q_len) % QUEUE_LEN][0] = (uint8_t)(a << 4 | b);
+      q_len++;
+      int_status |= INT_KEYS;
+      update_line();
+    }
+    NVIC_EnableIRQ(SPIM0_SPIS0_TWIM0_TWIS0_SPI0_TWI0_IRQn);
+    if (ok)
+      say("ok %lu %lu", (unsigned long)t0, (unsigned long)micros());
+    else
+      say("err full");
+  } else if (strcmp(line, "tab5 1") == 0 || strcmp(line, "tab5 0") == 0) {
+    NVIC_DisableIRQ(SPIM0_SPIS0_TWIM0_TWIS0_SPI0_TWI0_IRQn);
+    tab5 = line[5] == '1';
+    mode = 0;
+    empty_queue();
+    NVIC_EnableIRQ(SPIM0_SPIS0_TWIM0_TWIS0_SPI0_TWI0_IRQn);
+    say("ok tab5 %u", tab5);
   } else if (strncmp(line, "gone ", 5) == 0) {
     float secs = atof(line + 5);
     twis_stop();
@@ -370,8 +437,8 @@ static void command(char *line)
     update_line();
     say("ok");
   } else if (strcmp(line, "st") == 0) {
-    say("ok i2c mode=%u queued=%u status=0x%02x line=%s reads=%lu writes=%lu"
-        " taken=%lu errors=%lu bridge=%u from_board=%lu to_board=%lu", mode, q_len,
+    say("ok i2c tab5=%u mode=%u queued=%u status=0x%02x line=%s reads=%lu writes=%lu"
+        " taken=%lu errors=%lu bridge=%u from_board=%lu to_board=%lu", tab5, mode, q_len,
         int_status, line_low ? "low" : "high", (unsigned long)n_reads,
         (unsigned long)n_writes, (unsigned long)n_taken, (unsigned long)n_errors, bridge,
         (unsigned long)n_from_board, (unsigned long)n_to_board);

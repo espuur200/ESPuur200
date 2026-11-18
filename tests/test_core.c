@@ -6,6 +6,7 @@
 #include "e200/font.h"
 #include "e200/grid.h"
 #include "e200/hidkbd.h"
+#include "e200/tab5kbd.h"
 #include "e200/keyseq.h"
 #include "e200/layout.h"
 #include "e200/profile.h"
@@ -782,6 +783,152 @@ static void test_hidkbd(void)
     CHECK(next_is(&k, t0 + 9000, E200_KEY_CHAR, 'a', 0));
 }
 
+/* A Tab5 Keyboard event, pressed or released, through the map and the HID
+ * decoder. */
+static void tab5(e200_tab5kbd *t, e200_hidkbd *h, int row, int col, bool down, uint64_t now)
+{
+    uint8_t out[2][8];
+    int n = e200_tab5kbd_event(t, (uint8_t)((down ? 0x80 : 0) | row << 4 | col), out);
+    for (int i = 0; i < n; i++) CHECK(e200_hidkbd_report(h, out[i], 8, now));
+}
+
+static void tab5_tap(e200_tab5kbd *t, e200_hidkbd *h, int row, int col, uint64_t now)
+{
+    tab5(t, h, row, col, true, now);
+    tab5(t, h, row, col, false, now);
+}
+
+static void test_tab5kbd(void)
+{
+    const uint8_t C = E200_MOD_CTRL, S = E200_MOD_SHIFT, A = E200_MOD_ALT;
+    enum { SYM_R = 3, SYM_C = 0, AA_R = 3, AA_C = 1, CTRL_R = 4, CTRL_C = 0, ALT_R = 4, ALT_C = 1 };
+    e200_tab5kbd t;
+    e200_hidkbd h;
+    e200_key_event ev;
+    e200_tab5kbd_init(&t);
+    e200_hidkbd_init(&h, E200_HID_LAYOUT_US);
+
+    /* Letters, digits, printed symbols with their own Shift. */
+    tab5_tap(&t, &h, 2, 1, 0); /* q */
+    CHECK(next_is(&h, 0, E200_KEY_CHAR, 'q', 0));
+    tab5_tap(&t, &h, 0, 1, 0); /* 1 */
+    CHECK(next_is(&h, 0, E200_KEY_CHAR, '1', 0));
+    tab5_tap(&t, &h, 0, 12, 0); /* + */
+    CHECK(next_is(&h, 0, E200_KEY_CHAR, '+', 0));
+    tab5_tap(&t, &h, 1, 1, 0); /* ! */
+    CHECK(next_is(&h, 0, E200_KEY_CHAR, '!', 0));
+    tab5_tap(&t, &h, 3, 12, 0); /* _ */
+    CHECK(next_is(&h, 0, E200_KEY_CHAR, '_', 0));
+    tab5_tap(&t, &h, 4, 9, 0); /* . */
+    CHECK(next_is(&h, 0, E200_KEY_CHAR, '.', 0));
+    tab5_tap(&t, &h, 4, 13, 0);
+    CHECK(next_is(&h, 0, E200_KEY_CHAR, ' ', 0));
+    tab5_tap(&t, &h, 3, 13, 0);
+    CHECK(next_is(&h, 0, E200_KEY_ENTER, 0, 0));
+    tab5_tap(&t, &h, 2, 13, 0);
+    CHECK(next_is(&h, 0, E200_KEY_BACKSPACE, 0, 0));
+    tab5_tap(&t, &h, 0, 13, 0);
+    CHECK(next_is(&h, 0, E200_KEY_DELETE, 0, 0));
+    CHECK(!e200_hidkbd_next(&h, &ev, 0));
+
+    /* Sym: the second symbols, F-keys, page and line keys, Insert. */
+    tab5(&t, &h, SYM_R, SYM_C, true, 10);
+    tab5_tap(&t, &h, 1, 1, 10);   /* ? */
+    tab5_tap(&t, &h, 1, 8, 10);   /* / */
+    tab5_tap(&t, &h, 1, 9, 10);   /* < */
+    tab5_tap(&t, &h, 2, 11, 10);  /* : */
+    tab5_tap(&t, &h, 3, 12, 10);  /* = */
+    tab5_tap(&t, &h, 4, 9, 10);   /* , */
+    tab5_tap(&t, &h, 1, 0, 10);   /* ~ */
+    CHECK(next_is(&h, 10, E200_KEY_CHAR, '?', 0));
+    CHECK(next_is(&h, 10, E200_KEY_CHAR, '/', 0));
+    CHECK(next_is(&h, 10, E200_KEY_CHAR, '<', 0));
+    CHECK(next_is(&h, 10, E200_KEY_CHAR, ':', 0));
+    CHECK(next_is(&h, 10, E200_KEY_CHAR, '=', 0));
+    CHECK(next_is(&h, 10, E200_KEY_CHAR, ',', 0));
+    CHECK(next_is(&h, 10, E200_KEY_CHAR, '~', 0));
+    tab5_tap(&t, &h, 0, 1, 10);   /* F1 */
+    tab5_tap(&t, &h, 0, 10, 10);  /* F10 */
+    tab5_tap(&t, &h, 3, 11, 10);  /* Page Up */
+    tab5_tap(&t, &h, 4, 10, 10);  /* Home */
+    tab5_tap(&t, &h, 4, 12, 10);  /* End */
+    tab5_tap(&t, &h, 0, 13, 10);  /* Insert */
+    tab5_tap(&t, &h, 2, 1, 10);   /* q: as without Sym */
+    tab5(&t, &h, SYM_R, SYM_C, false, 10);
+    CHECK(next_is(&h, 10, E200_KEY_F1, 0, 0));
+    CHECK(next_is(&h, 10, E200_KEY_F10, 0, 0));
+    CHECK(next_is(&h, 10, E200_KEY_PAGE_UP, 0, 0));
+    CHECK(next_is(&h, 10, E200_KEY_HOME, 0, 0));
+    CHECK(next_is(&h, 10, E200_KEY_END, 0, 0));
+    CHECK(next_is(&h, 10, E200_KEY_INSERT, 0, 0));
+    CHECK(next_is(&h, 10, E200_KEY_CHAR, 'q', 0));
+
+    /* Aa held is Shift, also with arrows; Ctrl and Alt are themselves. */
+    tab5(&t, &h, AA_R, AA_C, true, 20);
+    tab5_tap(&t, &h, 2, 1, 20);
+    tab5_tap(&t, &h, 4, 12, 20); /* Shift+Right */
+    tab5(&t, &h, AA_R, AA_C, false, 20);
+    CHECK(next_is(&h, 20, E200_KEY_CHAR, 'Q', 0));
+    CHECK(next_is(&h, 20, E200_KEY_RIGHT, 0, S));
+    tab5(&t, &h, CTRL_R, CTRL_C, true, 30);
+    tab5_tap(&t, &h, 3, 3, 30); /* Ctrl+s */
+    tab5_tap(&t, &h, 1, 13, 30); /* Ctrl+\ */
+    tab5(&t, &h, CTRL_R, CTRL_C, false, 30);
+    tab5(&t, &h, ALT_R, ALT_C, true, 30);
+    tab5_tap(&t, &h, 2, 1, 30);
+    tab5(&t, &h, ALT_R, ALT_C, false, 30);
+    CHECK(next_is(&h, 30, E200_KEY_CHAR, 's', C));
+    CHECK(next_is(&h, 30, E200_KEY_CHAR, '\\', C));
+    CHECK(next_is(&h, 30, E200_KEY_CHAR, 'q', A));
+    /* Used as Shift, Aa leaves nothing behind. */
+    tab5_tap(&t, &h, 2, 1, 30);
+    CHECK(next_is(&h, 30, E200_KEY_CHAR, 'q', 0));
+
+    /* Aa tapped alone shifts the next key only. */
+    tab5_tap(&t, &h, AA_R, AA_C, 40);
+    tab5_tap(&t, &h, 2, 1, 40);
+    tab5_tap(&t, &h, 2, 2, 40);
+    CHECK(next_is(&h, 40, E200_KEY_CHAR, 'Q', 0));
+    CHECK(next_is(&h, 40, E200_KEY_CHAR, 'w', 0));
+    /* Twice: Caps Lock, until the next tap. */
+    tab5_tap(&t, &h, AA_R, AA_C, 50);
+    tab5_tap(&t, &h, AA_R, AA_C, 50);
+    tab5_tap(&t, &h, 2, 1, 50);
+    tab5_tap(&t, &h, 2, 2, 50);
+    tab5_tap(&t, &h, 0, 1, 50);
+    tab5_tap(&t, &h, AA_R, AA_C, 50);
+    tab5_tap(&t, &h, 2, 1, 50);
+    CHECK(next_is(&h, 50, E200_KEY_CHAR, 'Q', 0));
+    CHECK(next_is(&h, 50, E200_KEY_CHAR, 'W', 0));
+    CHECK(next_is(&h, 50, E200_KEY_CHAR, '1', 0));
+    CHECK(next_is(&h, 50, E200_KEY_CHAR, 'q', 0));
+    CHECK(!e200_hidkbd_next(&h, &ev, 50));
+
+    /* A key keeps the meaning it had when pressed. */
+    tab5(&t, &h, SYM_R, SYM_C, true, 60);
+    tab5(&t, &h, 0, 1, true, 60); /* F1 */
+    tab5(&t, &h, SYM_R, SYM_C, false, 60);
+    tab5(&t, &h, 2, 1, true, 60); /* q, F1 still held */
+    tab5(&t, &h, 0, 1, false, 60);
+    tab5(&t, &h, 2, 1, false, 60);
+    CHECK(next_is(&h, 60, E200_KEY_F1, 0, 0));
+    CHECK(next_is(&h, 60, E200_KEY_CHAR, 'q', 0));
+    CHECK(!e200_hidkbd_next(&h, &ev, 60));
+
+    /* Held keys repeat; the empty queue's 0xFF and positions off the
+     * matrix give nothing. */
+    tab5(&t, &h, 3, 11, true, 1000); /* Up */
+    CHECK(next_is(&h, 1000, E200_KEY_UP, 0, 0));
+    CHECK(next_is(&h, 1000 + E200_HIDKBD_REPEAT_DELAY_MS, E200_KEY_UP, 0, 0));
+    uint8_t out[2][8];
+    CHECK_EQ(e200_tab5kbd_event(&t, 0xFF, out), 0);
+    CHECK_EQ(e200_tab5kbd_event(&t, 0x80 | 5 << 4 | 0, out), 0);
+    CHECK_EQ(e200_tab5kbd_event(&t, 0x80 | 0 << 4 | 14, out), 0);
+    e200_tab5kbd_release_all(&t);
+    CHECK_EQ(e200_tab5kbd_event(&t, 0x80 | 2 << 4 | 1, out), 1);
+    CHECK(out[0][0] == 0 && out[0][2] == 0x14 && out[0][3] == 0);
+}
+
 int main(void)
 {
     test_utf8();
@@ -793,5 +940,6 @@ int main(void)
     test_demo_keys();
     test_keyseq();
     test_hidkbd();
+    test_tab5kbd();
     return check_report("test_core");
 }

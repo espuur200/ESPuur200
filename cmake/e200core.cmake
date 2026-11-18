@@ -41,6 +41,7 @@ set(E200_CORE_FILES
   session.c
   settings.c
   ssh.c
+  tab5kbd.c
   term.c
   utf8.c
   vault.c)
