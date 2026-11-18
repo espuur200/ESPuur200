@@ -1147,8 +1147,16 @@ during one are dropped and every key counts as up.
 
 `ble_keyboard.c` uses ESP-IDF's HID host on NimBLE. ESP-IDF builds the host
 only with NimBLE's HID service, which needs the GATT server and so the
-peripheral role, though only the central role is used. A task scans (active,
-30 ms in every 120, 30 s at a time) until it sees a keyboard to take: one it
+peripheral role, though only the central role is used. A task scans until
+it sees a keyboard to take. The scan is fast (active, 30 ms in every 120) in
+the first two minutes after start-up and for 30 s after a keyboard goes
+away, and slow (passive, 60 ms in every 1.28 s) the rest of the time, since
+the fast scan alone cost about 27 mA at 5 V, awake or in short idle, for as
+long as a bonded keyboard was away (measured 2026-11-19). The slow scan
+still sees a keyboard advertising to reconnect or in pairing mode within
+about 1.3 s; the choice of keyboard reads the advertisement only, never the
+scan response, so a passive scan finds what an active one does. A keyboard
+to take is: one it
 is bonded to, advertising (also directed) to be connected again, or one
 advertising the HID service or a HID appearance in discoverable mode,
 while pairing is allowed: while no keyboard is bonded, and in the first
@@ -1651,6 +1659,20 @@ light sleep is allowed):
 - Short idle (backlight and panel off, from 60 s after the start; Wi-Fi
   still on, as it stops only after 5 minutes): 45.5 mA (200 s; 1 s means
   40.7-56.3 mA), against the provisional 25 mA target.
+
+The baseline (2026-11-19, the same bench, 1 s means; light sleep allowed 6 s
+after the start):
+
+| State | I2C keyboard, offline | I2C keyboard, Wi-Fi up | `any`, Wi-Fi up, bonded BLE keyboard away: fast scan | the same, slow scan |
+|---|---|---|---|---|
+| Editor waiting | 75.5 mA | 86 mA | 113-115 mA | 93.5 mA |
+| Typing, about 8 characters a second | 87 mA | | | |
+| Short idle (Wi-Fi still on) | 10.0 mA | 17 mA | 43.5-45.5 mA | 28.1 mA (1 s means 20.9-46.6) |
+| Deep standby | 5.2 mA | | | |
+
+The panel and backlight are about 65 mA of the 75.5. Deep standby misses the
+3 mA target; the XIAO's lines on UART0 and G8 are not yet ruled out. Woken
+from deep standby by the keyboard line, the editor was ready at 880 ms.
 
 Verification proceeds from existing host tests to board storage fault tests,
 then combined-load latency/memory tests and power/resume tests. Preserve the

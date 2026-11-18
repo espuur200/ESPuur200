@@ -391,7 +391,15 @@ def cmd_flash_board(args):
         else:
             raise SystemExit("flashing through the bridge failed")
     finally:
-        board_port.sketch_command("raw 0")
+        # Right after esptool the XIAO has once answered the first command
+        # with an error and garbled text (2026-11-19); the same command then
+        # worked, so it is tried once more.
+        try:
+            board_port.sketch_command("raw 0")
+        except SystemExit as e:
+            print(f"{e}; trying again", file=sys.stderr)
+            time.sleep(0.5)
+            board_port.sketch_command("raw 0")
         board_port.sketch_command("baud 460800")
         board_port.sketch_command("run")
     print("flashed; the board restarts")

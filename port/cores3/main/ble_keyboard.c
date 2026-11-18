@@ -7,7 +7,9 @@
  * Works: the device has no way to show or take a passkey before the
  * keyboard works; the bond goes to NVS), and the keyboard's input reports
  * go to hal_keys.c as they are, to be decoded on the editor's task. When
- * the keyboard goes away the task scans again.
+ * the keyboard goes away the task scans again. The scan is fast after
+ * start-up and just after a keyboard goes away, and slow otherwise
+ * (start_scan).
  *
  * Pairing with a keyboard not yet bonded is allowed while none is bonded,
  * and for PAIR_WINDOW_MS after start-up, so that a neighbour's keyboard
@@ -46,6 +48,8 @@ static const char *TAG = "ble-kbd";
 #define APPEARANCE_HID   0x03C0 /* generic HID */
 #define APPEARANCE_KBD   0x03C1
 #define MAX_BONDS        8
+/* The fast scan after a keyboard goes away, as it may come back at once. */
+#define FAST_AFTER_LOSS_MS (30 * 1000)
 
 void ble_store_config_init(void);
 
@@ -136,19 +140,43 @@ static int on_scan(struct ble_gap_event *event, void *arg)
     }
 }
 
+/* Until when (e200_hal_millis) the scan is the fast one: the first
+ * PAIR_WINDOW_MS after start-up, and FAST_AFTER_LOSS_MS after a keyboard
+ * goes away. Written by the HID host's event task, read by the keyboard
+ * task; a torn read only picks the other scan for one round. */
+static volatile uint32_t fast_until_ms = PAIR_WINDOW_MS;
+
 static void start_scan(void)
 {
+    static bool slow_told;
     uint8_t own;
     if (ble_hs_id_infer_auto(0, &own) != 0) return;
-    /* Active, so that names come in scan responses; 30 ms in every 120,
-     * leaving the radio to Wi-Fi most of the time. */
+    uint32_t now = (uint32_t)e200_hal_millis();
+    int32_t fast_left = (int32_t)(fast_until_ms - now);
+    /* Fast: 30 ms in every 120, active, so that a keyboard is found within
+     * a fraction of a second while pairing or reconnecting is likely; the
+     * radio stays on a quarter of the time (about 29 mA at 5 V, measured
+     * 2026-11-19, and it keeps the chip out of light sleep in the
+     * windows). Slow, the rest of the time: 60 ms in every 1.28 s,
+     * passive, under 5 % of the time. A keyboard advertising to reconnect
+     * (every 20-50 ms, or directed for 1.28 s) or in pairing mode is still
+     * seen, within about 1.3 s; wanted() reads the advertisement only, so
+     * a passive scan finds what an active one does. */
+    bool fast = fast_left > 0;
     const struct ble_gap_disc_params p = {
-        .itvl = 0xC0,   /* 120 ms */
-        .window = 0x30, /* 30 ms */
+        .itvl = fast ? 0xC0 : 0x800,  /* 120 ms : 1.28 s */
+        .window = fast ? 0x30 : 0x60, /* 30 ms : 60 ms */
         .filter_duplicates = 0,
-        .passive = 0,
+        .passive = fast ? 0 : 1,
     };
-    int rc = ble_gap_disc(own, 30000, &p, on_scan, NULL);
+    int32_t ms = fast && fast_left < 30000 ? fast_left : 30000;
+    if (fast) {
+        slow_told = false;
+    } else if (!slow_told) {
+        ESP_LOGI(TAG, "scanning slowly (60 ms in every 1.28 s) until a keyboard appears");
+        slow_told = true;
+    }
+    int rc = ble_gap_disc(own, ms, &p, on_scan, NULL);
     if (rc != 0 && rc != BLE_HS_EALREADY) ESP_LOGW(TAG, "scan did not start (%d)", rc);
 }
 
@@ -307,6 +335,7 @@ static void hidh_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     case ESP_HIDH_CLOSE_EVENT:
         ESP_LOGI(TAG, "keyboard gone (reason %d)", p->close.reason);
         port_keys_post_release();
+        fast_until_ms = (uint32_t)e200_hal_millis() + FAST_AFTER_LOSS_MS;
         connected = false;
         xSemaphoreGive(wake);
         break;

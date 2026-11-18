@@ -126,7 +126,8 @@ With `any` or `ble`, a Bluetooth LE keyboard is found by itself. Put it in pairi
 two minutes of the board starting (or at any time while the board is
 paired with none); the board pairs with it without a passkey, keeps the
 bond, and from then on connects whenever the keyboard wakes and
-advertises. The log says `ble-kbd: keyboard "NAME" ... connected`. To pair
+advertises (within about 1.5 s; to save power the board looks for it
+less often after its first two minutes, except just after it went away). The log says `ble-kbd: keyboard "NAME" ... connected`. To pair
 another keyboard, restart the board and put that one in pairing mode. Keys
 repeat after 500 ms, 30 times a second; Caps Lock works (its light does
 not). The layout is US unless the settings say `E200_KEYBOARD=jis`; on a
