@@ -871,7 +871,13 @@ Planned, in execution order (hardware behavior is not yet validated):
    Stress the editor, dictionary, BLE keyboard, display and TLS together with
    MicroLink before committing to full integration.
 3. **Editor features.** Search, backlinks and heading navigation. Later,
-   add linked-note context and completion in the middle of a line.
+   add linked-note context and completion in the middle of a line, and a
+   chat with the language model about the open note, beside the ghost text
+   (a pane with streamed answers that can be inserted at the cursor, each
+   conversation saved as a note; nothing built yet). Also dictation: a
+   microphone, audio encoded to Opus while recording and kept as a file on
+   the SD card, then sent to a speech-to-text model and the text put at the
+   cursor (nothing built yet).
    Whole-sentence LLM conversion (step 6) was built ahead of this order, in
    the simulator; it is checked on the device with completion in item 2.
 4. **RPN calculator.** Decimal arithmetic, then its equation solver. The
