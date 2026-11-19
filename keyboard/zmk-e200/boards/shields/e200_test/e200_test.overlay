@@ -37,6 +37,47 @@
     };
 };
 
+/*
+ * The link to the ESP200 (src/i2c_link.c): the XIAO's I2C pins as a TWIS
+ * target at 0x6D, SDA D4 and SCL D5 to the CoreS3-SE's Port A (G2, G1),
+ * with the nRF's pull-ups as the stand-in sketch has them; the interrupt
+ * line D2 to Port B's G8, open drain (the main chip pulls it up).
+ */
+&pinctrl {
+    e200_twis_default: e200_twis_default {
+        group1 {
+            psels = <NRF_PSEL(TWIS_SDA, 0, 4)>,
+                    <NRF_PSEL(TWIS_SCL, 0, 5)>;
+            bias-pull-up;
+        };
+    };
+
+    e200_twis_sleep: e200_twis_sleep {
+        group1 {
+            psels = <NRF_PSEL(TWIS_SDA, 0, 4)>,
+                    <NRF_PSEL(TWIS_SCL, 0, 5)>;
+            low-power-enable;
+        };
+    };
+};
+
+&xiao_i2c {
+    compatible = "nordic,nrf-twis";
+    pinctrl-0 = <&e200_twis_default>;
+    pinctrl-1 = <&e200_twis_sleep>;
+    pinctrl-names = "default", "sleep";
+    status = "okay";
+};
+
+/ {
+    e200_link: e200_link {
+        compatible = "e200,i2c-link";
+        i2c = <&xiao_i2c>;
+        address = <0x6d>;
+        int-gpios = <&xiao_d 2 (GPIO_ACTIVE_LOW | GPIO_OPEN_DRAIN)>;
+    };
+};
+
 /* The command port (keyboard/zmk-e200/src/bench.c), beside the HID. */
 &zephyr_udc0 {
     e200_bench_uart: e200_bench_uart {

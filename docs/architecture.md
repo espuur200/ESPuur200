@@ -1454,9 +1454,9 @@ Next steps, in order:
 
 #### Keyboard firmware (planned; K0 being built)
 
-Planned 2026-11-19. Built so far (K0, on the bench XIAO since the same
-day): the workspace, the test shield and the command port, described at
-the end of this part. The keyboard's nRF52840 runs ZMK,
+Planned 2026-11-19. Built so far (K0 and K1, on the bench XIAO since the
+same day): the workspace, the test shield, the command port and the I2C
+link, described below. The keyboard's nRF52840 runs ZMK,
 which already makes boot-format reports for USB and BLE, with an I2C output
 added.
 
@@ -1567,14 +1567,39 @@ machine's only desktop is a remote one with no input devices, and its
 `/dev/input` and `hidraw` nodes are root's. The image is 205 KB of flash and 55 KB of
 RAM.
 
+**What K1 built.** The I2C link (`src/i2c_link.c`, on when the device
+tree has an `e200,i2c-link` node) serves the register frame of "Keyboard
+plan" on the XIAO's I2C pins with the TWIS (`xiao_i2c` with compatible
+`nordic,nrf-twis`, the `TWIS_SDA` and `TWIS_SCL` pin functions on D4 and
+D5 and the nRF's pull-ups, as the sketch had them), with the interrupt line
+on D2, open drain. Zephyr 4.1's driver (`i2c_nrfx_twis.c`, buffer mode)
+was the open question: nrfx raises "write done" with the bytes written
+before "read request" when a repeated start turns the write into a read,
+and the TWIS holds the clock low until each buffer is given, so the
+register number is known when the reply is asked for, even when another
+interrupt delays ours. Both callbacks run in the TWIS interrupt under a
+spin lock shared with the queue. A report is taken off the queue when the
+read is asked for, not when it ends, since the driver passes nothing on
+after that. Register 0xFE says 16 (`CONFIG_E200_I2C_LINK_VERSION`; the
+sketch says 1-3). A full queue has its newest report replaced. The command
+port adds `i2c st` (registers and counts of probes, reads and writes),
+`i2c log` (the last 16 transactions, such as `W10=03`, `R70`, `P`), `i2c r
+HEX16` (a report queued past the keymap) and `wake` (the line low for 20
+ms). Checked on the bench 2026-11-19 with the board's bench UART build:
+after `wake` the board left deep standby and made `P Rfe W10=03 R10 W02=00
+W00=08`, then `R02 W01=00` once a second; two reports queued were read
+as `R02 R70 R02 W01=00` each, and the line went high again. The board's
+own log could not be read (the bridge is the sketch's), so whether it
+logged the keyboard as found is not seen. The driver has a slip that does
+not matter yet: its suspend path calls `shim_nrf_twis_disable()` without
+its argument, which fails to build with `CONFIG_PM_DEVICE` on (ZMK's sleep
+turns it on; K7).
+
 **Open points:**
 
-- Zephyr's nRF TWIS target driver works in buffer mode only. Whether it
-  hands over the register number of a write-then-read before the read must
-  be served is to be tried first (step K1 of the plan); Arduino's `Wire`
-  could not. If not: a target driver of the module's own on nrfx TWIS, as
-  the stand-in sketch drives it, or a frame in which every read of one
-  fixed register returns the count and a report.
+- ~~Whether Zephyr's nRF TWIS target driver (buffer mode only) hands over
+  the register number of a write-then-read before the read is served.~~
+  It does (K1, above).
 - Whether ESP-IDF's HID host takes ZMK's BLE report map (report IDs, as
   CircuitPython's had): to be checked early in Wireless mode.
 - Sleep in I2C mode. A wake from ZMK's system off restarts the chip and

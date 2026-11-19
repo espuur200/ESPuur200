@@ -1,0 +1,20 @@
+description: |
+  The link to the ESP200's main chip: an I2C target serving the register
+  frame in docs/architecture.md ("Keyboard plan"), with an interrupt line
+  that is low while a report waits (src/i2c_link.c).
+
+compatible: "e200,i2c-link"
+
+properties:
+  i2c:
+    type: phandle
+    required: true
+    description: The I2C node, with compatible "nordic,nrf-twis".
+  address:
+    type: int
+    default: 0x6d
+    description: The target address.
+  int-gpios:
+    type: phandle-array
+    required: true
+    description: The interrupt line, open drain and active low.

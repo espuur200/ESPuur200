@@ -12,8 +12,13 @@
  *   out usb|ble|tog the preferred output (kept in ZMK's settings)
  *   bt clear        forget the active BLE profile's bond
  *   bt sel N        make BLE profile N the active one
+ *   i2c st          the I2C link's registers and traffic counts
+ *   i2c log         its latest transactions (W10=03 a write, R70 a read, P a probe)
+ *   i2c r HEX16     queue an 8-byte boot report on it (once the main chip has
+ *                   set the report mode), past ZMK's keymap
+ *   wake            pull the link's interrupt line low for 20 ms
  *
- * Step K0 of the keyboard plan has these; K4 adds the sketch's bridge
+ * Step K0 of the keyboard plan has the first ones, K1 the link's; K4 adds the sketch's bridge
  * commands (docs/architecture.md, "Keyboard firmware").
  */
 #include <stdarg.h>
@@ -35,6 +40,9 @@
 #include <zmk/matrix.h>
 #if IS_ENABLED(CONFIG_ZMK_BLE)
 #include <zmk/ble.h>
+#endif
+#if IS_ENABLED(CONFIG_E200_I2C_LINK)
+#include <e200/i2c_link.h>
 #endif
 
 LOG_MODULE_REGISTER(e200_bench, CONFIG_ZMK_LOG_LEVEL);
@@ -99,7 +107,7 @@ static void uart_isr(const struct device *dev, void *user_data) {
 }
 
 static void say(const char *fmt, ...) {
-    char buf[96];
+    char buf[200];
     va_list ap;
     va_start(ap, fmt);
     int n = vsnprintf(buf, sizeof(buf) - 1, fmt, ap);
@@ -199,6 +207,50 @@ static void cmd_bt(const char *what, const char *arg) {
 #endif
 }
 
+#if IS_ENABLED(CONFIG_E200_I2C_LINK)
+static int hex_digit(char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+static void cmd_i2c(const char *what, const char *arg) {
+    char text[180];
+    if (strcmp(what, "st") == 0) {
+        e200_link_status(text, sizeof(text));
+        say("ok %s", text);
+    } else if (strcmp(what, "log") == 0) {
+        e200_link_log(text, sizeof(text));
+        say("ok %s", text);
+    } else if (strcmp(what, "r") == 0 && arg != NULL && strlen(arg) == 16) {
+        uint8_t report[8];
+        for (int i = 0; i < 8; i++) {
+            int hi = hex_digit(arg[2 * i]), lo = hex_digit(arg[2 * i + 1]);
+            if (hi < 0 || lo < 0) {
+                say("err bad report");
+                return;
+            }
+            report[i] = (uint8_t)(hi << 4 | lo);
+        }
+        int ret = e200_link_queue(report);
+        if (ret == -EAGAIN) {
+            say("err mode");
+        } else {
+            say(ret == 1 ? "ok replaced" : "ok");
+        }
+    } else {
+        say("err i2c %s", what);
+    }
+}
+#endif
+
 static void cmd_st(void) {
     char out[16];
     zmk_endpoint_instance_to_str(zmk_endpoint_get_selected(), out, sizeof(out));
@@ -228,6 +280,13 @@ static void run_line(char *line) {
         cmd_out(a);
     } else if (strcmp(cmd, "bt") == 0 && a != NULL) {
         cmd_bt(a, b);
+#if IS_ENABLED(CONFIG_E200_I2C_LINK)
+    } else if (strcmp(cmd, "i2c") == 0 && a != NULL) {
+        cmd_i2c(a, b);
+    } else if (strcmp(cmd, "wake") == 0) {
+        e200_link_wake();
+        say("ok");
+#endif
     } else {
         say("err %s", cmd);
     }
