@@ -1,7 +1,7 @@
 /*
  * Test keymap. The four pins type "e200" and Enter; the other positions
  * are for scripts: Space, Shift, Backspace, the output (USB or BLE), BLE
- * bonds and the bootloader.
+ * bonds, the bootloader, and Right and Left (keys that change no text).
  */
 #include <behaviors.dtsi>
 #include <dt-bindings/zmk/keys.h>
@@ -22,6 +22,8 @@
                 &out OUT_USB  &out OUT_BLE  &out OUT_TOG
             //  10           11
                 &bt BT_CLR   &bootloader
+            //  12          13
+                &kp RIGHT   &kp LEFT
             >;
         };
     };

@@ -3,6 +3,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -11,13 +12,23 @@
  * set the report mode (it has not found the keyboard yet). */
 int e200_link_queue(const uint8_t report[8]);
 
+/* Whether ZMK's keyboard reports go to the link (true) or to USB or BLE.
+ * Setting it lets every key go on both sides. Call it from the system work
+ * queue, where ZMK makes its reports. */
+bool e200_link_output(void);
+void e200_link_set_output(bool on);
+
 /* Pull the interrupt line low for 20 ms whatever the status, which wakes
  * the main chip from deep standby. */
 void e200_link_wake(void);
 
-/* One line about the registers and the traffic, for the command port. */
+/* One line about the registers and the traffic, for the command port:
+ * reports counts those queued, unread those made before the main chip set
+ * the report mode, last the latest report read from 0x70. */
 void e200_link_status(char *buf, size_t len);
 
 /* The latest transactions, oldest first: "W10=03" a write of 03 to 0x10,
- * "R70" a read of 0x70, "P" an address-only probe. */
+ * "R70" a read of 0x70 with no report waiting, "R70:02.4f" one that took
+ * a report off the queue (its modifiers and first key), "P" an
+ * address-only probe. */
 void e200_link_log(char *buf, size_t len);

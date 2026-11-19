@@ -4,12 +4,15 @@
  * with one line starting with "ok" or "err", as the I2C stand-in sketch
  * (tools/i2c_kbd/i2c_kbd.ino) does:
  *
- *   st              "ok zmk e200 vN out=USB|BLE:n connected=0|1 up=MS"
+ *   st              "ok zmk e200 vN out=USB|BLE:n|None connected=0|1 up=MS", or
+ *                   out=I2C(USB) and the like: I2C, and ZMK's own endpoint
  *   uf2             restart into the UF2 bootloader (for tools that flash)
  *   reset           restart
  *   kbd press POS   press key position POS through ZMK's keymap
  *   kbd release POS release it
- *   out usb|ble|tog the preferred output (kept in ZMK's settings)
+ *   out i2c         keyboard reports to the I2C link instead of USB or BLE
+ *   out usb|ble|tog not to I2C, and the preferred of USB and BLE (kept in
+ *                   ZMK's settings)
  *   bt clear        forget the active BLE profile's bond
  *   bt sel N        make BLE profile N the active one
  *   i2c st          the I2C link's registers and traffic counts
@@ -18,7 +21,7 @@
  *                   set the report mode), past ZMK's keymap
  *   wake            pull the link's interrupt line low for 20 ms
  *
- * Step K0 of the keyboard plan has the first ones, K1 the link's; K4 adds the sketch's bridge
+ * Step K0 of the keyboard plan has the first ones, K1 and K2 the link's; K4 adds the sketch's bridge
  * commands (docs/architecture.md, "Keyboard firmware").
  */
 #include <stdarg.h>
@@ -165,6 +168,17 @@ static void cmd_kbd(const char *what, const char *arg) {
 
 static void cmd_out(const char *arg) {
     int err;
+#if IS_ENABLED(CONFIG_E200_I2C_LINK)
+    if (arg != NULL && strcmp(arg, "i2c") == 0) {
+        e200_link_set_output(true);
+        say("ok");
+        return;
+    }
+    if (arg != NULL && (strcmp(arg, "usb") == 0 || strcmp(arg, "ble") == 0 ||
+                        strcmp(arg, "tog") == 0)) {
+        e200_link_set_output(false);
+    }
+#endif
     if (arg != NULL && strcmp(arg, "usb") == 0) {
         err = zmk_endpoint_set_preferred_transport(ZMK_TRANSPORT_USB);
     } else if (arg != NULL && strcmp(arg, "ble") == 0) {
@@ -252,8 +266,15 @@ static void cmd_i2c(const char *what, const char *arg) {
 #endif
 
 static void cmd_st(void) {
-    char out[16];
+    char out[24];
     zmk_endpoint_instance_to_str(zmk_endpoint_get_selected(), out, sizeof(out));
+#if IS_ENABLED(CONFIG_E200_I2C_LINK)
+    if (e200_link_output()) {
+        char zmk_out[16];
+        zmk_endpoint_instance_to_str(zmk_endpoint_get_selected(), zmk_out, sizeof(zmk_out));
+        snprintf(out, sizeof(out), "I2C(%s)", zmk_out);
+    }
+#endif
     say("ok zmk e200 v%d out=%s connected=%d up=%lld", CONFIG_E200_BENCH_VERSION, out,
         zmk_endpoint_is_connected() ? 1 : 0, (long long)k_uptime_get());
 }

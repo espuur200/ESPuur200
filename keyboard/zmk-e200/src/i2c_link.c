@@ -21,7 +21,12 @@
  * read begins (buf_read_requested), both in its interrupt, with the clock
  * held low meanwhile; so the register is known before the read is served.
  *
- * Step K1 of the keyboard plan; K2 feeds ZMK's reports into the queue.
+ * It is also ZMK's external output (keyboard/patches/0001): while it is on,
+ * each keyboard report ZMK makes is queued here instead of going to USB or
+ * BLE. ZMK's 6-key report body is the 8-byte boot report. Consumer (media)
+ * reports are dropped for now.
+ *
+ * Steps K1 (the registers) and K2 (the output) of the keyboard plan.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -33,6 +38,9 @@
 #include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+
+#include <zmk/endpoints.h>
+#include <zmk/hid.h>
 
 #include <e200/i2c_link.h>
 
@@ -68,13 +76,17 @@ static uint8_t mode = MODE_IDLE;
 static uint8_t tx[REPORT_LEN];
 static bool waking;
 static bool line_low;
+static bool output_on = IS_ENABLED(CONFIG_E200_I2C_LINK_OUTPUT);
+static uint8_t last[REPORT_LEN];
 
-static uint32_t n_probes, n_reads, n_writes, n_replaced;
+static uint32_t n_probes, n_reads, n_writes, n_replaced, n_queued, n_unread;
 
 static struct {
     char kind; /* 'P', 'R' or 'W' */
     uint8_t reg;
     uint8_t value;
+    uint8_t mods;
+    bool served; /* a report taken off the queue by an 0x70 read */
 } trail[LOG_LEN];
 static uint8_t trail_next, trail_len;
 
@@ -82,6 +94,8 @@ static void note(char kind, uint8_t r, uint8_t value) {
     trail[trail_next].kind = kind;
     trail[trail_next].reg = r;
     trail[trail_next].value = value;
+    trail[trail_next].mods = 0;
+    trail[trail_next].served = false;
     trail_next = (uint8_t)((trail_next + 1) % LOG_LEN);
     if (trail_len < LOG_LEN) {
         trail_len++;
@@ -166,6 +180,11 @@ static int read_requested(struct i2c_target_config *cfg, uint8_t **ptr, uint32_t
         *len = REPORT_LEN;
         if (mode == MODE_REPORTS && count > 0) {
             memcpy(tx, queue[head], REPORT_LEN);
+            memcpy(last, tx, REPORT_LEN);
+            /* The log shows its modifiers and first key. */
+            trail[(trail_next + LOG_LEN - 1) % LOG_LEN].value = tx[2];
+            trail[(trail_next + LOG_LEN - 1) % LOG_LEN].mods = tx[0];
+            trail[(trail_next + LOG_LEN - 1) % LOG_LEN].served = true;
             head = (uint8_t)((head + 1) % QUEUE_LEN);
             count--;
         } else {
@@ -195,6 +214,7 @@ int e200_link_queue(const uint8_t report[REPORT_LEN]) {
     int ret = 0;
     k_spinlock_key_t key = k_spin_lock(&lock);
     if (mode != MODE_REPORTS) {
+        n_unread++;
         ret = -EAGAIN;
     } else if (count == QUEUE_LEN) {
         /* Keep the latest state rather than drop it: a release is never lost. */
@@ -205,9 +225,42 @@ int e200_link_queue(const uint8_t report[REPORT_LEN]) {
         memcpy(queue[(head + count) % QUEUE_LEN], report, REPORT_LEN);
         count++;
     }
+    if (ret >= 0) {
+        n_queued++;
+    }
     update_line();
     k_spin_unlock(&lock, key);
     return ret;
+}
+
+BUILD_ASSERT(IS_ENABLED(CONFIG_ZMK_HID_REPORT_TYPE_HKRO) &&
+                 sizeof(struct zmk_hid_keyboard_report_body) == REPORT_LEN,
+             "the I2C link sends ZMK's keyboard report body as the 8-byte boot report");
+
+bool zmk_endpoint_external_active(void) { return output_on; }
+
+int zmk_endpoint_external_send_keyboard(const struct zmk_hid_keyboard_report_body *body) {
+    /* Not found by the main chip yet (-EAGAIN): the report goes nowhere, as
+     * a USB report does with no host. */
+    (void)e200_link_queue((const uint8_t *)body);
+    return 0;
+}
+
+int zmk_endpoint_external_send_consumer(const struct zmk_hid_consumer_report_body *body) {
+    ARG_UNUSED(body);
+    return 0;
+}
+
+bool e200_link_output(void) { return output_on; }
+
+void e200_link_set_output(bool on) {
+    if (on == output_on) {
+        return;
+    }
+    /* Every key let go on the output being left and on the one taken. */
+    zmk_endpoint_clear_reports();
+    output_on = on;
+    zmk_endpoint_clear_reports();
 }
 
 void e200_link_wake(void) {
@@ -225,10 +278,13 @@ void e200_link_wake(void) {
 void e200_link_status(char *buf, size_t len) {
     k_spinlock_key_t key = k_spin_lock(&lock);
     snprintf(buf, len,
-             "mode=%u queued=%u status=0x%02x enable=0x%02x line=%s probes=%u reads=%u "
-             "writes=%u replaced=%u",
-             mode, count, int_status, int_enable, (waking || line_low) ? "low" : "high",
-             n_probes, n_reads, n_writes, n_replaced);
+             "output=%s mode=%u queued=%u status=0x%02x enable=0x%02x line=%s probes=%u "
+             "reads=%u writes=%u reports=%u unread=%u replaced=%u "
+             "last=%02x%02x%02x%02x%02x%02x%02x%02x",
+             output_on ? "on" : "off", mode, count, int_status, int_enable,
+             (waking || line_low) ? "low" : "high", n_probes, n_reads, n_writes, n_queued,
+             n_unread, n_replaced, last[0], last[1], last[2], last[3], last[4], last[5],
+             last[6], last[7]);
     k_spin_unlock(&lock, key);
 }
 
@@ -242,6 +298,9 @@ void e200_link_log(char *buf, size_t len) {
         if (trail[k].kind == 'W') {
             n = snprintf(buf + at, len - at, "%sW%02x=%02x", i ? " " : "", trail[k].reg,
                          trail[k].value);
+        } else if (trail[k].kind == 'R' && trail[k].served) {
+            n = snprintf(buf + at, len - at, "%sR%02x:%02x.%02x", i ? " " : "", trail[k].reg,
+                         trail[k].mods, trail[k].value);
         } else if (trail[k].kind == 'R') {
             n = snprintf(buf + at, len - at, "%sR%02x", i ? " " : "", trail[k].reg);
         } else {

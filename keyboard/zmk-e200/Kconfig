@@ -19,7 +19,7 @@ if E200_BENCH
 
 config E200_BENCH_VERSION
     int
-    default 1
+    default 2
     help
       Sent in the answer to "st"; raised when the commands change.
 
@@ -33,12 +33,22 @@ config E200_I2C_LINK
     select I2C_TARGET
     select I2C_TARGET_BUFFER_MODE
     select GPIO
+    select ZMK_ENDPOINT_EXTERNAL
     help
       The I2C target at 0x6D that the ESP200's i2c_keyboard.c reads,
       with the register frame in docs/architecture.md and the interrupt
-      line low while a report waits.
+      line low while a report waits. It is ZMK's external output
+      (keyboard/patches/0001), so ZMK's keyboard reports can go to it
+      instead of USB or BLE. Needs the 6-key HKRO report (ZMK's default).
 
 if E200_I2C_LINK
+
+config E200_I2C_LINK_OUTPUT
+    bool "Keyboard reports go to I2C from the start"
+    default y
+    help
+      Otherwise they go to USB or BLE until "out i2c" on the command
+      port. K3's mode switch is to decide this at start-up.
 
 config E200_I2C_LINK_VERSION
     int "Firmware version in register 0xFE"

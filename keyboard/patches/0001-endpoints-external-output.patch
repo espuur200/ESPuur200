@@ -1,0 +1,121 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: esp200 <esp200@invalid>
+Date: Thu, 19 Nov 2026 00:00:00 +0000
+Subject: [PATCH] feat(endpoints): an external output that a module provides
+
+A module can take the keyboard and consumer reports in place of USB and
+BLE while zmk_endpoint_external_active() returns true
+(CONFIG_ZMK_ENDPOINT_EXTERNAL). Meanwhile a change of the selected
+endpoint does not clear the reports, since they go to neither. ESP200
+uses it for an I2C link to its main chip.
+---
+ app/Kconfig                 |  9 +++++++++
+ app/include/zmk/endpoints.h | 17 +++++++++++++++++
+ app/src/endpoints.c         | 28 ++++++++++++++++++++++++++--
+ 3 files changed, 52 insertions(+), 2 deletions(-)
+
+diff --git a/app/Kconfig b/app/Kconfig
+index fcfdfcb..19ec18f 100644
+--- a/app/Kconfig
++++ b/app/Kconfig
+@@ -62,6 +62,15 @@ config NRF_STORE_REBOOT_TYPE_GPREGRET
+ 
+ endif # SOC_SERIES_NRF52X
+ 
++config ZMK_ENDPOINT_EXTERNAL
++    bool "An output outside ZMK's own"
++    help
++      Lets a module take the keyboard and consumer reports in place of
++      USB and BLE while zmk_endpoint_external_active() says so. The
++      module defines zmk_endpoint_external_active(),
++      zmk_endpoint_external_send_keyboard() and
++      zmk_endpoint_external_send_consumer() (zmk/endpoints.h).
++
+ menu "HID"
+ 
+ choice ZMK_HID_REPORT_TYPE
+diff --git a/app/include/zmk/endpoints.h b/app/include/zmk/endpoints.h
+index c10e387..4f813ce 100644
+--- a/app/include/zmk/endpoints.h
++++ b/app/include/zmk/endpoints.h
+@@ -110,3 +110,20 @@ int zmk_endpoint_send_mouse_report();
+  * Clears all HID reports for the selected endpoint.
+  */
+ void zmk_endpoint_clear_reports(void);
++
++#if IS_ENABLED(CONFIG_ZMK_ENDPOINT_EXTERNAL)
++struct zmk_hid_keyboard_report_body;
++struct zmk_hid_consumer_report_body;
++
++/**
++ * Defined by the module that provides the external output. While it returns true, keyboard
++ * and consumer reports go to the two functions below instead of the selected endpoint, and
++ * mouse reports go nowhere, and a change of the selected endpoint (a USB cable, a BLE
++ * connection) no longer clears the reports. Changing its answer does not raise an endpoint
++ * event; the module calls zmk_endpoint_clear_reports() before and after the change so that no
++ * key stays held.
++ */
++bool zmk_endpoint_external_active(void);
++int zmk_endpoint_external_send_keyboard(const struct zmk_hid_keyboard_report_body *body);
++int zmk_endpoint_external_send_consumer(const struct zmk_hid_consumer_report_body *body);
++#endif // IS_ENABLED(CONFIG_ZMK_ENDPOINT_EXTERNAL)
+diff --git a/app/src/endpoints.c b/app/src/endpoints.c
+index 17cdc5d..50e09bc 100644
+--- a/app/src/endpoints.c
++++ b/app/src/endpoints.c
+@@ -174,6 +174,12 @@ struct zmk_endpoint_instance zmk_endpoint_get_selected(void) { return current_in
+ bool zmk_endpoint_is_connected(void) { return current_instance.transport != ZMK_TRANSPORT_NONE; }
+ 
+ static int send_keyboard_report(void) {
++#if IS_ENABLED(CONFIG_ZMK_ENDPOINT_EXTERNAL)
++    if (zmk_endpoint_external_active()) {
++        return zmk_endpoint_external_send_keyboard(&zmk_hid_get_keyboard_report()->body);
++    }
++#endif // IS_ENABLED(CONFIG_ZMK_ENDPOINT_EXTERNAL)
++
+     switch (current_instance.transport) {
+     case ZMK_TRANSPORT_NONE:
+         return 0;
+@@ -211,6 +217,12 @@ static int send_keyboard_report(void) {
+ }
+ 
+ static int send_consumer_report(void) {
++#if IS_ENABLED(CONFIG_ZMK_ENDPOINT_EXTERNAL)
++    if (zmk_endpoint_external_active()) {
++        return zmk_endpoint_external_send_consumer(&zmk_hid_get_consumer_report()->body);
++    }
++#endif // IS_ENABLED(CONFIG_ZMK_ENDPOINT_EXTERNAL)
++
+     switch (current_instance.transport) {
+     case ZMK_TRANSPORT_NONE:
+         return 0;
+@@ -263,6 +275,12 @@ int zmk_endpoint_send_report(uint16_t usage_page) {
+ 
+ #if IS_ENABLED(CONFIG_ZMK_POINTING)
+ int zmk_endpoint_send_mouse_report() {
++#if IS_ENABLED(CONFIG_ZMK_ENDPOINT_EXTERNAL)
++    if (zmk_endpoint_external_active()) {
++        return 0;
++    }
++#endif // IS_ENABLED(CONFIG_ZMK_ENDPOINT_EXTERNAL)
++
+     switch (current_instance.transport) {
+     case ZMK_TRANSPORT_NONE:
+         return 0;
+@@ -483,8 +501,14 @@ static void update_current_endpoint(void) {
+     struct zmk_endpoint_instance new_instance = get_selected_instance();
+ 
+     if (!zmk_endpoint_instance_eq(new_instance, current_instance)) {
+-        // Cancel all current keypresses so keys don't stay held on the old endpoint.
+-        zmk_endpoint_clear_reports();
++#if IS_ENABLED(CONFIG_ZMK_ENDPOINT_EXTERNAL)
++        // Reports go to the external output, not to either endpoint, so keys stay held.
++        if (!zmk_endpoint_external_active())
++#endif // IS_ENABLED(CONFIG_ZMK_ENDPOINT_EXTERNAL)
++        {
++            // Cancel all current keypresses so keys don't stay held on the old endpoint.
++            zmk_endpoint_clear_reports();
++        }
+ 
+         current_instance = new_instance;
+ 

@@ -1452,11 +1452,11 @@ Next steps, in order:
    firmware" below).
 6. USB host last; it may be dropped.
 
-#### Keyboard firmware (planned; K0 being built)
+#### Keyboard firmware (planned; K0-K2 built)
 
-Planned 2026-11-19. Built so far (K0 and K1, on the bench XIAO since the
-same day): the workspace, the test shield, the command port and the I2C
-link, described below. The keyboard's nRF52840 runs ZMK,
+Planned 2026-11-19. Built so far (K0-K2, on the bench XIAO since the
+same day): the workspace, the test shield, the command port, the I2C
+link and ZMK's reports on it, described below. The keyboard's nRF52840 runs ZMK,
 which already makes boot-format reports for USB and BLE, with an I2C output
 added.
 
@@ -1594,6 +1594,35 @@ logged the keyboard as found is not seen. The driver has a slip that does
 not matter yet: its suspend path calls `shim_nrf_twis_disable()` without
 its argument, which fails to build with `CONFIG_PM_DEVICE` on (ZMK's sleep
 turns it on; K7).
+
+**What K2 built.** The first patch
+(`keyboard/patches/0001-endpoints-external-output.patch`) adds
+`CONFIG_ZMK_ENDPOINT_EXTERNAL` to ZMK: while the module's
+`zmk_endpoint_external_active()` returns true, `endpoints.c` hands each
+keyboard report to `zmk_endpoint_external_send_keyboard()` and each
+consumer report to `_consumer()` instead of USB or BLE, and drops mouse
+reports. ZMK's own endpoint selection carries on underneath (USB with a
+cable, BLE when connected), but its changes no longer clear the reports
+while the external output is on: a first version let a BLE reconnection or
+a profile switch put an empty report into the I2C queue, which lets go of
+every held key on the ESP32-S3. The I2C link is that output
+(`src/i2c_link.c`): the report body, 8 bytes with HKRO and 6 keys (checked
+at build time), goes into the queue as it is, and nothing is queued until
+the main chip has set the report mode, as a USB report goes nowhere with
+no host. Consumer reports are dropped. The output is on from the start
+(`CONFIG_E200_I2C_LINK_OUTPUT`) until K3's switch decides it; on the
+command port `out i2c` turns it on and `out usb|ble|tog` off, each letting
+every key go on the side left and the side taken (one empty report each),
+and `st` says `out=I2C(BLE:0)` and the like. `i2c st` adds the reports
+queued, those made before the report mode, and the last read from 0x70;
+`i2c log` shows each report read as `R70:MM.KK` (modifiers, first key).
+The test shield has Right and Left at positions 12 and 13, keys that change
+no text in the note. Checked on the bench 2026-11-19 from the keyboard's
+side: Right and Left through the keymap were read as `R70:00.4f` and
+`R70:00.50` with their releases, a key held across an endpoint change got
+no extra report, and `out ble` then `out i2c` gave one empty report each
+way. Not seen yet: the keys arriving in the editor, as the board's log
+and screen need the bridge (K4).
 
 **Open points:**
 

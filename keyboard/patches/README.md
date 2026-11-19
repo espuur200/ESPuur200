@@ -5,4 +5,13 @@
 with `git format-patch` in `keyboard/zmk` after committing a change there.
 The plan has two (docs/architecture.md, "Keyboard firmware"): a third
 output beside USB and BLE that hands each keyboard report to a hook, and a
-hook that keeps BLE from starting. None is written yet.
+hook that keeps BLE from starting.
+
+- `0001-endpoints-external-output.patch` (K2): `CONFIG_ZMK_ENDPOINT_EXTERNAL`.
+  While the module's `zmk_endpoint_external_active()` returns true,
+  `endpoints.c` hands keyboard and consumer reports to the module's
+  `zmk_endpoint_external_send_keyboard()` and `_consumer()` instead of USB
+  or BLE, and drops mouse reports; a change of the selected endpoint (a
+  USB cable, a BLE connection) then leaves the reports alone instead of
+  clearing them. ZMK's selected endpoint is left as it
+  is (USB, BLE or none), so its indicators and Studio still show that.
