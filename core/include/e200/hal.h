@@ -74,7 +74,8 @@ typedef struct {
 } e200_key_event;
 
 /* Wait up to timeout_ms for a key press (negative waits forever). Returns
- * false on timeout. Key repeat arrives as repeated presses. */
+ * false on timeout. With 0 it returns a key only when one is already
+ * waiting. Key repeat arrives as repeated presses. */
 bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms);
 
 /* Short name of a key for display, such as "F2" or "Enter". */

@@ -10,6 +10,9 @@
 #include "e200/net.h"
 #include "e200/settings.h"
 
+/* The longest the screen waits while keys are taken. */
+#define BATCH_MS 100
+
 static e200_app app;
 static e200_term_app term_app;
 
@@ -78,10 +81,22 @@ int e200_app_run(const char *path)
         /* Wake often only while a suggestion is due or arriving. */
         e200_key_event ev;
         bool redraw = false;
+        bool quit = false;
         if (e200_hal_key_wait(&ev, e200_app_wants_tick(&app) ? 20 : 250)) {
-            if (!e200_app_handle_key(&app, &ev)) break;
+            /* Keys that came in while the last screen was drawn are all
+             * taken before the next one, so the editor keeps up with any
+             * rate of typing: drawing takes longer than a key. The limit
+             * keeps the screen moving through a long run of keys. */
+            uint64_t until = e200_hal_millis() + BATCH_MS;
+            do {
+                if (!e200_app_handle_key(&app, &ev)) {
+                    quit = true;
+                    break;
+                }
+            } while (e200_hal_millis() < until && e200_hal_key_wait(&ev, 0));
             redraw = true;
         }
+        if (quit) break;
         if (e200_app_tick(&app, e200_hal_millis(), e200_hal_net_state() == E200_NET_UP))
             redraw = true;
         /* Deep standby: the session first, with the cursor where it is.

@@ -714,6 +714,10 @@ def cmd_burst(args, board, kbd):
     done = time.monotonic() - t0
     print(f"{len(keys)} keys sent in {sent:.2f} s ({len(keys) / sent:.0f} a second);"
           f" the board quiet {done - sent:.2f} s after the last")
+    # Past the recovery copy of the unsaved text, written 2 s after the
+    # last change: keys wait while it is written (up to 0.9 s for these
+    # lines), and a page key in that time would miss its screen dump.
+    time.sleep(2.5)
     if before is not None:
         after = link_counts(kbd)
         print(f"keyboard: {after['reports'] - before['reports']} reports queued,"

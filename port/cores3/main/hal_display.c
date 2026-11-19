@@ -281,7 +281,8 @@ static esp_err_t flush_changes(const e200_fb *fb, int y0, int y1, int width, int
     return ESP_OK;
 }
 
-/* For the latency trace: the key waiting for its screen update. */
+/* For the latency trace: the key waiting for its screen update. When
+ * several keys share a flush, the first one is timed. */
 static const char *trace_name;
 static int64_t trace_arrived;
 static int64_t last_flush_us; /* of the last flush, 0 when nothing was sent */
@@ -289,6 +290,7 @@ static int last_flush_rows;
 
 void port_trace_key(const char *name, int64_t arrived_us)
 {
+    if (trace_name) return;
     trace_name = name;
     trace_arrived = arrived_us;
 }

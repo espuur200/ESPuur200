@@ -36,7 +36,7 @@ implementation of `core/include/e200/hal.h`.
 | Area | Interface |
 |---|---|
 | Display | The target reports a display profile and shows the framebuffer on request. It receives the changed rectangle with each flush. |
-| Keyboard | The core waits for key events. An event is a logical key, an optional Unicode character and modifier flags. |
+| Keyboard | The core waits for key events. An event is a logical key, an optional Unicode character and modifier flags. A wait of 0 returns only a key already waiting; the main loop uses it to take every waiting key before it draws. |
 | Clock | Milliseconds since start, and wall-clock time when known. |
 | Storage | The target names a root directory. The core uses the C standard library for files beneath it. |
 | Settings | The target names the settings file, which is kept apart from the storage root. |
@@ -291,8 +291,10 @@ recovered text simply replaces it, unsaved.
 
 ### Known limits
 
-- The whole screen is redrawn after each key. That is fine for an LCD and
-  wasteful for e-paper.
+- The whole screen is redrawn after each key, or after each run of keys
+  that came in while the last screen was drawn (`app_run.c` takes them all
+  first, for up to 100 ms). That is fine for an LCD and wasteful for
+  e-paper.
 - "Modified" stays set after undoing back to the saved text.
 - The line number is found by counting from the start of the document on
   each key press.
@@ -1789,7 +1791,19 @@ queued to the board's read of 0x70 (`i2c wait`). Results:
   fill and a full queue replaces its newest, so taps go and no key is left
   held. 57 keys a second is three times the fastest typing, but the 13d
   burst over the console ("faster than it is handled") passed only because
-  the console has a 4 KB ring. See the open points.
+  the console has a 4 KB ring. Since then (same day) the editor takes
+  every key already waiting before it draws (`app_run.c`, for up to
+  100 ms): none lost at 155 keys a second, 1-8 of 1,260 reports replaced
+  at 231-232 a second, 127 at 307 and 368 at 496, where the I2C link and
+  the reads of the report count are the limit rather than the drawing.
+  Key to display 14.8-15.0 ms median, the board's part 8.9 ms (8.6 before):
+  the look for a waiting key costs about 0.3 ms. A first build lost 0.6 ms
+  more, as the look gave the CPU's speed back to power management and took
+  it again, and waited one tick, which `ticks()` makes of 0 ms. `burst`
+  now waits 2.5 s after the board goes quiet before it pages: the recovery
+  copy of the unsaved text is written 2 s after the last change and holds
+  keys while it is written (160-315 ms for a short note, 863 ms for the 30
+  lines), and a page key in that time came after its screen dump.
 - The keyboard going away with a key held (`--keymap gone -n 5`): seen
   gone after 178-221 ms, found again 106-191 ms after it came back. Once,
   after a burst run, the board's first probe at start-up missed the
@@ -1863,15 +1877,15 @@ figures (138,339 B), not looked into.
   and the board connected at once. Holding the board in its ROM loader for
   3 minutes and restarting it did not do it again (found 2.5 s after the
   start). Not explained; watch for it.
-- Keys faster than the board handles them (K5). The board takes about 60
-  keys a second, as the editor draws and flushes after each key, and the
-  keyboard queues 32 reports (16 keys). Typing never comes near it, but a
-  stall of the editor longer than about a second of fast typing (a long
-  save, a flash write with the keyboard task's stack in PSRAM) would cost
-  taps. Two cheap answers: the editor taking every key already waiting
-  before it draws (`app_run.c`), which would let the board drain at the
-  I2C read's pace, and a longer queue on the keyboard (1 KB per 128
-  reports; the count register goes to 255). Neither done.
+- ~~Keys faster than the board handles them (K5). The board takes about
+  60 keys a second, as the editor draws and flushes after each key.~~ The
+  editor now takes every key already waiting before it draws: about 200
+  keys a second (K5, above). The keyboard still queues only 32 reports
+  (16 keys), so a stall of the editor longer than about a second of fast
+  typing would still cost taps; the recovery copy of a long note (863 ms
+  for 30 lines) and a save come near it. A longer queue on the keyboard
+  (1 KB per 128 reports; the count register goes to 255) is the remaining
+  answer, not done.
 - The mode pin's pull-up draws about 0.25 mA while the switch holds it to
   ground. The final switch should drive the pin both ways (a second
   contact to the supply), so that no pull is needed, or the low position

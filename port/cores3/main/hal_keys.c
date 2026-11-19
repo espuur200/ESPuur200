@@ -427,21 +427,25 @@ bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
 
         /* Part of a sequence waits only for its own end, even past the
          * caller's deadline: the gap is short, and a key is due either way. */
+        /* Past the deadline the queue is still looked at once, without
+         * waiting, so that a wait of 0 takes a key already there. */
         int wait;
         bool pending = e200_keyseq_pending(&seq);
+        bool late = !pending && now >= deadline;
         if (pending) {
             wait = SEQUENCE_GAP_MS;
         } else {
-            if (now >= deadline) break;
-            wait = (int)(deadline - now);
+            wait = late ? 0 : (int)(deadline - now);
         }
         int repeat = e200_hidkbd_wait_ms(&kbd, now);
         if (repeat >= 0 && repeat < wait) wait = repeat;
 
+        /* A look that does not wait leaves the CPU's speed alone: letting
+         * it go and taking it back costs more than the look. */
         input in;
-        port_power_busy(false);
-        BaseType_t got = xQueueReceive(queue, &in, ticks(wait));
-        port_power_busy(true);
+        if (wait > 0) port_power_busy(false);
+        BaseType_t got = xQueueReceive(queue, &in, wait > 0 ? ticks(wait) : 0);
+        if (wait > 0) port_power_busy(true);
         if (got == pdTRUE) {
             if (in.kind == IN_CONSOLE) {
                 rx = in;
@@ -454,6 +458,8 @@ bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
                 key_time = rx.time_us;
                 return key_out(ev);
             }
+        } else if (late) {
+            break;
         }
     }
     maybe_report();

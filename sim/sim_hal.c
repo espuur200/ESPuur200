@@ -199,6 +199,10 @@ static void handle_event(const SDL_Event *e)
 bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
 {
     Uint64 start = SDL_GetTicks64();
+    if (timeout_ms == 0) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) handle_event(&e);
+    }
     for (;;) {
         if (pop(ev)) return true;
         if (cfg.exit_after_ms > 0 && SDL_GetTicks64() >= (Uint64)cfg.exit_after_ms) {
