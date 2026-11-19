@@ -149,6 +149,9 @@ python3 tools/ble_keyboard.py reconnect     # the keyboard drops, goes quiet, re
 `keys` takes the simulator's key script syntax and sends each key as a
 press and a release on a US layout, so Ctrl+Enter and the like work too.
 `latency` and `reconnect` restart the board and read its log as well.
+The keyboard's ZMK firmware (`tools/zmk.py`) in its Wireless mode works
+with the same commands when no CircuitPython XIAO is plugged in (through
+the bench bridge while one runs), except the quiet cases of `reconnect`.
 
 With `any` or `i2c`, a keyboard controller is found by itself: the board looks for
 address 0x6D on Port A (SDA G2, SCL G1) and takes keys from a controller

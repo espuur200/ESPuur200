@@ -297,6 +297,26 @@ static int link_event(struct ble_gap_event *ev, void *arg)
     return hidh_cb(ev, hidh_arg);
 }
 
+/* The link's timing from the start, where the HID host leaves NimBLE's
+ * default (30-50 ms, which the controller makes 50): a 15 ms interval with
+ * a peripheral latency of 30 and a 4 s timeout, what ZMK asks for (Zephyr's
+ * HID defaults). ZMK asks 5 s after connecting, but the change was seen to
+ * land 2 to 45 s later, and until then a key took 49 ms median to show
+ * instead of about 30, and the HID host's service discovery, a run of
+ * round trips, took 3 s. The latency lets the keyboard skip events while
+ * it has nothing to send; a keyboard that wants other values still asks
+ * for them. */
+static const struct ble_gap_conn_params conn_params = {
+    .scan_itvl = 0x0010,
+    .scan_window = 0x0010,
+    .itvl_min = 0x000C, /* 15 ms, in 1.25 ms */
+    .itvl_max = 0x000C,
+    .latency = 30,
+    .supervision_timeout = 400, /* 4 s, in 10 ms */
+    .min_ce_len = 0,
+    .max_ce_len = 0,
+};
+
 int __wrap_ble_gap_connect(uint8_t own_addr_type, const ble_addr_t *peer_addr,
                            int32_t duration_ms, const struct ble_gap_conn_params *params,
                            ble_gap_event_fn *cb, void *cb_arg)
@@ -304,8 +324,8 @@ int __wrap_ble_gap_connect(uint8_t own_addr_type, const ble_addr_t *peer_addr,
     hidh_cb = cb;
     hidh_arg = cb_arg;
     holding = false;
-    return __real_ble_gap_connect(own_addr_type, peer_addr, duration_ms, params, link_event,
-                                  NULL);
+    return __real_ble_gap_connect(own_addr_type, peer_addr, duration_ms,
+                                  params ? params : &conn_params, link_event, NULL);
 }
 
 static void hidh_event(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -371,19 +391,24 @@ static void keyboard_task(void *arg)
         bool known = bonded(&addr);
         ESP_LOGI(TAG, "%s keyboard (..:%02x:%02x); connecting", known ? "bonded" : "new",
                  addr.val[1], addr.val[0]);
+        /* Set before the open: its open event comes on the HID host's own
+         * task, maybe after the call returns, and scanning again before it
+         * would find the keyboard's last advertisement and open it a second
+         * time. A close event sets it back, also one that comes while the
+         * open is still running (the link lost as the reports are being
+         * subscribed to, found by dropping the link from a ZMK keyboard
+         * right after it connected): set after the call, it would undo that
+         * close, and the board would never look for the keyboard again. */
+        connected = true;
         int64_t t0 = esp_timer_get_time();
         esp_hidh_dev_t *dev = esp_hidh_dev_open(addr.val, ESP_HID_TRANSPORT_BLE, addr.type);
         ESP_LOGI(TAG, "open %s after %lld ms", dev ? "done" : "failed",
                  (long long)((esp_timer_get_time() - t0) / 1000));
         have_found = false;
-        /* The open event comes on the HID host's own task, maybe after this
-         * returns; scanning again before it would find the keyboard's last
-         * advertisement and open it a second time. A close event later sets
-         * this back. */
-        if (dev)
-            connected = true;
-        else
+        if (!dev) {
+            connected = false;
             vTaskDelay(pdMS_TO_TICKS(1000));
+        }
     }
 }
 

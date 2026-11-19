@@ -14,6 +14,13 @@ keyboard; see that file. "install" copies it and boot.py to the XIAO's
 drive; CircuitPython and the adafruit_ble library must be on it already
 (see docs/architecture.md, "Keyboard plan").
 
+The keyboard's ZMK firmware (tools/zmk.py) in its Wireless mode works
+too, when no CircuitPython XIAO is plugged in: its "r" sends the report
+over BLE to the active profile, "reconnect" drops the link with "bt drop"
+and has no quiet cases, and "forget" clears the active profile's bond.
+While the bench bridge runs (tools/i2c_keyboard.py bridge), the XIAO is
+reached through it and -p defaults to its console.
+
 "keys" takes the simulator's key script syntax (see the README) and sends
 each key as a press and a release on a US layout, so keys a terminal cannot
 send (Ctrl+Enter, Shift+Enter, Menu) work here; Quit and Fn do not exist on
@@ -193,10 +200,19 @@ class Lines:
 
 
 def find_kbd_port():
+    """CircuitPython's data port, else the ZMK firmware's command port (through
+    the bridge while one runs)."""
     ports = sorted(glob.glob("/dev/serial/by-id/*XIAO_nRF52840*-if02"))
-    if not ports:
-        raise SystemExit("no XIAO data port (is code.py's boot.py on it, and was it reset?)")
-    return ports[0]
+    if ports:
+        return ports[0]
+    bridged = board_port.bridge_running()
+    if bridged:
+        return bridged
+    zmk = sorted(glob.glob("/dev/serial/by-id/usb-*ESP200*-if0[1-9]"))
+    if zmk:
+        return zmk[0]
+    raise SystemExit("no XIAO data port (CircuitPython with code.py's boot.py, after a reset,"
+                     " or the ZMK firmware)")
 
 
 class Keyboard:
@@ -206,6 +222,10 @@ class Keyboard:
         self.events = []  # (time, line) of lines it sent by itself
         self.port = Lines(self.path, "kbd")
         self.flush()
+        # The ZMK firmware (tools/zmk.py) in its Wireless mode sends "r"
+        # reports over BLE as CircuitPython does; its other commands differ.
+        self.st = self.command("st")[2]
+        self.zmk = self.st.startswith("ok zmk")
 
     def flush(self):
         """End any part line the XIAO holds from before, and drop what it
@@ -280,8 +300,13 @@ class Board:
                 return t, line
         return None, None
 
-    def restart(self):
-        board_port.restart(self.port.s)
+    def restart(self, kbd=None):
+        if kbd is not None and board_port.is_bridge(self.port.s.port):
+            # Through the bridge's keyboard port that kbd holds open: a second
+            # opener would lose the answer to kbd's reader.
+            kbd.command("run")
+        else:
+            board_port.restart(self.port.s)
         t0 = time.monotonic()
         t, _ = self.wait_for("first flush", 20)
         if t is None:
@@ -313,7 +338,7 @@ def stats(values):
 def start_with_keyboard(board, kbd, quiet=False):
     """Restart the board and wait for the keyboard to connect. Returns the
     times: editor up, keyboard connected."""
-    _, up = board.restart()
+    _, up = board.restart(kbd)
     t, line = board.wait_for("ble-kbd: keyboard \"", 30)
     if t is None:
         raise SystemExit("the keyboard did not connect within 30 s of the start")
@@ -364,11 +389,18 @@ def cmd_reconnect(args, board, kbd):
     up, conn = start_with_keyboard(board, kbd)
     time.sleep(2)
     press_measured(board, kbd, 0, NAMED["f1"])  # completion off, if latency trace is on
-    cases = [("drop", 0)] + [("sleep", s) for s in args.sleep] + [("restart", 0)]
+    sleeps = args.sleep
+    if kbd.zmk and sleeps:
+        # ZMK cannot be told to stay quiet for a while.
+        print("(the ZMK firmware: no quiet cases)")
+        sleeps = []
+    cases = [("drop", 0)] + [("sleep", s) for s in sleeps] + [("restart", 0)]
     for kind, secs in cases:
         for i in range(args.n):
             since = time.monotonic()
-            if kind == "drop":
+            if kind == "drop" and kbd.zmk:
+                kbd.command("bt drop")
+            elif kind == "drop":
                 kbd.command("drop")
             elif kind == "sleep":
                 kbd.command("adv 0")
@@ -377,9 +409,10 @@ def cmd_reconnect(args, board, kbd):
                 kbd.command("adv 1")
             else:
                 restart_xiao(kbd)
-            if kind == "restart":
+            if kind == "restart" or kbd.zmk:
                 # It advertises before its USB port is back, so count from
-                # the reset: this includes its start-up.
+                # the reset: this includes its start-up. ZMK does not say
+                # when it advertises; it does so as soon as the link is down.
                 t_adv = since
             else:
                 t_adv = kbd.wait_event("adv", 15, since)
@@ -403,6 +436,19 @@ def restart_xiao(kbd):
     """Restart the XIAO (as a keyboard switched off and on would); its USB
     ports go away and come back."""
     kbd.command("reset")
+    if kbd.path == board_port.bridge_running():
+        # The bridge's pty stays; the bridge opens the XIAO again when it is
+        # back, and until then nothing answers.
+        end = time.monotonic() + 20
+        time.sleep(0.5)
+        while time.monotonic() < end:
+            kbd.port.write("\nst\n")
+            t, line = kbd.port.get(0.5)
+            while line is not None and not line.startswith("ok"):
+                t, line = kbd.port.get(0.2)
+            if line is not None:
+                return
+        raise SystemExit("the XIAO did not come back after its restart")
     kbd.port.close()
     end = time.monotonic() + 20
     while os.path.exists(kbd.path) and time.monotonic() < end:
@@ -441,7 +487,12 @@ def main():
     ap = argparse.ArgumentParser(description="A scripted BLE keyboard on a XIAO nRF52840.",
                                  epilog="The keys act for real on the board.")
     ap.add_argument("--kbd", help="the XIAO's data port (default: found by its name)")
-    ap.add_argument("-p", "--port", default="/dev/ttyACM0", help="the board's console")
+    # With a bridge running, /dev/ttyACM0 may well be the PPK2 powering the
+    # board, which cuts its output when a port is toggled on it.
+    ap.add_argument("-p", "--port", default=board_port.bridge_paths()[0]
+                    if board_port.bridge_running() else "/dev/ttyACM0",
+                    help="the board's console (default: the bridge's while one runs, "
+                         "else /dev/ttyACM0)")
     ap.add_argument("-v", "--verbose", action="store_true", help="show both logs")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("install", help="copy the script to the XIAO's drive")
@@ -469,10 +520,13 @@ def main():
         except ScriptError as e:
             raise SystemExit(f"key script: {e}")
     kbd = Keyboard(args.kbd, args.verbose)
+    if kbd.zmk and "mode=wireless" not in kbd.st and args.cmd != "status":
+        raise SystemExit("the ZMK firmware is in its I2C mode: tools/zmk.py cmd 'mode wireless'")
     if args.cmd == "status":
         print(kbd.command("st")[2][3:])
     elif args.cmd == "forget":
-        kbd.command("forget")
+        # ZMK forgets the active profile's bond only.
+        kbd.command("bt clear" if kbd.zmk else "forget")
         print("the XIAO has no bonds now; the board still has its half"
               " (erase its nvs partition, or let it pair again within its pairing window)")
     elif args.cmd == "keys":

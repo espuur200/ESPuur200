@@ -1199,8 +1199,19 @@ as already done (it logs a warning). A keyboard that has lost its half of
 the bond is paired again while pairing is allowed and dropped otherwise,
 and the same holds when one asks to pair again. The open call also
 returns before the host's open event, so the task counts the keyboard as
-connected as soon as the call succeeds; before, it scanned again, found the
-keyboard's last advertisement and tried to open it a second time. The HID host sets
+connected from just before the call (and again not connected if it fails);
+before, it scanned again, found the keyboard's last advertisement and tried
+to open it a second time. A close event during the call counts too: the
+first fix set the flag after the call returned, which undid a close that
+came while the host was still subscribing to the reports, and the board
+never looked for the keyboard again (found with the ZMK keyboard, K6,
+2026-11-19). The HID host connects with NimBLE's default timing, which the
+controller makes a 50 ms interval; the wrapper gives it a 15 ms interval,
+peripheral latency 30 and a 4 s supervision timeout instead (what ZMK and
+Zephyr's HID defaults ask for), since ZMK's own request was seen to land 2
+to 45 s after connecting, and until then keys were slower and the service
+discovery took 3 s instead of about 1. A keyboard that wants other values
+asks for them as before. The HID host sets
 pairing up for a passkey typed on this side and injects a fixed one; the
 device has nothing to type it on, so the port changes that to Just Works
 (no input, no output), with Secure Connections, bonding, and the
@@ -1247,7 +1258,8 @@ at random gaps, completion off): 34 ms median, p90 54, worst 88, of which
 the board's own part, from the report reaching `hal_keys.c` to the end of
 the flush, is 9.6 ms median (p90 12.8); the USB legs take about 3 ms. With
 the board asking for a 15 ms interval it was 24 ms median, p90 34, worst
-56; the port leaves the interval to the keyboard for now. Reconnecting
+56; the port left the interval to the keyboard then (since K6 it connects
+at 15 ms, above). Reconnecting
 (three times each): from the keyboard advertising again to the board
 finding it 0.01-0.3 s, and to the keyboard open 2.2-2.8 s, whether the link
 was dropped or the keyboard was quiet for 5 or 30 s; after the keyboard
@@ -1452,12 +1464,13 @@ Next steps, in order:
    firmware" below).
 6. USB host last; it may be dropped.
 
-#### Keyboard firmware (planned; K0-K4 built)
+#### Keyboard firmware (planned; K0-K4 and K6 built)
 
 Planned 2026-11-19. Built so far (K0-K4, on the bench XIAO since the
 same day): the workspace, the test shield, the command port, the I2C
 link and ZMK's reports on it, the mode switch and the sketch's bench
-protocol, described below. The keyboard's nRF52840 runs ZMK,
+protocol, described below; and K6, the Wireless mode with the ESP200's BLE
+source, checked. The keyboard's nRF52840 runs ZMK,
 which already makes boot-format reports for USB and BLE, with an I2C output
 added.
 
@@ -1737,13 +1750,62 @@ run opening it made the PPK2 drop its output and the holder exit), its
 reader on it took the answer from a second opener), and `zmk.py` expects
 the port to go away after `mode ...`.
 
+**What K6 found (2026-11-19, on the bench with the board on the PPK2).**
+The ZMK XIAO in the Wireless mode (`mode wireless`), on BLE profile 1 (the
+dev machine has profile 0), and the board's bench build with the default
+source `any`. Restarted with no bond, the board took ZMK's advertisement in
+its pairing window, paired with Just Works and opened it: ESP-IDF's HID
+host takes ZMK's report map (report IDs, keyboard and consumer reports),
+and keys through ZMK's keymap (`zmk.py tap`) and as raw reports reached
+the editor. For scripted keys over BLE, the command port's `r HEX16` now
+sends the report through ZMK's HID to the connected BLE profile when the
+I2C output is off (`err not connected` otherwise), and `bt drop`
+disconnects the active profile; `tools/ble_keyboard.py` drives the ZMK
+firmware as it does CircuitPython (through the bridge while one runs), with
+no quiet cases in `reconnect`. Two board-side changes came out of it (BLE
+source, above): connecting at a 15 ms interval with latency 30, and the
+connected flag set before the open, as a drop during the open left the
+board deaf for good. Measured with `CONFIG_ESP200_LATENCY_TRACE` in the
+bench build, `ble_keyboard.py latency -n 100`: at the old 50 ms start the
+whole run, key to display 48.6 ms median, p90 81, worst 111; at 15 ms,
+29.9 ms median, p90 38, worst 61, of which the board's own part 13.1 ms
+median (8.3 at 50 ms; not explained). The command and the board's line
+pass the bridge both ways, which the CircuitPython runs did not. Opening a
+bonded keyboard, from found to ready: 1.1-2.0 s (4.3-5.0 s at 50 ms; the
+HID host's service discovery is a run of round trips). `reconnect -n 5`:
+after `bt drop`, found 0.64-1.61 s and connected 1.68-3.46 s after the
+drop, including one drop during the open; after a restart of the XIAO,
+connected 5.5-6.2 s after its reset, found only 4.5-5.3 s after it,
+because the board notices the old link gone at the 4 s supervision timeout
+while ZMK advertises again after about 1 s. The first key after
+reconnecting 28-58 ms. Profiles: `bt sel 0` leaves the board's link up and
+its keys stop; `bt sel 1` and the next key reaches the board at once, with
+no reconnection. A key woke the board from short idle (21 ms to the end
+of the flush). Current with the keyboard connected at 15 ms, Wi-Fi up
+(PPK2, 1 s means): editor waiting 113-121 mA, about 116 (93.5 mA with the
+bonded keyboard away and the slow scan, 86 mA with I2C only); short idle
+39-54 mA, mostly 40-45 (28.1 and 17 mA). ZMK asks for 15 ms whatever the
+board connects with, so this is the steady state with this keyboard; a
+longer interval in short idle (asked for by the board, at the cost of a
+slower first key) is the obvious saving, not tried. Internal heap in the
+bench build: 108,987 B free after the first flush, 68,128 B at the lowest
+during a TLS handshake, largest block 32,768 B at idle; lower than 13h's
+figures (138,339 B), not looked into.
+
 **Open points:**
 
 - ~~Whether Zephyr's nRF TWIS target driver (buffer mode only) hands over
   the register number of a write-then-read before the read is served.~~
   It does (K1, above).
-- Whether ESP-IDF's HID host takes ZMK's BLE report map (report IDs, as
-  CircuitPython's had): to be checked early in Wireless mode.
+- ~~Whether ESP-IDF's HID host takes ZMK's BLE report map (report IDs, as
+  CircuitPython's had).~~ It does (K6, above).
+- Once in K6 the board did not find ZMK: after the board spent 4 minutes
+  flashing (its link to ZMK lost), it started and scanned for 90 s without
+  taking ZMK's advertisement, though the dev machine saw ZMK advertising
+  on the bonded address and nothing was connected to it; a restart of ZMK
+  and the board connected at once. Holding the board in its ROM loader for
+  3 minutes and restarting it did not do it again (found 2.5 s after the
+  start). Not explained; watch for it.
 - The mode pin's pull-up draws about 0.25 mA while the switch holds it to
   ground. The final switch should drive the pin both ways (a second
   contact to the supply), so that no pull is needed, or the low position

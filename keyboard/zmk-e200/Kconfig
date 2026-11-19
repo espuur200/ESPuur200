@@ -55,7 +55,7 @@ config E200_BENCH_FATAL_TO_UF2
 
 config E200_BENCH_VERSION
     int
-    default 4
+    default 5
     help
       Sent in the answer to "st"; raised when the commands change.
 

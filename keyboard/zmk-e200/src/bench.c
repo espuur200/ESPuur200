@@ -30,6 +30,7 @@
  *                   ZMK's settings)
  *   bt clear        forget the active BLE profile's bond
  *   bt sel N        make BLE profile N the active one
+ *   bt drop         disconnect the active profile's host (it reconnects)
  *   i2c st          the I2C link's registers and traffic counts
  *   i2c log         its latest transactions (W10=03 a write, R70 a read, P a probe)
  *   i2c r HEX16     as "r", answered "ok" or "ok replaced"
@@ -38,7 +39,10 @@
  *
  *   r HEX16         queue an 8-byte boot report on the I2C link, past ZMK's
  *                   keymap: "ok T0 T1" (microseconds before and after), or
- *                   "err mode N" before the main chip has set the report mode
+ *                   "err mode N" before the main chip has set the report mode;
+ *                   with the I2C output off (the Wireless mode), send it as
+ *                   ZMK's keyboard report to the connected BLE profile
+ *                   instead, or "err not connected"
  *   wake            pull the link's interrupt line low for 20 ms
  *   gone SECS       stop answering on I2C for SECS seconds, then come back in
  *                   mode 0 and say "back T"
@@ -79,8 +83,10 @@
 #include <zephyr/sys/reboot.h>
 #include <zephyr/sys/ring_buffer.h>
 
+#include <dt-bindings/zmk/hid_usage_pages.h>
 #include <zmk/endpoints.h>
 #include <zmk/events/position_state_changed.h>
+#include <zmk/hid.h>
 #include <zmk/matrix.h>
 #if IS_ENABLED(CONFIG_ZMK_BLE)
 #include <zmk/ble.h>
@@ -368,6 +374,17 @@ static void cmd_bt(const char *what, const char *arg) {
         say("ok");
         return;
     }
+    if (strcmp(what, "drop") == 0) {
+        /* The active profile's host is disconnected; ZMK advertises again
+         * at once, as after a link loss. */
+        int err = zmk_ble_prof_disconnect((uint8_t)zmk_ble_active_profile_index());
+        if (err < 0) {
+            say("err bt drop %d", err);
+        } else {
+            say("ok");
+        }
+        return;
+    }
     long n = number(arg);
     if (strcmp(what, "sel") == 0 && n >= 0 && n <= UINT8_MAX) {
         int err = zmk_ble_prof_select((uint8_t)n);
@@ -415,6 +432,27 @@ static void cmd_report(const char *arg, bool sketch) {
             return;
         }
         report[i] = (uint8_t)(hi << 4 | lo);
+    }
+    if (!e200_link_output()) {
+        /* Not on I2C (the Wireless mode): through ZMK's HID report, to the
+         * endpoint it has chosen, which must be a connected BLE profile
+         * (the bench build drops what would go to USB). The body is the
+         * boot report (HKRO with 6 keys, checked in i2c_link.c). */
+        struct zmk_endpoint_instance ep = zmk_endpoint_get_selected();
+        if (ep.transport != ZMK_TRANSPORT_BLE) {
+            say("err not connected");
+            return;
+        }
+        memcpy(&zmk_hid_get_keyboard_report()->body, report, sizeof(report));
+        int err = zmk_endpoint_send_report(HID_USAGE_KEY);
+        if (err < 0) {
+            say("err send %d", err);
+        } else if (sketch) {
+            say("ok %u %u", t0, micros());
+        } else {
+            say("ok");
+        }
+        return;
     }
     int ret = e200_link_queue(report);
     if (ret == -EAGAIN) {
