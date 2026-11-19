@@ -1,11 +1,13 @@
 /*
- * Test keys on a bare XIAO nRF52840 (step K0 of the keyboard plan).
+ * Test keys on a bare XIAO nRF52840 (steps K0-K3 of the keyboard plan).
  *
- * Four keys on direct GPIOs, each a pin shorted to ground: D0, D1, D3 and
- * D10, the pins the bench leaves free (D2 is the interrupt line, D4 and D5
- * I2C, D6 and D7 the board's UART, D8 and D9 its RESET and G0). They are
- * positions 0-3. Positions 4-13 have no pin and are pressed only through
- * the command port ("kbd press POS").
+ * Of the pins the bench leaves free (D2 is the interrupt line, D4 and D5
+ * I2C, D6 and D7 the board's UART, D8 and D9 its RESET and G0), D0, D1 and
+ * D3 are keys on direct GPIOs, each a pin shorted to ground, positions 0-2,
+ * and D10 is the mode switch: open (pulled up) for I2C, to ground for
+ * Wireless, so the bench XIAO with nothing on D10 runs in I2C mode.
+ * Positions 3-13 have no pin and are pressed only through the command
+ * port ("kbd press POS").
  */
 #include <dt-bindings/zmk/matrix_transform.h>
 
@@ -22,8 +24,12 @@
             = <&xiao_d 0 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>
             , <&xiao_d 1 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>
             , <&xiao_d 3 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>
-            , <&xiao_d 10 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>
             ;
+    };
+
+    e200_mode: e200_mode {
+        compatible = "e200,mode-switch";
+        gpios = <&xiao_d 10 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
     };
 
     transform0: keymap_transform {
@@ -76,6 +82,46 @@
         i2c = <&xiao_i2c>;
         address = <0x6d>;
         int-gpios = <&xiao_d 2 (GPIO_ACTIVE_LOW | GPIO_OPEN_DRAIN)>;
+    };
+};
+
+/*
+ * The bench bridge (src/bridge.c), on the wires the stand-in sketch uses:
+ * the board's console TX (M5-Bus G43) to D7, received by uart0 with no pull
+ * (it must not feed the board when the board has no power); D6 to its RX
+ * (G44), sent on UARTE1 driven directly, so uart1 stays disabled; D8 to its
+ * RESET and D9 to G0, open drain.
+ */
+&pinctrl {
+    e200_bridge_rx_default: e200_bridge_rx_default {
+        group1 {
+            psels = <NRF_PSEL(UART_RX, 1, 12)>;
+        };
+    };
+
+    e200_bridge_rx_sleep: e200_bridge_rx_sleep {
+        group1 {
+            psels = <NRF_PSEL(UART_RX, 1, 12)>;
+            low-power-enable;
+        };
+    };
+};
+
+&xiao_serial {
+    current-speed = <460800>;
+    pinctrl-0 = <&e200_bridge_rx_default>;
+    pinctrl-1 = <&e200_bridge_rx_sleep>;
+    pinctrl-names = "default", "sleep";
+    status = "okay";
+};
+
+/ {
+    e200_bridge: e200_bridge {
+        compatible = "e200,bench-bridge";
+        uart = <&xiao_serial>;
+        tx-gpios = <&xiao_d 6 0>;
+        reset-gpios = <&xiao_d 8 (GPIO_ACTIVE_LOW | GPIO_OPEN_DRAIN)>;
+        boot-gpios = <&xiao_d 9 (GPIO_ACTIVE_LOW | GPIO_OPEN_DRAIN)>;
     };
 };
 

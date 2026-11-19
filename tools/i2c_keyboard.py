@@ -15,7 +15,9 @@
 The XIAO runs tools/i2c_kbd/i2c_kbd.ino (Seeed's nRF52 Arduino core), an
 I2C target at 0x6D that queues the 8-byte boot reports it takes over USB
 serial, in the register frame port/cores3/main/i2c_keyboard.c polls; see
-the sketch. It is wired to the CoreS3-SE's Port A: SDA G2 to D4, SCL G1 to
+the sketch. The keyboard's ZMK firmware (tools/zmk.py) speaks the same
+protocol and is found too, so every command here but "flash" and "tab5"
+works with either. It is wired to the CoreS3-SE's Port A: SDA G2 to D4, SCL G1 to
 D5, and ground (not the 5 V wire while the XIAO is powered from USB).
 
 "flash" builds the sketch with arduino-cli and copies it to the XIAO's UF2
@@ -89,7 +91,16 @@ def ask(path, text, wait=0.5):
         return s.read(4096).decode("utf-8", "replace")
 
 
+def zmk_ports():
+    """The ZMK firmware's command port (tools/zmk.py): a CDC interface of a
+    device named ESP200; -if00 is its Zephyr console."""
+    return sorted(glob.glob("/dev/serial/by-id/usb-*ESP200*-if0[1-9]"))
+
+
 def find_sketch_port():
+    """The port of the XIAO's keyboard firmware: the sketch, or the ZMK
+    firmware, which speaks the sketch's protocol (keyboard/zmk-e200,
+    src/bench.c) apart from the Tab5 Keyboard."""
     bridged = bridge_running()
     if bridged:
         return bridged
@@ -99,7 +110,13 @@ def find_sketch_port():
                 return p
         except Exception:
             pass
-    raise SystemExit("no XIAO running the I2C sketch (run 'flash' first)")
+    for p in zmk_ports():
+        try:
+            if "ok zmk" in ask(p, b"\nst\n"):
+                return p
+        except Exception:
+            pass
+    raise SystemExit("no XIAO running the I2C sketch or the ZMK firmware (run 'flash' first)")
 
 
 def boot_drive(timeout=30):
@@ -141,7 +158,7 @@ def to_bootloader():
                 pass  # the port goes away as it restarts
             return boot_drive()
     # The ZMK firmware (tools/zmk.py): its command port is named ESP200.
-    for p in sorted(glob.glob("/dev/serial/by-id/usb-*ESP200*-if0[1-9]")):
+    for p in zmk_ports():
         try:
             zmk = "ok zmk" in ask(p, b"\nst\n")
         except Exception:
@@ -419,10 +436,15 @@ def cmd_flash_board(args):
     print("flashed; the board restarts")
 
 
-def start_with_keyboard(board):
+def start_with_keyboard(board, kbd):
     """Restart the board; returns when the editor is up with the keyboard
     found (which is logged before the editor's first flush)."""
-    board_port.restart(board.port.s)
+    if board_port.is_bridge(board.port.s.port):
+        # Through kbd, whose reader would take the answer from another
+        # opener of the bridge's port.
+        kbd.command("run")
+    else:
+        board_port.restart(board.port.s)
     t, _ = board.wait_for("i2c-kbd: keyboard at", 20)
     if t is None:
         raise SystemExit("the board did not find the keyboard on Port A")
@@ -431,7 +453,7 @@ def start_with_keyboard(board):
 
 
 def cmd_latency(args, board, kbd):
-    start_with_keyboard(board)
+    start_with_keyboard(board, kbd)
     time.sleep(2)
     press_measured(board, kbd, 0, NAMED["f1"])  # completion off
     total, on_board, ack = [], [], []
@@ -457,7 +479,7 @@ def cmd_latency(args, board, kbd):
 def cmd_gone(args, board, kbd):
     """Hold a key, take the keyboard away: the board must log it gone and
     stop the key's repeat; then it must find the keyboard again."""
-    start_with_keyboard(board)
+    start_with_keyboard(board, kbd)
     time.sleep(2)
     for i in range(args.n):
         kbd.send(0, US["x"][0])  # held: repeats after 500 ms
@@ -503,7 +525,12 @@ def main():
     ap = argparse.ArgumentParser(description="A scripted I2C keyboard on a XIAO nRF52840.",
                                  epilog="The keys act for real on the board.")
     ap.add_argument("--kbd", help="the XIAO's serial port (default: found by asking)")
-    ap.add_argument("-p", "--port", default="/dev/ttyACM0", help="the board's console")
+    # With a bridge running, /dev/ttyACM0 may well be the PPK2 powering the
+    # board, which cuts its output when a port is toggled on it.
+    ap.add_argument("-p", "--port", default=bridge_paths()[0] if bridge_running()
+                    else "/dev/ttyACM0",
+                    help="the board's console (default: the bridge's while one runs, "
+                         "else /dev/ttyACM0)")
     ap.add_argument("-v", "--verbose", action="store_true", help="show both logs")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("flash", help="build the sketch and copy it to the XIAO")

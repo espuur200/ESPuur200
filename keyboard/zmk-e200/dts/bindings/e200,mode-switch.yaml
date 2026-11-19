@@ -1,0 +1,15 @@
+description: |
+  The pole of the keyboard's slide switch that chooses between the wired
+  I2C mode and the Wireless mode (src/mode.c). The pin is read at start-up:
+  active means I2C, inactive Wireless. A move while running restarts the
+  chip in the other mode.
+
+compatible: "e200,mode-switch"
+
+properties:
+  gpios:
+    type: phandle-array
+    required: true
+    description: |
+      The pin, with GPIO_ACTIVE_HIGH or GPIO_ACTIVE_LOW for which level
+      means I2C, and a pull when the switch leaves it open in one position.

@@ -28,9 +28,12 @@ puts the sketch back the same way.
 
 The firmware's command port is a USB serial port beside its HID keyboard:
 lines in, one line out starting with "ok" or "err" (the I2C sketch's
-convention). "tap" presses positions through ZMK's keymap, so the keys go
-wherever ZMK sends them: with a USB cable in that is the computer it is
-plugged into, unless the output is switched to BLE.
+convention and commands, so tools/i2c_keyboard.py drives it as it drives the
+sketch, its bridge included). While that bridge runs, the commands here go
+through its pty. "tap" presses positions through ZMK's keymap, so the keys go
+wherever ZMK sends them: over I2C to the board in I2C mode, otherwise over
+BLE (the bench build drops what would go over USB, so keys never reach the
+computer the XIAO is plugged into).
 """
 import argparse
 import glob
@@ -108,9 +111,9 @@ def ports():
 
 
 def ask(path, line, wait=0.3):
-    """Send a command line and return the answer, or None. After "uf2" and
-    "reset" the port can go away before the answer is read; that is None
-    too, not an error."""
+    """Send a command line and return the answer, or None. After "uf2",
+    "reset" and "mode ..." (which restart the XIAO) the port can go away
+    before the answer is read; that is None too, not an error."""
     import serial
     with serial.Serial(path, 115200, timeout=0.1) as s:
         s.reset_input_buffer()
@@ -121,7 +124,7 @@ def ask(path, line, wait=0.3):
             try:
                 seen += s.read(256)
             except serial.SerialException:
-                if line in ("uf2", "reset"):
+                if line in ("uf2", "reset") or line.startswith("mode "):
                     return None
                 raise
             for raw in seen.split(b"\n"):
@@ -132,6 +135,11 @@ def ask(path, line, wait=0.3):
 
 
 def find_port():
+    # While tools/i2c_keyboard.py bridge holds the port, its pty is the way in.
+    from board_port import bridge_running
+    bridged = bridge_running()
+    if bridged:
+        return bridged
     for p in ports():
         try:
             if (ask(p, "st") or "").startswith("ok zmk"):

@@ -10,16 +10,52 @@ config E200_BENCH
     select RING_BUFFER
     help
       A USB serial port beside the HID keyboard that takes command lines
-      and answers each with one line starting with "ok" or "err": st, uf2,
-      reset, kbd press|release POS, out usb|ble, bt clear|sel N. Its
-      device tree node is e200_bench_uart (a zephyr,cdc-acm-uart under
-      zephyr_udc0). Driven by tools/zmk.py.
+      and answers each with one line starting with "ok" or "err", the I2C
+      stand-in sketch's protocol and more (src/bench.c). Its device tree
+      node is e200_bench_uart (a zephyr,cdc-acm-uart under zephyr_udc0).
+      Driven by tools/zmk.py and tools/i2c_keyboard.py.
 
 if E200_BENCH
 
+config E200_BENCH_BRIDGE
+    bool "The bench bridge: the board's console, RESET and G0"
+    default y
+    depends on DT_HAS_E200_BENCH_BRIDGE_ENABLED
+    select UART_ASYNC_API
+    select UART_USE_RUNTIME_CONFIGURE
+    select GPIO
+    help
+      The sketch's bridge (src/bridge.c, an e200,bench-bridge node): the
+      board's console UART passed through the command port, and its RESET
+      and G0 for restarts and flashing. The receiving UART needs the
+      asynchronous API, so its interrupt-driven mode must be off
+      (CONFIG_UART_0_INTERRUPT_DRIVEN=n for uart0, in the shield's .conf),
+      and the bytes counted by a TIMER rather than in the enhanced mode
+      (CONFIG_UART_0_NRF_HW_ASYNC, also there).
+
+config E200_BENCH_NO_USB_HID
+    bool "Keyboard reports never go to USB"
+    default y
+    depends on E200_I2C_LINK
+    help
+      Reports that ZMK would send over USB are dropped (through the I2C
+      link's external output), so that on the bench keys never reach the
+      computer the XIAO is plugged into; BLE and I2C are unchanged. The
+      HID interface still enumerates. In the Wireless mode BLE is made
+      ZMK's preferred output 2 s after the start, since ZMK otherwise picks
+      USB while the cable is in.
+
+config E200_BENCH_FATAL_TO_UF2
+    bool "A fatal error restarts into the UF2 bootloader"
+    default y
+    help
+      Instead of halting, so that the bench XIAO can always be flashed
+      again from the command line. Not for a keyboard in use, where a
+      restart into the firmware is better.
+
 config E200_BENCH_VERSION
     int
-    default 2
+    default 4
     help
       Sent in the answer to "st"; raised when the commands change.
 
@@ -43,13 +79,6 @@ config E200_I2C_LINK
 
 if E200_I2C_LINK
 
-config E200_I2C_LINK_OUTPUT
-    bool "Keyboard reports go to I2C from the start"
-    default y
-    help
-      Otherwise they go to USB or BLE until "out i2c" on the command
-      port. K3's mode switch is to decide this at start-up.
-
 config E200_I2C_LINK_VERSION
     int "Firmware version in register 0xFE"
     default 16
@@ -58,3 +87,17 @@ config E200_I2C_LINK_VERSION
       the ESP200's log tells them apart.
 
 endif
+
+config E200_MODE_SWITCH
+    bool "ESP200 mode switch: I2C or Wireless at start-up"
+    default y
+    depends on DT_HAS_E200_MODE_SWITCH_ENABLED && ZMK_BLE && SOC_SERIES_NRF52X
+    select ZMK_BLE_HOLD_OFF
+    select GPIO
+    help
+      Reads the slide switch's I2C/Wireless pole (an e200,mode-switch
+      node) at start-up. In I2C mode BLE never advertises
+      (keyboard/patches/0002) and reports go to the I2C link; in Wireless
+      mode the link does not answer and ZMK runs as it comes. A move of
+      the switch restarts the chip. Without it the mode is I2C with BLE
+      on as well.

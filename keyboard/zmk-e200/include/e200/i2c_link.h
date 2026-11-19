@@ -13,10 +13,24 @@
 int e200_link_queue(const uint8_t report[8]);
 
 /* Whether ZMK's keyboard reports go to the link (true) or to USB or BLE.
- * Setting it lets every key go on both sides. Call it from the system work
- * queue, where ZMK makes its reports. */
+ * It starts on in the I2C mode and off in the Wireless one, where turning
+ * it on is refused (-EPERM: the link does not answer then). Setting it
+ * lets every key go on both sides. Call it from the system work queue,
+ * where ZMK makes its reports. */
 bool e200_link_output(void);
-void e200_link_set_output(bool on);
+int e200_link_set_output(bool on);
+
+/* The mode register: 3 once the main chip has found the keyboard. */
+uint8_t e200_link_mode(void);
+
+/* Stop answering on I2C for ms milliseconds (the line let go, the queue
+ * emptied), then come back in mode 0 and call back(), as a keyboard
+ * unplugged and plugged in again. -EPERM in the Wireless mode. */
+int e200_link_gone(uint32_t ms, void (*back)(void));
+
+/* Called by the link when the main chip changes the mode register (in its
+ * interrupt), and on coming back; the command port defines it. */
+void e200_link_mode_changed(uint8_t mode);
 
 /* Pull the interrupt line low for 20 ms whatever the status, which wakes
  * the main chip from deep standby. */

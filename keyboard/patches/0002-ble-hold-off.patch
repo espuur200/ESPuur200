@@ -1,0 +1,77 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: esp200 <esp200@invalid>
+Date: Thu, 19 Nov 2026 00:00:00 +0000
+Subject: [PATCH] feat(ble): let a module keep BLE silent
+
+With CONFIG_ZMK_BLE_HOLD_OFF, update_advertising() asks the module's
+zmk_ble_hold_off() and does not advertise while it says so, so no host
+connects and the radio does not transmit. Bluetooth itself is still
+enabled: Zephyr's bt/ settings handlers must run after bt_enable() (a
+GATT hash commit before it schedules work that bt_enable() has not
+initialised), and ZMK loads all settings at start-up. ESP200 uses it
+for its wired mode.
+---
+ app/Kconfig           | 10 ++++++++++
+ app/include/zmk/ble.h |  9 +++++++++
+ app/src/ble.c         |  7 +++++++
+ 3 files changed, 26 insertions(+)
+
+diff --git a/app/Kconfig b/app/Kconfig
+index 19ec18f..8c6393c 100644
+--- a/app/Kconfig
++++ b/app/Kconfig
+@@ -71,6 +71,16 @@ config ZMK_ENDPOINT_EXTERNAL
+       zmk_endpoint_external_send_keyboard() and
+       zmk_endpoint_external_send_consumer() (zmk/endpoints.h).
+ 
++config ZMK_BLE_HOLD_OFF
++    bool "Let a module keep BLE silent"
++    depends on ZMK_BLE
++    help
++      While the module's zmk_ble_hold_off() (zmk/ble.h) returns true,
++      ZMK never advertises, so no host can connect and the radio does not
++      transmit. Bluetooth is still enabled: Zephyr loads its "bt/"
++      settings (bonds, the GATT hash) only after bt_enable(), and ZMK
++      loads all settings at start-up.
++
+ menu "HID"
+ 
+ choice ZMK_HID_REPORT_TYPE
+diff --git a/app/include/zmk/ble.h b/app/include/zmk/ble.h
+index 92b2107..48ee0ab 100644
+--- a/app/include/zmk/ble.h
++++ b/app/include/zmk/ble.h
+@@ -44,6 +44,15 @@ int zmk_ble_unpair_all(void);
+ 
+ int zmk_ble_set_device_name(char *name);
+ 
++#if IS_ENABLED(CONFIG_ZMK_BLE_HOLD_OFF)
++/**
++ * Defined by the module that decides it: while it returns true, ZMK does not advertise.
++ * It is asked each time the advertising is updated, from the system work queue and at
++ * start-up.
++ */
++bool zmk_ble_hold_off(void);
++#endif // IS_ENABLED(CONFIG_ZMK_BLE_HOLD_OFF)
++
+ #if IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+ int zmk_ble_put_peripheral_addr(const bt_addr_le_t *addr);
+ #endif /* IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL) */
+diff --git a/app/src/ble.c b/app/src/ble.c
+index 51b172b..74dc27a 100644
+--- a/app/src/ble.c
++++ b/app/src/ble.c
+@@ -192,6 +192,13 @@ int update_advertising(void) {
+         // LOG_DBG("Directed advertising to %s", addr_str);
+         // desired_adv = ZMK_ADV_DIR;
+     }
++
++#if IS_ENABLED(CONFIG_ZMK_BLE_HOLD_OFF)
++    if (zmk_ble_hold_off()) {
++        desired_adv = ZMK_ADV_NONE;
++    }
++#endif // IS_ENABLED(CONFIG_ZMK_BLE_HOLD_OFF)
++
+     LOG_DBG("advertising from %d to %d", advertising_status, desired_adv);
+ 
+     switch (desired_adv + CURR_ADV(advertising_status)) {

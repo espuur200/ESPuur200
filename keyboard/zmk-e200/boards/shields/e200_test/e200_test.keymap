@@ -1,5 +1,5 @@
 /*
- * Test keymap. The four pins type "e200" and Enter; the other positions
+ * Test keymap. The three pins type "e20", and position 3 is Enter; the other positions
  * are for scripts: Space, Shift, Backspace, the output (USB or BLE), BLE
  * bonds, the bootloader, and Right and Left (keys that change no text).
  */
@@ -14,7 +14,7 @@
 
         default_layer {
             bindings = <
-            //  0 D0   1 D1    2 D3    3 D10
+            //  0 D0   1 D1    2 D3    3
                 &kp E  &kp N2  &kp N0  &kp ENTER
             //  4          5          6
                 &kp SPACE  &kp LSHFT  &kp BSPC

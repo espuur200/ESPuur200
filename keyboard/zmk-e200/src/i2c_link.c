@@ -26,7 +26,11 @@
  * BLE. ZMK's 6-key report body is the 8-byte boot report. Consumer (media)
  * reports are dropped for now.
  *
- * Steps K1 (the registers) and K2 (the output) of the keyboard plan.
+ * In the Wireless mode (src/mode.c) the target is never registered, so the
+ * main chip finds no keyboard on I2C, and the line is left alone.
+ *
+ * Steps K1 (the registers), K2 (the output) and K3 (the modes) of the
+ * keyboard plan.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -43,6 +47,7 @@
 #include <zmk/hid.h>
 
 #include <e200/i2c_link.h>
+#include <e200/mode.h>
 
 LOG_MODULE_REGISTER(e200_link, CONFIG_ZMK_LOG_LEVEL);
 
@@ -75,8 +80,9 @@ static uint8_t int_status;
 static uint8_t mode = MODE_IDLE;
 static uint8_t tx[REPORT_LEN];
 static bool waking;
+static bool gone; /* not answering for a while ("gone SECS") */
 static bool line_low;
-static bool output_on = IS_ENABLED(CONFIG_E200_I2C_LINK_OUTPUT);
+static bool output_on; /* set by link_init() from the mode */
 static uint8_t last[REPORT_LEN];
 
 static uint32_t n_probes, n_reads, n_writes, n_replaced, n_queued, n_unread;
@@ -107,14 +113,18 @@ static void update_line(void) {
     if (count > 0 && mode == MODE_REPORTS) {
         int_status |= INT_REPORTS;
     }
-    line_low = (int_status & int_enable) != 0;
+    line_low = !gone && (int_status & int_enable) != 0;
     if (!waking) {
         gpio_pin_set_dt(&line, line_low);
     }
 }
 
+/* The command port's line about it; nothing without one. */
+__weak void e200_link_mode_changed(uint8_t new_mode) { ARG_UNUSED(new_mode); }
+
 static void write_received(struct i2c_target_config *cfg, uint8_t *ptr, uint32_t len) {
     ARG_UNUSED(cfg);
+    bool mode_changed = false;
     k_spinlock_key_t key = k_spin_lock(&lock);
     if (len == 0) {
         n_probes++;
@@ -144,6 +154,7 @@ static void write_received(struct i2c_target_config *cfg, uint8_t *ptr, uint32_t
                 mode = value;
                 count = 0;
                 int_status &= (uint8_t)~INT_REPORTS;
+                mode_changed = true;
             }
             break;
         default:
@@ -152,6 +163,9 @@ static void write_received(struct i2c_target_config *cfg, uint8_t *ptr, uint32_t
         update_line();
     }
     k_spin_unlock(&lock, key);
+    if (mode_changed) {
+        e200_link_mode_changed(ptr[1]);
+    }
 }
 
 static int read_requested(struct i2c_target_config *cfg, uint8_t **ptr, uint32_t *len) {
@@ -213,7 +227,7 @@ static struct i2c_target_config target = {
 int e200_link_queue(const uint8_t report[REPORT_LEN]) {
     int ret = 0;
     k_spinlock_key_t key = k_spin_lock(&lock);
-    if (mode != MODE_REPORTS) {
+    if (mode != MODE_REPORTS || gone) {
         n_unread++;
         ret = -EAGAIN;
     } else if (count == QUEUE_LEN) {
@@ -237,12 +251,25 @@ BUILD_ASSERT(IS_ENABLED(CONFIG_ZMK_HID_REPORT_TYPE_HKRO) &&
                  sizeof(struct zmk_hid_keyboard_report_body) == REPORT_LEN,
              "the I2C link sends ZMK's keyboard report body as the 8-byte boot report");
 
-bool zmk_endpoint_external_active(void) { return output_on; }
+bool zmk_endpoint_external_active(void) {
+    if (output_on) {
+        return true;
+    }
+#if IS_ENABLED(CONFIG_E200_BENCH_NO_USB_HID)
+    /* The bench: reports for USB are taken here and dropped, so that keys
+     * never reach the computer the XIAO is plugged into. */
+    return zmk_endpoint_get_selected().transport == ZMK_TRANSPORT_USB;
+#else
+    return false;
+#endif
+}
 
 int zmk_endpoint_external_send_keyboard(const struct zmk_hid_keyboard_report_body *body) {
     /* Not found by the main chip yet (-EAGAIN): the report goes nowhere, as
      * a USB report does with no host. */
-    (void)e200_link_queue((const uint8_t *)body);
+    if (output_on) {
+        (void)e200_link_queue((const uint8_t *)body);
+    }
     return 0;
 }
 
@@ -253,14 +280,74 @@ int zmk_endpoint_external_send_consumer(const struct zmk_hid_consumer_report_bod
 
 bool e200_link_output(void) { return output_on; }
 
-void e200_link_set_output(bool on) {
+static bool wired(void) {
+#if IS_ENABLED(CONFIG_E200_MODE_SWITCH)
+    return e200_mode() == E200_MODE_I2C;
+#else
+    return true;
+#endif
+}
+
+int e200_link_set_output(bool on) {
+    if (on && !wired()) {
+        return -EPERM;
+    }
     if (on == output_on) {
-        return;
+        return 0;
     }
     /* Every key let go on the output being left and on the one taken. */
     zmk_endpoint_clear_reports();
     output_on = on;
     zmk_endpoint_clear_reports();
+    return 0;
+}
+
+uint8_t e200_link_mode(void) { return mode; }
+
+static void come_back(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(back_work, come_back);
+static void (*back_cb)(void);
+
+int e200_link_gone(uint32_t ms, void (*back)(void)) {
+    if (!wired()) {
+        return -EPERM;
+    }
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    bool was_gone = gone;
+    gone = true;
+    count = 0;
+    int_status &= (uint8_t)~INT_REPORTS;
+    update_line();
+    k_spin_unlock(&lock, key);
+    if (!was_gone) {
+        (void)i2c_target_unregister(bus, &target);
+    }
+    back_cb = back;
+    k_work_reschedule(&back_work, K_MSEC(ms));
+    return 0;
+}
+
+/* Back as a keyboard plugged in again: in mode 0, with nothing queued. */
+static void come_back(struct k_work *work) {
+    ARG_UNUSED(work);
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    bool mode_changed = mode != MODE_IDLE;
+    mode = MODE_IDLE;
+    count = 0;
+    int_status = 0;
+    gone = false;
+    update_line();
+    k_spin_unlock(&lock, key);
+    int err = i2c_target_register(bus, &target);
+    if (err < 0) {
+        LOG_ERR("I2C target again: %d", err);
+    }
+    if (mode_changed) {
+        e200_link_mode_changed(MODE_IDLE);
+    }
+    if (back_cb != NULL) {
+        back_cb();
+    }
 }
 
 void e200_link_wake(void) {
@@ -278,10 +365,10 @@ void e200_link_wake(void) {
 void e200_link_status(char *buf, size_t len) {
     k_spinlock_key_t key = k_spin_lock(&lock);
     snprintf(buf, len,
-             "output=%s mode=%u queued=%u status=0x%02x enable=0x%02x line=%s probes=%u "
+             "output=%s answering=%u mode=%u queued=%u status=0x%02x enable=0x%02x line=%s probes=%u "
              "reads=%u writes=%u reports=%u unread=%u replaced=%u "
              "last=%02x%02x%02x%02x%02x%02x%02x%02x",
-             output_on ? "on" : "off", mode, count, int_status, int_enable,
+             output_on ? "on" : "off", (unsigned)(!gone && wired()), mode, count, int_status, int_enable,
              (waking || line_low) ? "low" : "high", n_probes, n_reads, n_writes, n_queued,
              n_unread, n_replaced, last[0], last[1], last[2], last[3], last[4], last[5],
              last[6], last[7]);
@@ -314,7 +401,27 @@ void e200_link_log(char *buf, size_t len) {
     k_spin_unlock(&lock, key);
 }
 
+#if IS_ENABLED(CONFIG_E200_BENCH_NO_USB_HID)
+/* ZMK picks USB while the cable is in, whose reports the bench build drops,
+ * so in the Wireless mode BLE is made the preferred output. ZMK keeps that
+ * in its settings, loaded in main() after the SYS_INITs, so this waits. */
+static void prefer_ble(struct k_work *work) {
+    ARG_UNUSED(work);
+    (void)zmk_endpoint_set_preferred_transport(ZMK_TRANSPORT_BLE);
+}
+
+static K_WORK_DELAYABLE_DEFINE(prefer_ble_work, prefer_ble);
+#endif
+
 static int link_init(void) {
+    output_on = wired();
+    if (!output_on) {
+        LOG_INF("Wireless mode: no I2C target");
+#if IS_ENABLED(CONFIG_E200_BENCH_NO_USB_HID)
+        k_work_schedule(&prefer_ble_work, K_SECONDS(2));
+#endif
+        return 0;
+    }
     if (!device_is_ready(bus) || !gpio_is_ready_dt(&line)) {
         LOG_ERR("I2C target or interrupt line not ready");
         return -ENODEV;

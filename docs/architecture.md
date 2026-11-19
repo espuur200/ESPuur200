@@ -1452,11 +1452,12 @@ Next steps, in order:
    firmware" below).
 6. USB host last; it may be dropped.
 
-#### Keyboard firmware (planned; K0-K2 built)
+#### Keyboard firmware (planned; K0-K4 built)
 
-Planned 2026-11-19. Built so far (K0-K2, on the bench XIAO since the
+Planned 2026-11-19. Built so far (K0-K4, on the bench XIAO since the
 same day): the workspace, the test shield, the command port, the I2C
-link and ZMK's reports on it, described below. The keyboard's nRF52840 runs ZMK,
+link and ZMK's reports on it, the mode switch and the sketch's bench
+protocol, described below. The keyboard's nRF52840 runs ZMK,
 which already makes boot-format reports for USB and BLE, with an I2C output
 added.
 
@@ -1468,7 +1469,7 @@ when the keyboard stands alone):
 - `keyboard/patches/`: two small patches. ZMK's outputs are a fixed list in
   `endpoints.c` (USB and BLE), which a module cannot extend, so the first
   adds a third output that hands each keyboard report to a hook. The second
-  adds a hook that keeps BLE from starting.
+  adds a hook that keeps BLE from advertising.
 - `keyboard/zmk-e200/`: a Zephyr module with the I2C output, the mode
   switch and a test key injector.
 - `keyboard/config/`: the board overlay (XIAO nRF52840 first) and the
@@ -1479,12 +1480,12 @@ when the keyboard stands alone):
 | Position | What runs |
 |---|---|
 | Off | The supply is cut |
-| I2C | The I2C target at 0x6D with the interrupt line. BLE is never started, so the radio stays off. USB still enumerates when a cable is in, but reports go to I2C only |
+| I2C | The I2C target at 0x6D with the interrupt line. BLE never advertises, so no host connects and the radio does not transmit (it is enabled, as Zephyr's settings need; K3). USB still enumerates when a cable is in, but reports go to I2C only |
 | Wireless | Stock ZMK: USB when a cable is in, otherwise BLE with its profiles, the ESP200's BLE source being one of them |
 
 The I2C and Wireless positions are read at start-up on a GPIO with a
 pull-up, and moving between them restarts the chip (well under a second),
-so BLE is never switched on and off while running. Meanwhile the ESP32-S3
+so the mode never changes within a run. Meanwhile the ESP32-S3
 sees the keyboard gone, lets go of every key and finds it again within its
 once-a-second probe, as it already does.
 
@@ -1513,11 +1514,10 @@ change:
   keymap).
 - New commands `kbd press POS` and `kbd release POS` raise ZMK's position
   events, so the host types through the whole of ZMK (keymap, HID, output).
-- The UART is UARTE0 on D6 and D7 (it does not share an instance with
-  TWIS0), suspended between frames with a sleep pin state of input with no
-  pull, so it does not feed the board when the board has no power; the
-  baud is changed with `uart_configure`; the 0xF8 wake bytes keep the
-  sketch's timing. RESET and G0 are open drain on D8 and D9.
+- The UART is uart0 receiving on D7 and UARTE1 sending on D6, as in the
+  sketch (K4, below); D6 is let go between frames (input with no pull),
+  so it does not feed the board when the board has no power; the 0xF8 wake
+  bytes keep the sketch's timing. RESET and G0 are open drain on D8 and D9.
 - ZMK prefers USB when a cable is in, so in Wireless mode on the bench keys
   would go to the dev machine instead of over BLE. A bench build leaves
   ZMK's USB HID out and keeps only the CDC port.
@@ -1609,8 +1609,9 @@ every held key on the ESP32-S3. The I2C link is that output
 (`src/i2c_link.c`): the report body, 8 bytes with HKRO and 6 keys (checked
 at build time), goes into the queue as it is, and nothing is queued until
 the main chip has set the report mode, as a USB report goes nowhere with
-no host. Consumer reports are dropped. The output is on from the start
-(`CONFIG_E200_I2C_LINK_OUTPUT`) until K3's switch decides it; on the
+no host. Consumer reports are dropped. The output was on from the start
+(`CONFIG_E200_I2C_LINK_OUTPUT`) until K3's switch decided it (now on in
+I2C mode and off in Wireless); on the
 command port `out i2c` turns it on and `out usb|ble|tog` off, each letting
 every key go on the side left and the side taken (one empty report each),
 and `st` says `out=I2C(BLE:0)` and the like. `i2c st` adds the reports
@@ -1624,6 +1625,118 @@ no extra report, and `out ble` then `out i2c` gave one empty report each
 way. Not seen yet: the keys arriving in the editor, as the board's log
 and screen need the bridge (K4).
 
+**What K3 builds (2026-11-19, checked on the bench XIAO the same day).** The mode switch
+(`src/mode.c`, an `e200,mode-switch` node) is read once at start-up,
+before ZMK's BLE and the I2C link: active means I2C, inactive Wireless.
+The test shield takes D10 for it (open, pulled up: I2C; to ground:
+Wireless), so the bench XIAO with nothing on D10 runs in I2C mode, and
+its Enter key (position 3) has no pin any more. A move of the switch
+restarts the chip after 30 ms of debounce. In the Wireless mode the I2C
+target is never registered and the line is left alone, so the ESP32-S3
+finds no keyboard on I2C, and the I2C output is off (`out i2c` is
+refused). For the bench, `mode i2c|wireless` on the command port restarts
+in that mode whatever the switch says, and `mode switch` goes back to the
+switch; the choice is kept in GPREGRET2, which a restart keeps and a
+power-up clears (GPREGRET is the UF2 bootloader's), and a move of the
+switch clears it too. `mode` alone says the mode, the switch and whether
+it was forced, and `st` starts with `mode=`.
+
+The second patch (`keyboard/patches/0002-ble-hold-off.patch`,
+`CONFIG_ZMK_BLE_HOLD_OFF`) makes `update_advertising()` ask the module's
+`zmk_ble_hold_off()` and not advertise while it says so. The plan was to
+skip `bt_enable()` altogether, and the first build did that; it halted the
+XIAO at every start-up. ZMK loads all settings in `main()`, and Zephyr's
+`bt/` handlers run even before `bt_enable()`. With a bond stored, the GATT
+hash commit compares the stored hash with one that cannot be computed yet
+(PSA crypto is started by `bt_enable()`), calls `sc_indicate()`, and that
+schedules `gatt_sc.work`, which only `bt_enable()` initialises; the system
+work queue then calls a null handler. Zephyr's default fatal handler halts
+the chip, and USB stops answering, so the XIAO could not be reached
+without a double press of its reset button. Bluetooth is therefore
+enabled in both modes and kept silent in I2C mode; what the enabled host
+and an idle controller cost is for K7. The command port's firmware now
+also has `CONFIG_E200_BENCH_FATAL_TO_UF2`: a fatal error restarts into
+the UF2 bootloader, so that a bad image can always be replaced from the
+command line.
+
+Checked on the bench: in I2C mode the dev machine, bonded on profile 0,
+stays disconnected and the board finds the keyboard; after `mode
+wireless` the I2C target does not answer and the dev machine connects
+(20-40 s after the restart, as BlueZ's background scan takes it); `mode
+switch` goes back. ZMK sends to BLE only while its active profile is
+connected, so a host bonded on another profile can be connected with
+`out=USB` still; `st` shows the active profile and whether it is
+connected (`ble=P/C`) and ZMK's preferred transport (`prefer=`). ZMK
+picks USB while the cable is in, whose reports the bench build drops
+(K4), so in the Wireless mode that build makes BLE the preferred
+transport 2 s after the start. ZMK saves `bt sel` and `out` a minute
+after the change (`CONFIG_ZMK_SETTINGS_SAVE_DEBOUNCE`), so a restart
+sooner loses them. Not measured: the XIAO's current with the radio off,
+as the PPK2 powers the board; for K7.
+
+**What K4 builds (2026-11-19, checked on the bench the same day).** The sketch's
+bench protocol in the module, so that the ZMK XIAO takes the sketch's place
+on the same wires. `src/bridge.c` (an `e200,bench-bridge` node) receives
+the board's console on uart0 (D7, RX only in its pinctrl, no pull, 460800
+at start), in Zephyr's asynchronous mode with two 256-byte DMA buffers and
+a 200 µs timeout: the legacy UARTE shim's interrupt-driven mode takes one
+byte per interrupt, which at 460800 baud is a byte every 22 µs. The bytes
+are counted by TIMER2 through PPI (`CONFIG_UART_0_NRF_HW_ASYNC`, which
+Zephyr calls deprecated): the shim's default enhanced mode stops and
+starts the receiver at every pause as long as the timeout, and when the
+board's output came in bursts (its radio starting, about 1.3 s after each
+start) a byte now and then began during the restart; the receiver took up
+the middle of it, a framing error stopped it again, and a stretch of the
+line came out bit-shifted, in a third of the starts. The sketch's single
+continuous DMA receive never showed it on the same wires. An error stops
+the shim's receiving; a lone one starts it again at once, while errors in
+a row (the board in reset, in deep standby or without power, which leave
+its TX line low or floating) wait 50 ms each time, about 20 restarts a
+second, with `rx_errors=N/0xR` in `st` counting them. The shield's
+`.conf` also has `CONFIG_UART_0_INTERRUPT_DRIVEN=n`, while the USB
+command port keeps the interrupt-driven API, and
+`CONFIG_UART_USE_RUNTIME_CONFIGURE`, which ZMK turns off, for `baud`. What
+goes to the board is sent by a thread on UARTE1 through its registers (the
+`uart1` node stays disabled), as the sketch does: the pin is driven high
+and given to the UARTE before a frame and let go 50 ms after the last,
+since letting go through a pinctrl sleep state would need
+`CONFIG_PM_DEVICE`, which the TWIS driver does not build with. RESET and
+G0 are open drain on D8 and D9 (`run`, `boot`). The command port
+(`src/bench.c`) parses the 0x1F frames in its USB interrupt and puts
+their bytes on a 1 KB queue to the board; when that queue is short of room
+it stops reading USB until the thread has sent some, so the host waits
+rather than losing bytes (esptool's stream). The board's bytes go to USB
+with 0x1E doubled, and the port's own lines start with 0x1E while the
+bridge is on; DTR going low ends the bridge. The sketch's `r HEX16`
+(answered `ok T0 T1` in microseconds, for `latency`), `gone SECS` (the
+TWIS target unregistered, then registered again in mode 0, with a `back
+T` line), `bridge`, `run`, `boot`, `baud`, `raw` and the unsolicited `mode
+N T` lines are there; `tab5` and `k` are not (the Tab5 Keyboard stays the
+sketch's). Two differences: a full queue replaces its newest report rather
+than answering `err full`, and `gone` does not hold up other commands.
+`CONFIG_E200_BENCH_NO_USB_HID` drops the reports ZMK would send over USB
+(through the external output), so on the bench keys never reach the
+computer the XIAO is plugged into. `tools/i2c_keyboard.py` finds the ZMK
+firmware as well as the sketch, and `tools/zmk.py` goes through the
+bridge's pty while a bridge holds the port.
+
+Checked on the bench with the board on the PPK2, the ZMK XIAO in the
+sketch's place: the bridge carried the board's log through 17 starts with
+no byte wrong; `flash-board` wrote the bench build twice (2 min 42 s each,
+the hashes verified); `run` restarts the board; `latency` gave key to
+display 14.7 ms median, p90 16.7, worst 38 (100 keys; the sketch's 13.7,
+17.2 and 29 over 200); `gone` was seen by the board after 180-220 ms and
+the keyboard found again 90-210 ms after it came back; deep standby at
+5.0 mA was left by a key (`keys 'Right'`, woken by the keyboard line,
+editor ready at 988 ms) and by `wake`, and after `ppk2.py cycle` the board
+started and found the keyboard. The 600-key burst is K5's. Found on the
+way, in the tools: `i2c_keyboard.py -p` now defaults to the bridge's
+console while a bridge runs (`/dev/ttyACM0` was the PPK2, and a `latency`
+run opening it made the PPK2 drop its output and the holder exit), its
+`latency` and `gone` send `run` through their open keyboard port (the
+reader on it took the answer from a second opener), and `zmk.py` expects
+the port to go away after `mode ...`.
+
 **Open points:**
 
 - ~~Whether Zephyr's nRF TWIS target driver (buffer mode only) hands over
@@ -1631,6 +1744,10 @@ and screen need the bridge (K4).
   It does (K1, above).
 - Whether ESP-IDF's HID host takes ZMK's BLE report map (report IDs, as
   CircuitPython's had): to be checked early in Wireless mode.
+- The mode pin's pull-up draws about 0.25 mA while the switch holds it to
+  ground. The final switch should drive the pin both ways (a second
+  contact to the supply), so that no pull is needed, or the low position
+  should be the one used less.
 - Sleep in I2C mode. A wake from ZMK's system off restarts the chip and
   loses the key that woke it, which is also the key meant to wake the
   ESP32-S3 through the line. Idle with interrupt-driven scanning may be low

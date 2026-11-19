@@ -1,0 +1,29 @@
+description: |
+  The bench bridge to the ESP200 board (src/bridge.c): the board's console
+  UART, received on a Zephyr UART and sent on UARTE1 driven directly, so
+  that the transmit pin can be let go between frames; and the board's RESET
+  and G0, open drain. As tools/i2c_kbd/i2c_kbd.ino has them.
+
+compatible: "e200,bench-bridge"
+
+properties:
+  uart:
+    type: phandle
+    required: true
+    description: |
+      The receiving UART, with only its RX pin in its pinctrl states and the
+      baud rate the bridge starts at as current-speed.
+  tx-gpios:
+    type: phandle-array
+    required: true
+    description: |
+      The pin to the board's RX. UARTE1 drives it; the uart1 node must stay
+      disabled so that no driver takes that instance.
+  reset-gpios:
+    type: phandle-array
+    required: true
+    description: The board's RESET (EN), open drain and active low.
+  boot-gpios:
+    type: phandle-array
+    required: true
+    description: The board's G0, open drain and active low.
