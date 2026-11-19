@@ -1464,13 +1464,13 @@ Next steps, in order:
    firmware" below).
 6. USB host last; it may be dropped.
 
-#### Keyboard firmware (planned; K0-K4 and K6 built)
+#### Keyboard firmware (planned; K0-K6 built)
 
 Planned 2026-11-19. Built so far (K0-K4, on the bench XIAO since the
 same day): the workspace, the test shield, the command port, the I2C
 link and ZMK's reports on it, the mode switch and the sketch's bench
-protocol, described below; and K6, the Wireless mode with the ESP200's BLE
-source, checked. The keyboard's nRF52840 runs ZMK,
+protocol, described below; K5, the bench checks in I2C mode; and K6, the
+Wireless mode with the ESP200's BLE source, checked. The keyboard's nRF52840 runs ZMK,
 which already makes boot-format reports for USB and BLE, with an I2C output
 added.
 
@@ -1750,6 +1750,63 @@ run opening it made the PPK2 drop its output and the holder exit), its
 reader on it took the answer from a second opener), and `zmk.py` expects
 the port to go away after `mode ...`.
 
+**What K5 found (2026-11-20, on the bench with the board on the PPK2).**
+The ZMK XIAO in I2C mode, the board's bench build with
+`CONFIG_ESP200_LATENCY_TRACE`. So that scripts type through ZMK's keymap
+as scanned keys would, the test shield's keymap now has 91 positions: 0-13
+as before, then A-Z (14-39), 1-0 (40-49), the punctuation keys (50-60,
+GRAVE at 57), Tab, Esc, Ctrl, Alt, the arrows and editing keys and Menu
+(61-72), F1-F10 (73-82), and LANG1, LANG2, INT1-INT5 and LANG5 (83-90).
+`i2c_keyboard.py --keymap` reads the positions from the keymap file and
+presses them (`kbd press POS`, modifiers first) instead of queueing
+reports past the keymap (`r`). Both firmwares now time each report from
+queued to the board's read of 0x70 (`i2c wait`). Results:
+
+- Key to display, 100 keys each, the note emptied first: ZMK through its
+  keymap 14.5 ms median, p90 16.5 (four runs 14.4-14.6), the same as ZMK's
+  raw reports; the stand-in sketch on the same bench the same night 13.3
+  and 13.5 ms (its 13.4 of 13h). The board's own part is 8.6 ms with
+  either. The note matters: without emptying it, each run adds 100
+  characters to the recovered note and the board's part grew to 17 and 21
+  ms, so `latency` now empties it after F1 (K4's 14.7 was taken on a short
+  note). The 1.1 ms between the two firmwares is not at the link: a report
+  waits 2.0-2.1 ms median from queued to read with ZMK (1.0-3.9 ms) and
+  1.95 ms with the sketch (whose clock counts in steps of 0.98 ms); the
+  command port answers 0.2 ms slower in ZMK, and the rest is, by
+  elimination, the board's trace line coming back through ZMK's bridge
+  (UART receive with a 200 µs timeout, then USB). Neither path exists in
+  the device, so ZMK costs nothing measurable over the stand-in for key to
+  display.
+- 600 keys in a burst (`burst`: 30 numbered lines of 20 keys, a capital
+  and a comma in each, then the board's screen at the end and on each page
+  from the top compared with the simulator's): none lost at 31, 45 and 57
+  keys a second (every screen identical), lost from about line 10 at 95 a
+  second (269 of 1,260 reports replaced in the full queue), and most of
+  them at the command port's full speed of 463 a second (952 replaced).
+  The board drains about 130 reports a second, some 60 keys, because the
+  editor draws and flushes after every key (`core/src/app_run.c`) and the
+  drawing grows with the note; above that rate the keyboard's 32 reports
+  fill and a full queue replaces its newest, so taps go and no key is left
+  held. 57 keys a second is three times the fastest typing, but the 13d
+  burst over the console ("faster than it is handled") passed only because
+  the console has a 4 KB ring. See the open points.
+- The keyboard going away with a key held (`--keymap gone -n 5`): seen
+  gone after 178-221 ms, found again 106-191 ms after it came back. Once,
+  after a burst run, the board's first probe at start-up missed the
+  keyboard and the next, a second later, found it, after the editor's
+  first flush; `start_with_keyboard` now takes the two in either order.
+- Deep standby (0x1D `P` `s` over the bridge) and a key through the
+  keymap, three times: woken by the keyboard line each time, editor ready
+  at 1,025-1,033 ms, the note, the cursor and the unsaved text back. The
+  waking key is not typed (the wake is a restart), as designed.
+- Japanese keys through the keymap, on the US layout: LANG1, INT2
+  (Katakana/Hiragana) and LANG5 switch Kana (日本語 from "nihongo", あい);
+  INT1 gives `\` and `_`, INT3 `\` and `|`; LANG2, INT4 and INT5 do
+  nothing; GRAVE gives a backtick. With `E200_KEYBOARD=jis`: GRAVE
+  (Hankaku/Zenkaku) and LANG1 switch Kana, INT1 and INT3 as before,
+  Shift+2 gives `"`. All as `hidkbd.c` decodes them; ZMK's 6-key report
+  takes usages up to 0xFF.
+
 **What K6 found (2026-11-19, on the bench with the board on the PPK2).**
 The ZMK XIAO in the Wireless mode (`mode wireless`), on BLE profile 1 (the
 dev machine has profile 0), and the board's bench build with the default
@@ -1806,6 +1863,15 @@ figures (138,339 B), not looked into.
   and the board connected at once. Holding the board in its ROM loader for
   3 minutes and restarting it did not do it again (found 2.5 s after the
   start). Not explained; watch for it.
+- Keys faster than the board handles them (K5). The board takes about 60
+  keys a second, as the editor draws and flushes after each key, and the
+  keyboard queues 32 reports (16 keys). Typing never comes near it, but a
+  stall of the editor longer than about a second of fast typing (a long
+  save, a flash write with the keyboard task's stack in PSRAM) would cost
+  taps. Two cheap answers: the editor taking every key already waiting
+  before it draws (`app_run.c`), which would let the board drain at the
+  I2C read's pace, and a longer queue on the keyboard (1 KB per 128
+  reports; the count register goes to 255). Neither done.
 - The mode pin's pull-up draws about 0.25 mA while the switch holds it to
   ground. The final switch should drive the pin both ways (a second
   contact to the supply), so that no pull is needed, or the low position

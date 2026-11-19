@@ -34,6 +34,7 @@
  */
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <zephyr/device.h>
@@ -86,6 +87,14 @@ static bool output_on; /* set by link_init() from the mode */
 static uint8_t last[REPORT_LEN];
 
 static uint32_t n_probes, n_reads, n_writes, n_replaced, n_queued, n_unread;
+
+/* When each queued report went in (cycles), and how long reports waited
+ * until the main chip asked for them at 0x70: the keyboard's side of key
+ * to display, apart from the bench's USB and UART ("i2c wait"). */
+static uint32_t stamp[QUEUE_LEN];
+#define WAITS 128
+static uint16_t waits[WAITS]; /* microseconds, up to 65535 */
+static uint32_t n_waits;
 
 static struct {
     char kind; /* 'P', 'R' or 'W' */
@@ -199,6 +208,8 @@ static int read_requested(struct i2c_target_config *cfg, uint8_t **ptr, uint32_t
             trail[(trail_next + LOG_LEN - 1) % LOG_LEN].value = tx[2];
             trail[(trail_next + LOG_LEN - 1) % LOG_LEN].mods = tx[0];
             trail[(trail_next + LOG_LEN - 1) % LOG_LEN].served = true;
+            uint32_t us = k_cyc_to_us_floor32(k_cycle_get_32() - stamp[head]);
+            waits[n_waits++ % WAITS] = (uint16_t)MIN(us, UINT16_MAX);
             head = (uint8_t)((head + 1) % QUEUE_LEN);
             count--;
         } else {
@@ -237,6 +248,7 @@ int e200_link_queue(const uint8_t report[REPORT_LEN]) {
         ret = 1;
     } else {
         memcpy(queue[(head + count) % QUEUE_LEN], report, REPORT_LEN);
+        stamp[(head + count) % QUEUE_LEN] = k_cycle_get_32();
         count++;
     }
     if (ret >= 0) {
@@ -373,6 +385,26 @@ void e200_link_status(char *buf, size_t len) {
              n_unread, n_replaced, last[0], last[1], last[2], last[3], last[4], last[5],
              last[6], last[7]);
     k_spin_unlock(&lock, key);
+}
+
+static int cmp_u16(const void *a, const void *b) {
+    return (int)*(const uint16_t *)a - (int)*(const uint16_t *)b;
+}
+
+void e200_link_waits(char *buf, size_t len) {
+    uint16_t v[WAITS];
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    uint32_t n = MIN(n_waits, (uint32_t)WAITS);
+    memcpy(v, waits, n * sizeof(v[0]));
+    n_waits = 0;
+    k_spin_unlock(&lock, key);
+    if (n == 0) {
+        snprintf(buf, len, "n=0");
+        return;
+    }
+    qsort(v, n, sizeof(v[0]), cmp_u16);
+    snprintf(buf, len, "n=%u min=%u median=%u p90=%u max=%u us", n, v[0], v[n / 2],
+             v[(n * 9) / 10], v[n - 1]);
 }
 
 void e200_link_log(char *buf, size_t len) {

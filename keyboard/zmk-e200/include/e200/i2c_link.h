@@ -46,3 +46,8 @@ void e200_link_status(char *buf, size_t len);
  * a report off the queue (its modifiers and first key), "P" an
  * address-only probe. */
 void e200_link_log(char *buf, size_t len);
+
+/* How long the latest reports (up to 128) waited in the queue until the
+ * main chip asked for them at 0x70, in microseconds: "n=N min=.. median=..
+ * p90=.. max=.. us". Starts the count again. */
+void e200_link_waits(char *buf, size_t len);

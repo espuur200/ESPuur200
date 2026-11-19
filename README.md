@@ -208,6 +208,8 @@ python3 tools/i2c_keyboard.py flash         # build the sketch and copy it to th
 python3 tools/i2c_keyboard.py keys 'F9 "nihongo" Space Enter'
 python3 tools/i2c_keyboard.py latency -n 200   # needs CONFIG_ESP200_LATENCY_TRACE
 python3 tools/i2c_keyboard.py gone          # it goes away with a key held, and comes back
+python3 tools/i2c_keyboard.py burst --gap 0.02   # 600 keys, the screen checked against the simulator
+python3 tools/i2c_keyboard.py --keymap latency   # ZMK firmware: keys through its keymap
 python3 tools/i2c_keyboard.py circuitpython IMAGE.uf2   # back to CircuitPython for BLE
 python3 tools/i2c_keyboard.py wake          # pull G8 low: wakes the board from deep standby
 python3 tools/i2c_keyboard.py bridge        # the board's UART console through the XIAO
@@ -216,6 +218,17 @@ python3 tools/i2c_keyboard.py run           # restart the board through the brid
 python3 tools/i2c_keyboard.py tab5 on       # play the Tab5 Keyboard (then run, to find it)
 python3 tools/i2c_keyboard.py tab5 3.1 3.7 +3.0 0.1 -3.0   # its keys: Aa tap, h, Sym held with 1 (F1)
 ```
+
+`latency` and `burst` empty the open note first (and `burst` restarts the
+board); use a scratch note. `burst` types 30 numbered lines of 20 keys,
+then compares the board's screen, at the end and page by page from the
+top, with the simulator's (`build/esp200-sim`) for the same keys; `--gap`
+sets the pause after each key (none by default: as fast as the XIAO takes
+commands, some 460 keys a second, which overflows the keyboard's queue).
+With the ZMK firmware, `--keymap` presses key positions through its keymap
+(read from the test shield's `e200_test.keymap`) instead of queueing
+reports past it, and `latency` also prints how long reports waited on the
+XIAO until the board read them (`i2c wait`, which the sketch has too).
 
 `bridge` is for running the board with no USB data connection, as for
 current measurements. The board needs a build with its console on UART0

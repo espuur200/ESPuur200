@@ -32,6 +32,8 @@
 //   gone SECS  stop answering on I2C for SECS seconds, then come back in
 //              mode 0, as a keyboard unplugged and plugged in again
 //   st         say how things are
+//   i2c wait   how long the latest reports (up to 128) waited until the
+//              board read them, as the ZMK firmware's; the count starts again
 //   wake       pull the interrupt line low for 20 ms, which wakes the board
 //              from deep standby whatever the mode
 //   bridge 1   pass the board's console on UART0 through (see below);
@@ -87,6 +89,12 @@ static volatile uint8_t int_enable = INT_REPORTS, int_status, mode;
 static uint8_t queue[QUEUE_LEN][8];
 static volatile uint8_t q_head, q_len;
 static volatile uint32_t n_reads, n_writes, n_errors, n_taken;
+// When each queued report went in, and how long the latest waited until
+// the board asked for them ("i2c wait"), in microseconds.
+#define WAITS 128
+static uint32_t stamp[QUEUE_LEN];
+static uint16_t waits[WAITS];
+static volatile uint32_t n_waits;
 static volatile bool answering = true;
 static volatile bool tab5;         // playing the Tab5 Keyboard
 
@@ -237,6 +245,8 @@ static uint32_t prepare_read(void)
       memset(tx, 0xFF, 8);
     } else {
       memcpy(tx, queue[q_head], 8);
+      uint32_t us = micros() - stamp[q_head];
+      waits[n_waits++ % WAITS] = (uint16_t)(us > 65535 ? 65535 : us);
       q_head = (uint8_t)((q_head + 1) % QUEUE_LEN);
       q_len--; // the status stays set until the device clears it
       n_taken++;
@@ -348,6 +358,7 @@ static void command(char *line)
     ok = q_len < QUEUE_LEN;
     if (ok) {
       memcpy(queue[(q_head + q_len) % QUEUE_LEN], r, 8);
+      stamp[(q_head + q_len) % QUEUE_LEN] = micros();
       q_len++;
       int_status |= INT_REPORTS;
       update_line();
@@ -436,6 +447,26 @@ static void command(char *line)
     delay(20);
     update_line();
     say("ok");
+  } else if (strcmp(line, "i2c wait") == 0) {
+    // As the ZMK firmware's: how long the latest reports waited until the
+    // board asked for them at 0x70; the count starts again.
+    uint16_t v[WAITS];
+    NVIC_DisableIRQ(SPIM0_SPIS0_TWIM0_TWIS0_SPI0_TWI0_IRQn);
+    uint32_t n = n_waits < WAITS ? n_waits : WAITS;
+    memcpy(v, waits, n * sizeof v[0]);
+    n_waits = 0;
+    NVIC_EnableIRQ(SPIM0_SPIS0_TWIM0_TWIS0_SPI0_TWI0_IRQn);
+    for (uint32_t i = 1; i < n; i++)  // insertion sort: 128 at most
+      for (uint32_t j = i; j > 0 && v[j - 1] > v[j]; j--) {
+        uint16_t t = v[j];
+        v[j] = v[j - 1];
+        v[j - 1] = t;
+      }
+    if (n == 0)
+      say("ok n=0");
+    else
+      say("ok n=%lu min=%u median=%u p90=%u max=%u us", (unsigned long)n, v[0], v[n / 2],
+          v[(n * 9) / 10], v[n - 1]);
   } else if (strcmp(line, "st") == 0) {
     say("ok i2c tab5=%u mode=%u queued=%u status=0x%02x line=%s reads=%lu writes=%lu"
         " taken=%lu errors=%lu bridge=%u from_board=%lu to_board=%lu", tab5, mode, q_len,

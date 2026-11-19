@@ -2,6 +2,9 @@
  * Test keymap. The three pins type "e20", and position 3 is Enter; the other positions
  * are for scripts: Space, Shift, Backspace, the output (USB or BLE), BLE
  * bonds, the bootloader, and Right and Left (keys that change no text).
+ * From 14 on, the rest of a keyboard, so that a script types anything
+ * through the keymap (tools/i2c_keyboard.py --keymap reads the positions
+ * from this file), and the keys of a Japanese or Mac keyboard (K5).
  */
 #include <behaviors.dtsi>
 #include <dt-bindings/zmk/keys.h>
@@ -24,6 +27,26 @@
                 &bt BT_CLR   &bootloader
             //  12          13
                 &kp RIGHT   &kp LEFT
+            //  14-39: A-Z
+                &kp A &kp B &kp C &kp D &kp E &kp F &kp G &kp H &kp I &kp J
+                &kp K &kp L &kp M &kp N &kp O &kp P &kp Q &kp R &kp S &kp T
+                &kp U &kp V &kp W &kp X &kp Y &kp Z
+            //  40-49: 1-9, 0
+                &kp N1 &kp N2 &kp N3 &kp N4 &kp N5 &kp N6 &kp N7 &kp N8 &kp N9 &kp N0
+            //  50-60
+                &kp MINUS &kp EQUAL &kp LBKT &kp RBKT &kp BSLH &kp SEMI &kp SQT
+                &kp GRAVE &kp COMMA &kp DOT &kp FSLH
+            //  61-72
+                &kp TAB &kp ESC &kp LCTRL &kp LALT &kp UP &kp DOWN &kp HOME &kp END
+                &kp PG_UP &kp PG_DN &kp DEL &kp K_APP
+            //  73-82: F1-F10
+                &kp F1 &kp F2 &kp F3 &kp F4 &kp F5 &kp F6 &kp F7 &kp F8 &kp F9 &kp F10
+            //  83-90: Kana on a Mac (LANG1) and Eisu (LANG2); on a JIS
+            //  keyboard ro, Katakana/Hiragana, yen, Henkan and Muhenkan
+            //  (INT1-INT5), and Hankaku/Zenkaku as some send it (LANG5;
+            //  others send GRAVE, 57)
+                &kp LANG1 &kp LANG2 &kp INT1 &kp INT2 &kp INT3 &kp INT4 &kp INT5
+                &kp LANG5
             >;
         };
     };

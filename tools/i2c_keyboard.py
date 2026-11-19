@@ -7,6 +7,8 @@
     python3 tools/i2c_keyboard.py keys 'F9 "nihongo" Space Enter'
     python3 tools/i2c_keyboard.py latency -n 200     # key to display, over I2C
     python3 tools/i2c_keyboard.py gone -n 3          # the keyboard goes away and comes back
+    python3 tools/i2c_keyboard.py burst --gap 0.02   # 600 keys, the screen against the simulator
+    python3 tools/i2c_keyboard.py --keymap latency   # ZMK: through its keymap
     python3 tools/i2c_keyboard.py circuitpython FILE # put CircuitPython back (for ble_keyboard.py)
     python3 tools/i2c_keyboard.py bridge [--log FILE] # the board's UART console through the XIAO
     python3 tools/i2c_keyboard.py flash-board       # esptool through the bridge
@@ -30,9 +32,22 @@ first flash, or a download). The bootloader drive must mount without a
 password prompt for either to work unattended.
 
 "keys", "latency" and the key script are as in tools/ble_keyboard.py.
-"latency" and "gone" restart the board and read its log (close idf.py
-monitor first); "latency" needs CONFIG_ESP200_LATENCY_TRACE and switches
-completion off with F1.
+"latency", "gone" and "burst" restart the board and read its log (close
+idf.py monitor first); "latency" needs CONFIG_ESP200_LATENCY_TRACE,
+switches completion off with F1 and empties the note (drawing slows as the
+note grows), and prints how long reports waited on the XIAO until the
+board asked for them ("i2c wait", in both firmwares).
+
+"burst" types 30 numbered lines of 20 keys (--gap after each key, none by
+default), waits for the keyboard's queue to empty and the board to go
+quiet, and compares the board's screen at the end and page by page from
+the top with the simulator's (build/esp200-sim, 320x240) for the same keys;
+with the ZMK firmware it also says how many reports a full queue replaced.
+
+--keymap (the ZMK firmware only) presses key positions through its keymap,
+modifiers first ("kbd press POS"), as scanned keys would be, instead of
+queueing reports past it ("r"); the positions are read from the test
+shield's keymap, keyboard/zmk-e200/boards/shields/e200_test.
 
 "bridge" is for a board with no USB data connection (current measurements):
 the board built with its console on UART0 (sdkconfig.bench_uart), and on
@@ -70,12 +85,93 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import board_port  # noqa: E402
 from board_port import bridge_paths, bridge_running  # noqa: E402
-from ble_keyboard import (NAMED, US, R_SHIFT, Board, Keyboard, ScriptError,  # noqa: E402
-                          parse_script, press_measured, stats, type_keys)
+from ble_keyboard import (NAMED, US, R_ALT, R_CTRL, R_SHIFT, Board, Keyboard,  # noqa: E402
+                          ScriptError, parse_script, press_measured, stats, type_keys)
+from device_screenshot import fnv1a, is_hex  # noqa: E402
 
 FQBN = "Seeeduino:nrf52:xiaonRF52840Sense"
 UF2_FAMILY = "0xADA52840"
 BOOT_LABEL = "XIAO-BOOT"
+KEYMAP = os.path.join(HERE, "..", "keyboard", "zmk-e200", "boards", "shields", "e200_test",
+                      "e200_test.keymap")
+SIM = os.path.join(HERE, "..", "build", "esp200-sim")
+
+# ZMK's names for keys (dt-bindings/zmk/keys.h) as HID usages, for those the
+# test keymap has.
+ZMK_USAGES = {c: 0x04 + i for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ")}
+ZMK_USAGES.update({f"N{d}": 0x1E + (d - 1) % 10 for d in range(10)})
+ZMK_USAGES.update({f"F{i}": 0x3A + i - 1 for i in range(1, 11)})
+ZMK_USAGES.update(ENTER=0x28, ESC=0x29, BSPC=0x2A, TAB=0x2B, SPACE=0x2C, MINUS=0x2D,
+                  EQUAL=0x2E, LBKT=0x2F, RBKT=0x30, BSLH=0x31, SEMI=0x33, SQT=0x34,
+                  GRAVE=0x35, COMMA=0x36, DOT=0x37, FSLH=0x38, HOME=0x4A, PG_UP=0x4B,
+                  DEL=0x4C, END=0x4D, PG_DN=0x4E, RIGHT=0x4F, LEFT=0x50, DOWN=0x51, UP=0x52,
+                  K_APP=0x65, INT1=0x87, INT2=0x88, INT3=0x89, INT4=0x8A, INT5=0x8B,
+                  LANG1=0x90, LANG2=0x91, LANG5=0x94)
+ZMK_MODS = {"LSHFT": R_SHIFT, "LCTRL": R_CTRL, "LALT": R_ALT}
+
+
+def read_keymap(path):
+    """The bindings of a ZMK keymap's first layer in position order, each as
+    (behaviour, parameter or None)."""
+    with open(path) as f:
+        text = f.read()
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    text = re.sub(r"//[^\n]*", "", text)
+    m = re.search(r"bindings\s*=\s*<(.*?)>\s*;", text, re.S)
+    if not m:
+        raise SystemExit(f"no bindings in {path}")
+    out = []
+    for chunk in m.group(1).split("&")[1:]:
+        words = chunk.split()
+        out.append((words[0], words[1] if len(words) > 1 else None))
+    return out
+
+
+class ThroughKeymap:
+    """The ZMK firmware typing through its keymap: each key of a report is a
+    press of its position ("kbd press POS"), modifiers first, as a scanned
+    key would be, rather than a report queued past the keymap ("r"). The
+    positions come from the test shield's keymap. Everything else is the
+    Keyboard's."""
+
+    def __init__(self, kbd, path=KEYMAP):
+        if not kbd.zmk:
+            raise SystemExit("--keymap needs the ZMK firmware (tools/zmk.py)")
+        self.kbd = kbd
+        self.key, self.mod = {}, {}
+        for pos, (behaviour, param) in enumerate(read_keymap(path)):
+            if behaviour != "kp":
+                continue
+            if param in ZMK_MODS:
+                self.mod.setdefault(ZMK_MODS[param], pos)
+            elif param in ZMK_USAGES:
+                self.key.setdefault(ZMK_USAGES[param], pos)
+        self.held = []
+
+    def __getattr__(self, name):
+        return getattr(self.kbd, name)
+
+    def press(self, pos):
+        r = self.kbd.command(f"kbd press {pos}")
+        self.held.append(pos)
+        return r
+
+    def send(self, mods, usage):
+        for bit, pos in sorted(self.mod.items()):
+            if mods & bit:
+                self.press(pos)
+                mods &= ~bit
+        if mods:
+            raise SystemExit(f"no modifier 0x{mods:02x} in the keymap")
+        if usage not in self.key:
+            raise SystemExit(f"no key for usage 0x{usage:02x} in the keymap")
+        return self.press(self.key[usage])
+
+    def release(self):
+        r = None
+        while self.held:
+            r = self.kbd.command(f"kbd release {self.held.pop()}")
+        return r
 
 
 def xiao_ports():
@@ -438,24 +534,39 @@ def cmd_flash_board(args):
 
 def start_with_keyboard(board, kbd):
     """Restart the board; returns when the editor is up with the keyboard
-    found (which is logged before the editor's first flush)."""
+    found. The keyboard is usually logged before the editor's first flush,
+    but after it when the first probe misses and the next, a second later,
+    finds it."""
     if board_port.is_bridge(board.port.s.port):
         # Through kbd, whose reader would take the answer from another
         # opener of the bridge's port.
         kbd.command("run")
     else:
         board_port.restart(board.port.s)
-    t, _ = board.wait_for("i2c-kbd: keyboard at", 20)
-    if t is None:
-        raise SystemExit("the board did not find the keyboard on Port A")
-    if board.wait_for("first flush", 20)[0] is None:
-        raise SystemExit("the board did not start the editor")
+    want = {"i2c-kbd: keyboard at": "the board did not find the keyboard on Port A",
+            "first flush": "the board did not start the editor"}
+    end = time.monotonic() + 20
+    while want and time.monotonic() < end:
+        _, line = board.line(0.1)
+        for text in [t for t in want if line is not None and t in line]:
+            del want[text]
+    if want:
+        raise SystemExit(next(iter(want.values())))
 
 
 def cmd_latency(args, board, kbd):
     start_with_keyboard(board, kbd)
     time.sleep(2)
     press_measured(board, kbd, 0, NAMED["f1"])  # completion off
+    # The note emptied: drawing takes longer the more text the note holds,
+    # and each run would add to what the last left.
+    for mods, usage in ((R_CTRL, US["a"][0]), (0, NAMED["backspace"])):
+        kbd.send(mods, usage)
+        kbd.release()
+    time.sleep(0.5)
+    while board.line(0)[0] is not None:
+        pass
+    kbd.command("i2c wait")  # its count starts here (both firmwares)
     total, on_board, ack = [], [], []
     text = "the quick brown fox jumps over the lazy dog "
     import random
@@ -472,6 +583,8 @@ def cmd_latency(args, board, kbd):
     print("  report in to end of flush, on the board: ", stats(on_board))
     print("  the rest (USB both ways, the XIAO, I2C): ", stats(rest))
     print("  the XIAO's answer to a report (USB):     ", stats(ack))
+    # Reports (presses and releases) from queued to asked for at 0x70.
+    print("  queued to read by the board, on the XIAO:", kbd.command("i2c wait")[2][3:])
     if board.completions:
         print(f"warning: {board.completions} completion requests were made", file=sys.stderr)
 
@@ -504,6 +617,146 @@ def cmd_gone(args, board, kbd):
     kbd.release()
 
 
+def link_counts(kbd):
+    """The ZMK firmware's I2C link counts ("i2c st"): queued now, reports
+    queued in all, replaced in all (a full queue's newest)."""
+    if not kbd.zmk:
+        return None
+    text = kbd.command("i2c st")[2]
+    return {k: int(v) for k, v in re.findall(r"\b(queued|reports|replaced)=(\d+)", text)}
+
+
+def dump_screen(board, timeout=10):
+    """The board's screen (CONFIG_ESP200_SCREEN_DUMP) over the console that
+    board reads already: (width, height, PBM rows)."""
+    while board.line(0)[0] is not None:
+        pass
+    board.port.write("\x1d")
+    head, rows = None, []
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        _, line = board.port.get(0.2)
+        if line is None:
+            continue
+        if head is None:
+            if line.startswith("[e200-screen ") and not line.startswith("[e200-screen end"):
+                if line.startswith("[e200-screen none"):
+                    raise SystemExit(f"no screen: {line}")
+                head = tuple(int(v) for v in line[13:-1].split())
+            continue
+        if line.startswith("[e200-screen end fnv1a="):
+            w, h = head
+            if len(rows) != h or fnv1a(b"".join(rows)) != int(line[23:-1], 16):
+                raise ValueError("a broken screen dump")
+            return w, h, rows
+        if is_hex(line):
+            rows.append(bytes.fromhex(line))
+    raise ValueError("no screen dump")
+
+
+def sim_screen(script, tmp):
+    """The simulator's screen for the same panel after a key script."""
+    out = os.path.join(tmp, "sim.pbm")
+    subprocess.run([SIM, "--display", "320x240", "--no-config", "--no-dict", "--no-session",
+                    "--root", tmp, "--screenshot", out, "--keys", script], check=True,
+                   stdout=subprocess.DEVNULL)
+    with open(out, "rb") as f:
+        data = f.read()
+    w, h = 320, 240
+    body = data[-h * ((w + 7) // 8):]
+    return [body[i * 40:(i + 1) * 40] for i in range(h)]
+
+
+def burst_lines(n):
+    """n lines of 19 characters, each with its number, a capital and a comma;
+    with Enter, 20 keys a line."""
+    alpha = "abcdefghijklmnopqrstuvwxyz"
+    lines = []
+    for i in range(n):
+        word = (alpha[i % 26:] + alpha)[:15]
+        lines.append(f"{i + 1:02d} {word[0].upper()}{word[1:]},")
+    return lines
+
+
+def cmd_burst(args, board, kbd):
+    """Type n lines as fast as the keyboard takes them, then compare the
+    board's screen, page by page, with the simulator's for the same keys."""
+    if not os.path.exists(SIM):
+        raise SystemExit(f"no simulator at {SIM} (cmake --build build)")
+    start_with_keyboard(board, kbd)
+    time.sleep(2)
+    # Completion off, and the note emptied.
+    for mods, usage in ((0, NAMED["f1"]), (R_CTRL, US["a"][0]), (0, NAMED["backspace"])):
+        kbd.send(mods, usage)
+        kbd.release()
+    time.sleep(0.5)
+    lines = burst_lines(args.lines)
+    keys = []
+    for line in lines:
+        keys += [(R_SHIFT if US[c][1] else 0, US[c][0]) for c in line]
+        keys.append((0, NAMED["enter"]))
+    before = link_counts(kbd)
+    t0 = time.monotonic()
+    for mods, usage in keys:
+        kbd.send(mods, usage)
+        kbd.release()
+        if args.gap:
+            time.sleep(args.gap)
+    sent = time.monotonic() - t0
+    # Until the keyboard's queue is empty and the board has gone quiet.
+    end = time.monotonic() + 60
+    while before is not None and link_counts(kbd)["queued"] and time.monotonic() < end:
+        time.sleep(0.1)
+    last = time.monotonic()
+    while time.monotonic() - last < 1.0 and time.monotonic() < end:
+        if board.line(0.1)[0] is not None:
+            last = time.monotonic()
+    done = time.monotonic() - t0
+    print(f"{len(keys)} keys sent in {sent:.2f} s ({len(keys) / sent:.0f} a second);"
+          f" the board quiet {done - sent:.2f} s after the last")
+    if before is not None:
+        after = link_counts(kbd)
+        print(f"keyboard: {after['reports'] - before['reports']} reports queued,"
+              f" {after['replaced'] - before['replaced']} replaced in a full queue")
+    # The same keys in the simulator; then pages from the start.
+    text = " ".join(f'"{line}" Enter' for line in lines)
+    views = [("end", "")] + [(f"page {i + 1}", "Ctrl+Home" + " PgDn" * i)
+                             for i in range((args.lines + 9) // 10)]
+    bad = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, nav in views:
+            if nav:
+                for word in nav.split():
+                    mods, usage = (R_CTRL, NAMED["home"]) if word == "Ctrl+Home" else \
+                        (0, NAMED["pgdn"])
+                    kbd.send(mods, usage)
+                    kbd.release()
+                time.sleep(0.3)
+            for attempt in range(3):
+                try:
+                    w, h, rows = dump_screen(board)
+                    break
+                except ValueError as e:
+                    print(f"screen dump: {e}; asking again", file=sys.stderr)
+            else:
+                raise SystemExit("no good screen dump in three tries")
+            want = sim_screen(f"F1 {text} {nav}", tmp)
+            # The title bar says "Recovered" and the like on the board; the
+            # rows below it are the text.
+            differ = [y for y in range(args.skip_top, h) if rows[y] != want[y]]
+            if args.save:
+                from device_screenshot import save
+                for who, r in (("board", rows), ("sim", want)):
+                    save(f"{args.save}-{name.replace(' ', '')}-{who}.png", w, h, r, 1)
+            if differ:
+                bad += 1
+                print(f"{name}: rows {differ[0]}-{differ[-1]} differ from the simulator's")
+            else:
+                print(f"{name}: the same as the simulator's")
+    if bad:
+        raise SystemExit(f"{bad} of {len(views)} screens differ")
+
+
 def cmd_tab5(args, kbd):
     """Play the Tab5 Keyboard: 'on' or 'off', or key events as ROW.COL (a
     press and release), +ROW.COL (press) and -ROW.COL (release), rows 0-4
@@ -532,6 +785,9 @@ def main():
                     help="the board's console (default: the bridge's while one runs, "
                          "else /dev/ttyACM0)")
     ap.add_argument("-v", "--verbose", action="store_true", help="show both logs")
+    ap.add_argument("--keymap", action="store_true",
+                    help="with the ZMK firmware: press key positions through its keymap"
+                         " (the test shield's) rather than queue reports past it")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("flash", help="build the sketch and copy it to the XIAO")
     p = sub.add_parser("circuitpython", help="put a CircuitPython UF2 image back")
@@ -558,6 +814,13 @@ def main():
     p = sub.add_parser("gone", help="the keyboard goes away with a key held (restarts the board)")
     p.add_argument("-n", type=int, default=3, help="times (default %(default)s)")
     p.add_argument("--secs", type=float, default=2.0, help="seconds away (default 2)")
+    p = sub.add_parser("burst", help="type lines as fast as the keyboard takes them and compare"
+                                     " the screen with the simulator's (restarts the board)")
+    p.add_argument("--lines", type=int, default=30, help="lines of 20 keys (default %(default)s)")
+    p.add_argument("--gap", type=float, default=0.0, help="seconds after each key (default 0)")
+    p.add_argument("--skip-top", type=int, default=20,
+                   help="rows of the title bar left out of the comparison (default %(default)s)")
+    p.add_argument("--save", metavar="PREFIX", help="save each screen, board's and simulator's")
     args = ap.parse_args()
 
     if args.cmd == "flash":
@@ -581,6 +844,8 @@ def main():
         except ScriptError as e:
             raise SystemExit(f"key script: {e}")
     kbd = Keyboard(args.kbd or find_sketch_port(), args.verbose)
+    if args.keymap:
+        kbd = ThroughKeymap(kbd)
     try:
         if args.cmd == "status":
             print(kbd.command("st")[2][3:])
@@ -593,7 +858,8 @@ def main():
         else:
             board = Board(args.port, args.verbose)
             try:
-                {"latency": cmd_latency, "gone": cmd_gone}[args.cmd](args, board, kbd)
+                {"latency": cmd_latency, "gone": cmd_gone,
+                 "burst": cmd_burst}[args.cmd](args, board, kbd)
             finally:
                 board.port.close()
     finally:

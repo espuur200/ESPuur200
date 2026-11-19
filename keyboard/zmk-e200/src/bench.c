@@ -33,6 +33,8 @@
  *   bt drop         disconnect the active profile's host (it reconnects)
  *   i2c st          the I2C link's registers and traffic counts
  *   i2c log         its latest transactions (W10=03 a write, R70 a read, P a probe)
+ *   i2c wait        how long reports waited until the main chip read them
+ *                   (the last 128; the count starts again)
  *   i2c r HEX16     as "r", answered "ok" or "ok replaced"
  *
  * and the sketch's own (its header has the details):
@@ -472,6 +474,9 @@ static void cmd_i2c(const char *what, const char *arg) {
         say("ok %s", text);
     } else if (strcmp(what, "log") == 0) {
         e200_link_log(text, sizeof(text));
+        say("ok %s", text);
+    } else if (strcmp(what, "wait") == 0) {
+        e200_link_waits(text, sizeof(text));
         say("ok %s", text);
     } else if (strcmp(what, "r") == 0) {
         cmd_report(arg, false);
