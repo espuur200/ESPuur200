@@ -28,6 +28,13 @@ const e200_display_profile *e200_hal_display_profile(void);
  * a driver may refresh more than that but never needs to. */
 void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty);
 
+/* Step the display's brightness by `delta` levels (0 only reads it),
+ * staying within the target's range, and keep the level for the next
+ * start. Returns the level now, from 1 (the dimmest) up, or -1 when the
+ * target cannot change it. The run loop calls it for Ctrl+Alt+'+' and
+ * Ctrl+Alt+'-'. */
+int e200_hal_brightness(int delta);
+
 /* ---- Keyboard --------------------------------------------------------- */
 
 typedef enum {

@@ -310,6 +310,12 @@ const char *e200_hal_front_file(void)
     return path;
 }
 
+int e200_hal_brightness(int delta)
+{
+    (void)delta;
+    return -1; /* the desktop's screen is the desktop's to set */
+}
+
 int e200_hal_battery(bool *charging)
 {
     *charging = false;

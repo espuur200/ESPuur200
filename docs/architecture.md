@@ -1087,7 +1087,18 @@ The CoreS3-SE's display path (`port/cores3/main`): `board.c` opens the
 internal I2C bus (SDA G12, SCL G11), switches on the AXP2101's LDOs for the
 LCD and the SD slot, sets up the AW9523B expander and pulses the LCD reset
 on its P1_1; the backlight is the AXP2101's DLDO1, switched on only after
-the panel has been cleared. `hal_display.c` drives the ILI9342C through
+the panel has been cleared. Its brightness has nine levels, one per 0.1 V
+step of DLDO1 from about 2.5 V (below that the LEDs go dark) to 3.3 V;
+level 7 (3.1 V) was the fixed level before it could be changed and is the
+default. Ctrl+Alt with + or - (or = and _, as a chord's character comes
+without Shift) steps it, after the HP 200LX's ON with + and - for contrast,
+Ctrl+Alt standing in for ON. The run loop (`app_run.c`) takes those keys
+before the app host, so they work in every app and question and never
+reach the terminal's remote program, and calls `e200_hal_brightness`.
+`hal_display.c` keeps the level in NVS (namespace `e200`, key `bright`),
+read at start-up; erasing the `nvs` partition sets it back to 7. The
+simulator returns -1 and leaves its window alone. Checked on the CoreS3-SE with the Tab5
+Keyboard 2026-11-21. `hal_display.c` drives the ILI9342C through
 esp_lcd's SPI panel IO on SPI2 at 40 MHz (SCK G36, MOSI G37, CS G3, D/C
 G35). It sends only standard MIPI DCS commands (reset, sleep out, 16-bit
 colour, BGR order, inversion on, display on), because the board has

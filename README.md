@@ -474,6 +474,7 @@ nothing there.
 | Ctrl+F10 | The app used last (from the editor, usually the SSH terminal; see below) |
 | Fn+8 (Sym+& on the Tab5 Keyboard) | Applications, the launcher (below). Ctrl+Alt+8 in the simulator. |
 | Fn+1, Fn+2 | Notes, Terminal: the apps in the launcher's order. Ctrl+Alt+1, 2 in the simulator. |
+| Ctrl+Alt++, Ctrl+Alt+- | The display brighter, dimmer (`=` and `_` work too), in every app and question, after the HP 200LX's ON with + and -. Nine levels; the board keeps the level for the next start. The simulator leaves its window as it is. |
 
 In every list and question F10 (or Enter, or Y) is OK and F9 (or Esc) is
 Cancel, as in the HP 200LX's dialog boxes. F5 is kept free for Find.
@@ -619,6 +620,7 @@ key bar:
 | Ctrl+F3 | Change the font size; the remote side is told the new size |
 | Ctrl+F8 | End the session |
 | Ctrl+F10 | The app used last, usually the editor. The session goes on. |
+| Ctrl+Alt++, Ctrl+Alt+- | The display brighter, dimmer, as in the editor; not sent to the remote program |
 | Ctrl+Space | Japanese input on or off (so does the Kana key). Settled text is sent as if typed. Ctrl+\ goes to the remote program, and Ctrl+@ sends the NUL that Ctrl+Space would. |
 | Shift+PgUp, Shift+PgDn | Scroll back through older lines |
 

@@ -23,6 +23,22 @@ static e200_term_app term_app;
 static e200_host host;
 static e200_launcher launcher;
 
+/* Ctrl+Alt+'+' and Ctrl+Alt+'-' make the display brighter and dimmer, in
+ * any app and dialog, after the HP 200LX's ON with + and - (Ctrl+Alt
+ * stands in for ON, which this keyboard has not got). '=' and '_' count
+ * too, as a chord's character comes without Shift. True if `ev` was one. */
+static bool brightness_key(const e200_key_event *ev)
+{
+    const uint8_t both = E200_MOD_CTRL | E200_MOD_ALT;
+    if (ev->key != E200_KEY_CHAR || (ev->mods & both) != both) return false;
+    int delta = 0;
+    if (ev->ch == '+' || ev->ch == '=') delta = 1;
+    if (ev->ch == '-' || ev->ch == '_') delta = -1;
+    if (delta == 0) return false;
+    e200_hal_brightness(delta);
+    return true;
+}
+
 void e200_launcher_device_status(e200_launcher_status *out)
 {
     memset(out, 0, sizeof *out);
@@ -118,6 +134,7 @@ int e200_app_run(const char *path)
              * keeps the screen moving through a long run of keys. */
             uint64_t until = e200_hal_millis() + BATCH_MS;
             do {
+                if (brightness_key(&ev)) continue;
                 if (!e200_host_handle_key(&host, &ev)) {
                     quit = true;
                     break;

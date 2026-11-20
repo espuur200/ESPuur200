@@ -34,6 +34,8 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "nvs.h"
+#include "nvs_flash.h"
 
 #include "e200/hal.h"
 #include "port.h"
@@ -58,8 +60,15 @@ static const char *TAG = "display";
 
 #define MADCTL_BGR 0x08u
 
-/* port_backlight's scale, 1..255. */
-#define BACKLIGHT 200
+/* Brightness levels 1..BRIGHT_MAX, one per step of the AXP2101's DLDO1
+ * that port_backlight uses (about 2.5 V to 3.3 V). Level 7 is what the
+ * backlight was before it could be changed. The level is kept in NVS. */
+#define BRIGHT_MAX     9
+#define BRIGHT_DEFAULT 7
+#define NVS_SPACE      "e200"
+#define NVS_BRIGHT     "bright"
+
+static int bright = BRIGHT_DEFAULT;
 
 static esp_lcd_panel_io_handle_t io;
 static uint16_t *strip[2];
@@ -84,8 +93,40 @@ static esp_err_t set_window(int x, int y, int w, int h)
     return cmd(LCD_CMD_RASET, rows, 4);
 }
 
+/* port_backlight's scale (1..255) for a level: the lowest value that
+ * gives the level's step. */
+static uint8_t backlight_value(int level)
+{
+    int v = (level + 19) * 32 - 641;
+    return (uint8_t)(v < 1 ? 1 : v > 255 ? 255 : v);
+}
+
+static void bright_load(void)
+{
+    /* NVS is set up here, before hal_net.c and ble_keyboard.c call the
+     * same again. A partition that needs erasing leaves the default: those
+     * erase it later. */
+    if (nvs_flash_init() != ESP_OK) return;
+    nvs_handle_t h;
+    if (nvs_open(NVS_SPACE, NVS_READONLY, &h) != ESP_OK) return;
+    uint8_t v;
+    if (nvs_get_u8(h, NVS_BRIGHT, &v) == ESP_OK && v >= 1 && v <= BRIGHT_MAX) bright = v;
+    nvs_close(h);
+}
+
+static void bright_save(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_SPACE, NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_u8(h, NVS_BRIGHT, (uint8_t)bright) != ESP_OK || nvs_commit(h) != ESP_OK)
+        ESP_LOGW(TAG, "brightness not kept");
+    nvs_close(h);
+}
+
 esp_err_t port_display_init(void)
 {
+    bright_load();
+
     ESP_RETURN_ON_ERROR(port_spi_init(STRIP_BYTES), TAG, "SPI bus");
 
     const esp_lcd_panel_io_spi_config_t io_cfg = {
@@ -137,8 +178,8 @@ esp_err_t port_display_init(void)
     }
     next_strip = 1;
     ESP_RETURN_ON_ERROR(cmd(LCD_CMD_DISPON, NULL, 0), TAG, "DISPON");
-    ESP_RETURN_ON_ERROR(port_backlight(BACKLIGHT), TAG, "backlight");
-    ESP_LOGI(TAG, "ILI9342C ready, %dx%d", LCD_W, LCD_H);
+    ESP_RETURN_ON_ERROR(port_backlight(backlight_value(bright)), TAG, "backlight");
+    ESP_LOGI(TAG, "ILI9342C ready, %dx%d, brightness %d/%d", LCD_W, LCD_H, bright, BRIGHT_MAX);
     return ESP_OK;
 }
 
@@ -163,10 +204,27 @@ esp_err_t port_display_sleep(bool sleep)
         ESP_RETURN_ON_ERROR(cmd(LCD_CMD_SLPOUT, NULL, 0), TAG, "SLPOUT");
         vTaskDelay(pdMS_TO_TICKS(5));
         ESP_RETURN_ON_ERROR(cmd(LCD_CMD_DISPON, NULL, 0), TAG, "DISPON");
-        ESP_RETURN_ON_ERROR(port_backlight(BACKLIGHT), TAG, "backlight on");
+        ESP_RETURN_ON_ERROR(port_backlight(backlight_value(bright)), TAG, "backlight on");
     }
     asleep = sleep;
     return ESP_OK;
+}
+
+int e200_hal_brightness(int delta)
+{
+    if (!io) return -1;
+    int level = bright + delta;
+    if (level < 1) level = 1;
+    if (level > BRIGHT_MAX) level = BRIGHT_MAX;
+    if (level != bright) {
+        bright = level;
+        /* While asleep the backlight stays off; waking puts on the new level. */
+        if (!asleep && port_backlight(backlight_value(bright)) != ESP_OK)
+            ESP_LOGW(TAG, "backlight not set");
+        bright_save();
+        ESP_LOGI(TAG, "brightness %d/%d", bright, BRIGHT_MAX);
+    }
+    return bright;
 }
 
 /* Expand rows y..y+h-1 of columns x..x+w-1 into `out`. */
