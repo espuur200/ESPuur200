@@ -21,7 +21,7 @@ void e200_ime_reset(e200_ime *ime)
 
 bool e200_ime_is_toggle(const e200_key_event *ev)
 {
-    return ev->key == E200_KEY_KANA || ev->key == E200_KEY_F9 ||
+    return ev->key == E200_KEY_KANA ||
            (ev->key == E200_KEY_CHAR && ev->mods == E200_MOD_CTRL &&
             (ev->ch == ' ' || ev->ch == '\\'));
 }

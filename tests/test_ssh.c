@@ -504,8 +504,13 @@ static void test_session(e200_kkc *kkc)
     /* Function keys go to the remote side; Ctrl and one does the device's. */
     key(&ta, E200_KEY_F1, 0, 0);
     key(&ta, E200_KEY_F10, 0, 0);
+    key(&ta, E200_KEY_F9, 0, 0);
     key(&ta, E200_KEY_F9, 0, E200_MOD_SHIFT);
-    CHECK(wait_got("\033OP\033[21~\033[20~"));
+    CHECK(wait_got("\033OP\033[21~\033[20~\033[20;2~"));
+    /* Ctrl+\ is the remote program's too; Ctrl+@ sends a NUL. */
+    key(&ta, E200_KEY_CHAR, '\\', E200_MOD_CTRL);
+    CHECK(wait_got("\034"));
+    CHECK(!ta.ime.on);
     key(&ta, E200_KEY_CHAR, 'c', E200_MOD_CTRL);
     CHECK(wait_got("\003"));
     CHECK_EQ(key(&ta, E200_KEY_F10, 0, E200_MOD_CTRL), E200_TERM_APP_LEAVE);
@@ -519,7 +524,7 @@ static void test_session(e200_kkc *kkc)
     CHECK_EQ(remote_int(&R.cols), e200_term_cols(ta.term));
 
     /* Japanese input: settled text goes out as typed. */
-    key(&ta, E200_KEY_F9, 0, 0);
+    key(&ta, E200_KEY_CHAR, ' ', E200_MOD_CTRL);
     CHECK(ta.ime.on);
     type(&ta, "aiu");
     CHECK(!remote_got("aiu"));
@@ -529,7 +534,7 @@ static void test_session(e200_kkc *kkc)
     key(&ta, E200_KEY_ENTER, 0, 0);
     key(&ta, E200_KEY_CHAR, 'd', E200_MOD_CTRL);
     CHECK(wait_got("\r\004"));
-    key(&ta, E200_KEY_F9, 0, 0);
+    key(&ta, E200_KEY_KANA, 0, 0);
     CHECK(!ta.ime.on);
 
     /* Scroll back over lines that went off the top. */
@@ -580,7 +585,7 @@ static void test_session(e200_kkc *kkc)
     key(&ta, E200_KEY_F8, 0, E200_MOD_CTRL);
     CHECK_EQ(ta.mode, E200_TERM_APP_ENDED);
     CHECK(strcmp(ta.msg, "Disconnected") == 0);
-    CHECK_EQ(key(&ta, E200_KEY_F8, 0, 0), E200_TERM_APP_LEAVE);
+    CHECK_EQ(key(&ta, E200_KEY_F9, 0, 0), E200_TERM_APP_LEAVE);
 
     e200_term_app_close(&ta);
     remove(known);
@@ -640,7 +645,7 @@ static void test_editor_switch(void)
     remove(known);
     e200_app app;
     CHECK(e200_app_open(&app, profile(), ".", "./test_ssh_note.md"));
-    e200_key_event f10 = {E200_KEY_F10, 0, 0};
+    e200_key_event f10 = {E200_KEY_F10, 0, E200_MOD_CTRL};
     e200_app_handle_key(&app, &f10);
     CHECK(strcmp(app.msg, "No terminal") == 0);
 

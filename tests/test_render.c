@@ -34,7 +34,7 @@ static uint8_t expected[MAX_IMAGE + 1];
 
 typedef enum {
     SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST, SCREEN_IME, SCREEN_OFFER,
-    SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS
+    SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS, SCREEN_HELP
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -254,7 +254,7 @@ static bool render_term(e200_fb *fb, const e200_display_profile *p, int font_px,
         dict = e200_dict_open(E200_TEST_DICT);
         kkc = e200_kkc_new(dict);
         e200_term_app_set_japanese(&ta, kkc);
-        e200_key_event ev = {E200_KEY_F9, 0, 0};
+        e200_key_event ev = {E200_KEY_CHAR, ' ', E200_MOD_CTRL};
         e200_term_app_handle_key(&ta, &ev);
         for (const char *c = "kisha"; *c; c++) {
             ev = (e200_key_event){E200_KEY_CHAR, (uint32_t)*c, 0};
@@ -305,7 +305,10 @@ static bool render_lists(e200_fb *fb, const e200_display_profile *p, int font_px
     }
 
     if (!e200_app_open(&app, &profile, RV, RV "/Home.md")) return false;
-    e200_key_event ev = {kind == SCREEN_BROWSER ? E200_KEY_F4 : E200_KEY_F5, 0, 0};
+    e200_key_event ev = {kind == SCREEN_BROWSER ? E200_KEY_F4
+                         : kind == SCREEN_HELP  ? E200_KEY_F1
+                                                : E200_KEY_F9,
+                         0, 0};
     e200_app_handle_key(&app, &ev);
     if (kind == SCREEN_SWITCHER) {
         for (const char *c = "no"; *c; c++) {
@@ -315,7 +318,9 @@ static bool render_lists(e200_fb *fb, const e200_display_profile *p, int font_px
         ev = (e200_key_event){E200_KEY_DOWN, 0, 0};
         e200_app_handle_key(&app, &ev);
     }
-    bool ok = app.mode == (kind == SCREEN_BROWSER ? E200_APP_BROWSER : E200_APP_SWITCHER);
+    bool ok = app.mode == (kind == SCREEN_BROWSER ? E200_APP_BROWSER
+                           : kind == SCREEN_HELP  ? E200_APP_HELP
+                                                  : E200_APP_SWITCHER);
     e200_app_render(&app, fb);
     e200_app_close(&app);
     rv_remove();
@@ -396,10 +401,12 @@ int main(void)
         {SCREEN_DEMO, "320x240", 16},   {SCREEN_EDITOR, "320x240", 16},
         {SCREEN_EDITOR, "320x240", 12}, {SCREEN_BROWSER, "320x240", 16},
         {SCREEN_IME, "320x240", 16},    {SCREEN_OFFER, "320x240", 16},
-        {SCREEN_TERM, "320x240", 16},
+        {SCREEN_TERM, "320x240", 16},   {SCREEN_SWITCHER, "320x240", 16},
+        {SCREEN_HELP, "320x240", 16},   {SCREEN_HELP, "640x200", 16},
+        {SCREEN_TERM_SETUP, "320x240", 16},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
-                                           "termsetup", "term", "termhosts"};
+                                           "termsetup", "term", "termhosts", "help"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

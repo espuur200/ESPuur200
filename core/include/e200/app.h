@@ -36,7 +36,8 @@ typedef enum {
     E200_APP_CONFIRM_CREATE, /* a note or folder to be made: waiting for Y or N */
     E200_APP_BROWSER,        /* file browser */
     E200_APP_NEW_NAME,       /* file browser, typing the name of a new note */
-    E200_APP_SWITCHER        /* quick switcher */
+    E200_APP_SWITCHER,       /* quick switcher */
+    E200_APP_HELP            /* the list of keys (F1) */
 } e200_app_mode;
 
 typedef struct {
@@ -90,13 +91,14 @@ typedef struct {
 
     /* Shared by the browser and the switcher. */
     size_t sel, scroll;
+    size_t help_top; /* first line of the help screen shown */
     char input[E200_APP_INPUT_MAX];
     size_t input_len;
 
     /* Completion. The ghost is a suggestion shown after the cursor; it is
      * not part of the text until it is accepted. */
     e200_complete *ai;  /* NULL when completion is not set up; not owned */
-    bool ai_on;         /* the user's switch (F1) */
+    bool ai_on;         /* the user's switch (F2) */
     int ai_delay_ms;    /* pause in typing before a suggestion is asked for */
     bool ai_armed;      /* the text changed: ask once the pause has passed */
     bool ai_touched;    /* a key was pressed since the last tick */
@@ -120,7 +122,7 @@ typedef struct {
     char conv_kana[E200_KKC_READING_MAX];   /* the kana last asked about */
     size_t conv_kana_len;
 
-    /* The terminal, reached with F10. While it shows, keys, drawing and
+    /* The terminal, reached with Ctrl+F10. While it shows, keys, drawing and
      * ticks go to it. */
     e200_term_app *term; /* NULL when there is none; not owned */
     bool in_term;
@@ -160,7 +162,7 @@ void e200_app_set_completion(e200_app *app, e200_complete *client, int delay_ms)
  * does not own it: free it after e200_app_close. */
 void e200_app_set_japanese(e200_app *app, e200_kkc *kkc);
 
-/* Give the app a terminal for F10, or NULL for none. The app does not own
+/* Give the app a terminal for Ctrl+F10, or NULL for none. The app does not own
  * it: close it after e200_app_close. */
 void e200_app_set_terminal(e200_app *app, e200_term_app *term);
 

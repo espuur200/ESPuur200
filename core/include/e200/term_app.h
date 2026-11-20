@@ -6,9 +6,11 @@
  * its questions (a new host key, a password) appear in the terminal, as
  * OpenSSH asks them. While the shell runs, keys go to the remote program:
  * the function keys too, so the device's own commands are on Ctrl+F3
- * (font), Ctrl+F8 (end the session) and Ctrl+F10 (back to the editor). F9
- * switches Japanese input; settled text is sent as if typed. Shift+PgUp and
- * Shift+PgDn scroll back through older lines.
+ * (font), Ctrl+F8 (end the session) and Ctrl+F10 (back to the editor), and
+ * no key bar is shown. Ctrl+Space or the Kana key switches Japanese input;
+ * settled text is sent as if typed. On the setup screen and in the
+ * session's questions F10 is OK and F9 Cancel, as in the HP 200LX's
+ * dialogs. Shift+PgUp and Shift+PgDn scroll back through older lines.
  *
  * Like the editor, key handling, drawing and the tick need no hardware
  * layer, so tests drive it with key events and a stand-in for SSH. */

@@ -154,16 +154,52 @@ Current rules:
 - With fewer rows, the status row is dropped to give the content more room.
   On a grid of at least 80 columns the key bar gives its right-hand 16 cells
   to an info field.
-- With fewer than 64 columns, the key bar takes two rows of five keys.
-- Otherwise key slots are at least 8 cells wide, with as many as fit, up to
-  ten. In a slot of 12 cells or more the label starts one cell in.
+- The key bar always shows F1-F10, as inverse boxes without key numbers,
+  grouped as on the HP 200LX so that a key is known by its place (decided
+  2026-11-20): one blank cell between the keys of a group, a gap of at
+  least three cells between groups. A label is centred in its box; a key
+  with no label is an empty box, so the groups keep their shape.
+- With fewer than 64 columns the bar takes two rows: F1-F4 then F9 at the
+  right edge, and under them F5-F8 then F10. A blank pixel line keeps each
+  box apart from the one below it. On 320×240 with the 16-dot font
+  (40 × 15) the boxes are 6 cells wide and the gap 7.
+- Otherwise it takes one row in groups of F1-F4, F5-F8 and F9-F10; the boxes
+  are as wide as fits, the leftover going to the two gaps.
+- A screen whose function keys go elsewhere (the terminal while a session
+  shows) has no key bar (`e200_layout_compute_no_keys`); it keeps the
+  status row on every grid, as nothing else would show the info.
 - The smallest supported grid is 40 × 10.
 
-On 640×200 with the 16-dot font (80 × 12) this leaves 11 text rows and eight
-key slots beside the info field. The editor's messages are kept to the 14
+On 640×200 with the 16-dot font (80 × 12) this leaves 11 text rows and boxes
+5 cells wide beside the info field. The editor's messages are kept to the 14
 usable cells of that field so that they fit on this panel.
 
-These rules are a first version and are open to review.
+### Function keys
+
+The function keys follow the HP 200LX where that makes sense (its User's
+Guide, chapters 1, 7 and 24; decided 2026-11-20):
+
+- **F1 is Help** in the editor (the list of keys). On the 200LX it is Help
+  everywhere; the other apps follow once they have a help screen.
+- **F10 is OK and F9 Cancel** in every list and question, beside Enter and
+  Esc (and Y and N where the question has them). The key bar labels them
+  while a question waits (`Cancel`/`Save` for quitting with unsaved
+  changes, `No`/`Yes` for creating a note or folder).
+- **The editor follows Memo** for F9 (Open, the quick switcher) and F10
+  (Save). F2 is text completion on or off, F3 the font size, F4 the file
+  browser, F6 follow the link, F7 back, F8 quit; F5 is kept for Find.
+- **Japanese input is off the function keys:** Ctrl+Space, Ctrl+\\ and the
+  Kana key in the editor, Ctrl+Space and Kana in the terminal (where
+  Ctrl+\\ is the remote program's). F6 and F7 stay hiragana and katakana
+  while composing, as in MS-IME.
+- **The terminal** shows no key bar once a session starts, since every
+  function key goes to the remote program; its own commands are Ctrl+F3,
+  Ctrl+F8 and Ctrl+F10.
+- **Ctrl+F10 goes between the editor and the terminal** until there is a
+  launcher: it stands in for an app key. The launcher (planned, Direction
+  item 4) follows the 200LX's Application Manager: apps stay open when
+  another is chosen, a letter or Enter (F5) starts one, F6 closes one, and
+  app keys come from a ZMK layer.
 
 ## Editor
 
@@ -357,7 +393,7 @@ come next and shows them after the cursor as ghost text.
   nothing.
 - Only with the cursor at the end of a line and nothing selected. The model
   is shown the text before the cursor, not what follows it.
-- Not while completion is switched off (F1), the network is down, or for
+- Not while completion is switched off (F2), the network is down, or for
   30 seconds after a request failed. A failure shows once in the info
   field (`AI offline`, `AI key refused`, `AI no credit` and so on).
 - Any key cancels a request in flight.
@@ -594,7 +630,7 @@ Enter meant for the other.
   and the kept connection. It carries the kana and the last 1,000 bytes of
   the note before the cursor, which lets the model choose between words
   that sound alike. 400 tokens at most, reasoning effort as for completion.
-  It is not made for the name fields, while completion is off (F1),
+  It is not made for the name fields, while completion is off (F2),
   offline, or in the 30 seconds after a failure; a conversion that could
   not be asked about when it started is not asked about later.
 - Candidate keys and phrase resizing send nothing more. Going back to the
@@ -650,7 +686,7 @@ stray characters in a reading and was rightly not offered.
 Step 7 was built in the simulator ahead of the hardware milestone, like
 step 6, because it needs no hardware: the emulator (`term.c`), the SSH
 client (`ssh.c`) and the terminal app (`app_term.c`), reached from the
-editor with F10.
+editor with Ctrl+F10.
 
 ### Emulator
 
@@ -734,25 +770,29 @@ network.
 
 ### Terminal app
 
-The app (`term_app.h`) has a connect screen, then shows the emulator
-between the status row and the key bar. Questions while connecting (a new
+The app (`term_app.h`) has a connect screen with a key bar (F10 Login, F9
+Close, F3 Font), then shows the emulator below the status row, with no key
+bar. Questions while connecting (a new
 host key, a password, a passphrase) are printed into the terminal, as
 OpenSSH asks them, and answered there; typed secrets are not echoed.
 
 - **Keys.** While the shell runs, every key goes to the remote program,
   the function keys included, because full-screen programs use them. The
   device's commands are then on Ctrl and the same function key: Ctrl+F3
-  font, Ctrl+F8 end, Ctrl+F10 back to the editor; the key bar shows them
-  as `^Font` and so on. F9 stays the Japanese switch, as in every app;
-  Shift+F9 and Shift+F10 send plain F9 and F10. Ctrl+\\ and Ctrl+Space
-  go to the remote program here, unlike in the editor.
+  font, Ctrl+F8 end, Ctrl+F10 back to the editor. Ctrl+Space and the Kana
+  key switch Japanese input; Ctrl+\\ goes to the remote program (SIGQUIT),
+  and Ctrl+@ sends the NUL that Ctrl+Space would. In the questions while
+  connecting, F10 is Yes or OK and F9 No or Cancel; after the session,
+  Enter or F10 goes back to the connect screen and Esc or F9 to the editor.
 - **Japanese input** uses its own `e200_ime` on the editor's converter.
   The text being composed is drawn over the terminal at its cursor and
   the candidate row below it (above on the last row); settled text is sent
   as typed text. Ctrl and Alt chords go to the remote program while
   nothing is being composed.
-- **Size.** The terminal takes the space between the bars and follows font
-  changes; the remote side is told.
+- **Size.** The terminal takes everything below the status row (the screen
+  with no key bar, also while the connect screen shows, so that its size
+  does not change on connecting) and follows font changes; the remote
+  side is told.
 - **With the editor.** `e200_app` holds the terminal app and passes keys,
   drawing and ticks to it while it shows. The session is ticked while the
   editor shows too, so the remote side never stalls. Closing the window
@@ -885,11 +925,17 @@ Planned, in execution order (hardware behavior is not yet validated):
    cursor (nothing built yet).
    Whole-sentence LLM conversion (step 6) was built ahead of this order, in
    the simulator; it is checked on the device with completion in item 2.
-4. **RPN calculator.** Decimal arithmetic, then its equation solver. The
+4. **App host and launcher**, before more apps. A small host owns the
+   apps behind one interface (keys, tick, drawing, a checkpoint for deep
+   standby, the unsaved-changes question) and the keys every app shares;
+   the editor and the terminal move onto it unchanged, then a launcher
+   after the HP 200LX's Application Manager (see "Function keys"). The
+   function-key conventions it builds on were done 2026-11-20.
+5. **RPN calculator.** Decimal arithmetic, then its equation solver. The
    SSH terminal (step 7) was built in the simulator ahead of this order;
    on the device it needs an SSH library on mbedTLS and a memory check
    with everything else running.
-5. **File sync** through a server-side file interface, after specifying and
+6. **File sync** through a server-side file interface, after specifying and
    testing conflict handling and interrupted-transfer recovery.
 
 ### Device platform and acceptance gates

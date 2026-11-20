@@ -2,7 +2,7 @@
 """Capture the device's screen over its USB console.
 
     python3 tools/device_screenshot.py shot.png
-    python3 tools/device_screenshot.py --reset --keys 'F9 "nihongo" Enter' shot.png
+    python3 tools/device_screenshot.py --reset --keys 'Ctrl+Space "nihongo" Enter' shot.png
 
 The firmware (port/cores3, with CONFIG_ESP200_SCREEN_DUMP on) writes what
 its panel shows when the byte 0x1D (Ctrl+]) arrives on the console; see
@@ -308,6 +308,11 @@ def main():
     if args.reset:
         board.reset()
     board.send(steps, args.wait)
+    # The board's console reader answers the dump byte at once, while the
+    # keys before it may still wait for the editor (more so through the
+    # bench bridge), so give them time to reach the screen first.
+    if steps:
+        time.sleep(0.5)
     # The board handles each key in well under 50 ms; allow for that, then
     # for the dump itself (about 20 KB).
     timeout = 5 + 0.05 * len(steps)

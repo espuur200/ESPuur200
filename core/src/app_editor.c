@@ -564,6 +564,7 @@ static void handle_browser(e200_app *app, const e200_key_event *ev, int page)
     if (list_key(app, ev, app->list.count, page)) return;
     switch (ev->key) {
     case E200_KEY_ENTER:
+    case E200_KEY_F10:
     case E200_KEY_RIGHT:
         browser_enter(app);
         break;
@@ -577,7 +578,7 @@ static void handle_browser(e200_app *app, const e200_key_event *ev, int page)
         app->mode = E200_APP_NEW_NAME;
         break;
     case E200_KEY_ESC:
-    case E200_KEY_F8:
+    case E200_KEY_F9:
         app->mode = E200_APP_EDIT;
         break;
     case E200_KEY_CHAR:
@@ -594,9 +595,9 @@ static void handle_browser(e200_app *app, const e200_key_event *ev, int page)
 static void handle_new_name(e200_app *app, const e200_key_event *ev)
 {
     if (input_key(app, ev)) return;
-    if (ev->key == E200_KEY_ENTER)
+    if (ev->key == E200_KEY_ENTER || ev->key == E200_KEY_F10)
         browser_new(app);
-    else if (ev->key == E200_KEY_ESC || ev->key == E200_KEY_F8)
+    else if (ev->key == E200_KEY_ESC || ev->key == E200_KEY_F9)
         app->mode = E200_APP_BROWSER;
 }
 
@@ -650,9 +651,10 @@ static void handle_switcher(e200_app *app, const e200_key_event *ev, int page)
         switcher_filter(app);
         return;
     }
-    if (ev->key == E200_KEY_ESC || ev->key == E200_KEY_F8) {
+    if (ev->key == E200_KEY_ESC || ev->key == E200_KEY_F9) {
         switcher_close(app);
-    } else if (ev->key == E200_KEY_ENTER && app->sel < app->match_count) {
+    } else if ((ev->key == E200_KEY_ENTER || ev->key == E200_KEY_F10) &&
+               app->sel < app->match_count) {
         char path[E200_PATH_MAX];
         if (!e200_path_join(path, sizeof path, app->root,
                             app->index.paths[app->matches[app->sel]])) {
@@ -660,6 +662,73 @@ static void handle_switcher(e200_app *app, const e200_key_event *ev, int page)
             return;
         }
         if (go_to(app, path, false)) switcher_close(app);
+    }
+}
+
+/* ---- Help --------------------------------------------------------------- */
+
+/* The editor's keys, short enough for 40 columns. */
+static const char *const help_lines[] = {
+    "F1         This list",
+    "F2         Text completion on or off",
+    "F3         Font size",
+    "F4         Files (N: a new note)",
+    "F6         Follow the link",
+    "F7         Back (Alt+Left, Alt+Right)",
+    "F8         Quit (Ctrl+Q)",
+    "F9         Open a note (Ctrl+O)",
+    "F10        Save (Ctrl+S)",
+    "Ctrl+F10   SSH terminal",
+    "Ctrl+Space Japanese input (Ctrl+\\)",
+    "Tab        Take the suggestion",
+    "Ctrl+Right Take its next word",
+    "Esc        Drop the suggestion",
+    "Ctrl+Z, Y  Undo, redo",
+    "Ctrl+X C V Cut, copy, paste",
+    "Ctrl+A     Select all",
+    "Ctrl+Enter Follow the link",
+    "",
+    "In lists and questions:",
+    "F10, Enter OK or Yes",
+    "F9, Esc    Cancel",
+    "",
+    "Japanese input, while composing:",
+    "Space      Convert, next candidate",
+    "Enter      Settle the text",
+    "F6, F7     Hiragana, katakana",
+    "Esc        Back to the kana",
+};
+#define HELP_LINES (sizeof help_lines / sizeof help_lines[0])
+
+static void handle_help(e200_app *app, const e200_key_event *ev, int page)
+{
+    size_t rows = (size_t)page + 2; /* page is a list's rows less its header and one */
+    size_t last = HELP_LINES > rows ? HELP_LINES - rows : 0;
+    size_t step = rows > 1 ? rows - 1 : 1;
+    switch (ev->key) {
+    case E200_KEY_UP:
+        if (app->help_top > 0) app->help_top--;
+        break;
+    case E200_KEY_DOWN:
+        if (app->help_top < last) app->help_top++;
+        break;
+    case E200_KEY_PAGE_UP:
+        app->help_top = app->help_top > step ? app->help_top - step : 0;
+        break;
+    case E200_KEY_PAGE_DOWN:
+        app->help_top = app->help_top + step < last ? app->help_top + step : last;
+        break;
+    case E200_KEY_HOME: app->help_top = 0; break;
+    case E200_KEY_END: app->help_top = last; break;
+    case E200_KEY_ESC:
+    case E200_KEY_ENTER:
+    case E200_KEY_F1:
+    case E200_KEY_F9:
+    case E200_KEY_F10:
+        app->mode = E200_APP_EDIT;
+        break;
+    default:
+        break;
     }
 }
 
@@ -1252,7 +1321,7 @@ static bool is_char(const e200_key_event *ev, char lower_case)
 
 static bool handle_confirm_quit(e200_app *app, const e200_key_event *ev)
 {
-    if (is_char(ev, 'y')) {
+    if (is_char(ev, 'y') || ev->key == E200_KEY_F10) {
         if (save(app)) {
             session_write(app, false);
             return false;
@@ -1265,7 +1334,7 @@ static bool handle_confirm_quit(e200_app *app, const e200_key_event *ev)
         session_write(app, false);
         return false;
     }
-    if (ev->key == E200_KEY_ESC) {
+    if (ev->key == E200_KEY_ESC || ev->key == E200_KEY_F9) {
         app->mode = E200_APP_EDIT;
         app->msg[0] = '\0';
         return true;
@@ -1276,9 +1345,9 @@ static bool handle_confirm_quit(e200_app *app, const e200_key_event *ev)
 
 static void handle_confirm_create(e200_app *app, const e200_key_event *ev)
 {
-    if (is_char(ev, 'y')) {
+    if (is_char(ev, 'y') || ev->key == E200_KEY_F10) {
         app->mode = create_note(app, app->pending) ? E200_APP_EDIT : app->resume;
-    } else if (is_char(ev, 'n') || ev->key == E200_KEY_ESC) {
+    } else if (is_char(ev, 'n') || ev->key == E200_KEY_ESC || ev->key == E200_KEY_F9) {
         app->mode = app->resume;
         app->msg[0] = '\0';
     } else {
@@ -1298,6 +1367,10 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
     case E200_KEY_F8:
         return request_quit(app);
     case E200_KEY_F1:
+        app->help_top = 0;
+        app->mode = E200_APP_HELP;
+        break;
+    case E200_KEY_F2:
         if (!app->ai) {
             set_msg(app, "AI not set up");
         } else {
@@ -1306,16 +1379,13 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
             set_msg(app, app->ai_on ? "AI on" : "AI off");
         }
         break;
-    case E200_KEY_F2:
-        save(app);
-        break;
     case E200_KEY_F3:
         app->font_px = e200_font_next_px(app->font_px);
         break;
     case E200_KEY_F4:
         browser_open(app);
         break;
-    case E200_KEY_F5:
+    case E200_KEY_F9:
         switcher_open(app);
         break;
     case E200_KEY_F6:
@@ -1325,10 +1395,15 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
         go_history(app, &app->back, &app->forward);
         break;
     case E200_KEY_F10:
-        if (app->term)
+        if (!ctrl) {
+            save(app);
+        } else if (app->term) {
+            /* Until there is a launcher, Ctrl+F10 goes to the terminal and
+             * back, as an app key would. */
             app->in_term = true;
-        else
+        } else {
             set_msg(app, "No terminal");
+        }
         break;
     case E200_KEY_CHAR:
         if (ctrl) {
@@ -1421,6 +1496,9 @@ static bool handle_key(e200_app *app, const e200_key_event *ev)
     case E200_APP_SWITCHER:
         handle_switcher(app, ev, page);
         return true;
+    case E200_APP_HELP:
+        handle_help(app, ev, page);
+        return true;
     default:
         return handle_edit(app, ev, &v);
     }
@@ -1498,6 +1576,15 @@ static bool handle_any_key(e200_app *app, const e200_key_event *ev)
 static const char *const ime_keys[E200_KEYBAR_MAX_KEYS] = {
     "", "", "", "", "", "\xE3\x81\x8B\xE3\x81\xAA" /* かな */,
     "\xE3\x82\xAB\xE3\x83\x8A" /* カナ */, "", "", "",
+};
+
+/* The function keys while a question waits: F10 is Yes and F9 Cancel, as in
+ * the HP 200LX's dialogs. */
+static const char *const quit_keys[E200_KEYBAR_MAX_KEYS] = {
+    "", "", "", "", "", "", "", "", "Cancel", "Save",
+};
+static const char *const yes_no_keys[E200_KEYBAR_MAX_KEYS] = {
+    "", "", "", "", "", "", "", "", "No", "Yes",
 };
 
 /* Draw n bytes of text. Returns the number of cells used. */
@@ -1604,17 +1691,20 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
     }
     e200_status_draw(g, l, title, info);
 
-    const char *const labels[E200_KEYBAR_MAX_KEYS] = {
-        "AI", "Save", "Font", "Files", "Open", "Link", "Back", "Quit", "\xE3\x81\x8B\xE3\x81\xAA" /* かな */,
-        app->term ? "Term" : "",
+    static const char *const labels[E200_KEYBAR_MAX_KEYS] = {
+        "Help", "AI", "Font", "Files", "", "Link", "Back", "Quit", "Open", "Save",
     };
-    e200_keybar_draw(g, l, composing ? ime_keys : labels);
+    const char *const *keys = labels;
+    if (app->mode == E200_APP_CONFIRM_QUIT) keys = quit_keys;
+    else if (app->mode == E200_APP_CONFIRM_CREATE) keys = yes_no_keys;
+    else if (composing) keys = ime_keys;
+    e200_keybar_draw(g, l, keys);
 }
 
 /* A header row with an optional text field, then a scrolling list. */
 static void render_list(e200_app *app, const e200_grid *g, const e200_layout *l,
                         const char *title, const char *prompt, const char *field,
-                        size_t count, const char *const labels[E200_KEYBAR_MAX_KEYS])
+                        size_t count, const char *const *labels)
 {
     const e200_region c = l->content;
     e200_grid_fill(g, c.col, c.row, c.cols, c.rows, E200_ATTR_NORMAL);
@@ -1687,7 +1777,31 @@ static void render_list(e200_app *app, const e200_grid *g, const e200_layout *l,
         snprintf(info, sizeof info, "%s%lu/%lu", (field && app->ime.on) ? KANA_MARK " " : "",
                  (unsigned long)(count ? app->sel + 1 : 0), (unsigned long)count);
     e200_status_draw(g, l, title, info);
-    e200_keybar_draw(g, l, composing ? ime_keys : labels);
+    if (app->mode == E200_APP_CONFIRM_CREATE) labels = yes_no_keys;
+    else if (composing) labels = ime_keys;
+    e200_keybar_draw(g, l, labels);
+}
+
+static void render_help(e200_app *app, const e200_grid *g, const e200_layout *l)
+{
+    const e200_region c = l->content;
+    e200_grid_fill(g, c.col, c.row, c.cols, c.rows, E200_ATTR_NORMAL);
+    size_t rows = (size_t)c.rows;
+    size_t last = HELP_LINES > rows ? HELP_LINES - rows : 0;
+    if (app->help_top > last) app->help_top = last; /* the font may have grown */
+    for (size_t i = 0; i < rows && app->help_top + i < HELP_LINES; i++)
+        e200_grid_put(g, c.col + 1, c.row + (int)i, help_lines[app->help_top + i], c.cols - 2,
+                      E200_ATTR_NORMAL);
+
+    char info[24];
+    size_t shown = HELP_LINES < rows ? HELP_LINES : rows;
+    snprintf(info, sizeof info, "%lu-%lu/%lu", (unsigned long)app->help_top + 1,
+             (unsigned long)(app->help_top + shown), (unsigned long)HELP_LINES);
+    e200_status_draw(g, l, "Keys", info);
+    static const char *const keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "Close", "",
+    };
+    e200_keybar_draw(g, l, keys);
 }
 
 void e200_app_render(e200_app *app, e200_fb *fb)
@@ -1708,10 +1822,13 @@ void e200_app_render(e200_app *app, e200_fb *fb)
     }
 
     static const char *const browser_keys[E200_KEYBAR_MAX_KEYS] = {
-        "", "New", "", "", "", "", "Up", "Close", "", "",
+        "", "New", "", "", "", "", "Up", "", "Close", "Open",
     };
-    static const char *const input_keys[E200_KEYBAR_MAX_KEYS] = {
-        "", "", "", "", "", "", "", "Close", "", "",
+    static const char *const new_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "Cancel", "OK",
+    };
+    static const char *const switcher_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "Close", "Open",
     };
 
     /* A question asked from the new-note field stays on that screen. */
@@ -1730,11 +1847,14 @@ void e200_app_render(e200_app *app, e200_fb *fb)
     }
     case E200_APP_NEW_NAME:
         render_list(app, &g, &l, "New note", "New note: ", app->input, app->list.count,
-                    input_keys);
+                    new_keys);
         break;
     case E200_APP_SWITCHER:
         render_list(app, &g, &l, "Open note", "Open: ", app->input, app->match_count,
-                    input_keys);
+                    switcher_keys);
+        break;
+    case E200_APP_HELP:
+        render_help(app, &g, &l);
         break;
     default:
         render_editor(app, &g, &l);

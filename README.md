@@ -147,7 +147,7 @@ another keyboard, restart the board and put that one in pairing mode. Keys
 repeat after 500 ms, 30 times a second; Caps Lock works (its light does
 not). The layout is US unless the settings say `E200_KEYBOARD=jis`; on a
 JIS keyboard Hankaku/Zenkaku and Katakana/Hiragana switch Japanese input
-(as F9 and Ctrl+\ do), and on a Mac keyboard the Kana key does. F11, F12
+(as Ctrl+Space and Ctrl+\ do), and on a Mac keyboard the Kana key does. F11, F12
 and keys held with the Windows or Command key give nothing.
 
 For tests without hands, a Seeed XIAO nRF52840 running CircuitPython can
@@ -156,7 +156,7 @@ script in `tools/ble_kbd/`):
 
 ```sh
 python3 tools/ble_keyboard.py install       # copy the script to the XIAO's drive, then reset it
-python3 tools/ble_keyboard.py keys 'F9 "nihongo" Space Enter'
+python3 tools/ble_keyboard.py keys 'Ctrl+Space "nihongo" Space Enter'
 python3 tools/ble_keyboard.py latency -n 200   # needs CONFIG_ESP200_LATENCY_TRACE
 python3 tools/ble_keyboard.py reconnect     # the keyboard drops, goes quiet, restarts
 ```
@@ -191,7 +191,7 @@ to pin 19 (G2), SCL (pin 7) to pin 20 (G1) and INT (pin 9) to pin 4 (G8)
 | Aa held | Shift, also with arrows and Tab |
 | Aa tapped | Shift for the next key; tapped twice, Caps Lock until the next tap |
 | Sym held | the key's second symbol: `? / < > { } \| : " = , ~` |
-| Sym + 1 … 0, -, + | F1 … F10, F11, F12 (F9 switches Japanese input) |
+| Sym + 1 … 0, -, + | F1 … F10, F11, F12 |
 | Sym + ↑ ↓ ← → | Page Up, Page Down, Home, End |
 | Sym + Del | Insert |
 | Ctrl, Alt | themselves (Ctrl+\\ also switches Japanese input) |
@@ -220,7 +220,7 @@ high by the ESP32-S3's pull-up; both sides are 3.3 V.
 
 ```sh
 python3 tools/i2c_keyboard.py flash         # build the sketch and copy it to the XIAO
-python3 tools/i2c_keyboard.py keys 'F9 "nihongo" Space Enter'
+python3 tools/i2c_keyboard.py keys 'Ctrl+Space "nihongo" Space Enter'
 python3 tools/i2c_keyboard.py latency -n 200   # needs CONFIG_ESP200_LATENCY_TRACE
 python3 tools/i2c_keyboard.py gone          # it goes away with a key held, and comes back
 python3 tools/i2c_keyboard.py burst --gap 0.02   # 600 keys, the screen checked against the simulator
@@ -354,7 +354,7 @@ To capture the board's screen, close the monitor and run:
 
 ```sh
 python3 tools/device_screenshot.py shot.png
-python3 tools/device_screenshot.py --reset --keys 'F9 "nihongo" Enter' --scale 2 shot.png
+python3 tools/device_screenshot.py --reset --keys 'Ctrl+Space "nihongo" Enter' --scale 2 shot.png
 ```
 
 The board sends what its panel shows over the USB console when it gets
@@ -435,27 +435,38 @@ note after editing, writes to the file.
 
 A file that does not exist yet is created when you first save.
 
+The key bar at the bottom of the screen labels F1-F10 as boxes without
+numbers, grouped as on the HP 200LX so that a key is known by its place:
+F1-F4, F5-F8 and F9-F10 in one row on a wide screen; on a narrow one (under
+64 columns, such as 320×240 with the 16-dot font) F1-F4 with F9 at the
+right, and F5-F8 with F10 under them. An empty box is a key that does
+nothing there.
+
 | Keys | Action |
 |---|---|
 | Arrows, PgUp, PgDn | Move. Hold Shift to select. |
 | Home, End | Start and end of the paragraph |
 | Ctrl+Home, Ctrl+End | Start and end of the document |
-| Ctrl+S or F2 | Save |
+| F1 | The list of keys |
+| F2 | Text completion on or off |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Ctrl+X, Ctrl+C, Ctrl+V | Cut, copy, paste |
 | Ctrl+A | Select all |
-| F1 | Text completion on or off |
 | Tab | Accept the suggestion shown after the cursor (otherwise a tab) |
 | Ctrl+Right | Accept the next word of the suggestion |
 | Esc | Dismiss the suggestion. Any other key does too. |
 | F3 | Change the font size (16, 14, 12, 10, 8 dot) |
-| F4 | File browser. Enter opens, Backspace goes up a folder, N makes a new note; a name like `trip/Day 1` puts it in a folder, created after a Y/N question if it is missing. |
-| Ctrl+O or F5 | Quick switcher: type part of a note's name, Enter opens it |
+| F4 | File browser. Enter or F10 opens, Backspace or F7 goes up a folder, F9 or Esc closes, N or F2 makes a new note; a name like `trip/Day 1` puts it in a folder, created after a Y/N question if it is missing. |
 | Ctrl+Enter or F6 | Follow the link under the cursor |
 | Alt+Left or F7, Alt+Right | Back and forward through the notes you visited |
 | Ctrl+Q or F8 | Quit. Asks first if there are unsaved changes. |
-| F9 or Ctrl+\ | Japanese input on or off (see below) |
-| F10 | SSH terminal (see below) |
+| Ctrl+O or F9 | Quick switcher: type part of a note's name, Enter or F10 opens it |
+| Ctrl+S or F10 | Save |
+| Ctrl+Space or Ctrl+\ | Japanese input on or off (see below) |
+| Ctrl+F10 | SSH terminal (see below) |
+
+In every list and question F10 (or Enter, or Y) is OK and F9 (or Esc) is
+Cancel, as in the HP 200LX's dialog boxes. F5 is kept free for Find.
 
 Links are `[[Note]]`, `[[folder/Note|shown text]]` and `[text](path.md)`.
 A `[[Note]]` link finds the note by name anywhere in the vault; following a
@@ -518,7 +529,7 @@ text before the cursor (the last 3,000 bytes at most) is sent to OpenRouter
 and the suggested continuation appears after the cursor, dimmed (underlined
 with the 12-dot font). It is not part of the note until you accept it. Tab
 accepts all of it, Ctrl+Right the next word, and typing the same characters
-keeps the rest; Esc or any other key dismisses it. F1 turns completion off
+keeps the rest; Esc or any other key dismisses it. F2 turns completion off
 and on. Nothing is sent while it is off, while there is no key, or for
 keys that only move the cursor.
 
@@ -546,28 +557,29 @@ makes a real request with your key.
 
 ### SSH terminal
 
-F10 opens the terminal. Type `user@host`, `user@host:port` or an alias
-(see below), or pick an alias with Up and Down, and press Enter (F1). A host seen for the first time shows its key's SHA-256
-fingerprint and asks whether to trust it; a trusted key is kept, and a host
+Ctrl+F10 opens the terminal (until there is an app launcher). Type
+`user@host`, `user@host:port` or an alias (see below), or pick an alias
+with Up and Down, and press Enter (F10); F9 or Esc goes back. A host seen for the first time shows its key's SHA-256
+fingerprint and asks whether to trust it (Y or F10, N or F9); a trusted key is kept, and a host
 whose key has changed is refused. The login uses the key file named by
 `E200_SSH_KEY` if the server takes it (its passphrase is asked for if it
 has one), and otherwise asks for a password. Nothing typed for a password
 or passphrase is shown, and it is wiped from memory once used.
 
 While the shell runs, every key goes to the remote program, the function
-keys too, so the device's own commands move to Ctrl:
+keys too, so the device's own commands move to Ctrl and the screen has no
+key bar:
 
 | Keys | Action |
 |---|---|
 | Ctrl+F3 | Change the font size; the remote side is told the new size |
 | Ctrl+F8 | End the session |
 | Ctrl+F10 | Back to the editor. The session goes on. |
-| F9 | Japanese input on or off. Settled text is sent as if typed. |
-| Shift+F9, Shift+F10 | Send F9 and F10 to the remote program |
+| Ctrl+Space | Japanese input on or off (so does the Kana key). Settled text is sent as if typed. Ctrl+\ goes to the remote program, and Ctrl+@ sends the NUL that Ctrl+Space would. |
 | Shift+PgUp, Shift+PgDn | Scroll back through older lines |
 
-When the session is over its last screen stays; Enter connects again and
-Esc goes back to the editor.
+When the session is over its last screen stays; Enter or F10 connects
+again, and Esc or F9 goes back to the editor.
 
 | Setting | Meaning | Default |
 |---|---|---|
@@ -616,9 +628,10 @@ host's line out of the file. A `--screenshot` run never connects.
 
 ### Japanese input
 
-F9 or Ctrl+\ switches Japanese input on and off. Ctrl+Space, the
-Hankaku/Zenkaku key and `Kana` in a key script do the same, but a desktop
-input method usually takes Ctrl+Space first. While it is on, `あ`
+Ctrl+Space or Ctrl+\ switches Japanese input on and off. The
+Hankaku/Zenkaku key and `Kana` in a key script do the same. A desktop
+input method usually takes Ctrl+Space first, so in the simulator use
+Ctrl+\. While it is on, `あ`
 shows beside the line number. Leave the host's own input method off while
 typing into the simulator.
 
@@ -654,7 +667,7 @@ the note until you accept it.
 - The same input works in the new-note and quick-switcher fields.
 - No completion is asked for while kana is waiting to be converted.
 
-When completion is set up and on (F1), Space also sends the kana, with the
+When completion is set up and on (F2), Space also sends the kana, with the
 last 1,000 bytes of the note before the cursor, to the same model. About a
 second later its version of the whole sentence appears on the row below,
 after `Tab`, if it differs from what is showing. Tab puts it in place of

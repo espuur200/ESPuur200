@@ -30,15 +30,19 @@ static void set_input(e200_term_app *ta, const char *text)
     ta->input_len = strlen(ta->input);
 }
 
-/* The grid and layout for the current font, without a framebuffer to draw
- * on. Returns false if the screen is too small. */
-static bool screen_layout(const e200_term_app *ta, e200_grid *g, e200_layout *l, e200_fb *fb)
+/* The grid and layout for the current font. The setup screen has a key
+ * bar; the session has none, as its function keys go to the remote side.
+ * Returns false if the screen is too small. */
+static bool screen_layout(const e200_term_app *ta, e200_grid *g, e200_layout *l, e200_fb *fb,
+                          bool keys)
 {
     const e200_font *font = e200_font_by_px(ta->font_px);
     if (!font) font = &e200_font_shinonome16;
-    return e200_grid_init(g, fb, font) == 0 && e200_layout_compute(g, l);
+    if (e200_grid_init(g, fb, font) != 0) return false;
+    return keys ? e200_layout_compute(g, l) : e200_layout_compute_no_keys(g, l);
 }
 
+/* The emulator's size: the session's screen, which has no key bar. */
 static void term_size(const e200_term_app *ta, int *cols, int *rows)
 {
     e200_fb fb = {0};
@@ -46,7 +50,7 @@ static void term_size(const e200_term_app *ta, int *cols, int *rows)
     fb.height = ta->profile.height;
     e200_grid g;
     e200_layout l;
-    if (screen_layout(ta, &g, &l, &fb)) {
+    if (screen_layout(ta, &g, &l, &fb, false)) {
         *cols = l.content.cols;
         *rows = l.content.rows;
     } else {
@@ -330,11 +334,9 @@ static void change_font(e200_term_app *ta)
 static e200_term_app_result key_setup(e200_term_app *ta, const e200_key_event *ev)
 {
     switch (ev->key) {
-    case E200_KEY_F1:
-    case E200_KEY_ENTER: start_session(ta); break;
-    case E200_KEY_F3: change_font(ta); break;
-    case E200_KEY_F8:
     case E200_KEY_F10:
+    case E200_KEY_ENTER: start_session(ta); break;
+    case E200_KEY_F9:
     case E200_KEY_ESC: return E200_TERM_APP_LEAVE;
     case E200_KEY_UP:
     case E200_KEY_DOWN: {
@@ -368,12 +370,14 @@ static e200_term_app_result key_setup(e200_term_app *ta, const e200_key_event *e
 
 static void key_host(e200_term_app *ta, const e200_key_event *ev)
 {
-    if (ev->key != E200_KEY_CHAR || (ev->mods & (E200_MOD_CTRL | E200_MOD_ALT))) return;
-    if (ev->ch == 'y' || ev->ch == 'Y') {
+    bool plain = ev->key == E200_KEY_CHAR && !(ev->mods & (E200_MOD_CTRL | E200_MOD_ALT));
+    bool yes = ev->key == E200_KEY_F10 || (plain && (ev->ch == 'y' || ev->ch == 'Y'));
+    bool no = ev->key == E200_KEY_F9 || (plain && (ev->ch == 'n' || ev->ch == 'N'));
+    if (yes) {
         say(ta, "yes\r\n");
         e200_ssh_answer_host(ta->ssh, true);
         ta->mode = E200_TERM_APP_CONNECTING;
-    } else if (ev->ch == 'n' || ev->ch == 'N') {
+    } else if (no) {
         say(ta, "no\r\n");
         e200_ssh_answer_host(ta->ssh, false);
         ta->mode = E200_TERM_APP_CONNECTING;
@@ -385,12 +389,14 @@ static void key_secret(e200_term_app *ta, const e200_key_event *ev)
 {
     switch (ev->key) {
     case E200_KEY_ENTER:
+    case E200_KEY_F10:
         say(ta, "\r\n");
         e200_ssh_answer_secret(ta->ssh, ta->input);
         wipe_input(ta);
         ta->mode = E200_TERM_APP_CONNECTING;
         break;
     case E200_KEY_ESC:
+    case E200_KEY_F9:
         say(ta, "\r\n");
         e200_ssh_answer_secret(ta->ssh, NULL);
         wipe_input(ta);
@@ -433,10 +439,11 @@ static void key_open(e200_term_app *ta, const e200_key_event *ev)
         return;
     }
 
-    /* Japanese input, switched by F9 or the Kana key only: Ctrl+\ and
-     * Ctrl+Space belong to the remote program here. */
-    bool toggle = ev->key == E200_KEY_F9 && !shift && !ctrl;
-    toggle = toggle || ev->key == E200_KEY_KANA;
+    /* Japanese input, switched by Ctrl+Space or the Kana key: Ctrl+\ is the
+     * remote program's (SIGQUIT), and Ctrl+@ still sends the NUL that
+     * Ctrl+Space would. */
+    bool toggle = ev->key == E200_KEY_KANA ||
+                  (ev->key == E200_KEY_CHAR && ev->ch == ' ' && ev->mods == E200_MOD_CTRL);
     bool chord = ev->key == E200_KEY_CHAR && (ev->mods & (E200_MOD_CTRL | E200_MOD_ALT));
     if (toggle && !ta->ime.kkc) {
         set_msg(ta, "No kana input");
@@ -444,7 +451,7 @@ static void key_open(e200_term_app *ta, const e200_key_event *ev)
     }
     if (ta->ime.kkc && (toggle || e200_ime_active(&ta->ime) || (ta->ime.on && !chord))) {
         e200_key_event k = *ev;
-        if (toggle) k = (e200_key_event){E200_KEY_F9, 0, 0};
+        if (toggle) k = (e200_key_event){E200_KEY_KANA, 0, 0};
         int cols = e200_term_cols(ta->term);
         const e200_font *font = e200_font_by_px(ta->font_px);
         bool used = e200_cand_key(&ta->ime, &k, font, cols) || e200_ime_key(&ta->ime, &k);
@@ -455,12 +462,8 @@ static void key_open(e200_term_app *ta, const e200_key_event *ev)
         }
     }
 
-    /* Shift+F9 and Shift+F10 send plain F9 and F10, which the device
-     * keeps for itself. */
-    e200_key_event k = *ev;
-    if (shift && (ev->key == E200_KEY_F9 || ev->key == E200_KEY_F10)) k.mods = 0;
     char out[E200_TERM_KEY_MAX];
-    size_t n = e200_term_key(ta->term, &k, out);
+    size_t n = e200_term_key(ta->term, ev, out);
     if (n > 0) {
         e200_term_scroll_view(ta->term, -e200_term_view_offset(ta->term));
         send(ta, out, n);
@@ -473,15 +476,16 @@ e200_term_app_result e200_term_app_handle_key(e200_term_app *ta, const e200_key_
     ta->msg[0] = '\0';
     bool ctrl = (ev->mods & E200_MOD_CTRL) != 0;
 
-    /* The device's own commands: plain function keys while no shell runs,
-     * Ctrl and a function key always. */
+    /* The device's own commands: Ctrl and a function key always, and F3
+     * alone while no shell runs. Ctrl+F10 stands in for the editor's app
+     * key until there is a launcher. */
     bool open = ta->mode == E200_TERM_APP_OPEN;
-    if (ctrl || !open) {
-        if (is_fkey(ev, E200_KEY_F10)) return E200_TERM_APP_LEAVE;
-        if (is_fkey(ev, E200_KEY_F3)) {
-            change_font(ta);
-            return E200_TERM_APP_STAY;
-        }
+    if (ctrl && is_fkey(ev, E200_KEY_F10)) return E200_TERM_APP_LEAVE;
+    if ((ctrl || !open) && is_fkey(ev, E200_KEY_F3)) {
+        change_font(ta);
+        return E200_TERM_APP_STAY;
+    }
+    if (ctrl) {
         if (is_fkey(ev, E200_KEY_F8) && ta->ssh) {
             say(ta, "\r\n\033[mDisconnected.\r\n");
             end_session(ta);
@@ -497,11 +501,11 @@ e200_term_app_result e200_term_app_handle_key(e200_term_app *ta, const e200_key_
     case E200_TERM_APP_SECRET: key_secret(ta, ev); break;
     case E200_TERM_APP_OPEN: key_open(ta, ev); break;
     case E200_TERM_APP_ENDED:
-        if (ev->key == E200_KEY_ENTER || ev->key == E200_KEY_F1) {
+        if (ev->key == E200_KEY_ENTER || ev->key == E200_KEY_F10) {
             set_input(ta, ta->typed);
             load_aliases(ta);
             ta->mode = E200_TERM_APP_SETUP;
-        } else if (ev->key == E200_KEY_F8 || ev->key == E200_KEY_ESC) {
+        } else if (ev->key == E200_KEY_F9 || ev->key == E200_KEY_ESC) {
             return E200_TERM_APP_LEAVE;
         } else if (ev->key == E200_KEY_PAGE_UP || ev->key == E200_KEY_PAGE_DOWN) {
             int rows = e200_term_rows(ta->term);
@@ -510,7 +514,7 @@ e200_term_app_result e200_term_app_handle_key(e200_term_app *ta, const e200_key_
         }
         break;
     case E200_TERM_APP_CONNECTING:
-        if (ev->key == E200_KEY_ESC && ta->ssh) {
+        if ((ev->key == E200_KEY_ESC || ev->key == E200_KEY_F9) && ta->ssh) {
             say(ta, "\033[mCancelled.\r\n");
             end_session(ta);
             ta->mode = E200_TERM_APP_ENDED;
@@ -587,7 +591,8 @@ static void draw_setup(e200_term_app *ta, const e200_grid *g, const e200_region 
         "to the remote program. Hold Ctrl for",
         "the device's: Ctrl+F3 font, Ctrl+F8",
         "end, Ctrl+F10 back to the editor.",
-        "Shift+PgUp scrolls back. F9 kana.",
+        "Shift+PgUp scrolls back. Ctrl+Space",
+        "switches Japanese input.",
     };
     int row = c->row + 2, last = c->row + c->rows;
     if (ta->aliases.count > 0) {
@@ -621,14 +626,17 @@ void e200_term_app_render(e200_term_app *ta, e200_fb *fb)
     e200_fb_clear(fb);
     e200_grid g;
     e200_layout l;
-    if (!screen_layout(ta, &g, &l, fb)) {
+    bool setup = ta->mode == E200_TERM_APP_SETUP || !ta->term;
+    if (!screen_layout(ta, &g, &l, fb, setup)) {
         if (e200_grid_init(&g, fb, &e200_font_shinonome16) == 0)
             e200_grid_put(&g, 0, 0, "Screen too small", -1, E200_ATTR_NORMAL);
         return;
     }
-    fit_term(ta, l.content.cols, l.content.rows);
+    int cols, rows;
+    term_size(ta, &cols, &rows);
+    fit_term(ta, cols, rows);
 
-    if (ta->mode == E200_TERM_APP_SETUP || !ta->term) {
+    if (setup) {
         draw_setup(ta, &g, &l.content);
     } else {
         bool cursor = ta->mode != E200_TERM_APP_ENDED && !e200_ime_active(&ta->ime);
@@ -661,17 +669,10 @@ void e200_term_app_render(e200_term_app *ta, e200_fb *fb)
         snprintf(info, sizeof info, "Connecting");
     e200_status_draw(&g, &l, title, info);
 
+    /* Only the setup screen has a key bar: once a session shows, the
+     * function keys belong to the remote program. */
     static const char *const setup_keys[E200_KEYBAR_MAX_KEYS] = {
-        "Login", "", "Font", "", "", "", "", "Close", "", "Memo",
+        "", "", "Font", "", "", "", "", "", "Close", "Login",
     };
-    static const char *const busy_keys[E200_KEYBAR_MAX_KEYS] = {
-        "", "", "Font", "", "", "", "", "Stop", "", "Memo",
-    };
-    static const char *const open_keys[E200_KEYBAR_MAX_KEYS] = {
-        "", "", "^Font", "", "", "", "", "^End", "\xE3\x81\x8B\xE3\x81\xAA" /* かな */, "^Memo",
-    };
-    const char *const *keys = setup_keys;
-    if (ta->mode == E200_TERM_APP_OPEN) keys = open_keys;
-    else if (ta->ssh) keys = busy_keys;
-    e200_keybar_draw(&g, &l, keys);
+    if (setup) e200_keybar_draw(&g, &l, setup_keys);
 }

@@ -48,9 +48,10 @@ typedef struct {
 
 void e200_ime_init(e200_ime *ime, e200_kkc *kkc);
 
-/* True for a key that switches Japanese mode: F9, Ctrl+\\, Ctrl+Space or
- * the Kana key. The desktop input methods take Ctrl+Space, so F9 and Ctrl+\\
- * are the ones that reach the simulator there. */
+/* True for a key that switches Japanese mode: Ctrl+Space, Ctrl+\\ or the
+ * Kana key. F9 is not one: it is Cancel in every dialog, as on the HP 200LX.
+ * The desktop input methods take Ctrl+Space, so Ctrl+\\ is the one that
+ * reaches the simulator there. */
 bool e200_ime_is_toggle(const e200_key_event *ev);
 
 /* Apply one key. Returns true if the key was used up. Either way, when

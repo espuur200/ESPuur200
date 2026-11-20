@@ -4,7 +4,7 @@
     python3 tools/i2c_keyboard.py flash             # build the sketch and put it on the XIAO
     python3 tools/i2c_keyboard.py status
     python3 tools/i2c_keyboard.py wake              # wake the board from deep standby
-    python3 tools/i2c_keyboard.py keys 'F9 "nihongo" Space Enter'
+    python3 tools/i2c_keyboard.py keys 'Ctrl+Space "nihongo" Space Enter'
     python3 tools/i2c_keyboard.py latency -n 200     # key to display, over I2C
     python3 tools/i2c_keyboard.py gone -n 3          # the keyboard goes away and comes back
     python3 tools/i2c_keyboard.py burst --gap 0.02   # 600 keys, the screen against the simulator
@@ -34,7 +34,7 @@ password prompt for either to work unattended.
 "keys", "latency" and the key script are as in tools/ble_keyboard.py.
 "latency", "gone" and "burst" restart the board and read its log (close
 idf.py monitor first); "latency" needs CONFIG_ESP200_LATENCY_TRACE,
-switches completion off with F1 and empties the note (drawing slows as the
+switches completion off with F2 and empties the note (drawing slows as the
 note grows), and prints how long reports waited on the XIAO until the
 board asked for them ("i2c wait", in both firmwares).
 
@@ -557,7 +557,7 @@ def start_with_keyboard(board, kbd):
 def cmd_latency(args, board, kbd):
     start_with_keyboard(board, kbd)
     time.sleep(2)
-    press_measured(board, kbd, 0, NAMED["f1"])  # completion off
+    press_measured(board, kbd, 0, NAMED["f2"])  # completion off
     # The note emptied: drawing takes longer the more text the note holds,
     # and each run would add to what the last left.
     for mods, usage in ((R_CTRL, US["a"][0]), (0, NAMED["backspace"])):
@@ -686,7 +686,7 @@ def cmd_burst(args, board, kbd):
     start_with_keyboard(board, kbd)
     time.sleep(2)
     # Completion off, and the note emptied.
-    for mods, usage in ((0, NAMED["f1"]), (R_CTRL, US["a"][0]), (0, NAMED["backspace"])):
+    for mods, usage in ((0, NAMED["f2"]), (R_CTRL, US["a"][0]), (0, NAMED["backspace"])):
         kbd.send(mods, usage)
         kbd.release()
     time.sleep(0.5)
@@ -744,7 +744,7 @@ def cmd_burst(args, board, kbd):
                     print(f"screen dump: {e}; asking again", file=sys.stderr)
             else:
                 raise SystemExit("no good screen dump in three tries")
-            want = sim_screen(f"F1 {text} {nav}", tmp)
+            want = sim_screen(f"F2 {text} {nav}", tmp)
             # The title bar says "Recovered" and the like on the board; the
             # rows below it are the text.
             differ = [y for y in range(args.skip_top, h) if rows[y] != want[y]]

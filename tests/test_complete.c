@@ -835,7 +835,7 @@ static void test_app(void)
 
     /* Without a client the switch says so and nothing is ever asked. */
     CHECK(e200_app_open(&app, profile, V, V "/Note.md"));
-    press(E200_KEY_F1, 0, 0);
+    press(E200_KEY_F2, 0, 0);
     CHECK(strcmp(app.msg, "AI not set up") == 0);
     type("x");
     CHECK(!e200_app_wants_tick(&app));
@@ -943,12 +943,12 @@ static void test_app(void)
     CHECK(app.ghost_len == 0);
     CHECK_EQ(srv_get(&srv_requests), requests);
     press(E200_KEY_END, 0, 0);
-    press(E200_KEY_F1, 0, 0);
+    press(E200_KEY_F2, 0, 0);
     CHECK(strcmp(app.msg, "AI off") == 0);
     type("y");
     settle();
     CHECK_EQ(srv_get(&srv_requests), requests);
-    press(E200_KEY_F1, 0, 0);
+    press(E200_KEY_F2, 0, 0);
     CHECK(strcmp(app.msg, "AI on") == 0);
 
     /* After a blank, the suggestion's own leading space is dropped. */
@@ -1136,14 +1136,14 @@ static void test_app_convert(void)
     /* Nothing is asked with AI switched off, or offline. */
     srv_set(SRV_OK, pieces_conv, 0);
     before = srv_get(&srv_requests);
-    press(E200_KEY_F1, 0, 0);
+    press(E200_KEY_F2, 0, 0);
     CHECK(!app.ai_on);
     type("kishagakishade ");
     settle();
     CHECK(!e200_app_wants_tick(&app));
     press(E200_KEY_ESC, 0, 0);
     press(E200_KEY_ESC, 0, 0);
-    press(E200_KEY_F1, 0, 0);
+    press(E200_KEY_F2, 0, 0);
     type("kishagakishade ");
     e200_app_tick(&app, now_ms, false);
     CHECK(!app.conv_busy);

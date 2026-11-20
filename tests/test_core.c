@@ -266,17 +266,19 @@ static void test_grid_and_layout(void)
 {
     static uint8_t storage[(1024 / 8) * 768];
     static const struct {
-        int w, h, px, cols, rows, status_rows, key_rows, slots, slot_w, info;
+        int w, h, px, cols, rows, status_rows, key_rows, key_w, info;
     } cases[] = {
-        {640, 200, 16, 80, 12, 0, 1, 8, 8, 16},
-        {640, 200, 12, 106, 16, 1, 1, 10, 10, 0},
-        {640, 200, 10, 128, 20, 1, 1, 10, 12, 0},
-        {640, 200, 8, 160, 25, 1, 1, 10, 16, 0},
-        {400, 300, 8, 100, 37, 1, 1, 10, 10, 0},
-        {640, 480, 16, 80, 30, 1, 1, 10, 8, 0},
-        {792, 272, 16, 99, 17, 1, 1, 10, 9, 0},
-        {640, 172, 14, 91, 12, 0, 1, 9, 8, 16},
-        {400, 300, 16, 50, 18, 1, 2, 10, 10, 0},
+        {640, 200, 16, 80, 12, 0, 1, 5, 16},
+        {640, 200, 12, 106, 16, 1, 1, 9, 0},
+        {640, 200, 10, 128, 20, 1, 1, 11, 0},
+        {640, 200, 8, 160, 25, 1, 1, 14, 0},
+        {400, 300, 8, 100, 37, 1, 1, 8, 0},
+        {640, 480, 16, 80, 30, 1, 1, 6, 0},
+        {792, 272, 16, 99, 17, 1, 1, 8, 0},
+        {640, 172, 14, 91, 12, 0, 1, 6, 16},
+        {400, 300, 16, 50, 18, 1, 2, 8, 0},
+        {320, 240, 16, 40, 15, 1, 2, 6, 0},
+        {320, 240, 8, 80, 30, 1, 1, 6, 0},
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         e200_fb fb;
@@ -289,16 +291,41 @@ static void test_grid_and_layout(void)
         CHECK(e200_layout_compute(&g, &l));
         CHECK_EQ(l.status.rows, cases[i].status_rows);
         CHECK_EQ(l.keys.rows, cases[i].key_rows);
-        CHECK_EQ(l.key_slots, cases[i].slots);
-        CHECK_EQ(l.key_slot_w, cases[i].slot_w);
+        CHECK_EQ(l.key_w, cases[i].key_w);
         CHECK_EQ(l.info_cells, cases[i].info);
         /* The three regions tile the grid exactly. */
         CHECK_EQ(l.status.rows + l.content.rows + l.keys.rows, g.rows);
         CHECK_EQ(l.content.row, l.status.rows);
         CHECK_EQ(l.keys.row, l.content.row + l.content.rows);
-        /* The key bar never overflows the grid. */
-        int per_row = l.keys.rows == 2 ? 5 : l.key_slots;
-        CHECK(per_row * l.key_slot_w + l.info_cells <= g.cols);
+        /* Every box is on the bar and clear of the info field. */
+        for (int k = 0; k < E200_KEYBAR_MAX_KEYS; k++) {
+            CHECK(l.key_row[k] >= l.keys.row && l.key_row[k] < l.keys.row + l.keys.rows);
+            CHECK(l.key_col[k] + l.key_w <= g.cols - l.info_cells);
+        }
+        /* One blank cell between the keys of a group, more between groups. */
+        if (l.keys.rows == 2) {
+            for (int r = 0; r < 2; r++) {
+                int first = r * 4, last = 8 + r; /* F1-F4 then F9; F5-F8 then F10 */
+                for (int k = first; k < first + 3; k++) {
+                    CHECK_EQ(l.key_row[k + 1], l.key_row[first]);
+                    CHECK_EQ(l.key_col[k + 1], l.key_col[k] + l.key_w + 1);
+                }
+                CHECK_EQ(l.key_row[last], l.key_row[first]);
+                CHECK(l.key_col[last] > l.key_col[first + 3] + l.key_w + 2);
+                CHECK_EQ(l.key_col[last] + l.key_w, g.cols); /* at the right edge */
+            }
+        } else {
+            for (int k = 0; k + 1 < E200_KEYBAR_MAX_KEYS; k++) {
+                int gap = l.key_col[k + 1] - (l.key_col[k] + l.key_w);
+                if (k == 3 || k == 7) CHECK(gap > 2);
+                else CHECK_EQ(gap, 1);
+            }
+        }
+        /* Without a key bar the status row is always there. */
+        CHECK(e200_layout_compute_no_keys(&g, &l));
+        CHECK_EQ(l.status.rows, 1);
+        CHECK_EQ(l.keys.rows, 0);
+        CHECK_EQ(l.content.rows, g.rows - 1);
     }
 
     e200_fb fb;

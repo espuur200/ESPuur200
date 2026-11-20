@@ -797,7 +797,9 @@ static void test_ime_keys(void)
     CHECK(ime.on && !e200_ime_active(&ime));
     CHECK(ime_press(&ime, E200_KEY_KANA, 0, 0));
     CHECK(!ime.on);
-    CHECK(ime_press(&ime, E200_KEY_F9, 0, 0));
+    CHECK(!ime_press(&ime, E200_KEY_F9, 0, 0)); /* Cancel in dialogs, not a switch */
+    CHECK(!ime.on);
+    CHECK(ime_press(&ime, E200_KEY_KANA, 0, 0));
     CHECK(ime.on);
     CHECK(ime_press(&ime, E200_KEY_CHAR, '\\', E200_MOD_CTRL));
     CHECK(!ime.on);
@@ -1187,7 +1189,7 @@ static void test_app(void)
     CHECK(strcmp(app.name, "手紙.md") == 0);
 
     /* And in the quick switcher, where the list follows what is settled. */
-    press(E200_KEY_F5, 0, 0);
+    press(E200_KEY_F9, 0, 0);
     CHECK(app.mode == E200_APP_SWITCHER);
     CHECK_EQ(app.match_count, 2);
     type("tegami");

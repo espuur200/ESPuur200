@@ -656,7 +656,7 @@ static void test_app_browser_and_switcher(void)
     CHECK(at_note(V "/sub/Zeta.md"));
     CHECK_EQ(app.index.count, 0); /* the index is let go when the switcher closes */
 
-    press(E200_KEY_F5, 0, 0);
+    press(E200_KEY_F9, 0, 0);
     type("deep note");
     CHECK_EQ(app.match_count, 1);
     press(E200_KEY_ESC, 0, 0);
@@ -667,7 +667,7 @@ static void test_app_browser_and_switcher(void)
     press(E200_KEY_F4, 0, 0);
     CHECK(!press(E200_KEY_QUIT, 0, 0));
     type("!");
-    press(E200_KEY_F5, 0, 0);
+    press(E200_KEY_F9, 0, 0);
     CHECK(press(E200_KEY_QUIT, 0, 0));
     CHECK_EQ(app.mode, E200_APP_CONFIRM_QUIT);
     CHECK(!press(E200_KEY_CHAR, 'n', 0));
@@ -677,7 +677,7 @@ static void test_app_browser_and_switcher(void)
     /* A vault folder that is not there: the note still opens, and the
      * browser and switcher report the problem. */
     CHECK(e200_app_open(&app, profile, V "/nope", V "/Home.md"));
-    press(E200_KEY_F5, 0, 0);
+    press(E200_KEY_F9, 0, 0);
     CHECK(strcmp(app.msg, "Cannot read") == 0);
     CHECK_EQ(app.mode, E200_APP_EDIT);
     press(E200_KEY_F4, 0, 0);

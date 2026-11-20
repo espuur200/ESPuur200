@@ -3,7 +3,7 @@
 
     python3 tools/ble_keyboard.py install           # once: copy the script to the XIAO
     python3 tools/ble_keyboard.py status
-    python3 tools/ble_keyboard.py keys 'F9 "nihongo" Space Enter'
+    python3 tools/ble_keyboard.py keys 'Ctrl+Space "nihongo" Space Enter'
     python3 tools/ble_keyboard.py latency -n 200     # key to display, over BLE
     python3 tools/ble_keyboard.py reconnect -n 5     # the keyboard drops, sleeps, restarts
     python3 tools/ble_keyboard.py forget             # the XIAO forgets its bonds
@@ -30,7 +30,7 @@ act for real on the board.
 "latency" and "reconnect" read the board's log on its console as well, and
 restart the board first (an unsaved note on it is lost); "latency" needs
 firmware built with CONFIG_ESP200_LATENCY_TRACE and switches completion off
-with F1 so that nothing is sent to the network. Close idf.py monitor first.
+with F2 so that nothing is sent to the network. Close idf.py monitor first.
 
 Needs pyserial.
 """
@@ -363,7 +363,7 @@ def press_measured(board, kbd, mods, usage):
 def cmd_latency(args, board, kbd):
     start_with_keyboard(board, kbd)
     time.sleep(2)  # let Wi-Fi and the rest of start-up settle
-    for k in ((0, NAMED["f1"]),):  # completion off
+    for k in ((0, NAMED["f2"]),):  # completion off
         press_measured(board, kbd, *k)
     total, on_board, ack = [], [], []
     text = "the quick brown fox jumps over the lazy dog "
@@ -388,7 +388,7 @@ def cmd_latency(args, board, kbd):
 def cmd_reconnect(args, board, kbd):
     up, conn = start_with_keyboard(board, kbd)
     time.sleep(2)
-    press_measured(board, kbd, 0, NAMED["f1"])  # completion off, if latency trace is on
+    press_measured(board, kbd, 0, NAMED["f2"])  # completion off, if latency trace is on
     sleeps = args.sleep
     if kbd.zmk and sleeps:
         # ZMK cannot be told to stay quiet for a while.

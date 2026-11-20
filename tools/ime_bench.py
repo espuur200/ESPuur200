@@ -10,7 +10,7 @@ per key) and the dictionary on the card (tools/device_dict.py). The board
 is restarted first, so that the first pass starts with nothing cached;
 an unsaved note on it is lost.
 
-Completion is switched off with F1 first, so nothing is sent to the
+Completion is switched off with F2 first, so nothing is sent to the
 network; the tool checks that no [e200-complete] line appears. For each
 sentence it types the romaji one key at a time, waiting for each key's
 screen update, then presses
@@ -159,7 +159,7 @@ def main():
     if not opened:
         raise SystemExit("the board opened no dictionary (copy it with tools/device_dict.py)")
     print("dictionary", opened)
-    bench.press(encode_key("f1", 0), "setup", 0, None)    # completion off
+    bench.press(encode_key("f2", 0), "setup", 0, None)    # completion off
     bench.press(encode_key("kana", 0), "setup", 0, None)  # Japanese input on
     space, enter, esc = encode_key(None, 0, " "), encode_key("enter", 0), encode_key("esc", 0)
 
