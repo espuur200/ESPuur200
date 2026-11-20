@@ -196,7 +196,8 @@ Guide, chapters 1, 7 and 24; decided 2026-11-20):
   function key goes to the remote program; its own commands are Ctrl+F3,
   Ctrl+F8 and Ctrl+F10.
 - **Ctrl+F10 goes between the editor and the terminal** until there is a
-  launcher: it stands in for an app key. The launcher (planned, Direction
+  launcher: it stands in for an app key, and the app host (below) keeps it
+  for itself. The launcher (planned, Direction
   item 4) follows the 200LX's Application Manager: apps stay open when
   another is chosen, a letter or Enter (F5) starts one, F6 closes one, and
   app keys come from a ZMK layer.
@@ -687,6 +688,23 @@ Step 7 was built in the simulator ahead of the hardware milestone, like
 step 6, because it needs no hardware: the emulator (`term.c`), the SSH
 client (`ssh.c`) and the terminal app (`app_term.c`), reached from the
 editor with Ctrl+F10.
+
+## App host
+
+The editor and the terminal are apps on a small host (`host.c`): each is
+a table of functions (key, draw, tick, wants-tick, checkpoint) and a
+pointer to its state, and neither knows the other. The host sends keys
+and drawing to the app in front and ticks every app, so a session behind
+the editor keeps running. It keeps two keys for itself: Ctrl+F10 brings
+the next app to the front, and closing the window brings the first app
+(the editor) forward and gives it the key, so that it asks about unsaved
+changes. An app's Leave (Esc or F9 on the terminal's connect screen) goes
+back to the app before it; its Exit ends the program only from the first
+app, and from any other the first one is asked as for closing the window.
+Deep standby checkpoints every app that has something to keep (the
+editor's session). The main loop (`app_run.c`) and the simulator's
+screenshots drive the host; the editor's own tests still drive the
+editor alone.
 
 ### Emulator
 

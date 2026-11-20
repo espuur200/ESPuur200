@@ -16,6 +16,7 @@ set(E200_CORE_FILES
   app_editor.c
   app_run.c
   app_term.c
+  host.c
   buf.c
   complete.c
   editor.c

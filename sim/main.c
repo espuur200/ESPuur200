@@ -10,9 +10,11 @@
 #include "e200/demo.h"
 #include "e200/dict.h"
 #include "e200/font.h"
+#include "e200/host.h"
 #include "e200/kkc.h"
 #include "e200/net.h"
 #include "e200/settings.h"
+#include "e200/term_app.h"
 #include "e200/utf8.h"
 #include "sim.h"
 
@@ -274,13 +276,13 @@ static uint64_t clock_ms(void)
 
 /* The "Wait" of a key script: let time pass until the editor is neither
  * about to ask for a suggestion nor receiving one. */
-static void wait_for_suggestion(e200_app *app)
+static void wait_for_suggestion(e200_host *host)
 {
     uint64_t start = clock_ms();
     for (;;) {
         uint64_t now = clock_ms();
-        e200_app_tick(app, now, true);
-        if (!e200_app_wants_tick(app) || now - start > 30000) return;
+        e200_host_tick(host, now, true);
+        if (!e200_host_wants_tick(host) || now - start > 30000) return;
         nanosleep(&(struct timespec){0, 5000000}, NULL);
     }
 }
@@ -326,7 +328,10 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         e200_term_app_init(&term_app, &cfg->profile, NULL, "user@example.org", NULL, NULL);
         e200_term_app_set_japanese(&term_app, kkc);
         e200_term_app_set_aliases(&term_app, cfg->ssh_config);
-        e200_app_set_terminal(&app, &term_app);
+        static e200_host host;
+        e200_host_init(&host);
+        e200_host_add(&host, &e200_editor_host_app, &app);
+        e200_host_add(&host, &e200_term_host_app, &term_app);
         /* Completion is set up only for a script that waits for it, so that
          * other screenshots never touch the network. */
         e200_complete *ai = NULL;
@@ -344,13 +349,13 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         size_t done = 0;
         for (; done < keys->count; done++) {
             if (keys->items[done].key == E200_KEY_NONE)
-                wait_for_suggestion(&app);
-            else if (!e200_app_handle_key(&app, &keys->items[done]))
+                wait_for_suggestion(&host);
+            else if (!e200_host_handle_key(&host, &keys->items[done]))
                 break;
         }
         if (done < keys->count)
             fprintf(stderr, "note: the editor quit at key %zu of %zu\n", done + 1, keys->count);
-        e200_app_render(&app, &fb);
+        e200_host_render(&host, &fb);
         e200_app_close(&app);
         e200_term_app_close(&term_app);
         e200_complete_free(ai);

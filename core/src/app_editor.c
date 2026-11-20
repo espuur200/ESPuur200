@@ -1038,25 +1038,13 @@ static bool conv_collect(e200_app *app, uint64_t now_ms)
 
 bool e200_app_wants_tick(const e200_app *app)
 {
-    if (app->term && e200_term_app_wants_tick(app->term)) return true;
     return app->ai &&
            (app->ai_busy || app->ai_armed || app->ai_touched || app->conv_busy || conv_due(app));
 }
 
-static bool editor_tick(e200_app *app, uint64_t now_ms, bool online);
-
-bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
-{
-    /* The session is followed even while the editor shows, so that the
-     * remote side is never left waiting. */
-    bool term = app->term && e200_term_app_tick(app->term);
-    bool editor = editor_tick(app, now_ms, online);
-    return app->in_term ? term : editor;
-}
-
 static bool session_tick(e200_app *app, uint64_t now_ms);
 
-static bool editor_tick(e200_app *app, uint64_t now_ms, bool online)
+bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
 {
     bool redraw = session_tick(app, now_ms);
     if (app->ai_touched) {
@@ -1395,15 +1383,7 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
         go_history(app, &app->back, &app->forward);
         break;
     case E200_KEY_F10:
-        if (!ctrl) {
-            save(app);
-        } else if (app->term) {
-            /* Until there is a launcher, Ctrl+F10 goes to the terminal and
-             * back, as an app key would. */
-            app->in_term = true;
-        } else {
-            set_msg(app, "No terminal");
-        }
+        if (!ctrl) save(app); /* Ctrl+F10 is the host's */
         break;
     case E200_KEY_CHAR:
         if (ctrl) {
@@ -1506,21 +1486,8 @@ static bool handle_key(e200_app *app, const e200_key_event *ev)
 
 static bool handle_any_key(e200_app *app, const e200_key_event *ev);
 
-void e200_app_set_terminal(e200_app *app, e200_term_app *term)
-{
-    app->term = term;
-    app->in_term = false;
-}
-
 bool e200_app_handle_key(e200_app *app, const e200_key_event *ev)
 {
-    if (app->in_term && app->term) {
-        switch (e200_term_app_handle_key(app->term, ev)) {
-        case E200_TERM_APP_STAY: return true;
-        case E200_TERM_APP_LEAVE: app->in_term = false; return true;
-        case E200_TERM_APP_QUIT: app->in_term = false; break; /* the editor asks about saving */
-        }
-    }
     bool stay = handle_any_key(app, ev);
     /* A conversion that was settled or dropped has been asked about for
      * the last time; the same kana typed later is asked about again. */
@@ -1806,10 +1773,6 @@ static void render_help(e200_app *app, const e200_grid *g, const e200_layout *l)
 
 void e200_app_render(e200_app *app, e200_fb *fb)
 {
-    if (app->in_term && app->term) {
-        e200_term_app_render(app->term, fb);
-        return;
-    }
     const e200_font *font = app_font(app);
     e200_fb_clear(fb);
 

@@ -16,7 +16,6 @@
 #include "e200/hal.h"
 #include "e200/ime.h"
 #include "e200/profile.h"
-#include "e200/term_app.h"
 #include "e200/vault.h"
 
 #ifdef __cplusplus
@@ -122,11 +121,6 @@ typedef struct {
     char conv_kana[E200_KKC_READING_MAX];   /* the kana last asked about */
     size_t conv_kana_len;
 
-    /* The terminal, reached with Ctrl+F10. While it shows, keys, drawing and
-     * ticks go to it. */
-    e200_term_app *term; /* NULL when there is none; not owned */
-    bool in_term;
-
     /* The session file (session.h): the open note, the cursor and a
      * recovery copy of unsaved text. */
     const char *session_file;    /* NULL when there is none; not owned */
@@ -161,10 +155,6 @@ void e200_app_set_completion(e200_app *app, e200_complete *client, int delay_ms)
 /* Give the app a converter for Japanese input, or NULL for none. The app
  * does not own it: free it after e200_app_close. */
 void e200_app_set_japanese(e200_app *app, e200_kkc *kkc);
-
-/* Give the app a terminal for Ctrl+F10, or NULL for none. The app does not own
- * it: close it after e200_app_close. */
-void e200_app_set_terminal(e200_app *app, e200_term_app *term);
 
 /* Let time pass: start a request when the pause is over or a Japanese
  * conversion has begun, and pick up the answer as it arrives. now_ms is a clock that never goes
@@ -202,8 +192,9 @@ bool e200_app_resume(e200_app *app, bool keep_note);
  * has unsaved changes. */
 bool e200_app_checkpoint(e200_app *app);
 
-/* Open `path` (or untitled.md in the storage root when NULL) and run until
- * the user quits. Returns a process exit status. */
+/* Open `path` (or untitled.md in the storage root when NULL) with the
+ * terminal beside it on the app host (host.h), and run until the user
+ * quits. Returns a process exit status. */
 int e200_app_run(const char *path);
 
 #ifdef __cplusplus

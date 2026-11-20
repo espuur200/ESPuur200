@@ -12,6 +12,7 @@
 
 #include "check.h"
 #include "e200/app.h"
+#include "e200/term_app.h"
 #include "e200/demo.h"
 #include "e200/dict.h"
 #include "e200/kkc.h"

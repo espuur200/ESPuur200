@@ -1,4 +1,4 @@
-/* Editor main loop. Kept apart from app_editor.c so that programs which
+/* The main loop: the editor and the terminal on the app host. Kept apart from app_editor.c so that programs which
  * only render (tests, screenshots) do not need a hardware layer. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -6,15 +6,18 @@
 
 #include "e200/app.h"
 #include "e200/dict.h"
+#include "e200/host.h"
 #include "e200/kkc.h"
 #include "e200/net.h"
 #include "e200/settings.h"
+#include "e200/term_app.h"
 
 /* The longest the screen waits while keys are taken. */
 #define BATCH_MS 100
 
 static e200_app app;
 static e200_term_app term_app;
+static e200_host host;
 
 int e200_app_run(const char *path)
 {
@@ -53,11 +56,13 @@ int e200_app_run(const char *path)
     e200_complete *ai = settings.complete ? e200_complete_new(&settings) : NULL;
     e200_app_set_completion(&app, ai, settings.complete_delay_ms);
 
-    /* The terminal, on F10. */
+    /* The terminal, on Ctrl+F10. */
     e200_term_app_init(&term_app, profile, e200_hal_ssh(), settings.ssh_host, settings.ssh_key,
                        e200_hal_known_hosts_file());
     e200_term_app_set_aliases(&term_app, e200_hal_ssh_config_file());
-    e200_app_set_terminal(&app, &term_app);
+    e200_host_init(&host);
+    e200_host_add(&host, &e200_editor_host_app, &app);
+    e200_host_add(&host, &e200_term_host_app, &term_app);
     memset(&settings, 0, sizeof settings); /* the client has its own copy */
 
     /* Japanese input. Without a dictionary it still gives kana. */
@@ -74,7 +79,7 @@ int e200_app_run(const char *path)
     e200_app_set_session(&app, e200_hal_session_file());
     e200_app_resume(&app, asked);
 
-    e200_app_render(&app, &fb);
+    e200_host_render(&host, &fb);
     e200_hal_display_flush(&fb, e200_fb_take_dirty(&fb));
 
     for (;;) {
@@ -82,14 +87,14 @@ int e200_app_run(const char *path)
         e200_key_event ev;
         bool redraw = false;
         bool quit = false;
-        if (e200_hal_key_wait(&ev, e200_app_wants_tick(&app) ? 20 : 250)) {
+        if (e200_hal_key_wait(&ev, e200_host_wants_tick(&host) ? 20 : 250)) {
             /* Keys that came in while the last screen was drawn are all
              * taken before the next one, so the editor keeps up with any
              * rate of typing: drawing takes longer than a key. The limit
              * keeps the screen moving through a long run of keys. */
             uint64_t until = e200_hal_millis() + BATCH_MS;
             do {
-                if (!e200_app_handle_key(&app, &ev)) {
+                if (!e200_host_handle_key(&host, &ev)) {
                     quit = true;
                     break;
                 }
@@ -97,17 +102,17 @@ int e200_app_run(const char *path)
             redraw = true;
         }
         if (quit) break;
-        if (e200_app_tick(&app, e200_hal_millis(), e200_hal_net_state() == E200_NET_UP))
+        if (e200_host_tick(&host, e200_hal_millis(), e200_hal_net_state() == E200_NET_UP))
             redraw = true;
         /* Deep standby: the session first, with the cursor where it is.
          * When the target stays on (the write failed), the editor goes on
          * and says why. */
         if (e200_hal_power_down_due()) {
-            e200_hal_power_down(e200_app_checkpoint(&app));
+            e200_hal_power_down(e200_host_checkpoint(&host));
             redraw = true;
         }
         if (redraw) {
-            e200_app_render(&app, &fb);
+            e200_host_render(&host, &fb);
             e200_hal_display_flush(&fb, e200_fb_take_dirty(&fb));
         }
     }

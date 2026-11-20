@@ -15,6 +15,8 @@
 
 #include "check.h"
 #include "e200/app.h"
+#include "e200/host.h"
+#include "e200/term_app.h"
 #include "e200/dict.h"
 #include "e200/kkc.h"
 #include "e200/ssh.h"
@@ -637,7 +639,7 @@ static void test_no_ssh_and_no_server(int dead_port)
     e200_term_app_close(&ta);
 }
 
-/* The editor reaches the terminal with F10 and comes back with Ctrl+F10,
+/* On the host, Ctrl+F10 goes from the editor to the terminal and back,
  * and the session goes on while the editor shows. */
 static void test_editor_switch(void)
 {
@@ -645,39 +647,59 @@ static void test_editor_switch(void)
     remove(known);
     e200_app app;
     CHECK(e200_app_open(&app, profile(), ".", "./test_ssh_note.md"));
+    e200_host host;
+    e200_host_init(&host);
+    CHECK_EQ(e200_host_add(&host, &e200_editor_host_app, &app), 0);
     e200_key_event f10 = {E200_KEY_F10, 0, E200_MOD_CTRL};
-    e200_app_handle_key(&app, &f10);
-    CHECK(strcmp(app.msg, "No terminal") == 0);
+    /* With the editor alone, Ctrl+F10 does nothing: it does not save. */
+    e200_key_event x = {E200_KEY_CHAR, 'x', 0};
+    e200_host_handle_key(&host, &x);
+    CHECK(e200_host_handle_key(&host, &f10));
+    CHECK_EQ(host.front, 0);
+    CHECK(app.ed.modified);
 
     e200_term_app ta;
     e200_term_app_init(&ta, profile(), &fake, target, NULL, known);
-    e200_app_set_terminal(&app, &ta);
-    e200_app_handle_key(&app, &f10);
-    CHECK(app.in_term);
+    CHECK_EQ(e200_host_add(&host, &e200_term_host_app, &ta), 1);
+    e200_host_handle_key(&host, &f10);
+    CHECK_EQ(host.front, 1);
     e200_key_event enter = {E200_KEY_ENTER, 0, 0};
-    e200_app_handle_key(&app, &enter);
-    CHECK(e200_app_wants_tick(&app));
+    e200_host_handle_key(&host, &enter);
+    CHECK(e200_host_wants_tick(&host));
     for (int i = 0; i < 400 && ta.mode != E200_TERM_APP_HOST; i++) {
-        e200_app_tick(&app, 0, true);
+        e200_host_tick(&host, 0, true);
         sleep_ms(5);
     }
     CHECK_EQ(ta.mode, E200_TERM_APP_HOST);
-    e200_key_event back = {E200_KEY_F10, 0, E200_MOD_CTRL};
-    e200_app_handle_key(&app, &back);
-    CHECK(!app.in_term);
-    /* Typing goes to the note again. */
-    e200_key_event x = {E200_KEY_CHAR, 'x', 0};
-    e200_app_handle_key(&app, &x);
-    CHECK(app.ed.modified);
-    e200_app_handle_key(&app, &f10);
-    CHECK(app.in_term);
+    e200_host_handle_key(&host, &f10);
+    CHECK_EQ(host.front, 0);
+    /* Typing goes to the note again, and the session waits behind it. */
+    size_t len = e200_buf_len(&app.ed.buf);
+    e200_host_handle_key(&host, &x);
+    CHECK_EQ(e200_buf_len(&app.ed.buf), len + 1);
+    e200_host_tick(&host, 0, true);
+    e200_host_handle_key(&host, &f10);
+    CHECK_EQ(host.front, 1);
     CHECK_EQ(ta.mode, E200_TERM_APP_HOST);
 
     /* Closing the window goes through the editor's question about saving. */
     e200_key_event quit = {E200_KEY_QUIT, 0, 0};
-    CHECK(e200_app_handle_key(&app, &quit));
-    CHECK(!app.in_term);
+    CHECK(e200_host_handle_key(&host, &quit));
+    CHECK_EQ(host.front, 0);
     CHECK_EQ(app.mode, E200_APP_CONFIRM_QUIT);
+    /* N throws the changes away and ends the program. */
+    e200_key_event n = {E200_KEY_CHAR, 'n', 0};
+    CHECK(!e200_host_handle_key(&host, &n));
+
+    /* Esc on the terminal's connect screen goes back to the editor. */
+    e200_term_app_close(&ta);
+    e200_term_app_init(&ta, profile(), &fake, target, NULL, known);
+    e200_app_close(&app);
+    CHECK(e200_app_open(&app, profile(), ".", "./test_ssh_note.md"));
+    e200_host_show(&host, 1);
+    e200_key_event esc = {E200_KEY_ESC, 0, 0};
+    e200_host_handle_key(&host, &esc);
+    CHECK_EQ(host.front, 0);
 
     e200_app_close(&app);
     e200_term_app_close(&ta);
