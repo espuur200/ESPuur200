@@ -46,7 +46,12 @@ void app_main(void)
     port_storage_sd_mount();
     port_report_memory("storage");
     /* Wi-Fi joins in the background; completion starts once it is up. */
-    if (port_net_start() == ESP_OK) port_report_memory("wifi");
+    if (port_net_start() == ESP_OK) {
+        port_report_memory("wifi");
+#if CONFIG_ESP200_TAILNET
+        if (port_tailnet_start() == ESP_OK) port_report_memory("tailnet");
+#endif
+    }
     /* The one keyboard the settings choose (keyboard.c). */
     port_keyboard_start();
 #if CONFIG_ESP200_STORAGE_TEST

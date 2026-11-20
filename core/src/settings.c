@@ -17,6 +17,29 @@ void e200_settings_defaults(e200_settings *s)
     s->complete = true;
     s->complete_delay_ms = 400;
     strcpy(s->keyboard, "us");
+    strcpy(s->tailnet_name, "esp200");
+}
+
+/* A host name or address and a port, "host:port". */
+static bool is_host_port(const char *value)
+{
+    const char *colon = strrchr(value, ':');
+    if (!colon || colon == value || strchr(value, ' ')) return false;
+    char *end = NULL;
+    long port = strtol(colon + 1, &end, 10);
+    return end != colon + 1 && *end == '\0' && port > 0 && port < 65536;
+}
+
+/* on, 1 or true sets *b, off, 0 or false clears it. */
+static bool set_switch(bool *b, const char *value)
+{
+    if (strcmp(value, "on") == 0 || strcmp(value, "1") == 0 || strcmp(value, "true") == 0)
+        *b = true;
+    else if (strcmp(value, "off") == 0 || strcmp(value, "0") == 0 || strcmp(value, "false") == 0)
+        *b = false;
+    else
+        return false;
+    return true;
 }
 
 static bool set_text(char *dst, size_t cap, const char *value)
@@ -83,14 +106,22 @@ bool e200_settings_set(e200_settings *s, const char *key, const char *value)
             return false;
         return set_text(s->keyboard_source, sizeof s->keyboard_source, value);
     }
-    if (strcmp(key, "E200_COMPLETE") == 0) {
-        if (is_word(value, "on", "1", "true"))
-            s->complete = true;
-        else if (is_word(value, "off", "0", "false"))
-            s->complete = false;
-        else
-            return false;
-        return true;
+    if (strcmp(key, "E200_COMPLETE") == 0) return set_switch(&s->complete, value);
+    if (strcmp(key, "E200_TAILNET") == 0) return set_switch(&s->tailnet, value);
+    if (strcmp(key, "E200_TAILNET_AUTH_KEY") == 0)
+        return set_text(s->tailnet_auth_key, sizeof s->tailnet_auth_key, value);
+    if (strcmp(key, "E200_TAILNET_NAME") == 0) {
+        /* A DNS label: letters, digits and hyphens. */
+        if (!value[0] || value[0] == '-') return false;
+        for (const char *p = value; *p; p++)
+            if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+                  (*p >= '0' && *p <= '9') || *p == '-'))
+                return false;
+        return set_text(s->tailnet_name, sizeof s->tailnet_name, value);
+    }
+    if (strcmp(key, "E200_TAILNET_TEST") == 0) {
+        if (value[0] && !is_host_port(value)) return false;
+        return set_text(s->tailnet_test, sizeof s->tailnet_test, value);
     }
     if (strcmp(key, "E200_COMPLETE_DELAY_MS") == 0) {
         char *end = NULL;

@@ -54,6 +54,17 @@ typedef struct {
      * keyboard is there) or "none" (the serial console only); empty when
      * not set, for the target's own default. */
     char keyboard_source[8];         /* E200_KEYBOARD_SOURCE */
+    /* Joining the tailnet, for a target that can (the CoreS3-SE port with
+     * CONFIG_ESP200_TAILNET, step 13i). Off unless set. With no auth key
+     * the target asks for an interactive login and logs its URL; once
+     * joined, the device keeps its own keys and needs neither again. The
+     * key must never be logged or drawn. */
+    bool tailnet;                    /* E200_TAILNET=on|off */
+    char tailnet_auth_key[E200_SETTING_MAX]; /* E200_TAILNET_AUTH_KEY: tskey-auth-... */
+    char tailnet_name[64];           /* E200_TAILNET_NAME: the device's name there */
+    /* A tailnet service the target checks it can reach, as host:port
+     * (a peer's name or 100.x.y.z address); empty for none. */
+    char tailnet_test[E200_SETTING_MAX]; /* E200_TAILNET_TEST */
 } e200_settings;
 
 void e200_settings_defaults(e200_settings *s);

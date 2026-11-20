@@ -1,0 +1,25 @@
+# The tailnet through MicroLink (step 13i spike, main/tailnet.c), built apart
+# from the usual build with its own sdkconfig:
+#
+#   idf.py -C port/cores3 -B port/cores3/build-tailnet \
+#       -D SDKCONFIG=build-tailnet/sdkconfig \
+#       -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.tailnet" build
+#   idf.py -C port/cores3 -B port/cores3/build-tailnet -p /dev/ttyACM0 flash
+#
+# It joins only with E200_TAILNET=on in the settings (tools/tailnet_test.py).
+CONFIG_ESP200_TAILNET=y
+
+# ESP-IDF 6.1's esp_netif watches every lwIP netif's status and, unless
+# LWIP_ESP_NETIF_DATA is on, takes netif->state for its own esp_netif_t.
+# MicroLink's WireGuard netif is not one (its state is WireGuard's), so
+# bringing the tunnel up crashed in netif_callback_fn (esp_netif_lwip.c,
+# LoadProhibited). LWIP_ESP_NETIF_DATA has no option of its own: PPP or the
+# bridge turns it on, and esp_netif then keeps its pointer in lwIP's client
+# data, which a foreign netif leaves NULL. PPP itself is never started.
+CONFIG_LWIP_PPP_SUPPORT=y
+
+# The home DERP region is set by hand: MicroLink does not measure the
+# regions as Tailscale's own clients do, and its default is Dallas (9).
+# 7 is Tokyo; the boot log names each region of the DERP map
+# ("ml_coord: DERP region N (code)").
+CONFIG_ML_DERP_REGION=7

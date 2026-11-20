@@ -7,6 +7,9 @@ endif()
 if(CONFIG_ESP200_I2C_KEYBOARD)
   list(APPEND srcs i2c_keyboard.c)
 endif()
+if(CONFIG_ESP200_TAILNET)
+  list(APPEND srcs tailnet.c)
+endif()
 
 idf_component_register(
   SRCS ${srcs}
@@ -15,6 +18,11 @@ idf_component_register(
            esp_driver_usb_serial_jtag esp_driver_uart esp_driver_gpio esp_driver_sdspi
            sdmmc fatfs wear_levelling esp_hw_support esp_pm
            esp_wifi esp_netif esp_event nvs_flash mbedtls bt esp_hid
+           # MicroLink (idf_component.yml) is required whether or not
+           # CONFIG_ESP200_TAILNET is on: this build system cannot make a
+           # requirement depend on Kconfig. Without tailnet.c nothing calls
+           # it and the linker leaves it out.
+           camm2325__microlink
   # The core calls the e200_hal_* functions defined here, and it links after
   # this component, so keep every object.
   WHOLE_ARCHIVE)

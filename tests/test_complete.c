@@ -138,6 +138,30 @@ static void test_settings(void)
     CHECK(strcmp(s.keyboard_source, "ble") == 0);
     CHECK(!e200_settings_set(&s, "E200_KEYBOARD_SOURCE", "usb"));
     CHECK(!e200_settings_set(&s, "E200_KEYBOARD_SOURCE", "I2C"));
+
+    /* The tailnet: off, named esp200 and with nothing to check unless set. */
+    CHECK(!d.tailnet);
+    CHECK(strcmp(d.tailnet_name, "esp200") == 0);
+    CHECK(d.tailnet_auth_key[0] == '\0' && d.tailnet_test[0] == '\0');
+    CHECK(e200_settings_set(&s, "E200_TAILNET", "on"));
+    CHECK(s.tailnet);
+    CHECK(!e200_settings_set(&s, "E200_TAILNET", "yes"));
+    CHECK(s.tailnet);
+    CHECK(e200_settings_set(&s, "E200_TAILNET_AUTH_KEY", "tskey-auth-k1-abc"));
+    CHECK(strcmp(s.tailnet_auth_key, "tskey-auth-k1-abc") == 0);
+    CHECK(e200_settings_set(&s, "E200_TAILNET_NAME", "pocket-1"));
+    CHECK(!e200_settings_set(&s, "E200_TAILNET_NAME", "pocket 1"));
+    CHECK(!e200_settings_set(&s, "E200_TAILNET_NAME", "-x"));
+    CHECK(!e200_settings_set(&s, "E200_TAILNET_NAME", ""));
+    CHECK(strcmp(s.tailnet_name, "pocket-1") == 0);
+    CHECK(e200_settings_set(&s, "E200_TAILNET_TEST", "server:8000"));
+    CHECK(e200_settings_set(&s, "E200_TAILNET_TEST", "100.64.0.5:80"));
+    CHECK(!e200_settings_set(&s, "E200_TAILNET_TEST", "server"));
+    CHECK(!e200_settings_set(&s, "E200_TAILNET_TEST", ":80"));
+    CHECK(!e200_settings_set(&s, "E200_TAILNET_TEST", "server:0"));
+    CHECK(!e200_settings_set(&s, "E200_TAILNET_TEST", "server:70000"));
+    CHECK(strcmp(s.tailnet_test, "100.64.0.5:80") == 0);
+    CHECK(e200_settings_set(&s, "E200_TAILNET_TEST", ""));
     CHECK(strcmp(s.keyboard_source, "ble") == 0);
     CHECK(e200_settings_set(&s, "E200_KEYBOARD_SOURCE", "none"));
     CHECK(e200_settings_set(&s, "E200_KEYBOARD_SOURCE", "any"));

@@ -95,6 +95,11 @@ void port_storage_test(void);
  * Returns ESP_ERR_NOT_FOUND when the settings name no network. */
 esp_err_t port_net_start(void);
 
+/* tailnet.c: with E200_TAILNET=on in the settings, join the tailnet in the
+ * background once Wi-Fi is up (CONFIG_ESP200_TAILNET). Call it after
+ * port_net_start. Returns ESP_ERR_NOT_FOUND when the settings leave it off. */
+esp_err_t port_tailnet_start(void);
+
 /* settings_upload.c: read a new settings file from the console, after its
  * command bytes, with `next_byte` (-1 when nothing comes in time). */
 void port_settings_receive(int (*next_byte)(int timeout_ms));

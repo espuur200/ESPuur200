@@ -871,7 +871,10 @@ Planned, in execution order (hardware behavior is not yet validated):
 2. **Connected hardware feasibility.** Measure completion on Wi-Fi and run a
    minimal MicroLink compatibility test, including a relay path and reconnects.
    Stress the editor, dictionary, BLE keyboard, display and TLS together with
-   MicroLink before committing to full integration.
+   MicroLink before committing to full integration. Done for the spike on
+   2026-11-20 ("The tailnet through MicroLink (13i)" below): it works on the
+   pinned v6.1.1 with two build settings, but the device cannot open a
+   relayed connection to an idle peer, and internal RAM is tight.
 3. **Editor features.** Search, backlinks and heading navigation. Later,
    add linked-note context and completion in the middle of a line, and a
    chat with the language model about the open note, beside the ghost text
@@ -2154,6 +2157,122 @@ Verification proceeds from existing host tests to board storage fault tests,
 then combined-load latency/memory tests and power/resume tests. Preserve the
 firmware configuration, component revisions, card model, note sizes and
 sentence set alongside measurements so later boards can be compared.
+
+#### The tailnet through MicroLink (13i)
+
+A spike, not the integration (step 12): it answers whether MicroLink runs on
+the pinned ESP-IDF beside everything else, what it costs, and how it
+behaves on a relay and across reconnects.
+
+**What is built.** MicroLink v2.3.0 (CamM2325/microlink, tag v2.3.0) and
+cJSON 1.7.19~2 come from the ESP Component Registry, pinned exactly in
+`port/cores3/main/idf_component.yml`. `main` always requires MicroLink (the
+build system cannot make a requirement depend on Kconfig), but only
+`tailnet.c`, built with `CONFIG_ESP200_TAILNET`, calls it, so without the
+switch the linker leaves it out (the usual image grew 160 bytes, the
+settings code). The overlay `sdkconfig.tailnet` turns the switch on for a
+build of its own (the command is in the file; with `sdkconfig.bench_uart`
+too for the measurement bench). Settings (core, `settings.h`):
+`E200_TAILNET=on|off` (off by default), `E200_TAILNET_AUTH_KEY` (only to
+join; without it MicroLink asks for an interactive login and `tailnet.c`
+logs the URL), `E200_TAILNET_NAME` (default `esp200`) and
+`E200_TAILNET_TEST=host:port`.
+
+`tailnet.c` waits for Wi-Fi (`hal_net.c` stays in charge of it), then
+starts MicroLink from a short-lived task whose stack is internal RAM:
+`microlink_init` writes the node's keys to NVS the first time, and a task
+with its stack in PSRAM must not write to flash (the first try did, and
+ESP-IDF's `esp_task_stack_is_sane_cache_disabled` assert restarted the
+board). MicroLink keeps its keys and the peers it has seen in NVS, beside
+Wi-Fi's calibration and the BLE bonds, so erasing `nvs` also forgets the
+node. Its tunnel is an lwIP netif for 100.64.0.0/10 with no default route:
+plain lwIP sockets to a tailnet address go through it, everything else
+(completion) goes out as before, so the core's own HTTP code can reach
+tailnet hosts unchanged. To check that, the task fetches
+`E200_TAILNET_TEST` over HTTP every 10 s with a plain socket and logs the
+times, the path MicroLink reports (direct or relayed) and the internal
+heap; `tools/tailnet_test.py serve` is the service on the dev machine,
+`watch` reads the log and sums the fetches up by path. When Wi-Fi comes
+back after a drop, the task calls `microlink_rebind`.
+
+**Compatibility with v6.1.1** (MicroLink's maintainer tested on hardware
+with 5.3; its CI only builds on 6.1):
+
+- ESP-IDF's `-Werror` at this project's `-O2` stops on two deliberate
+  `strncpy` truncations (`ml_peer_nvs.c`, `ml_wg_mgr.c`) that MicroLink's
+  `-Os` builds do not flag. `port/cores3/CMakeLists.txt` turns
+  `-Wstringop-truncation` off for MicroLink's library only.
+- Bringing the tunnel up crashed (LoadProhibited in `netif_callback_fn`,
+  `esp_netif_lwip.c`). ESP-IDF 6.1's esp_netif watches every lwIP netif's
+  status and, unless `LWIP_ESP_NETIF_DATA` is on, takes `netif->state` for
+  its own `esp_netif_t`; on MicroLink's WireGuard netif it is WireGuard's
+  state. `LWIP_ESP_NETIF_DATA` has no option of its own; PPP or the bridge
+  turns it on, so `sdkconfig.tailnet` sets `CONFIG_LWIP_PPP_SUPPORT=y`
+  (26.5 KB of flash, 16 B of RAM; PPP is never started). MicroLink's
+  cellular builds have PPP on, which is likely why it went unnoticed;
+  worth reporting upstream.
+
+No change to MicroLink's source was needed, and the pin stays.
+
+**Measured** on the bench (2026-11-20; the bench UART build, source `any`
+with the bonded ZMK keyboard in I2C mode, so BLE slow-scanning; Wi-Fi at
+-54 dBm; the test peer the dev machine on the same LAN; home DERP region
+set to 7, Tokyo, by `CONFIG_ML_DERP_REGION`, since MicroLink does not
+measure the regions; the image 152 KB larger with MicroLink, and 26.5 KB
+more for PPP, 2.49 MB in all):
+
+- Joining: first registration with the auth key, connected 7.1 s after
+  Wi-Fi was up; after a restart (keys in NVS) 6.8-7.2 s, of which the TLS
+  handshake with the DERP server is 2.4-2.5 s and MicroLink waits for it
+  before it says connected. The direct WireGuard session with the dev
+  machine was up 2.4 s before that.
+- Direct path, the dev machine's HTTP service: whole fetch 47-52 ms median,
+  p90 74-81, worst 90 (connect about 22-31 ms median). The one fetch made
+  0.5 s after the first registration, before the peer list arrived, timed
+  out (15 s) though the session was up 3 s later; MicroLink's own
+  `microlink_tcp_connect` retries once for this reason. Integration should
+  wait for the peer's session, or retry.
+- Relayed path (UDP port 51820 dropped on the dev machine): no connection
+  at all from the board, 7 fetches out of 7 timed out. MicroLink adds peers
+  passively ("waiting for peer-initiated handshake"): it starts a WireGuard
+  handshake itself only once DISCO finds a direct path, and its transmit
+  path drops a packet for a peer without a session (`ERR_CONN` in
+  `wireguardif.c`). An idle Tailscale peer starts none either. Once the
+  dev machine sent the board a packet (a ping), the dev machine started
+  the handshake over DERP and the fetches worked: 248 ms median, p90 257
+  (connect 118 ms median). For the device this is the case that matters,
+  since the server is idle until the device calls it: step 12 needs
+  MicroLink to start a handshake through DERP when an outgoing packet finds
+  no session, best fixed upstream.
+- Wi-Fi off in short idle and back after a key: Wi-Fi up 6.0 s after the
+  key, `rebind` ESP_OK; DERP again after 3.8 s, the direct session after
+  5.2 s, but MicroLink went through registering again (17.5 s) and said
+  connected 21.6 s after Wi-Fi, three times a fresh start. The first of
+  two such drops recovered too, without a restart.
+- Memory (internal heap): 98.5 KB free before MicroLink, 40.4 KB when it
+  had started (its four task stacks are 42 KB of internal RAM, and its
+  static RAM 7.2 KB), 44-45 KB while connected, 34.4 KB at the lowest over
+  every run, with completion's TLS handshakes (mbedTLS's buffers are in
+  PSRAM, so a handshake took 0.4 KB more at the low point), Japanese
+  conversion and BLE scanning; largest free block 23.5 KB. PSRAM about
+  130 KB more. The 108,987 B this bench build had after the first flush
+  before (K6) is lower than 13h's 138,339 B, not yet looked into.
+- Completion with the tailnet up: TLS handshake 1,532 ms, a suggestion 3.1 s
+  on a new connection and 0.94 s on the kept one (13h: 2.98 s and
+  1.29-1.58 s). Japanese input and conversion worked on the screen meanwhile.
+- Current (PPK2 at 5 V, 1 s means): short idle with Wi-Fi and the tailnet up
+  (and a fetch every 10 s) 44.7 mA, against 28.1 mA without the tailnet
+  (K6); 16.8 mA once short idle had turned Wi-Fi off. MicroLink sends a
+  DISCO heartbeat every 3 s and STUN every 23 s.
+
+**What it decides.** Keep the ESP-IDF pin and MicroLink for step 12,
+with the two build settings above. Before integration: the relayed
+connection to an idle peer (a MicroLink change), the slow re-registration
+after `rebind`, and memory. 34 KB of internal heap at worst leaves no room
+for SSH; the first candidates are MicroLink's net_io and derp_tx stacks
+(22 KB) in PSRAM if they never write to flash, the 30 KB gap between this
+build and 13h's figures, and leaving BLE out where the I2C keyboard is used.
+Funnel stays the fallback for sync only.
 
 ### Sync contract
 

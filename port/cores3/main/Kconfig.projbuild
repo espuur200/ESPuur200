@@ -63,6 +63,18 @@ config ESP200_KEYBOARD_DEFAULT_NONE
     bool "None (the serial console only)"
 endchoice
 
+config ESP200_TAILNET
+    bool "Join the tailnet with MicroLink (step 13i spike)"
+    default n
+    help
+        When the settings say E200_TAILNET=on, join the tailnet once Wi-Fi
+        is up, through MicroLink (pinned in main/idf_component.yml), and
+        with E200_TAILNET_TEST=host:port fetch that service every 10 s,
+        logging the times, the path (direct or relayed) and the internal
+        heap (tailnet.c). MicroLink's four tasks take 42 KB of internal
+        RAM for their stacks. Off, MicroLink is still compiled but not
+        linked.
+
 config ESP200_SCREEN_DUMP
     bool "Send the screen over the console on Ctrl+]"
     default y

@@ -11,3 +11,9 @@ set(COMPONENTS main)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(esp200)
+
+# MicroLink (step 13i) is built with ESP-IDF's -Werror at this project's -O2,
+# where GCC flags two deliberate strncpy truncations into zeroed buffers
+# (ml_peer_nvs.c, ml_wg_mgr.c) that its own CI at -Os does not see.
+idf_component_get_property(microlink_lib camm2325__microlink COMPONENT_LIB)
+target_compile_options(${microlink_lib} PRIVATE -Wno-stringop-truncation)

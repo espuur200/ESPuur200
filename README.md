@@ -46,7 +46,8 @@ exists today:
 Planned next: a dependable offline Japanese writing device on the CoreS3-SE
 using ESP-IDF with its integrated FreeRTOS. Storage recovery, input latency,
 memory use and sleep/resume come first, followed by completion and a minimal
-MicroLink test under combined load. An RPN calculator and sync follow those
+MicroLink test under combined load (run 2026-11-20: it works, with a relay
+gap and little memory to spare). An RPN calculator and sync follow those
 hardware checks; the SSH terminal was built in the simulator ahead of them.
 See [docs/architecture.md](docs/architecture.md).
 
@@ -111,6 +112,20 @@ ESP-IDF's bundle of root certificates. The log has a line for each Wi-Fi
 join, each TLS handshake (its time and the memory left) and each request
 (`[e200-complete]`: when the first text and the whole answer arrived,
 counted from the end of the pause or from Space).
+
+A build with `port/cores3/sdkconfig.tailnet` (an experiment, step 13i; the
+command is in that file) joins the tailnet through MicroLink once Wi-Fi is
+up, when the settings say `E200_TAILNET=on`. Make a reusable auth key
+(tagged, for example `tag:esp200`, which also turns off its key expiry) and
+copy it in a file of its own beside the usual settings:
+`python3 tools/device_settings.py ~/.config/esp200/settings.env
+~/.config/esp200/tailnet.env`. The board keeps its tailnet keys in NVS, so
+erasing the `nvs` partition makes it join again as a new device. With
+`E200_TAILNET_TEST` set, `python3 tools/tailnet_test.py serve` runs the
+test service on the dev machine and `tailnet_test.py watch` sums up the
+board's fetches. Over a relay the board cannot yet reach a peer that has
+not sent it anything (see docs/architecture.md, "The tailnet through
+MicroLink (13i)").
 
 The board starts the keyboard sources chosen by `E200_KEYBOARD_SOURCE` in
 the settings: `any` (the default: every source in the build, so either
@@ -520,6 +535,10 @@ keys that only move the cursor.
 | `E200_WIFI_SSID_2` … `_4`, `E200_WIFI_PASSWORD_2` … `_4` | Device only: more networks, tried after the first in this order (see above) | none |
 | `E200_KEYBOARD` | Device only: the layout of a keyboard (I2C or Bluetooth), `us` or `jis` | `us` |
 | `E200_KEYBOARD_SOURCE` | Device only: the keyboards to start, `any` (every source in the build), `i2c`, `ble` or `none` (the serial console works with each) | the build's, normally `any` |
+| `E200_TAILNET` | Device only, a build with `sdkconfig.tailnet`: join the tailnet (`on` or `off`; see below) | `off` |
+| `E200_TAILNET_AUTH_KEY` | Its auth key, needed only to join the first time; without it the board logs a login URL | none |
+| `E200_TAILNET_NAME` | The device's name on the tailnet (letters, digits and hyphens) | `esp200` |
+| `E200_TAILNET_TEST` | A test service as `host:port`, fetched every 10 s with the times logged | none |
 
 In a key script for `--screenshot`, the word `Wait` waits for a suggestion
 to arrive, so `--keys '"Dear Tom," Wait'` captures the ghost text. This
