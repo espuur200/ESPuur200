@@ -151,6 +151,14 @@ static e200_key special_from_sdl(SDL_Keycode sym)
     case SDLK_F8: return E200_KEY_F8;
     case SDLK_F9: return E200_KEY_F9;
     case SDLK_F10: return E200_KEY_F10;
+    case SDLK_F13: return E200_KEY_APP1;
+    case SDLK_F14: return E200_KEY_APP2;
+    case SDLK_F15: return E200_KEY_APP3;
+    case SDLK_F16: return E200_KEY_APP4;
+    case SDLK_F17: return E200_KEY_APP5;
+    case SDLK_F18: return E200_KEY_APP6;
+    case SDLK_F19: return E200_KEY_APP7;
+    case SDLK_F20: return E200_KEY_APPS;
     default: return E200_KEY_NONE;
     }
 }
@@ -183,6 +191,14 @@ static void handle_event(const SDL_Event *e)
         if (scan == SDL_SCANCODE_LANG5 || scan == SDL_SCANCODE_INTERNATIONAL2 ||
             scan == SDL_SCANCODE_LANG1)
             special = E200_KEY_KANA;
+        /* A desktop keyboard has no F13-F20: Ctrl+Alt+1 to 7 are the app
+         * keys and Ctrl+Alt+8 the launcher, as Fn and a digit on the
+         * device's keyboard. */
+        if ((mods & (E200_MOD_CTRL | E200_MOD_ALT)) == (E200_MOD_CTRL | E200_MOD_ALT) &&
+            sym >= SDLK_1 && sym <= SDLK_8) {
+            special = sym == SDLK_8 ? E200_KEY_APPS : (e200_key)(E200_KEY_APP1 + (sym - SDLK_1));
+            mods = 0;
+        }
         if (special != E200_KEY_NONE) {
             push(special, 0, mods);
         } else if ((mods & (E200_MOD_CTRL | E200_MOD_ALT)) && sym >= 0x20 && sym <= 0x7E) {
@@ -292,6 +308,19 @@ const char *e200_hal_front_file(void)
     else
         snprintf(path, sizeof path, "%s-front", cfg.session);
     return path;
+}
+
+int e200_hal_battery(bool *charging)
+{
+    *charging = false;
+    return -1; /* a desktop: no battery to show */
+}
+
+bool e200_hal_memory(size_t *free_bytes, size_t *total_bytes)
+{
+    (void)free_bytes;
+    (void)total_bytes;
+    return false; /* the desktop's memory says nothing about the device's */
 }
 
 e200_net_state e200_hal_net_state(void)

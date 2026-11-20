@@ -38,7 +38,10 @@ MODS = {"shift": SHIFT, "ctrl": CTRL, "alt": ALT, "fn": FN}
 LETTER = {"up": "A", "down": "B", "right": "C", "left": "D", "home": "H", "end": "F",
           "f1": "P", "f2": "Q", "f3": "R", "f4": "S"}
 TILDE = {"insert": 2, "delete": 3, "pgup": 5, "pgdn": 6, "f5": 15, "f6": 17, "f7": 18,
-         "f8": 19, "f9": 20, "f10": 21}
+         "f8": 19, "f9": 20, "f10": 21,
+         # The app keys and the launcher, as xterm's F13-F20.
+         "app1": 25, "app2": 26, "app3": 28, "app4": 29, "app5": 31, "app6": 32,
+         "app7": 33, "apps": 34}
 ALIASES = {"return": "enter", "escape": "esc", "del": "delete", "ins": "insert",
            "pageup": "pgup", "pagedown": "pgdn"}
 OTHER = {"enter", "esc", "backspace", "tab", "kana", "menu", "quit"}

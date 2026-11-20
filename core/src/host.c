@@ -10,14 +10,19 @@
 void e200_host_init(e200_host *h)
 {
     memset(h, 0, sizeof *h);
+    h->home = -1;
 }
 
 int e200_host_add(e200_host *h, const e200_host_app *app, void *self)
 {
     if (!app || h->count >= E200_HOST_MAX_APPS) return -1;
-    h->apps[h->count].app = app;
-    h->apps[h->count].self = self;
-    return h->count++;
+    int i = h->count++;
+    h->apps[i].app = app;
+    h->apps[i].self = self;
+    h->apps[i].open = true;
+    h->recent[i] = i; /* used last: in the order added, the first in front */
+    if (app->home && h->home < 0) h->home = i;
+    return i;
 }
 
 #define FRONT_MAGIC "esp200-front 1"
@@ -44,12 +49,46 @@ static void bring(e200_host *h, int index, bool keep)
     if (index < 0 || index >= h->count || index == h->front) return;
     h->previous = h->front;
     h->front = index;
+    /* To the head of the apps used last. */
+    int at = 0;
+    while (at < h->count && h->recent[at] != index) at++;
+    for (; at > 0; at--) h->recent[at] = h->recent[at - 1];
+    h->recent[0] = index;
     if (keep) write_front(h);
 }
 
 void e200_host_show(e200_host *h, int index)
 {
     bring(h, index, true);
+}
+
+void e200_host_open(e200_host *h, int index)
+{
+    if (index < 0 || index >= h->count) return;
+    if (!h->apps[index].open) {
+        h->apps[index].open = true;
+        if (h->apps[index].app->reopen) h->apps[index].app->reopen(h->apps[index].self);
+    }
+    bring(h, index, true);
+}
+
+int e200_host_listed(const e200_host *h, int out[E200_HOST_MAX_APPS])
+{
+    int n = 0;
+    for (int i = 0; i < h->count; i++)
+        if (!h->apps[i].app->home) out[n++] = i;
+    return n;
+}
+
+/* The open app used last other than the one in front and the launcher, or
+ * -1. */
+static int last_used(const e200_host *h)
+{
+    for (int k = 0; k < h->count; k++) {
+        int i = h->recent[k];
+        if (i != h->front && i != h->home && h->apps[i].open) return i;
+    }
+    return -1;
 }
 
 void e200_host_set_front_file(e200_host *h, const char *file)
@@ -81,20 +120,41 @@ static e200_host_result send_key(e200_host *h, const e200_key_event *ev)
     return h->apps[h->front].app->key(h->apps[h->front].self, ev);
 }
 
+/* The app in front is done: closed, and the launcher shown. */
+static void close_front(e200_host *h)
+{
+    h->apps[h->front].open = false;
+    bring(h, h->home, true);
+}
+
+void e200_host_close(e200_host *h, int index)
+{
+    if (index < 0 || index >= h->count || index == h->home || !h->apps[index].open) return;
+    int back = h->front;
+    bring(h, index, false);
+    static const e200_key_event quit = {E200_KEY_QUIT, 0, 0};
+    if (send_key(h, &quit) == E200_HOST_EXIT) {
+        h->apps[index].open = false;
+        bring(h, back, false);
+    } else if (!asking(h, index)) {
+        bring(h, back, false); /* it would not close */
+    }
+}
+
 static void stop_closing(e200_host *h)
 {
     h->closing = false;
     h->agreed = 0;
 }
 
-/* Ask every app that has not agreed yet, first to last. Returns false when
- * all have agreed and the program should end. */
+/* Ask every open app that has not agreed yet, first to last. Returns false
+ * when all have agreed and the program should end. */
 static bool go_on_closing(e200_host *h)
 {
     h->closing = true;
     static const e200_key_event quit = {E200_KEY_QUIT, 0, 0};
     for (int i = 0; i < h->count; i++) {
-        if (h->agreed & (1u << i)) continue;
+        if ((h->agreed & (1u << i)) || !h->apps[i].open) continue;
         bring(h, i, false);
         if (send_key(h, &quit) == E200_HOST_EXIT) {
             h->agreed |= 1u << i;
@@ -106,14 +166,39 @@ static bool go_on_closing(e200_host *h)
     return false;
 }
 
+/* The keys the host keeps. Returns true if `ev` was one. */
+static bool host_key(e200_host *h, const e200_key_event *ev)
+{
+    if (asking(h, h->front)) return false;
+    if (ev->key == E200_KEY_F10 && (ev->mods & E200_MOD_CTRL)) {
+        int i = last_used(h);
+        if (i >= 0) bring(h, i, true);
+        return true;
+    }
+    if (ev->key == E200_KEY_APPS) {
+        if (h->home < 0) return true;
+        if (h->front != h->home) {
+            bring(h, h->home, true);
+        } else {
+            int i = last_used(h);
+            if (i >= 0) bring(h, i, true);
+        }
+        return true;
+    }
+    if (ev->key >= E200_KEY_APP1 && ev->key <= E200_KEY_APP7) {
+        int listed[E200_HOST_MAX_APPS];
+        int n = e200_host_listed(h, listed);
+        int k = (int)(ev->key - E200_KEY_APP1);
+        if (k < n) e200_host_open(h, listed[k]);
+        return true;
+    }
+    return false;
+}
+
 bool e200_host_handle_key(e200_host *h, const e200_key_event *ev)
 {
     if (h->count == 0) return false;
-
-    if (ev->key == E200_KEY_F10 && (ev->mods & E200_MOD_CTRL) && !asking(h, h->front)) {
-        if (h->count > 1) bring(h, (h->front + 1) % h->count, true);
-        return true;
-    }
+    if (host_key(h, ev)) return true;
     if (ev->key == E200_KEY_QUIT && !h->closing) {
         h->agreed = 0;
         return go_on_closing(h);
@@ -121,12 +206,20 @@ bool e200_host_handle_key(e200_host *h, const e200_key_event *ev)
 
     switch (send_key(h, ev)) {
     case E200_HOST_EXIT:
+        if (!h->closing && h->home >= 0 && h->front != h->home) {
+            close_front(h);
+            return true;
+        }
         h->agreed |= 1u << h->front;
         return go_on_closing(h);
-    case E200_HOST_LEAVE:
+    case E200_HOST_LEAVE: {
         if (h->closing) stop_closing(h);
-        bring(h, h->previous, true);
+        /* Back to the app before, or if it was closed since, the one used
+         * last. */
+        int to = h->apps[h->previous].open ? h->previous : last_used(h);
+        if (to >= 0) bring(h, to, true);
         return true;
+    }
     case E200_HOST_STAY:
         /* A question about closing was answered no. */
         if (h->closing && !asking(h, h->front)) stop_closing(h);
@@ -200,9 +293,40 @@ static bool editor_asking(const void *self)
     return app->mode == E200_APP_CONFIRM_QUIT || app->mode == E200_APP_CONFIRM_CREATE;
 }
 
+static void editor_reopen(void *self)
+{
+    e200_app_reopen(self);
+}
+
+static const uint8_t notes_icon[E200_HOST_ICON_PX * 4] = {
+    0x00, 0x00, 0x00, 0x00, 0x04, 0x44, 0x44, 0x00,
+    0x0A, 0xAA, 0xAA, 0x00, 0x3F, 0xFF, 0xFF, 0xF0,
+    0x24, 0x44, 0x44, 0x10, 0x20, 0x00, 0x00, 0x10,
+    0x20, 0x00, 0x00, 0x10, 0x27, 0xFF, 0xFE, 0x10,
+    0x20, 0x00, 0x00, 0x10, 0x20, 0x00, 0x00, 0x13,
+    0x27, 0xFF, 0xF8, 0x27, 0x20, 0x00, 0x00, 0x0F,
+    0x27, 0xFF, 0xE0, 0x3C, 0x20, 0x00, 0x00, 0x78,
+    0x27, 0xFF, 0xFC, 0xF0, 0x20, 0x00, 0x01, 0xE0,
+    0x27, 0xFF, 0xF3, 0xC0, 0x20, 0x00, 0x07, 0xC0,
+    0x27, 0xFF, 0xC7, 0x80, 0x20, 0x00, 0x07, 0x00,
+    0x27, 0xFF, 0x04, 0x00, 0x20, 0x00, 0x00, 0x10,
+    0x27, 0xFF, 0xFC, 0x10, 0x20, 0x00, 0x00, 0x10,
+    0x27, 0xFF, 0xC0, 0x10, 0x20, 0x00, 0x00, 0x10,
+    0x20, 0x00, 0x00, 0xF0, 0x20, 0x00, 0x00, 0x90,
+    0x20, 0x00, 0x00, 0xA0, 0x20, 0x00, 0x00, 0xC0,
+    0x3F, 0xFF, 0xFF, 0xC0, 0x00, 0x00, 0x00, 0x00,
+};
+
 const e200_host_app e200_editor_host_app = {
-    "Notes",           editor_key,        editor_render, editor_tick,
-    editor_wants_tick, editor_checkpoint, editor_asking,
+    .name = "Notes",
+    .key = editor_key,
+    .render = editor_render,
+    .tick = editor_tick,
+    .wants_tick = editor_wants_tick,
+    .checkpoint = editor_checkpoint,
+    .asking = editor_asking,
+    .reopen = editor_reopen,
+    .icon = notes_icon,
 };
 
 static e200_host_result term_key(void *self, const e200_key_event *ev)
@@ -236,6 +360,37 @@ static bool term_asking(const void *self)
     return ((const e200_term_app *)self)->ask_end;
 }
 
+static void term_reopen(void *self)
+{
+    e200_term_app_reopen(self);
+}
+
+static const uint8_t term_icon[E200_HOST_ICON_PX * 4] = {
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x7F, 0xFF, 0xFF, 0xFE, 0x40, 0x00, 0x00, 0x02,
+    0x5F, 0xFF, 0xFF, 0xFA, 0x50, 0x00, 0x00, 0x0A,
+    0x54, 0x00, 0x00, 0x0A, 0x52, 0x00, 0x00, 0x0A,
+    0x51, 0x00, 0x00, 0x0A, 0x50, 0x80, 0x00, 0x0A,
+    0x51, 0x00, 0x00, 0x0A, 0x52, 0x00, 0x00, 0x0A,
+    0x54, 0x00, 0x00, 0x0A, 0x50, 0x00, 0x00, 0x0A,
+    0x50, 0x07, 0xF0, 0x0A, 0x50, 0x00, 0x00, 0x0A,
+    0x50, 0x00, 0x00, 0x0A, 0x50, 0x00, 0x00, 0x0A,
+    0x50, 0x00, 0x00, 0x0A, 0x5F, 0xFF, 0xFF, 0xFA,
+    0x40, 0x00, 0x00, 0x02, 0x40, 0x00, 0x01, 0xE2,
+    0x40, 0x00, 0x00, 0x02, 0x7F, 0xFF, 0xFF, 0xFE,
+    0x00, 0x10, 0x10, 0x00, 0x00, 0x10, 0x10, 0x00,
+    0x01, 0xFF, 0xFF, 0x00, 0x02, 0x00, 0x00, 0x80,
+    0x04, 0x00, 0x00, 0x40, 0x0F, 0xFF, 0xFF, 0xE0,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
 const e200_host_app e200_term_host_app = {
-    "Terminal", term_key, term_render, term_tick, term_wants_tick, NULL, term_asking,
+    .name = "Terminal",
+    .key = term_key,
+    .render = term_render,
+    .tick = term_tick,
+    .wants_tick = term_wants_tick,
+    .asking = term_asking,
+    .reopen = term_reopen,
+    .icon = term_icon,
 };

@@ -4,19 +4,30 @@
  * Each app is a table of functions (e200_host_app) and a pointer to its own
  * state. The host sends keys and drawing to the app in front, and lets time
  * pass for every app, so that one behind (a terminal session) is never left
- * waiting. The keys it keeps for itself:
+ * waiting. One app may be the home app, the launcher (launcher.h), after
+ * the HP 200LX's Application Manager; the others are listed there in the
+ * order they were added, and that order numbers the app keys.
  *
- *   Ctrl+F10   the next app, and back again (until there is a launcher);
- *              not while the app in front asks a question
+ * The keys the host keeps, except while the app in front asks a question:
+ *
+ *   Apps       (the 200LX's "&...") the launcher; from the launcher, back
+ *              to the app used last
+ *   App1-App7  the first to seventh app listed, opened if it was closed
+ *   Ctrl+F10   the app used last, other than the launcher
  *   Quit       (closing the window) closes the program as below
  *
- * Closing: when the window is closed, or an app says the program should
- * end (the editor's F8), every app that has not agreed yet is brought to
- * the front in turn and given the Quit key. An app with nothing to lose
- * agrees at once (E200_HOST_EXIT); one with something to lose asks first
- * (the editor about saving, the terminal about ending its session) and
- * agrees or not by the answer. The program ends once all have agreed. If a
- * question is answered no, the program goes on with that app in front.
+ * An app is open or closed. Every app starts open. When an app says it is
+ * done (E200_HOST_EXIT: the editor's F8 after its question), it is closed
+ * and the launcher comes to the front; opening it again calls its `reopen`.
+ * Without a launcher, an app's Exit closes the program instead.
+ *
+ * Closing the program: when the window is closed, every open app that has
+ * not agreed yet is brought to the front in turn and given the Quit key.
+ * An app with nothing to lose agrees at once (E200_HOST_EXIT); one with
+ * something to lose asks first (the editor about saving, the terminal about
+ * ending its session) and agrees or not by the answer. The program ends
+ * once all have agreed. If a question is answered no, the program goes on
+ * with that app in front.
  *
  * The app in front can be kept in a file (e200_host_set_front_file), so
  * that the device comes back to it after a restart or deep standby.
@@ -35,15 +46,19 @@
 extern "C" {
 #endif
 
-#define E200_HOST_MAX_APPS 4
+#define E200_HOST_MAX_APPS 8 /* the launcher and seven apps */
+
+/* Size of an app's icon in the launcher, in pixels. */
+#define E200_HOST_ICON_PX 32
 
 typedef enum {
     E200_HOST_STAY,  /* the key was dealt with */
     E200_HOST_LEAVE, /* the app is done for now: show the one before it */
-    E200_HOST_EXIT   /* the program should end */
+    E200_HOST_EXIT   /* the app is done: close it */
 } e200_host_result;
 
 typedef struct {
+    /* Its name in the launcher; the first letter starts it from there. */
     const char *name;
     e200_host_result (*key)(void *self, const e200_key_event *ev);
     /* Draw the whole screen. */
@@ -58,16 +73,26 @@ typedef struct {
     /* True while the app waits for the answer to a question; the host
      * keeps it in front until it is answered. */
     bool (*asking)(const void *self);
+    /* Start again after it was closed. NULL for nothing to do. */
+    void (*reopen)(void *self);
+    /* Its icon: E200_HOST_ICON_PX rows of as many pixels, each row 4 bytes,
+     * the leftmost pixel the top bit of the first byte. NULL for none. */
+    const uint8_t *icon;
+    /* The launcher: not listed, and where a closed app goes. */
+    bool home;
 } e200_host_app;
 
 typedef struct {
     struct {
         const e200_host_app *app;
         void *self;
+        bool open;
     } apps[E200_HOST_MAX_APPS];
     int count;
     int front;    /* the app keys and drawing go to */
     int previous; /* where E200_HOST_LEAVE goes back to */
+    int home;     /* the launcher, or -1 */
+    int recent[E200_HOST_MAX_APPS]; /* the apps, the one used last first */
     bool closing;    /* the program is closing: apps are being asked */
     unsigned agreed; /* while closing, a bit for each app that agreed */
     const char *front_file; /* NULL when the app in front is not kept */
@@ -81,6 +106,19 @@ int e200_host_add(e200_host *h, const e200_host_app *app, void *self);
 
 /* Bring app `index` to the front, and keep its name in the front file. */
 void e200_host_show(e200_host *h, int index);
+
+/* Open app `index`: reopen it if it was closed, and bring it to the
+ * front. */
+void e200_host_open(e200_host *h, int index);
+
+/* Close app `index` as F6 in the launcher does: it gets the Quit key and,
+ * if it agrees, is closed and the launcher stays in front; if it asks a
+ * question, it comes to the front to have it answered. */
+void e200_host_close(e200_host *h, int index);
+
+/* The apps the launcher lists, in order: writes up to E200_HOST_MAX_APPS
+ * indexes to `out` and returns how many. */
+int e200_host_listed(const e200_host *h, int out[E200_HOST_MAX_APPS]);
 
 /* Keep the name of the app in front in `file`, or nowhere when NULL; the
  * string must outlive the host. It is written each time another app comes
@@ -108,7 +146,7 @@ bool e200_host_wants_tick(const e200_host *h);
 bool e200_host_checkpoint(e200_host *h);
 
 /* The editor and the terminal on the host: self is an e200_app or an
- * e200_term_app. */
+ * e200_term_app. The launcher's is in launcher.h. */
 extern const e200_host_app e200_editor_host_app;
 extern const e200_host_app e200_term_host_app;
 

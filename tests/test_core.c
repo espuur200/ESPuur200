@@ -538,6 +538,10 @@ static void test_keyseq(void)
     CHECK(gives("\x1bOP", E200_KEY_F1, 0, 0));
     CHECK(gives("\x1bOS", E200_KEY_F4, 0, 0));
     CHECK(gives("\x1b[11~", E200_KEY_F1, 0, 0));
+    /* F13-F19 are the app keys and F20 the launcher. */
+    CHECK(gives("\x1b[25~", E200_KEY_APP1, 0, 0));
+    CHECK(gives("\x1b[33~", E200_KEY_APP7, 0, 0));
+    CHECK(gives("\x1b[34~", E200_KEY_APPS, 0, 0));
     CHECK(gives("\x1b[[A", E200_KEY_F1, 0, 0));
     CHECK(gives("\x1b[[E", E200_KEY_F5, 0, 0));
     CHECK(gives("\x1b[15~", E200_KEY_F5, 0, 0));
@@ -731,6 +735,10 @@ static void test_hidkbd(void)
     CHECK(hid_gives(US, 0x2B, LSHIFT, E200_KEY_TAB, 0, S));
     CHECK(hid_gives(US, 0x4C, 0, E200_KEY_DELETE, 0, 0));
     CHECK(hid_gives(US, 0x65, 0, E200_KEY_MENU, 0, 0));
+    CHECK(hid_gives(US, 0x68, 0, E200_KEY_APP1, 0, 0)); /* F13 */
+    CHECK(hid_gives(US, 0x6E, 0, E200_KEY_APP7, 0, 0)); /* F19 */
+    CHECK(hid_gives(US, 0x6F, 0, E200_KEY_APPS, 0, 0)); /* F20 */
+    CHECK(hid_gives(US, 0x70, 0, E200_KEY_NONE, 0, 0)); /* F21 */
     CHECK(hid_gives(US, 0x59, 0, E200_KEY_CHAR, '1', 0));
     CHECK(hid_gives(US, 0x62, 0, E200_KEY_CHAR, '0', 0));
     CHECK(hid_gives(US, 0x63, 0, E200_KEY_CHAR, '.', 0));
@@ -880,6 +888,7 @@ static void test_tab5kbd(void)
     tab5_tap(&t, &h, 4, 10, 10);  /* Home */
     tab5_tap(&t, &h, 4, 12, 10);  /* End */
     tab5_tap(&t, &h, 0, 13, 10);  /* Insert */
+    tab5_tap(&t, &h, 1, 7, 10);   /* &: the launcher */
     tab5_tap(&t, &h, 2, 1, 10);   /* q: as without Sym */
     tab5(&t, &h, SYM_R, SYM_C, false, 10);
     CHECK(next_is(&h, 10, E200_KEY_F1, 0, 0));
@@ -888,6 +897,7 @@ static void test_tab5kbd(void)
     CHECK(next_is(&h, 10, E200_KEY_HOME, 0, 0));
     CHECK(next_is(&h, 10, E200_KEY_END, 0, 0));
     CHECK(next_is(&h, 10, E200_KEY_INSERT, 0, 0));
+    CHECK(next_is(&h, 10, E200_KEY_APPS, 0, 0));
     CHECK(next_is(&h, 10, E200_KEY_CHAR, 'q', 0));
 
     /* Aa held is Shift, also with arrows; Ctrl and Alt are themselves. */

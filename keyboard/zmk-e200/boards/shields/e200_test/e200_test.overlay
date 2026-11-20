@@ -34,7 +34,7 @@
 
     transform0: keymap_transform {
         compatible = "zmk,matrix-transform";
-        columns = <91>;
+        columns = <92>;
         rows = <1>;
         map = <
             RC(0,0) RC(0,1) RC(0,2) RC(0,3) RC(0,4) RC(0,5)
@@ -52,7 +52,7 @@
             RC(0,72) RC(0,73) RC(0,74) RC(0,75) RC(0,76) RC(0,77)
             RC(0,78) RC(0,79) RC(0,80) RC(0,81) RC(0,82) RC(0,83)
             RC(0,84) RC(0,85) RC(0,86) RC(0,87) RC(0,88) RC(0,89)
-            RC(0,90)
+            RC(0,90) RC(0,91)
         >;
     };
 };

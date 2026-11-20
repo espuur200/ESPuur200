@@ -14,7 +14,8 @@
  *   - Sym is a layer while held: the second symbol printed on a key (? / <
  *     > { } | : " = , ~), F1-F10 on the digits, F11 and F12 on - and +,
  *     Page Up and Page Down on Up and Down, Home and End on Left and Right,
- *     and Insert on Del.
+ *     Insert on Del, and on & the launcher (F20, the HP 200LX's "&..."
+ *     key; hal.h).
  *   - Keys printed with a shifted symbol (+ ! @ # $ % ^ & * ( ) _ and the
  *     Sym layer's ? < > { } | : " ~) carry Shift in the report while held.
  *

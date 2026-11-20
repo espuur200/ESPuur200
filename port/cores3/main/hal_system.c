@@ -3,6 +3,7 @@
  * partition (storage.c mounts both). The network is in hal_net.c and hal_tls.c. */
 #include <time.h>
 
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 
 #include "e200/hal.h"
@@ -19,6 +20,18 @@ int64_t e200_hal_unix_time(void)
      * later); anything before 2024 means it is not known. */
     time_t now = time(NULL);
     return now >= 1704067200 ? (int64_t)now : 0;
+}
+
+int e200_hal_battery(bool *charging)
+{
+    return port_battery(charging);
+}
+
+bool e200_hal_memory(size_t *free_bytes, size_t *total_bytes)
+{
+    *free_bytes = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    *total_bytes = heap_caps_get_total_size(MALLOC_CAP_INTERNAL);
+    return true;
 }
 
 const char *e200_hal_storage_root(void)

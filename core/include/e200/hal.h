@@ -58,6 +58,18 @@ typedef enum {
     E200_KEY_F8,
     E200_KEY_F9,
     E200_KEY_F10,
+    /* The HP 200LX's "&..." key (the launcher) and its app keys, sent as
+     * F20 and F13-F19 (HID usages 0x6F and 0x68-0x6E, xterm's \033[34~ and
+     * \033[25~ to \033[33~): Sym+& on the Tab5 Keyboard, Fn+8 and Fn+1 to
+     * Fn+7 on the ZMK keyboard. The app host keeps them (host.h). */
+    E200_KEY_APPS,
+    E200_KEY_APP1,
+    E200_KEY_APP2,
+    E200_KEY_APP3,
+    E200_KEY_APP4,
+    E200_KEY_APP5,
+    E200_KEY_APP6,
+    E200_KEY_APP7,
     E200_KEY_KANA, /* switches Japanese input on and off */
     E200_KEY_QUIT /* the host asked the program to exit (simulator only) */
 } e200_key;
@@ -88,6 +100,17 @@ uint64_t e200_hal_millis(void);
 
 /* Seconds since 1970-01-01 UTC, or 0 if the time is not known yet. */
 int64_t e200_hal_unix_time(void);
+
+/* ---- Status ----------------------------------------------------------- */
+
+/* The battery's charge in percent (0-100), with *charging set while it
+ * charges; -1 when there is no battery or its charge is not known. */
+int e200_hal_battery(bool *charging);
+
+/* Free and total bytes of the memory the apps share (on the device, its
+ * internal RAM, which runs short first). False when the target has no such
+ * figure. */
+bool e200_hal_memory(size_t *free_bytes, size_t *total_bytes);
 
 /* ---- Power ------------------------------------------------------------ */
 

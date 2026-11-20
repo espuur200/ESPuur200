@@ -34,6 +34,10 @@ static const char *TAG = "board";
 #define AXP_IRQ_STATUS1  0x49 /* bit 3 power key short press, bit 2 long; write 1 to clear */
 #define AXP_KEY_SHORT    0x08
 #define AXP_KEY_BITS     0x0C
+#define AXP_STATUS1      0x00 /* bit 3: a battery is connected */
+#define AXP_STATUS2      0x01 /* bits 6-5: 01 charging, 10 discharging, 00 standby */
+#define AXP_GAUGE_CTRL   0x18 /* bit 3: the fuel gauge on */
+#define AXP_BAT_PERCENT  0xA4 /* the fuel gauge's charge, 0-100 */
 
 /* AW9523B registers. */
 #define AW_OUT_P0   0x02
@@ -119,7 +123,19 @@ esp_err_t port_board_init(void)
     ESP_RETURN_ON_ERROR(reg_write(axp, AXP_LDO_ON, 0x3F), TAG, "AXP LDOs");
     ESP_RETURN_ON_ERROR(reg_write(axp, AXP_ALDO3_V, 28), TAG, "AXP ALDO3");
     ESP_RETURN_ON_ERROR(reg_write(axp, AXP_ALDO4_V, 28), TAG, "AXP ALDO4");
+    /* The fuel gauge, for the battery's charge (on by default; made sure). */
+    ESP_RETURN_ON_ERROR(reg_update(axp, AXP_GAUGE_CTRL, 0x08, 0), TAG, "AXP gauge");
     return ESP_OK;
+}
+
+int port_battery(bool *charging)
+{
+    uint8_t st1, st2, pct;
+    *charging = false;
+    if (!axp || reg_read(axp, AXP_STATUS1, &st1) != ESP_OK || !(st1 & 0x08)) return -1;
+    if (reg_read(axp, AXP_BAT_PERCENT, &pct) != ESP_OK || pct > 100) return -1;
+    if (reg_read(axp, AXP_STATUS2, &st2) == ESP_OK) *charging = ((st2 >> 5) & 0x03) == 0x01;
+    return pct;
 }
 
 esp_err_t port_lcd_reset(void)

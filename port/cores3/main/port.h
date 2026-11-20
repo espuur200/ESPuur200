@@ -25,6 +25,10 @@ esp_err_t port_lcd_reset(void);
 esp_err_t port_sd_power(bool on);
 /* Backlight level 1..255 (M5GFX's scale), or 0 for off. */
 esp_err_t port_backlight(uint8_t level);
+
+/* The battery's charge in percent from the AXP2101's fuel gauge, and
+ * whether it is charging; -1 when no battery is connected. */
+int port_battery(bool *charging);
 /* True once after each short press of the power key (the AXP2101's PWRON);
  * a long press is cleared and ignored, as the AXP2101 itself powers off
  * after 4 s. */

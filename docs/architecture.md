@@ -187,20 +187,22 @@ Guide, chapters 1, 7 and 24; decided 2026-11-20):
   changes, `No`/`Yes` for creating a note or folder).
 - **The editor follows Memo** for F9 (Open, the quick switcher) and F10
   (Save). F2 is text completion on or off, F3 the font size, F4 the file
-  browser, F6 follow the link, F7 back, F8 quit; F5 is kept for Find.
+  browser, F6 follow the link, F7 back, F8 close (back to the launcher, as
+  quitting a 200LX app does); F5 is kept for Find.
 - **Japanese input is off the function keys:** Ctrl+Space, Ctrl+\\ and the
   Kana key in the editor, Ctrl+Space and Kana in the terminal (where
   Ctrl+\\ is the remote program's). F6 and F7 stay hiragana and katakana
   while composing, as in MS-IME.
 - **The terminal** shows no key bar once a session starts, since every
-  function key goes to the remote program; its own commands are Ctrl+F3,
-  Ctrl+F8 and Ctrl+F10.
-- **Ctrl+F10 goes between the editor and the terminal** until there is a
-  launcher: it stands in for an app key, and the app host (below) keeps it
-  for itself. The launcher (planned, Direction
-  item 4) follows the 200LX's Application Manager: apps stay open when
-  another is chosen, a letter or Enter (F5) starts one, F6 closes one, and
-  app keys come from a ZMK layer.
+  function key goes to the remote program; its own commands are Ctrl+F3
+  and Ctrl+F8, beside the host's Ctrl+F10.
+- **The launcher key and the app keys** stand for the 200LX's `&...` key
+  and its blue app keys: Fn+8 and Fn+1 to Fn+7 on the ZMK keymap's Fn layer
+  (Sym+& for the launcher on the Tab5 Keyboard), sent as F20 and F13 to
+  F19 so that they reach the device over I2C, BLE or a terminal's escape
+  sequences alike (`E200_KEY_APPS`, `E200_KEY_APP1`...; decided
+  2026-11-20). **Ctrl+F10 is the app used last**, the launcher apart. The
+  app host keeps these keys (below).
 
 ## Editor
 
@@ -691,20 +693,27 @@ editor with Ctrl+F10.
 
 ## App host
 
-The editor and the terminal are apps on a small host (`host.c`): each is
-a table of functions (key, draw, tick, wants-tick, checkpoint) and a
-pointer to its state, and neither knows the other. The host sends keys
-and drawing to the app in front and ticks every app, so a session behind
-the editor keeps running. It keeps two keys for itself: Ctrl+F10 brings
-the next app to the front, and closing the window brings the first app
-(the editor) forward and gives it the key, so that it asks about unsaved
-changes. An app's Leave (Esc or F9 on the terminal's connect screen) goes
-back to the app before it.
+The editor, the terminal and the launcher are apps on a small host
+(`host.c`): each is a table of functions (key, draw, tick, wants-tick,
+checkpoint, asking, reopen) with a name and an icon, and a pointer to its
+state, and none knows the others. The host sends keys and drawing to the
+app in front and ticks every app, so a session behind the editor keeps
+running. It keeps the launcher key (Apps), the app keys (App1-App7, the
+apps in the launcher's order), Ctrl+F10 (the app used last, from a list it
+keeps in the order used) and closing the window. An app's Leave (Esc or F9
+on the terminal's connect screen) goes back to the app before it, or to
+the one used last if that was closed since.
 
-- **Closing asks every app.** When the window is closed or an app agrees
-  that the program may end (the editor's F8 with nothing unsaved, or after
-  its question), the host gives the Quit key to each app that has not
-  agreed yet, first to last, bringing each to the front. An app with
+- **Open and closed apps,** as on the 200LX: every app starts open and
+  stays open while another is in front. An app's Exit (the editor's F8
+  after its question, or F6 in the launcher, which gives the app the Quit
+  key) closes it and shows the launcher; opening it again calls its
+  `reopen`: the editor drops the changes the user chose not to save and
+  reads the note again at the same place, the terminal goes back to its
+  connect screen. Without a launcher (the tests), Exit closes the program.
+- **Closing the program asks every open app.** When the window is closed,
+  the host gives the Quit key to each open app that has not agreed yet,
+  first to last, bringing each to the front. An app with
   nothing to lose agrees at once; the editor asks about unsaved changes and
   the terminal, while a session is there, `End session?`. An answer of no
   stops the closing with that app in front, and the next close asks them
@@ -720,8 +729,37 @@ back to the app before it.
   does not outlive a restart.
 - Deep standby checkpoints every app that has something to keep (the
   editor's session). The main loop (`app_run.c`) and the simulator's
-screenshots drive the host; the editor's own tests still drive the
-editor alone.
+  screenshots drive the host; the editor's own tests still drive the
+  editor alone.
+
+## App launcher
+
+`launcher.c` follows the Icons View of the 200LX's Application Manager
+(User's Guide, chapter 24): a 32 × 32 icon per app with its name below,
+the chosen name in inverse and its first letter underlined as the letter
+that opens it, "Applications" and the date and time in the status bar,
+and the device's state on the line under the icons: free and total memory
+(`102K free / 323K`, as the 200LX's "426K Free / 529K Total"; on the
+device the internal RAM, the scarce part), Wi-Fi and the battery's charge
+from the AXP2101's fuel gauge. Its keys are those of the Application
+Manager that apply: Enter or F5 Open, F6 Close, a letter; Esc or F9 goes
+back. Add, Edit, Delete, Order, List and paging are left out while there
+are two apps.
+
+- Each place is 10 cells and at least 48 pixels wide, so that a 320-pixel
+  screen has four in a row and 640 eight, as the 200LX; a short screen
+  without a status bar (640 × 200 at 16 dots) shows the title and clock
+  in the first row instead.
+- What it shows of the device comes through a function the owner gives
+  (`e200_launcher_device_status` in `app_run.c` reads the hardware layer:
+  `e200_hal_unix_time`, `e200_hal_battery`, `e200_hal_memory`,
+  `e200_hal_net_state`), so the launcher needs no hardware layer and the
+  tests draw it with fixed values. It is drawn again every 10 s while it
+  shows, for the clock.
+- **The clock** is set by SNTP (`pool.ntp.org`) once Wi-Fi first comes up
+  (`hal_net.c`) and shown in the zone `E200_TZ` gives (POSIX `TZ`; UTC on
+  the device without it). It reads `--:--` until then: no real-time clock
+  is read yet.
 
 ### Emulator
 
@@ -964,8 +1002,9 @@ Planned, in execution order (hardware behavior is not yet validated):
    apps behind one interface (keys, tick, drawing, a checkpoint for deep
    standby, the unsaved-changes question) and the keys every app shares;
    the editor and the terminal move onto it unchanged, then a launcher
-   after the HP 200LX's Application Manager (see "Function keys"). The
-   function-key conventions it builds on were done 2026-11-20.
+   after the HP 200LX's Application Manager (see "Function keys"). Done
+   2026-11-20: the function-key conventions, the host ("App host") and the
+   launcher ("App launcher").
 5. **RPN calculator.** Decimal arithmetic, then its equation solver. The
    SSH terminal (step 7) was built in the simulator ahead of this order;
    on the device it needs an SSH library on mbedTLS and a memory check
@@ -1132,8 +1171,9 @@ OpenRouter (Cloudflare) sends WE1, then GTS Root R4 cross-signed by
 GlobalSign Root CA, which the bundle no longer has; with
 `CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY` mbedTLS finds GTS
 Root R4 in the bundle as the intermediate's issuer. Certificate dates are
-not checked (`MBEDTLS_HAVE_TIME_DATE` is off), as the clock is not set: no
-SNTP yet. The handshake waits with `poll` on the non-blocking socket within
+not checked (`MBEDTLS_HAVE_TIME_DATE` is off), as the clock is not set
+until SNTP has run (for the launcher), which is after the first
+connections. The handshake waits with `poll` on the non-blocking socket within
 the core's timeout, as the simulator's OpenSSL code does.
 
 Memory: the completion worker is a pthread made by the core with default
@@ -1478,7 +1518,8 @@ usage it had when pressed, Ctrl and Alt as modifiers, Aa as Shift while
 held, a tap of Aa alone as Shift for the next key and a second tap as Caps
 Lock (sent as a press and release of the Caps Lock usage), and Sym as a
 layer with the second symbols printed on the keys, F1-F12 on the top row,
-Page Up and Down, Home and End on the arrows and Insert on Del. Keys whose
+Page Up and Down, Home and End on the arrows, Insert on Del and the
+launcher (F20) on `&`. Keys whose
 printed symbol is shifted (`+`, the row of `! @ #`, `_`, and Sym's `? < >`)
 carry Shift in the report while held. The usages are US ones. Checked
 2026-11-19 with the XIAO stand-in playing the Tab5 Keyboard (`tab5 1` in

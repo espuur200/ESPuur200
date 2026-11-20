@@ -459,11 +459,13 @@ nothing there.
 | F4 | File browser. Enter or F10 opens, Backspace or F7 goes up a folder, F9 or Esc closes, N or F2 makes a new note; a name like `trip/Day 1` puts it in a folder, created after a Y/N question if it is missing. |
 | Ctrl+Enter or F6 | Follow the link under the cursor |
 | Alt+Left or F7, Alt+Right | Back and forward through the notes you visited |
-| Ctrl+Q or F8 | Quit. Asks first if there are unsaved changes. |
+| Ctrl+Q or F8 | Close: back to Applications (the launcher, below). Asks first if there are unsaved changes; changes you choose not to save are dropped, and the note opens as last saved next time. |
 | Ctrl+O or F9 | Quick switcher: type part of a note's name, Enter or F10 opens it |
 | Ctrl+S or F10 | Save |
 | Ctrl+Space or Ctrl+\ | Japanese input on or off (see below) |
-| Ctrl+F10 | SSH terminal (see below) |
+| Ctrl+F10 | The app used last (from the editor, usually the SSH terminal; see below) |
+| Fn+8 (Sym+& on the Tab5 Keyboard) | Applications, the launcher (below). Ctrl+Alt+8 in the simulator. |
+| Fn+1, Fn+2 | Notes, Terminal: the apps in the launcher's order. Ctrl+Alt+1, 2 in the simulator. |
 
 In every list and question F10 (or Enter, or Y) is OK and F9 (or Esc) is
 Cancel, as in the HP 200LX's dialog boxes. F5 is kept free for Find.
@@ -547,6 +549,7 @@ keys that only move the cursor.
 | `E200_WIFI_SSID` | Device only: the 2.4 GHz Wi-Fi network to join, 1 to 32 bytes. Without it the device stays offline. | none |
 | `E200_WIFI_PASSWORD` | Device only: its password, 8 to 63 characters (or the key as 64 hex digits); empty for an open network | empty |
 | `E200_WIFI_SSID_2` … `_4`, `E200_WIFI_PASSWORD_2` … `_4` | Device only: more networks, tried after the first in this order (see above) | none |
+| `E200_TZ` | Time zone for the launcher's clock, as POSIX's `TZ` (such as `JST-9` or `CET-1CEST,M3.5.0,M10.5.0/3`). The device sets its clock from the network (NTP) once Wi-Fi is up. | the simulator: the desktop's; the device: UTC |
 | `E200_KEYBOARD` | Device only: the layout of a keyboard (I2C or Bluetooth), `us` or `jis` | `us` |
 | `E200_KEYBOARD_SOURCE` | Device only: the keyboards to start, `any` (every source in the build), `i2c`, `ble` or `none` (the serial console works with each) | the build's, normally `any` |
 | `E200_TAILNET` | Device only, a build with `sdkconfig.tailnet`: join the tailnet (`on` or `off`; see below) | `off` |
@@ -558,9 +561,39 @@ In a key script for `--screenshot`, the word `Wait` waits for a suggestion
 to arrive, so `--keys '"Dear Tom," Wait'` captures the ghost text. This
 makes a real request with your key.
 
+### Applications
+
+The launcher follows the HP 200LX's Application Manager (its Icons View):
+the apps as icons with their names, the date and time in the status bar,
+and below the icons the free memory (as `102K free / 323K`, the device's
+internal RAM), Wi-Fi and the battery (`Battery 85%`, or `Charging 85%`).
+The simulator shows no memory or battery. The clock shows `--:--` until
+the device has set it from the network; `E200_TZ` gives the time zone.
+
+It opens with Fn+8 on the keyboard (the 200LX's `&...` key; Sym+& on the
+Tab5 Keyboard, F20 on any other, Ctrl+Alt+8 in the simulator), from any
+app, and Fn+8 there goes back to the app used last. Fn+1 to Fn+7 (F13 to
+F19) open the apps in the launcher's order without it: Fn+1 Notes, Fn+2
+Terminal.
+
+| Keys | Action |
+|---|---|
+| Arrows, Home, End | Choose an app |
+| Enter or F5 | Open it |
+| A letter | Open the app whose name starts with it (the underlined letter) |
+| F6 | Close it: the editor asks about unsaved changes and the terminal about its session first |
+| Esc or F9 | Back to the app used last |
+
+Apps stay open while another is in front, as on the 200LX: a terminal
+session goes on behind the editor. F8 in the editor closes it and shows the
+launcher; opening a closed app starts it afresh (the editor at its note,
+the terminal at its connect screen). The app in front when the device
+stops, restarts or goes to deep standby is the one it comes back to.
+
 ### SSH terminal
 
-Ctrl+F10 opens the terminal (until there is an app launcher). Type
+Open the terminal from Applications (Fn+2, or T in the launcher), or
+with Ctrl+F10 from the editor. Type
 `user@host`, `user@host:port` or an alias (see below), or pick an alias
 with Up and Down, and press Enter (F10); F9 or Esc goes back. A host seen for the first time shows its key's SHA-256
 fingerprint and asks whether to trust it (Y or F10, N or F9); a trusted key is kept, and a host
@@ -577,17 +610,17 @@ key bar:
 |---|---|
 | Ctrl+F3 | Change the font size; the remote side is told the new size |
 | Ctrl+F8 | End the session |
-| Ctrl+F10 | Back to the editor. The session goes on. |
+| Ctrl+F10 | The app used last, usually the editor. The session goes on. |
 | Ctrl+Space | Japanese input on or off (so does the Kana key). Settled text is sent as if typed. Ctrl+\ goes to the remote program, and Ctrl+@ sends the NUL that Ctrl+Space would. |
 | Shift+PgUp, Shift+PgDn | Scroll back through older lines |
 
 When the session is over its last screen stays; Enter or F10 connects
 again, and Esc or F9 goes back to the editor.
 
-Quitting (F8 in the editor, or closing the window) asks about each app in
-turn: the editor about unsaved changes, then the terminal, while a session
-is there, `End session?` (Y or F10 ends it, N, Esc or F9 keeps it and
-stays in the terminal).
+Closing the terminal (F6 in the launcher), or the simulator's window, asks
+`End session?` while a session is there: Y or F10 ends it, N, Esc or F9
+keeps it and stays in the terminal. Closing the window asks each open app
+in turn, the editor about unsaved changes first.
 
 | Setting | Meaning | Default |
 |---|---|---|

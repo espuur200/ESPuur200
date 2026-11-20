@@ -675,10 +675,12 @@ static const char *const help_lines[] = {
     "F4         Files (N: a new note)",
     "F6         Follow the link",
     "F7         Back (Alt+Left, Alt+Right)",
-    "F8         Quit (Ctrl+Q)",
+    "F8         Close (Ctrl+Q)",
     "F9         Open a note (Ctrl+O)",
     "F10        Save (Ctrl+S)",
-    "Ctrl+F10   SSH terminal",
+    "Ctrl+F10   The app used last",
+    "Fn+8       Applications (Tab5: Sym+&)",
+    "Fn+1, 2    Notes, Terminal",
     "Ctrl+Space Japanese input (Ctrl+\\)",
     "Tab        Take the suggestion",
     "Ctrl+Right Take its next word",
@@ -1285,6 +1287,24 @@ void e200_app_close(e200_app *app)
     free(app->matches);
     app->matches = NULL;
     app->match_count = 0;
+}
+
+void e200_app_reopen(e200_app *app)
+{
+    ai_reset(app);
+    conv_cancel(app);
+    e200_ime_reset(&app->ime);
+    if (app->mode == E200_APP_SWITCHER) switcher_close(app);
+    app->mode = E200_APP_EDIT;
+    app->msg[0] = '\0';
+    if (!app->ed.modified) return;
+    /* Closed without saving: the changes were given up, so the note is read
+     * again as it is on storage, at the same place. */
+    app->ed.modified = false;
+    size_t cursor = app->ed.cursor;
+    char path[E200_PATH_MAX];
+    strcpy(path, app->path);
+    load_document(app, path, true, cursor);
 }
 
 /* ---- Keys --------------------------------------------------------------- */

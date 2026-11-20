@@ -141,6 +141,11 @@ bool e200_app_open(e200_app *app, const e200_display_profile *profile, const cha
                    const char *path);
 void e200_app_close(e200_app *app);
 
+/* Start again after the app host closed the app (F8 and its question):
+ * back to the note, with changes the user chose not to save dropped, so
+ * the note is as it was last saved. */
+void e200_app_reopen(e200_app *app);
+
 /* Apply one key press. Returns false when the app should exit. */
 bool e200_app_handle_key(e200_app *app, const e200_key_event *ev);
 

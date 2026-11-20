@@ -30,6 +30,14 @@ const char *e200_key_name(e200_key key)
     case E200_KEY_F8: return "F8";
     case E200_KEY_F9: return "F9";
     case E200_KEY_F10: return "F10";
+    case E200_KEY_APPS: return "Apps";
+    case E200_KEY_APP1: return "App1";
+    case E200_KEY_APP2: return "App2";
+    case E200_KEY_APP3: return "App3";
+    case E200_KEY_APP4: return "App4";
+    case E200_KEY_APP5: return "App5";
+    case E200_KEY_APP6: return "App6";
+    case E200_KEY_APP7: return "App7";
     case E200_KEY_KANA: return "Kana";
     case E200_KEY_QUIT: return "Quit";
     }

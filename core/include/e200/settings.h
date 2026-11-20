@@ -35,6 +35,7 @@ typedef struct {
     int complete_delay_ms;           /* E200_COMPLETE_DELAY_MS: pause before asking */
     char ssh_host[E200_SETTING_MAX]; /* E200_SSH_HOST: user@host[:port] offered first */
     char ssh_key[E200_SETTING_MAX];  /* E200_SSH_KEY: private key file to log in with */
+    char tz[64];                     /* E200_TZ: the time zone, as POSIX's TZ */
     /* The Wi-Fi networks a device may join, the first preferred: wifi[0]
      * is E200_WIFI_SSID and E200_WIFI_PASSWORD, wifi[1] E200_WIFI_SSID_2
      * and E200_WIFI_PASSWORD_2, and so on to _4. A network with an empty

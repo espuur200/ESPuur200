@@ -101,6 +101,7 @@ SIM = os.path.join(HERE, "..", "build", "esp200-sim")
 ZMK_USAGES = {c: 0x04 + i for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ")}
 ZMK_USAGES.update({f"N{d}": 0x1E + (d - 1) % 10 for d in range(10)})
 ZMK_USAGES.update({f"F{i}": 0x3A + i - 1 for i in range(1, 11)})
+ZMK_USAGES.update({f"F{i}": 0x68 + i - 13 for i in range(13, 21)})  # app keys, launcher
 ZMK_USAGES.update(ENTER=0x28, ESC=0x29, BSPC=0x2A, TAB=0x2B, SPACE=0x2C, MINUS=0x2D,
                   EQUAL=0x2E, LBKT=0x2F, RBKT=0x30, BSLH=0x31, SEMI=0x33, SQT=0x34,
                   GRAVE=0x35, COMMA=0x36, DOT=0x37, FSLH=0x38, HOME=0x4A, PG_UP=0x4B,
@@ -110,18 +111,20 @@ ZMK_USAGES.update(ENTER=0x28, ESC=0x29, BSPC=0x2A, TAB=0x2B, SPACE=0x2C, MINUS=0
 ZMK_MODS = {"LSHFT": R_SHIFT, "LCTRL": R_CTRL, "LALT": R_ALT}
 
 
-def read_keymap(path):
-    """The bindings of a ZMK keymap's first layer in position order, each as
-    (behaviour, parameter or None)."""
+def read_keymap(path, layer=0):
+    """The bindings of a layer of a ZMK keymap in position order, each as
+    (behaviour, parameter or None); [] when there is no such layer."""
     with open(path) as f:
         text = f.read()
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
     text = re.sub(r"//[^\n]*", "", text)
-    m = re.search(r"bindings\s*=\s*<(.*?)>\s*;", text, re.S)
-    if not m:
+    layers = re.findall(r"bindings\s*=\s*<(.*?)>\s*;", text, re.S)
+    if not layers:
         raise SystemExit(f"no bindings in {path}")
+    if layer >= len(layers):
+        return []
     out = []
-    for chunk in m.group(1).split("&")[1:]:
+    for chunk in layers[layer].split("&")[1:]:
         words = chunk.split()
         out.append((words[0], words[1] if len(words) > 1 else None))
     return out
@@ -139,13 +142,19 @@ class ThroughKeymap:
             raise SystemExit("--keymap needs the ZMK firmware (tools/zmk.py)")
         self.kbd = kbd
         self.key, self.mod = {}, {}
+        self.fn_pos, self.fn_key = None, {}  # Fn (&mo 1) and the keys behind it
         for pos, (behaviour, param) in enumerate(read_keymap(path)):
+            if behaviour == "mo" and param == "1":
+                self.fn_pos = pos
             if behaviour != "kp":
                 continue
             if param in ZMK_MODS:
                 self.mod.setdefault(ZMK_MODS[param], pos)
             elif param in ZMK_USAGES:
                 self.key.setdefault(ZMK_USAGES[param], pos)
+        for pos, (behaviour, param) in enumerate(read_keymap(path, 1)):
+            if behaviour == "kp" and param in ZMK_USAGES and ZMK_USAGES[param] not in self.key:
+                self.fn_key.setdefault(ZMK_USAGES[param], pos)
         self.held = []
 
     def __getattr__(self, name):
@@ -163,6 +172,9 @@ class ThroughKeymap:
                 mods &= ~bit
         if mods:
             raise SystemExit(f"no modifier 0x{mods:02x} in the keymap")
+        if usage in self.fn_key and self.fn_pos is not None:
+            self.press(self.fn_pos)
+            return self.press(self.fn_key[usage])
         if usage not in self.key:
             raise SystemExit(f"no key for usage 0x{usage:02x} in the keymap")
         return self.press(self.key[usage])

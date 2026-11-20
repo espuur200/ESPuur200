@@ -131,6 +131,18 @@ static void end_session(e200_term_app *ta)
     wipe_input(ta);
 }
 
+void e200_term_app_reopen(e200_term_app *ta)
+{
+    if (ta->ssh) return; /* still connected: nothing was closed */
+    ta->ask_end = false;
+    ta->msg[0] = '\0';
+    if (ta->mode != E200_TERM_APP_SETUP) {
+        set_input(ta, ta->typed);
+        load_aliases(ta);
+        ta->mode = E200_TERM_APP_SETUP;
+    }
+}
+
 void e200_term_app_close(e200_term_app *ta)
 {
     end_session(ta);
@@ -507,8 +519,8 @@ e200_term_app_result e200_term_app_handle_key(e200_term_app *ta, const e200_key_
     bool ctrl = (ev->mods & E200_MOD_CTRL) != 0;
 
     /* The device's own commands: Ctrl and a function key always, and F3
-     * alone while no shell runs. Ctrl+F10 stands in for the editor's app
-     * key until there is a launcher. */
+     * alone while no shell runs. Ctrl+F10 (the app used last) is the
+     * host's; here it only keeps the terminal usable without a host. */
     bool open = ta->mode == E200_TERM_APP_OPEN;
     if (ctrl && is_fkey(ev, E200_KEY_F10)) return E200_TERM_APP_LEAVE;
     if ((ctrl || !open) && is_fkey(ev, E200_KEY_F3)) {
@@ -620,7 +632,7 @@ static void draw_setup(e200_term_app *ta, const e200_grid *g, const e200_region 
         "While connected, the function keys go",
         "to the remote program. Hold Ctrl for",
         "the device's: Ctrl+F3 font, Ctrl+F8",
-        "end, Ctrl+F10 back to the editor.",
+        "end, Ctrl+F10 the app used last.",
         "Shift+PgUp scrolls back. Ctrl+Space",
         "switches Japanese input.",
     };

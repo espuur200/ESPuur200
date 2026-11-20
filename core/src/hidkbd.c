@@ -26,6 +26,9 @@
 #define U_CAPS        0x39
 #define U_F1          0x3A
 #define U_F10         0x43
+#define U_F13         0x68 /* to F19: the app keys */
+#define U_F19         0x6E
+#define U_F20         0x6F /* the launcher */
 #define U_INSERT      0x49
 #define U_HOME        0x4A
 #define U_PAGE_UP     0x4B
@@ -86,6 +89,8 @@ static const char keypad[] = "/*-+\0" "1234567890.";
 static e200_key special(uint8_t u)
 {
     if (u >= U_F1 && u <= U_F10) return (e200_key)(E200_KEY_F1 + (u - U_F1));
+    if (u >= U_F13 && u <= U_F19) return (e200_key)(E200_KEY_APP1 + (u - U_F13));
+    if (u == U_F20) return E200_KEY_APPS;
     switch (u) {
     case U_ENTER:
     case U_KP_ENTER: return E200_KEY_ENTER;

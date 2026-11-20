@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "check.h"
@@ -16,6 +17,7 @@
 #include "e200/demo.h"
 #include "e200/dict.h"
 #include "e200/kkc.h"
+#include "e200/launcher.h"
 #include "e200/llmconv.h"
 #include "e200/term_app.h"
 
@@ -35,7 +37,7 @@ static uint8_t expected[MAX_IMAGE + 1];
 
 typedef enum {
     SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST, SCREEN_IME, SCREEN_OFFER,
-    SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS, SCREEN_HELP, SCREEN_TERM_END
+    SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS, SCREEN_HELP, SCREEN_TERM_END, SCREEN_LAUNCHER
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -297,6 +299,49 @@ static void rv_remove(void)
     rmdir(RV);
 }
 
+/* The launcher's view of the device: fixed, for a stable image. */
+static void fixed_status(e200_launcher_status *out)
+{
+    memset(out, 0, sizeof *out);
+    out->time = 1795167300; /* 2026-11-20 09:35 UTC */
+    out->battery = 85;
+    out->charging = true;
+    out->net = E200_NET_UP;
+    out->has_net = true;
+    out->has_memory = true;
+    out->free_bytes = 162 * 1024;
+    out->total_bytes = 320 * 1024;
+}
+
+/* The launcher with the editor and the terminal, the terminal chosen. */
+static bool render_launcher(e200_fb *fb, const e200_display_profile *p, int font_px)
+{
+    static e200_app app;
+    static e200_term_app ta;
+    static e200_launcher launcher;
+    e200_display_profile profile = *p;
+    profile.default_font_px = (uint8_t)font_px;
+    if (!e200_app_open(&app, &profile, ".", "render-fixture-not-on-disk.md")) return false;
+    e200_term_app_init(&ta, &profile, NULL, "me@example.org", NULL, NULL);
+    e200_host host;
+    e200_host_init(&host);
+    e200_host_add(&host, &e200_editor_host_app, &app);
+    e200_host_add(&host, &e200_term_host_app, &ta);
+    e200_launcher_init(&launcher, &host, &profile, fixed_status);
+    e200_host_add(&host, &e200_launcher_host_app, &launcher);
+    e200_key_event ev = {E200_KEY_APPS, 0, 0};
+    e200_host_handle_key(&host, &ev);
+    ev = (e200_key_event){E200_KEY_RIGHT, 0, 0};
+    e200_host_handle_key(&host, &ev);
+    bool ok = host.front == host.home && launcher.sel == 1;
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    e200_host_render(&host, fb);
+    e200_app_close(&app);
+    e200_term_app_close(&ta);
+    return ok;
+}
+
 static bool render_lists(e200_fb *fb, const e200_display_profile *p, int font_px, screen kind)
 {
     static e200_app app;
@@ -359,6 +404,8 @@ static size_t render(screen kind, const char *display, int font_px)
         if (!render_term(&fb, &p, font_px, kind == SCREEN_TERM || kind == SCREEN_TERM_END,
                          kind == SCREEN_TERM_HOSTS, kind == SCREEN_TERM_END))
             return 0;
+    } else if (kind == SCREEN_LAUNCHER) {
+        if (!render_launcher(&fb, &p, font_px)) return 0;
     } else if (!render_lists(&fb, &p, font_px, kind))
         return 0;
 
@@ -417,9 +464,11 @@ int main(void)
         {SCREEN_HELP, "320x240", 16},   {SCREEN_HELP, "640x200", 16},
         {SCREEN_TERM_SETUP, "320x240", 16},
         {SCREEN_TERM_END, "320x240", 16}, {SCREEN_TERM_END, "640x200", 16},
+        {SCREEN_LAUNCHER, "320x240", 16}, {SCREEN_LAUNCHER, "640x200", 16},
+        {SCREEN_LAUNCHER, "640x480", 16}, {SCREEN_LAUNCHER, "640x200", 8},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
-                                           "termsetup", "term", "termhosts", "help", "termend"};
+                                           "termsetup", "term", "termhosts", "help", "termend", "launcher"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

@@ -28,6 +28,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_netif_sntp.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "nvs_flash.h"
@@ -192,6 +193,13 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
                  IP2STR(&ip->ip_info.ip), (int)ap.primary, (int)ap.rssi);
         retry_ms = RETRY_FIRST_MS;
         atomic_store(&state, E200_NET_UP);
+        /* The clock, for the launcher: set from the network once it is up,
+         * and kept by SNTP from then on. Nothing else uses the time. */
+        static bool sntp_started;
+        if (!sntp_started) {
+            esp_sntp_config_t cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+            sntp_started = esp_netif_sntp_init(&cfg) == ESP_OK;
+        }
     }
 }
 

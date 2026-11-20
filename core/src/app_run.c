@@ -1,13 +1,16 @@
+#define _POSIX_C_SOURCE 200809L /* setenv, tzset */
 /* The main loop: the editor and the terminal on the app host. Kept apart from app_editor.c so that programs which
  * only render (tests, screenshots) do not need a hardware layer. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "e200/app.h"
 #include "e200/dict.h"
 #include "e200/host.h"
 #include "e200/kkc.h"
+#include "e200/launcher.h"
 #include "e200/net.h"
 #include "e200/settings.h"
 #include "e200/term_app.h"
@@ -18,6 +21,17 @@
 static e200_app app;
 static e200_term_app term_app;
 static e200_host host;
+static e200_launcher launcher;
+
+void e200_launcher_device_status(e200_launcher_status *out)
+{
+    memset(out, 0, sizeof *out);
+    out->time = e200_hal_unix_time();
+    out->battery = e200_hal_battery(&out->charging);
+    out->net = e200_hal_net_state();
+    out->has_net = true;
+    out->has_memory = e200_hal_memory(&out->free_bytes, &out->total_bytes);
+}
 
 int e200_app_run(const char *path)
 {
@@ -53,6 +67,11 @@ int e200_app_run(const char *path)
     static e200_settings settings;
     e200_settings_read(&settings, e200_hal_settings_file());
     e200_net_set_tls(e200_hal_tls());
+    /* The launcher's clock in the time zone the settings give. */
+    if (settings.tz[0]) {
+        setenv("TZ", settings.tz, 1);
+        tzset();
+    }
     e200_complete *ai = settings.complete ? e200_complete_new(&settings) : NULL;
     e200_app_set_completion(&app, ai, settings.complete_delay_ms);
 
@@ -63,6 +82,8 @@ int e200_app_run(const char *path)
     e200_host_init(&host);
     e200_host_add(&host, &e200_editor_host_app, &app);
     e200_host_add(&host, &e200_term_host_app, &term_app);
+    e200_launcher_init(&launcher, &host, profile, e200_launcher_device_status);
+    e200_host_add(&host, &e200_launcher_host_app, &launcher);
     memset(&settings, 0, sizeof settings); /* the client has its own copy */
 
     /* Japanese input. Without a dictionary it still gives kana. */

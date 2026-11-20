@@ -6,7 +6,8 @@
  * its questions (a new host key, a password) appear in the terminal, as
  * OpenSSH asks them. While the shell runs, keys go to the remote program:
  * the function keys too, so the device's own commands are on Ctrl+F3
- * (font), Ctrl+F8 (end the session) and Ctrl+F10 (back to the editor), and
+ * (font), Ctrl+F8 (end the session) and the app host's Ctrl+F10 (the app
+ * used last), and
  * no key bar is shown. Ctrl+Space or the Kana key switches Japanese input;
  * settled text is sent as if typed. On the setup screen and in the
  * session's questions F10 is OK and F9 Cancel, as in the HP 200LX's
@@ -85,6 +86,10 @@ void e200_term_app_init(e200_term_app *ta, const e200_display_profile *profile,
 
 /* Name the host alias file (see ssh.h), or NULL for none, and read it. */
 void e200_term_app_set_aliases(e200_term_app *ta, const char *path);
+
+/* Start again after the app host closed the app: the connect screen, with
+ * what was typed for the last session. */
+void e200_term_app_reopen(e200_term_app *ta);
 
 /* End any session and free the terminal. */
 void e200_term_app_close(e200_term_app *ta);

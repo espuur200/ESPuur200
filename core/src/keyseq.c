@@ -149,6 +149,15 @@ static e200_key tilde_key(unsigned n)
     case 19: return E200_KEY_F8;
     case 20: return E200_KEY_F9;
     case 21: return E200_KEY_F10;
+    /* F13 to F19 are the app keys and F20 the launcher (hal.h). */
+    case 25: return E200_KEY_APP1;
+    case 26: return E200_KEY_APP2;
+    case 28: return E200_KEY_APP3;
+    case 29: return E200_KEY_APP4;
+    case 31: return E200_KEY_APP5;
+    case 32: return E200_KEY_APP6;
+    case 33: return E200_KEY_APP7;
+    case 34: return E200_KEY_APPS;
     default: return E200_KEY_NONE; /* F11, F12 and others have no key here */
     }
 }

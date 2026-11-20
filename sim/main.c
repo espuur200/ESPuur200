@@ -12,6 +12,7 @@
 #include "e200/font.h"
 #include "e200/host.h"
 #include "e200/kkc.h"
+#include "e200/launcher.h"
 #include "e200/net.h"
 #include "e200/settings.h"
 #include "e200/term_app.h"
@@ -70,8 +71,9 @@ static void usage(const char *argv0)
            "  --exit-after-ms N    quit after N milliseconds (for automated tests)\n"
            "  --list               list the built-in panels\n"
            "  --help               show this help\n"
-           "\n"
-           "Editor keys:\n"
+           "\n",
+           argv0);
+    printf("Editor keys:\n"
            "  Arrows, PgUp, PgDn   move; hold Shift to select\n"
            "  Home, End            start and end of the paragraph\n"
            "  Ctrl+Home, Ctrl+End  start and end of the document\n"
@@ -86,27 +88,34 @@ static void usage(const char *argv0)
            "  F4                   file browser (N or F2 there makes a new note)\n"
            "  Ctrl+Enter or F6     follow the link under the cursor\n"
            "  Alt+Left or F7       back; Alt+Right goes forward again\n"
-           "  Ctrl+Q or F8         quit\n"
+           "  Ctrl+Q or F8         close: to Applications (the launcher)\n"
            "  Ctrl+O or F9         quick switcher: type part of a note's name\n"
            "  Ctrl+S or F10        save\n"
-           "  Ctrl+F10             SSH terminal (see below)\n"
+           "  Ctrl+F10             the app used last (the SSH terminal, below)\n"
+           "  Ctrl+Alt+8           Applications (the launcher; F20, Fn+8 or\n"
+           "                       Sym+& on the device)\n"
+           "  Ctrl+Alt+1, 2        Notes, Terminal (F13, F14; Fn+1, Fn+2)\n"
            "  Ctrl+\\ or Ctrl+Space Japanese input on or off (also the Hankaku/\n"
            "                       Zenkaku key; \"Kana\" in a key script)\n"
            "In lists and questions F10 (or Enter) is OK and F9 (or Esc) Cancel.\n"
-           "\n",
-           argv0);
+           "\n");
     printf("Japanese input: type romaji; Space converts and steps through the\n"
            "candidates (1-9 pick one, PgUp and PgDn show more), Left and Right\n"
            "move between phrases, Shift+Left and Shift+Right change a phrase's\n"
            "length, Enter accepts, Esc goes back to the kana. F6 gives hiragana\n"
            "and F7 katakana.\n"
            "\n"
+           "Applications (Ctrl+Alt+8): the apps as icons, with the date, the\n"
+           "time and the device's battery, Wi-Fi and memory. The arrows choose,\n"
+           "Enter or F5 opens, the first letter of a name opens that app, F6\n"
+           "closes one, Esc goes back. A closed app starts afresh.\n"
+           "\n"
            "Terminal: type user@host[:port] or an alias from --ssh-config (Up\n"
            "and Down pick one) and press Enter. A new host key is\n"
            "asked about once and kept; a changed one is refused. While the shell\n"
            "runs, all keys go to the remote side, F1-F10 too; Ctrl+F3 changes\n"
-           "the font, Ctrl+F8 ends the session and Ctrl+F10 goes back to the\n"
-           "editor. Shift+PgUp and Shift+PgDn scroll back. Ctrl+Space switches\n"
+           "the font, Ctrl+F8 ends the session and Ctrl+F10 goes to the app\n"
+           "used last. Shift+PgUp and Shift+PgDn scroll back. Ctrl+Space switches\n"
            "Japanese input (Ctrl+\\ goes to the remote side). The\n"
            "settings E200_SSH_HOST and E200_SSH_KEY give the host offered first\n"
            "and a private key file to log in with.\n"
@@ -332,6 +341,9 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         e200_host_init(&host);
         e200_host_add(&host, &e200_editor_host_app, &app);
         e200_host_add(&host, &e200_term_host_app, &term_app);
+        static e200_launcher launcher;
+        e200_launcher_init(&launcher, &host, &cfg->profile, e200_launcher_device_status);
+        e200_host_add(&host, &e200_launcher_host_app, &launcher);
         /* Completion is set up only for a script that waits for it, so that
          * other screenshots never touch the network. */
         e200_complete *ai = NULL;

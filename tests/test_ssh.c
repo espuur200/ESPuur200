@@ -16,6 +16,7 @@
 #include "check.h"
 #include "e200/app.h"
 #include "e200/host.h"
+#include "e200/launcher.h"
 #include "e200/term_app.h"
 #include "e200/dict.h"
 #include "e200/kkc.h"
@@ -850,6 +851,113 @@ static void test_host_front_file(void)
     remove(file);
 }
 
+/* The launcher, the Apps and app keys, Ctrl+F10, and apps that close
+ * (F8, F6 in the launcher) and open again. */
+static void test_host_launcher(void)
+{
+    remote_reset();
+    remove(known);
+    FILE *f = fopen("test_ssh_launch.md", "wb");
+    CHECK(f != NULL);
+    if (f) {
+        fputs("saved\n", f);
+        fclose(f);
+    }
+    e200_app app;
+    e200_term_app ta;
+    e200_launcher launcher;
+    e200_host host;
+    CHECK(e200_app_open(&app, profile(), ".", "./test_ssh_launch.md"));
+    e200_term_app_init(&ta, profile(), &fake, target, NULL, known);
+    e200_host_init(&host);
+    e200_host_add(&host, &e200_editor_host_app, &app);
+    e200_host_add(&host, &e200_term_host_app, &ta);
+    e200_launcher_init(&launcher, &host, profile(), NULL);
+    CHECK_EQ(e200_host_add(&host, &e200_launcher_host_app, &launcher), 2);
+    CHECK_EQ(host.home, 2);
+    int listed[E200_HOST_MAX_APPS];
+    CHECK_EQ(e200_host_listed(&host, listed), 2);
+
+    /* Apps shows the launcher, and from there goes back. */
+    host_key(&host, E200_KEY_APPS, 0, 0);
+    CHECK_EQ(host.front, 2);
+    host_key(&host, E200_KEY_APPS, 0, 0);
+    CHECK_EQ(host.front, 0);
+    /* App keys in the launcher's order; Ctrl+F10 the app used last, never
+     * the launcher. */
+    host_key(&host, E200_KEY_APP2, 0, 0);
+    CHECK_EQ(host.front, 1);
+    host_key(&host, E200_KEY_APPS, 0, 0);
+    host_key(&host, E200_KEY_APP1, 0, 0);
+    CHECK_EQ(host.front, 0);
+    host_key(&host, E200_KEY_F10, 0, E200_MOD_CTRL);
+    CHECK_EQ(host.front, 1);
+    host_key(&host, E200_KEY_F10, 0, E200_MOD_CTRL);
+    CHECK_EQ(host.front, 0);
+    host_key(&host, E200_KEY_APP7, 0, 0); /* no seventh app */
+    CHECK_EQ(host.front, 0);
+
+    /* In the launcher: a letter opens its app, Esc goes back. */
+    host_key(&host, E200_KEY_APPS, 0, 0);
+    host_key(&host, E200_KEY_CHAR, 'T', 0);
+    CHECK_EQ(host.front, 1);
+    host_key(&host, E200_KEY_APPS, 0, 0);
+    host_key(&host, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(host.front, 1);
+
+    /* F8 with unsaved text: the question, then N closes the editor and
+     * shows the launcher; opening it again reads the note as saved. */
+    host_key(&host, E200_KEY_APP1, 0, 0);
+    host_key(&host, E200_KEY_CHAR, 'x', 0);
+    CHECK(host_key(&host, E200_KEY_F8, 0, 0));
+    CHECK_EQ(app.mode, E200_APP_CONFIRM_QUIT);
+    host_key(&host, E200_KEY_APPS, 0, 0); /* not while it asks */
+    CHECK_EQ(host.front, 0);
+    CHECK(host_key(&host, E200_KEY_CHAR, 'n', 0));
+    CHECK_EQ(host.front, 2);
+    CHECK(!host.apps[0].open);
+    /* Ctrl+F10 passes over a closed app. */
+    host_key(&host, E200_KEY_F10, 0, E200_MOD_CTRL);
+    CHECK_EQ(host.front, 1);
+    host_key(&host, E200_KEY_APP1, 0, 0);
+    CHECK_EQ(host.front, 0);
+    CHECK(host.apps[0].open);
+    CHECK(!app.ed.modified);
+    CHECK_EQ(e200_buf_len(&app.ed.buf), 6);
+
+    /* F6 in the launcher closes the app chosen; a session is asked about
+     * first, and Cancel keeps it. */
+    host_session(&host, &ta);
+    host_key(&host, E200_KEY_APPS, 0, 0);
+    launcher.sel = 1;
+    host_key(&host, E200_KEY_F6, 0, 0);
+    CHECK_EQ(host.front, 1);
+    CHECK(ta.ask_end);
+    host_key(&host, E200_KEY_F9, 0, 0);
+    CHECK(host.apps[1].open && ta.ssh != NULL);
+    host_key(&host, E200_KEY_APPS, 0, 0);
+    host_key(&host, E200_KEY_F6, 0, 0);
+    host_key(&host, E200_KEY_CHAR, 'y', 0);
+    CHECK_EQ(host.front, 2);
+    CHECK(!host.apps[1].open && ta.ssh == NULL);
+    /* Without a session it closes at once; opening it again shows the
+     * connect screen. */
+    host_key(&host, E200_KEY_APP2, 0, 0);
+    CHECK_EQ(ta.mode, E200_TERM_APP_SETUP);
+    host_key(&host, E200_KEY_APPS, 0, 0);
+    host_key(&host, E200_KEY_F6, 0, 0);
+    CHECK_EQ(host.front, 2);
+    CHECK(!host.apps[1].open);
+
+    /* Closing the window asks the open apps only, and ends the program. */
+    CHECK(!host_key(&host, E200_KEY_QUIT, 0, 0));
+
+    e200_app_close(&app);
+    e200_term_app_close(&ta);
+    remove("test_ssh_launch.md");
+    remove(known);
+}
+
 int main(void)
 {
     int listener = -1;
@@ -877,6 +985,7 @@ int main(void)
     test_editor_switch();
     test_host_closing();
     test_host_front_file();
+    test_host_launcher();
 
     e200_kkc_free(kkc);
     e200_dict_close(d);

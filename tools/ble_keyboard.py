@@ -58,6 +58,9 @@ NAMED = {"enter": 0x28, "esc": 0x29, "backspace": 0x2A, "tab": 0x2B, "space": 0x
          "right": 0x4F, "left": 0x50, "down": 0x51, "up": 0x52, "menu": 0x65,
          "kana": 0x90}  # LANG1, which the core takes as Kana on any layout
 NAMED.update({f"f{i}": 0x3A + i - 1 for i in range(1, 11)})
+# The launcher (F20) and the app keys (F13-F19); see core/include/e200/hal.h.
+NAMED["apps"] = 0x6F
+NAMED.update({f"app{i}": 0x68 + i - 1 for i in range(1, 8)})
 
 # Characters on a US layout: usage, and whether Shift is needed.
 US = {" ": (0x2C, False)}
