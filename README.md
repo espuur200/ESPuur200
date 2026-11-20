@@ -257,8 +257,8 @@ idf.py -C port/cores3 -B port/cores3/build-uart -D SDKCONFIG=build-uart/sdkconfi
 In that build the log also goes out over USB and keys come from both, so
 it can be tried with the cable in. While `bridge` runs, it makes two ports
 in `$XDG_RUNTIME_DIR`: `esp200-console`, the board's console, which the
-other tools take with `-p` (`device_power.py`, `device_screenshot.py`
-without `--reset`), and `esp200-kbd`, which `i2c_keyboard.py` uses by
+other tools take with `-p` (`device_power.py`, `device_screenshot.py`,
+`device_settings.py`), and `esp200-kbd`, which `i2c_keyboard.py` uses by
 itself. The tools restart the board through it (the XIAO pulses RESET
 where USB would use RTS), and `flash-board` flashes `port/cores3/build-uart`
 with esptool: the XIAO holds G0 low across a reset to start the ROM loader,
@@ -304,7 +304,15 @@ python3 tools/device_settings.py                  # ~/.config/esp200/settings.en
 python3 tools/device_settings.py a.env wifi.env   # several files, later ones win
 ```
 
-It sends the files over the USB console, the board saves them as its
+On the bench, where the PPK2 powers the board and it has no USB data
+connection (see below), the console is the bridge's port: run
+`i2c_keyboard.py bridge` and the PPK2 holder, then
+
+```sh
+python3 tools/device_settings.py -p $XDG_RUNTIME_DIR/esp200-console
+```
+
+It sends the files over the console, the board saves them as its
 settings file in flash, and the tool restarts the board (`--no-reset` to
 leave it running; the settings then apply at its next start). Only the
 names of the settings are printed, and the board never sends the file
