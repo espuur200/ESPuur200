@@ -699,10 +699,27 @@ the editor keeps running. It keeps two keys for itself: Ctrl+F10 brings
 the next app to the front, and closing the window brings the first app
 (the editor) forward and gives it the key, so that it asks about unsaved
 changes. An app's Leave (Esc or F9 on the terminal's connect screen) goes
-back to the app before it; its Exit ends the program only from the first
-app, and from any other the first one is asked as for closing the window.
-Deep standby checkpoints every app that has something to keep (the
-editor's session). The main loop (`app_run.c`) and the simulator's
+back to the app before it.
+
+- **Closing asks every app.** When the window is closed or an app agrees
+  that the program may end (the editor's F8 with nothing unsaved, or after
+  its question), the host gives the Quit key to each app that has not
+  agreed yet, first to last, bringing each to the front. An app with
+  nothing to lose agrees at once; the editor asks about unsaved changes and
+  the terminal, while a session is there, `End session?`. An answer of no
+  stops the closing with that app in front, and the next close asks them
+  all again. The host tells a question from an answer by the app's
+  `asking` function, and keeps Ctrl+F10 from leaving an app that asks; the
+  questions take F9 and F10 only without Ctrl, so that Ctrl+F10 is not
+  read as an answer.
+- **The app in front comes back** after a restart or deep standby: the
+  host writes its name to a small file beside the session (`front.txt`,
+  `e200_hal_front_file`) when another app comes to the front, but not while
+  closing, and the main loop brings it back at start unless a note was
+  asked for. The terminal comes back on its connect screen, since a session
+  does not outlive a restart.
+- Deep standby checkpoints every app that has something to keep (the
+  editor's session). The main loop (`app_run.c`) and the simulator's
 screenshots drive the host; the editor's own tests still drive the
 editor alone.
 

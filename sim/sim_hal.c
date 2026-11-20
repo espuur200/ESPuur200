@@ -280,6 +280,20 @@ const char *e200_hal_session_file(void)
     return cfg.session;
 }
 
+/* Beside the session file: session-1234abcd.txt keeps its front app in
+ * session-1234abcd-front.txt. */
+const char *e200_hal_front_file(void)
+{
+    static char path[1100];
+    if (!cfg.session) return NULL;
+    size_t n = strlen(cfg.session);
+    if (n >= 4 && strcmp(cfg.session + n - 4, ".txt") == 0)
+        snprintf(path, sizeof path, "%.*s-front.txt", (int)(n - 4), cfg.session);
+    else
+        snprintf(path, sizeof path, "%s-front", cfg.session);
+    return path;
+}
+
 e200_net_state e200_hal_net_state(void)
 {
     return E200_NET_UP; /* the simulator uses the host's network */

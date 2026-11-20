@@ -11,6 +11,8 @@
  * settled text is sent as if typed. On the setup screen and in the
  * session's questions F10 is OK and F9 Cancel, as in the HP 200LX's
  * dialogs. Shift+PgUp and Shift+PgDn scroll back through older lines.
+ * The Quit key (the program closing) asks "End session?" while a session
+ * is there: Y or F10 ends it and quits, N, Esc or F9 stays.
  *
  * Like the editor, key handling, drawing and the tick need no hardware
  * layer, so tests drive it with key events and a stand-in for SSH. */
@@ -46,7 +48,8 @@ typedef enum {
 typedef enum {
     E200_TERM_APP_STAY,  /* the key was dealt with */
     E200_TERM_APP_LEAVE, /* go back to the editor */
-    E200_TERM_APP_QUIT   /* the host asked the program to exit */
+    E200_TERM_APP_QUIT   /* the program may end: nothing is open, or the
+                          * user agreed to end the session */
 } e200_term_app_result;
 
 typedef struct {
@@ -69,6 +72,7 @@ typedef struct {
     char input[E200_SSH_SECRET_MAX]; /* user@host, or the secret being typed */
     size_t input_len;
     char msg[E200_TERM_APP_MSG_MAX];
+    bool ask_end; /* asking whether to end the session, before quitting */
 } e200_term_app;
 
 /* Set up the app. host is the user@host offered at first (may be NULL),

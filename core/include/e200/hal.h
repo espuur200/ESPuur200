@@ -136,6 +136,11 @@ const char *e200_hal_learn_file(void);
  * storage root. */
 const char *e200_hal_session_file(void);
 
+/* The file that keeps the name of the app in front (see host.h), so that
+ * the device comes back to it; NULL for none. Written when another app
+ * comes to the front, and kept beside the session file. */
+const char *e200_hal_front_file(void);
+
 /* ---- Network ---------------------------------------------------------- */
 
 typedef enum {

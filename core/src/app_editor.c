@@ -1307,9 +1307,15 @@ static bool is_char(const e200_key_event *ev, char lower_case)
            (ev->ch == (uint32_t)lower_case || ev->ch == (uint32_t)(lower_case - 'a' + 'A'));
 }
 
+/* F9 and F10 as answers, without Ctrl: Ctrl+F10 belongs to the host. */
+static bool is_plain(const e200_key_event *ev, e200_key key)
+{
+    return ev->key == key && !(ev->mods & (E200_MOD_CTRL | E200_MOD_ALT));
+}
+
 static bool handle_confirm_quit(e200_app *app, const e200_key_event *ev)
 {
-    if (is_char(ev, 'y') || ev->key == E200_KEY_F10) {
+    if (is_char(ev, 'y') || is_plain(ev, E200_KEY_F10)) {
         if (save(app)) {
             session_write(app, false);
             return false;
@@ -1322,7 +1328,7 @@ static bool handle_confirm_quit(e200_app *app, const e200_key_event *ev)
         session_write(app, false);
         return false;
     }
-    if (ev->key == E200_KEY_ESC || ev->key == E200_KEY_F9) {
+    if (ev->key == E200_KEY_ESC || is_plain(ev, E200_KEY_F9)) {
         app->mode = E200_APP_EDIT;
         app->msg[0] = '\0';
         return true;
@@ -1333,9 +1339,9 @@ static bool handle_confirm_quit(e200_app *app, const e200_key_event *ev)
 
 static void handle_confirm_create(e200_app *app, const e200_key_event *ev)
 {
-    if (is_char(ev, 'y') || ev->key == E200_KEY_F10) {
+    if (is_char(ev, 'y') || is_plain(ev, E200_KEY_F10)) {
         app->mode = create_note(app, app->pending) ? E200_APP_EDIT : app->resume;
-    } else if (is_char(ev, 'n') || ev->key == E200_KEY_ESC || ev->key == E200_KEY_F9) {
+    } else if (is_char(ev, 'n') || ev->key == E200_KEY_ESC || is_plain(ev, E200_KEY_F9)) {
         app->mode = app->resume;
         app->msg[0] = '\0';
     } else {

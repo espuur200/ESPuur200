@@ -6,9 +6,20 @@
  * pass for every app, so that one behind (a terminal session) is never left
  * waiting. The keys it keeps for itself:
  *
- *   Ctrl+F10   the next app, and back again (until there is a launcher)
- *   Quit       (closing the window) shows the first app and gives it the
- *              key, so that the editor asks about unsaved changes
+ *   Ctrl+F10   the next app, and back again (until there is a launcher);
+ *              not while the app in front asks a question
+ *   Quit       (closing the window) closes the program as below
+ *
+ * Closing: when the window is closed, or an app says the program should
+ * end (the editor's F8), every app that has not agreed yet is brought to
+ * the front in turn and given the Quit key. An app with nothing to lose
+ * agrees at once (E200_HOST_EXIT); one with something to lose asks first
+ * (the editor about saving, the terminal about ending its session) and
+ * agrees or not by the answer. The program ends once all have agreed. If a
+ * question is answered no, the program goes on with that app in front.
+ *
+ * The app in front can be kept in a file (e200_host_set_front_file), so
+ * that the device comes back to it after a restart or deep standby.
  *
  * Like the apps, it needs no hardware layer. */
 #ifndef E200_HOST_H
@@ -44,6 +55,9 @@ typedef struct {
     /* Keep what must outlive the power going (deep standby). False if it
      * could not be kept. NULL for an app with nothing to keep. */
     bool (*checkpoint)(void *self);
+    /* True while the app waits for the answer to a question; the host
+     * keeps it in front until it is answered. */
+    bool (*asking)(const void *self);
 } e200_host_app;
 
 typedef struct {
@@ -54,6 +68,9 @@ typedef struct {
     int count;
     int front;    /* the app keys and drawing go to */
     int previous; /* where E200_HOST_LEAVE goes back to */
+    bool closing;    /* the program is closing: apps are being asked */
+    unsigned agreed; /* while closing, a bit for each app that agreed */
+    const char *front_file; /* NULL when the app in front is not kept */
 } e200_host;
 
 void e200_host_init(e200_host *h);
@@ -62,8 +79,17 @@ void e200_host_init(e200_host *h);
  * when there is no room. Neither app nor self is owned. */
 int e200_host_add(e200_host *h, const e200_host_app *app, void *self);
 
-/* Bring app `index` to the front. */
+/* Bring app `index` to the front, and keep its name in the front file. */
 void e200_host_show(e200_host *h, int index);
+
+/* Keep the name of the app in front in `file`, or nowhere when NULL; the
+ * string must outlive the host. It is written each time another app comes
+ * to the front, not while the program closes. */
+void e200_host_set_front_file(e200_host *h, const char *file);
+
+/* Bring back the app named in the front file, if it is one of the apps
+ * added. Returns true if the app in front changed. */
+bool e200_host_resume(e200_host *h);
 
 /* Apply one key press. Returns false when the program should end. */
 bool e200_host_handle_key(e200_host *h, const e200_key_event *ev);

@@ -687,9 +687,15 @@ static void test_editor_switch(void)
     CHECK(e200_host_handle_key(&host, &quit));
     CHECK_EQ(host.front, 0);
     CHECK_EQ(app.mode, E200_APP_CONFIRM_QUIT);
-    /* N throws the changes away and ends the program. */
+    /* N throws the changes away; then the terminal asks about its
+     * session, and Y ends it and the program. */
     e200_key_event n = {E200_KEY_CHAR, 'n', 0};
-    CHECK(!e200_host_handle_key(&host, &n));
+    CHECK(e200_host_handle_key(&host, &n));
+    CHECK_EQ(host.front, 1);
+    CHECK(ta.ask_end);
+    e200_key_event y = {E200_KEY_CHAR, 'y', 0};
+    CHECK(!e200_host_handle_key(&host, &y));
+    CHECK(ta.ssh == NULL);
 
     /* Esc on the terminal's connect screen goes back to the editor. */
     e200_term_app_close(&ta);
@@ -704,6 +710,144 @@ static void test_editor_switch(void)
     e200_app_close(&app);
     e200_term_app_close(&ta);
     remove(known);
+}
+
+/* Start a session on the host's terminal (app 1) and wait for the host
+ * key question, so that the session is there. */
+static void host_session(e200_host *host, e200_term_app *ta)
+{
+    e200_host_show(host, 1);
+    e200_key_event enter = {E200_KEY_ENTER, 0, 0};
+    e200_host_handle_key(host, &enter);
+    for (int i = 0; i < 400 && ta->mode != E200_TERM_APP_HOST; i++) {
+        e200_host_tick(host, 0, true);
+        sleep_ms(5);
+    }
+    CHECK_EQ(ta->mode, E200_TERM_APP_HOST);
+}
+
+static bool host_key(e200_host *host, e200_key k, uint32_t ch, uint8_t mods)
+{
+    e200_key_event ev = {k, ch, mods};
+    return e200_host_handle_key(host, &ev);
+}
+
+/* Closing asks every app in turn; an answer of no keeps the program. */
+static void test_host_closing(void)
+{
+    remote_reset();
+    remove(known);
+    e200_app app;
+    e200_term_app ta;
+    e200_host host;
+
+    /* Nothing to lose: closing ends the program at once. */
+    CHECK(e200_app_open(&app, profile(), ".", "./test_ssh_note.md"));
+    e200_term_app_init(&ta, profile(), &fake, target, NULL, known);
+    e200_host_init(&host);
+    e200_host_add(&host, &e200_editor_host_app, &app);
+    e200_host_add(&host, &e200_term_host_app, &ta);
+    CHECK(!host_key(&host, E200_KEY_QUIT, 0, 0));
+    e200_app_close(&app);
+    e200_term_app_close(&ta);
+
+    /* The editor's F8 with nothing unsaved: the terminal's session is
+     * asked about, and Cancel keeps the program with the terminal shown. */
+    CHECK(e200_app_open(&app, profile(), ".", "./test_ssh_note.md"));
+    e200_term_app_init(&ta, profile(), &fake, target, NULL, known);
+    e200_host_init(&host);
+    e200_host_add(&host, &e200_editor_host_app, &app);
+    e200_host_add(&host, &e200_term_host_app, &ta);
+    host_session(&host, &ta);
+    e200_host_show(&host, 0);
+    CHECK(host_key(&host, E200_KEY_F8, 0, 0));
+    CHECK_EQ(host.front, 1);
+    CHECK(ta.ask_end);
+    CHECK(strcmp(ta.msg, "End session?") == 0);
+    /* While it asks, Ctrl+F10 does not leave, and other keys keep asking. */
+    CHECK(host_key(&host, E200_KEY_F10, 0, E200_MOD_CTRL));
+    CHECK_EQ(host.front, 1);
+    CHECK(host_key(&host, E200_KEY_CHAR, 'x', 0));
+    CHECK(ta.ask_end);
+    CHECK(host_key(&host, E200_KEY_F9, 0, 0));
+    CHECK(!ta.ask_end && !host.closing);
+    CHECK_EQ(ta.mode, E200_TERM_APP_HOST); /* the session goes on */
+
+    /* Unsaved text: the editor asks first; Esc there stops the closing
+     * before the terminal is asked. */
+    e200_host_show(&host, 0);
+    host_key(&host, E200_KEY_CHAR, 'x', 0);
+    CHECK(host_key(&host, E200_KEY_QUIT, 0, 0));
+    CHECK_EQ(app.mode, E200_APP_CONFIRM_QUIT);
+    CHECK(host_key(&host, E200_KEY_F10, 0, E200_MOD_CTRL)); /* not while asking */
+    CHECK_EQ(host.front, 0);
+    CHECK(host_key(&host, E200_KEY_ESC, 0, 0));
+    CHECK(!host.closing && !ta.ask_end);
+    CHECK_EQ(host.front, 0);
+
+    /* Closed from the terminal: the editor comes forward first. N there,
+     * then F10 (End) on the terminal's question, ends the program. */
+    e200_host_show(&host, 1);
+    CHECK(host_key(&host, E200_KEY_QUIT, 0, 0));
+    CHECK_EQ(host.front, 0);
+    CHECK(host_key(&host, E200_KEY_CHAR, 'n', 0));
+    CHECK(ta.ask_end);
+    CHECK(!host_key(&host, E200_KEY_F10, 0, 0));
+    CHECK(ta.ssh == NULL);
+    e200_app_close(&app);
+    e200_term_app_close(&ta);
+    remove(known);
+}
+
+/* The app in front is kept in the front file and comes back from it. */
+static void test_host_front_file(void)
+{
+    static const char file[] = "test_ssh_front.txt";
+    remove(file);
+    e200_app app;
+    e200_term_app ta;
+    CHECK(e200_app_open(&app, profile(), ".", "./test_ssh_note.md"));
+    e200_term_app_init(&ta, profile(), &fake, target, NULL, known);
+
+    e200_host host;
+    e200_host_init(&host);
+    e200_host_add(&host, &e200_editor_host_app, &app);
+    e200_host_add(&host, &e200_term_host_app, &ta);
+    e200_host_set_front_file(&host, file);
+    CHECK(!e200_host_resume(&host)); /* no file yet */
+    host_key(&host, E200_KEY_F10, 0, E200_MOD_CTRL);
+
+    e200_host again;
+    e200_host_init(&again);
+    e200_host_add(&again, &e200_editor_host_app, &app);
+    e200_host_add(&again, &e200_term_host_app, &ta);
+    e200_host_set_front_file(&again, file);
+    CHECK(e200_host_resume(&again));
+    CHECK_EQ(again.front, 1);
+
+    /* Back to the editor (Esc on the connect screen) is kept too. */
+    host_key(&again, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(again.front, 0);
+    e200_host_init(&host);
+    e200_host_add(&host, &e200_editor_host_app, &app);
+    e200_host_add(&host, &e200_term_host_app, &ta);
+    e200_host_set_front_file(&host, file);
+    CHECK(!e200_host_resume(&host));
+    CHECK_EQ(host.front, 0);
+
+    /* A damaged file or an unknown name is passed over. */
+    FILE *f = fopen(file, "wb");
+    CHECK(f != NULL);
+    if (f) {
+        fputs("esp200-front 1\nCalculator\n", f);
+        fclose(f);
+    }
+    CHECK(!e200_host_resume(&host));
+    CHECK_EQ(host.front, 0);
+
+    e200_app_close(&app);
+    e200_term_app_close(&ta);
+    remove(file);
 }
 
 int main(void)
@@ -731,6 +875,8 @@ int main(void)
     test_refuse_and_passphrase();
     test_no_ssh_and_no_server(dead);
     test_editor_switch();
+    test_host_closing();
+    test_host_front_file();
 
     e200_kkc_free(kkc);
     e200_dict_close(d);

@@ -470,9 +470,39 @@ static void key_open(e200_term_app *ta, const e200_key_event *ev)
     }
 }
 
+#define END_QUESTION "End session?"
+
+/* The answer to "End session?", asked when the program closes. */
+static e200_term_app_result key_ask_end(e200_term_app *ta, const e200_key_event *ev)
+{
+    bool plain = !(ev->mods & (E200_MOD_CTRL | E200_MOD_ALT));
+    uint32_t c = plain && ev->key == E200_KEY_CHAR ? (ev->ch | 0x20) : 0;
+    e200_key k = plain ? ev->key : E200_KEY_NONE; /* Ctrl+F10 is not F10 */
+    if (c == 'y' || k == E200_KEY_F10) {
+        ta->ask_end = false;
+        ta->msg[0] = '\0';
+        end_session(ta);
+        ta->mode = E200_TERM_APP_ENDED;
+        return E200_TERM_APP_QUIT;
+    }
+    if (c == 'n' || k == E200_KEY_ESC || k == E200_KEY_F9) {
+        ta->ask_end = false;
+        ta->msg[0] = '\0';
+        return E200_TERM_APP_STAY;
+    }
+    set_msg(ta, END_QUESTION); /* any other key: keep asking */
+    return E200_TERM_APP_STAY;
+}
+
 e200_term_app_result e200_term_app_handle_key(e200_term_app *ta, const e200_key_event *ev)
 {
-    if (ev->key == E200_KEY_QUIT) return E200_TERM_APP_QUIT;
+    if (ta->ask_end) return key_ask_end(ta, ev);
+    if (ev->key == E200_KEY_QUIT) {
+        if (!ta->ssh) return E200_TERM_APP_QUIT;
+        ta->ask_end = true;
+        set_msg(ta, END_QUESTION);
+        return E200_TERM_APP_STAY;
+    }
     ta->msg[0] = '\0';
     bool ctrl = (ev->mods & E200_MOD_CTRL) != 0;
 
@@ -674,5 +704,14 @@ void e200_term_app_render(e200_term_app *ta, e200_fb *fb)
     static const char *const setup_keys[E200_KEYBAR_MAX_KEYS] = {
         "", "", "Font", "", "", "", "", "", "Close", "Login",
     };
-    if (setup) e200_keybar_draw(&g, &l, setup_keys);
+    /* The question when the program closes covers the bottom of the
+     * terminal for as long as it waits. */
+    static const char *const end_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "Cancel", "End",
+    };
+    e200_layout bar;
+    if (ta->ask_end && !setup && e200_layout_compute(&g, &bar))
+        e200_keybar_draw(&g, &bar, end_keys);
+    else if (setup)
+        e200_keybar_draw(&g, &l, setup_keys);
 }

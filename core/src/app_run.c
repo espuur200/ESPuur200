@@ -78,6 +78,9 @@ int e200_app_run(const char *path)
      * another note was asked for. */
     e200_app_set_session(&app, e200_hal_session_file());
     e200_app_resume(&app, asked);
+    /* And to the app that was in front, unless a note was asked for. */
+    e200_host_set_front_file(&host, e200_hal_front_file());
+    if (!asked) e200_host_resume(&host);
 
     e200_host_render(&host, &fb);
     e200_hal_display_flush(&fb, e200_fb_take_dirty(&fb));

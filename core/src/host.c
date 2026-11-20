@@ -1,8 +1,10 @@
 #include "e200/host.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "e200/app.h"
+#include "e200/safefile.h"
 #include "e200/term_app.h"
 
 void e200_host_init(e200_host *h)
@@ -18,11 +20,60 @@ int e200_host_add(e200_host *h, const e200_host_app *app, void *self)
     return h->count++;
 }
 
-void e200_host_show(e200_host *h, int index)
+#define FRONT_MAGIC "esp200-front 1"
+
+static bool asking(const e200_host *h, int i)
+{
+    return h->apps[i].app->asking && h->apps[i].app->asking(h->apps[i].self);
+}
+
+static void write_front(const e200_host *h)
+{
+    if (!h->front_file) return;
+    FILE *f = e200_safe_begin(h->front_file);
+    if (!f) return;
+    /* A convenience: when it cannot be written, the device comes back to
+     * the app that was in front before, which is no harm. */
+    bool ok = fprintf(f, FRONT_MAGIC "\n%s\n", h->apps[h->front].app->name) > 0;
+    e200_safe_finish(f, h->front_file, ok);
+}
+
+/* Bring app `index` to the front; `keep` writes it to the front file. */
+static void bring(e200_host *h, int index, bool keep)
 {
     if (index < 0 || index >= h->count || index == h->front) return;
     h->previous = h->front;
     h->front = index;
+    if (keep) write_front(h);
+}
+
+void e200_host_show(e200_host *h, int index)
+{
+    bring(h, index, true);
+}
+
+void e200_host_set_front_file(e200_host *h, const char *file)
+{
+    h->front_file = file;
+}
+
+bool e200_host_resume(e200_host *h)
+{
+    if (!h->front_file || !e200_safe_recover(h->front_file)) return false;
+    FILE *f = fopen(h->front_file, "rb");
+    if (!f) return false;
+    char magic[32], name[32];
+    bool ok = fgets(magic, sizeof magic, f) && fgets(name, sizeof name, f);
+    fclose(f);
+    if (!ok || strcmp(magic, FRONT_MAGIC "\n") != 0) return false;
+    name[strcspn(name, "\n")] = '\0';
+    for (int i = 0; i < h->count; i++) {
+        if (strcmp(h->apps[i].app->name, name) == 0 && i != h->front) {
+            bring(h, i, false);
+            return true;
+        }
+    }
+    return false;
 }
 
 static e200_host_result send_key(e200_host *h, const e200_key_event *ev)
@@ -30,27 +81,58 @@ static e200_host_result send_key(e200_host *h, const e200_key_event *ev)
     return h->apps[h->front].app->key(h->apps[h->front].self, ev);
 }
 
+static void stop_closing(e200_host *h)
+{
+    h->closing = false;
+    h->agreed = 0;
+}
+
+/* Ask every app that has not agreed yet, first to last. Returns false when
+ * all have agreed and the program should end. */
+static bool go_on_closing(e200_host *h)
+{
+    h->closing = true;
+    static const e200_key_event quit = {E200_KEY_QUIT, 0, 0};
+    for (int i = 0; i < h->count; i++) {
+        if (h->agreed & (1u << i)) continue;
+        bring(h, i, false);
+        if (send_key(h, &quit) == E200_HOST_EXIT) {
+            h->agreed |= 1u << i;
+            continue;
+        }
+        if (!asking(h, i)) stop_closing(h); /* it would not close */
+        return true;                        /* it asks; its answer decides */
+    }
+    return false;
+}
+
 bool e200_host_handle_key(e200_host *h, const e200_key_event *ev)
 {
     if (h->count == 0) return false;
 
-    if (ev->key == E200_KEY_F10 && (ev->mods & E200_MOD_CTRL)) {
-        if (h->count > 1) e200_host_show(h, (h->front + 1) % h->count);
+    if (ev->key == E200_KEY_F10 && (ev->mods & E200_MOD_CTRL) && !asking(h, h->front)) {
+        if (h->count > 1) bring(h, (h->front + 1) % h->count, true);
         return true;
     }
-    if (ev->key == E200_KEY_QUIT) e200_host_show(h, 0);
+    if (ev->key == E200_KEY_QUIT && !h->closing) {
+        h->agreed = 0;
+        return go_on_closing(h);
+    }
 
     switch (send_key(h, ev)) {
-    case E200_HOST_STAY: return true;
-    case E200_HOST_LEAVE: e200_host_show(h, h->previous); return true;
-    case E200_HOST_EXIT: break;
+    case E200_HOST_EXIT:
+        h->agreed |= 1u << h->front;
+        return go_on_closing(h);
+    case E200_HOST_LEAVE:
+        if (h->closing) stop_closing(h);
+        bring(h, h->previous, true);
+        return true;
+    case E200_HOST_STAY:
+        /* A question about closing was answered no. */
+        if (h->closing && !asking(h, h->front)) stop_closing(h);
+        return true;
     }
-    if (h->front == 0) return false;
-    /* An app behind the first one cannot end the program on its own: the
-     * first one is asked, as for closing the window. */
-    e200_key_event quit = {E200_KEY_QUIT, 0, 0};
-    e200_host_show(h, 0);
-    return send_key(h, &quit) != E200_HOST_EXIT;
+    return true;
 }
 
 void e200_host_render(e200_host *h, e200_fb *fb)
@@ -112,8 +194,15 @@ static bool editor_checkpoint(void *self)
     return e200_app_checkpoint(self);
 }
 
+static bool editor_asking(const void *self)
+{
+    const e200_app *app = self;
+    return app->mode == E200_APP_CONFIRM_QUIT || app->mode == E200_APP_CONFIRM_CREATE;
+}
+
 const e200_host_app e200_editor_host_app = {
-    "Notes", editor_key, editor_render, editor_tick, editor_wants_tick, editor_checkpoint,
+    "Notes",           editor_key,        editor_render, editor_tick,
+    editor_wants_tick, editor_checkpoint, editor_asking,
 };
 
 static e200_host_result term_key(void *self, const e200_key_event *ev)
@@ -142,6 +231,11 @@ static bool term_wants_tick(const void *self)
     return e200_term_app_wants_tick(self);
 }
 
+static bool term_asking(const void *self)
+{
+    return ((const e200_term_app *)self)->ask_end;
+}
+
 const e200_host_app e200_term_host_app = {
-    "Terminal", term_key, term_render, term_tick, term_wants_tick, NULL,
+    "Terminal", term_key, term_render, term_tick, term_wants_tick, NULL, term_asking,
 };

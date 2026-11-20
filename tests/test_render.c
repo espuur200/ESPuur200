@@ -35,7 +35,7 @@ static uint8_t expected[MAX_IMAGE + 1];
 
 typedef enum {
     SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST, SCREEN_IME, SCREEN_OFFER,
-    SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS, SCREEN_HELP
+    SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS, SCREEN_HELP, SCREEN_TERM_END
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -203,7 +203,7 @@ static bool render_ime(e200_fb *fb, const e200_display_profile *p, int font_px, 
  * characters, line drawing, a coloured status bar and kana being converted.
  * No SSH is involved: the session's bytes are fed straight in. */
 static bool render_term(e200_fb *fb, const e200_display_profile *p, int font_px, bool session,
-                        bool hosts)
+                        bool hosts, bool ask_end)
 {
     static e200_term_app ta;
     e200_display_profile profile = *p;
@@ -252,6 +252,15 @@ static bool render_term(e200_fb *fb, const e200_display_profile *p, int font_px,
                  e200_term_rows(ta.term));
         e200_term_feed(ta.term, bar, strlen(bar));
 
+        if (ask_end) {
+            /* The question when the program closes (set as the Quit key
+             * would with a session there). */
+            ta.ask_end = true;
+            snprintf(ta.msg, sizeof ta.msg, "End session?");
+            e200_term_app_render(&ta, fb);
+            e200_term_app_close(&ta);
+            return ok;
+        }
         dict = e200_dict_open(E200_TEST_DICT);
         kkc = e200_kkc_new(dict);
         e200_term_app_set_japanese(&ta, kkc);
@@ -345,8 +354,10 @@ static size_t render(screen kind, const char *display, int font_px)
         if (!render_ime(&fb, &p, font_px, false)) return 0;
     } else if (kind == SCREEN_OFFER) {
         if (!render_ime(&fb, &p, font_px, true)) return 0;
-    } else if (kind == SCREEN_TERM_SETUP || kind == SCREEN_TERM || kind == SCREEN_TERM_HOSTS) {
-        if (!render_term(&fb, &p, font_px, kind == SCREEN_TERM, kind == SCREEN_TERM_HOSTS))
+    } else if (kind == SCREEN_TERM_SETUP || kind == SCREEN_TERM || kind == SCREEN_TERM_HOSTS ||
+               kind == SCREEN_TERM_END) {
+        if (!render_term(&fb, &p, font_px, kind == SCREEN_TERM || kind == SCREEN_TERM_END,
+                         kind == SCREEN_TERM_HOSTS, kind == SCREEN_TERM_END))
             return 0;
     } else if (!render_lists(&fb, &p, font_px, kind))
         return 0;
@@ -405,9 +416,10 @@ int main(void)
         {SCREEN_TERM, "320x240", 16},   {SCREEN_SWITCHER, "320x240", 16},
         {SCREEN_HELP, "320x240", 16},   {SCREEN_HELP, "640x200", 16},
         {SCREEN_TERM_SETUP, "320x240", 16},
+        {SCREEN_TERM_END, "320x240", 16}, {SCREEN_TERM_END, "640x200", 16},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
-                                           "termsetup", "term", "termhosts", "help"};
+                                           "termsetup", "term", "termhosts", "help", "termend"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

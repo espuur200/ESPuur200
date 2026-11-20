@@ -487,6 +487,9 @@ simulator keeps one per vault in `~/.local/share/esp200`; `--session FILE`
 names another file, and `--no-session` keeps none and starts at the note
 given. A `--screenshot` run keeps none. A note given on the command line is
 opened instead of the last one, unless there is unsaved text to bring back.
+The app that was in front (the editor or the terminal) comes back too, kept
+beside the session (`front.txt` on the device, `session-…-front.txt` in the
+simulator), unless a note was given.
 
 The clipboard is the editor's own and is not shared with the desktop.
 
@@ -580,6 +583,11 @@ key bar:
 
 When the session is over its last screen stays; Enter or F10 connects
 again, and Esc or F9 goes back to the editor.
+
+Quitting (F8 in the editor, or closing the window) asks about each app in
+turn: the editor about unsaved changes, then the terminal, while a session
+is there, `End session?` (Y or F10 ends it, N, Esc or F9 keeps it and
+stays in the terminal).
 
 | Setting | Meaning | Default |
 |---|---|---|
