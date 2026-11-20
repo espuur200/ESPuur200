@@ -13,6 +13,10 @@
  *                                  F1-F10
  *   CSI [ A..E                     F1-F5 (Linux console)
  *   CSI Z                          Shift+Tab
+ *   CSI code ; mod u               any key by its code point (the "CSI u"
+ *                                  form of fixterms and kitty), for chords
+ *                                  that have no byte of their own, such as
+ *                                  Ctrl+Alt+= (CSI 61;7u) or Ctrl+Enter
  * and xterm's modifier parameter (CSI 1;5A is Ctrl+Up). */
 #include <stddef.h>
 
@@ -162,6 +166,29 @@ static e200_key tilde_key(unsigned n)
     }
 }
 
+/* CSI code ; mod u: the key whose code point is `code`. A chord names its
+ * letter in lower case with Shift for capitals, as with_alt does; without
+ * Ctrl or Alt, Shift and a letter give the capital. */
+static bool csi_u(unsigned code, uint8_t mods, e200_key_event *ev)
+{
+    switch (code) {
+    case CR: return emit(ev, E200_KEY_ENTER, 0, mods);
+    case '\t': return emit(ev, E200_KEY_TAB, 0, mods);
+    case 0x08: case 0x7F: return emit(ev, E200_KEY_BACKSPACE, 0, mods);
+    case ESC: return emit(ev, E200_KEY_ESC, 0, mods);
+    default: break;
+    }
+    if (code < 0x20 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) return false;
+    bool chord = (mods & (E200_MOD_CTRL | E200_MOD_ALT)) != 0;
+    if (code >= 'A' && code <= 'Z') {
+        mods |= E200_MOD_SHIFT;
+        if (chord) code += 'a' - 'A';
+    } else if (code >= 'a' && code <= 'z' && (mods & E200_MOD_SHIFT) && !chord) {
+        code -= 'a' - 'A';
+    }
+    return emit(ev, E200_KEY_CHAR, code, mods);
+}
+
 /* The whole sequence is in buf (Esc, '[' or 'O', parameters) and f is its
  * final byte. */
 static bool finish(e200_keyseq *ks, uint8_t f, e200_key_event *ev)
@@ -173,7 +200,7 @@ static bool finish(e200_keyseq *ks, uint8_t f, e200_key_event *ev)
     for (size_t i = 2; i < ks->len && !overflow; i++) {
         uint8_t c = ks->buf[i];
         if (c >= '0' && c <= '9') {
-            if (np < 2 && p[np] < 1000) p[np] = p[np] * 10 + (unsigned)(c - '0');
+            if (np < 2 && p[np] < 0x110000u) p[np] = p[np] * 10 + (unsigned)(c - '0');
         } else if (c == ';') {
             np++;
         } else {
@@ -196,6 +223,7 @@ static bool finish(e200_keyseq *ks, uint8_t f, e200_key_event *ev)
         return k != E200_KEY_NONE && emit(ev, k, 0, mods);
     }
     if (f == 'Z') return emit(ev, E200_KEY_TAB, 0, E200_MOD_SHIFT);
+    if (f == 'u') return csi_u(p[0], mods, ev);
     e200_key k = letter_key(f);
     return k != E200_KEY_NONE && emit(ev, k, 0, mods);
 }

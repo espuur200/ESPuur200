@@ -13,9 +13,10 @@ PNG when Pillow is installed.
 --keys presses keys on the board first, in the simulator's key script
 syntax (see the README): key names, modifiers such as Ctrl+S, single
 characters, "quoted text" and *N to repeat. They go over the console as a
-terminal would send them, so the keys are those a terminal can send: not
-Ctrl+Enter (use F6), Shift+Enter, Ctrl+Backspace, Menu, Quit, Fn or
-Ctrl+] (the dump itself). Kana is sent as Ctrl+\\, which does the same.
+terminal would send them, and a chord that has no byte of its own (such
+as Ctrl+Alt+= for a brighter display, Ctrl+Enter or Ctrl+]) in the
+"CSI u" form, ESC [ code ; modifier u, which the board also reads. Menu,
+Quit and Fn cannot be sent. Kana is sent as Ctrl+\\, which does the same.
 Wait pauses for --wait seconds, for a suggestion or conversion that is
 due. The keys act for real on the board.
 
@@ -63,6 +64,13 @@ def ctrl_byte(ch):
             "]": "\x1d", "^": "\x1e", "6": "\x1e", "_": "\x1f", "7": "\x1f", "/": "\x1f"}.get(c)
 
 
+def csi_u(code, mods):
+    """ESC [ code ; modifier u: any key by its code point, with xterm's
+    modifier parameter (keyseq.c)."""
+    xm = 1 + (1 if mods & SHIFT else 0) + (2 if mods & ALT else 0) + (4 if mods & CTRL else 0)
+    return f"{ESC}[{code};{xm}u" if xm > 1 else f"{ESC}[{code}u"
+
+
 def encode_key(name, mods, ch=None):
     """The bytes for one key, as text, following xterm. ch is set for a
     character key and name for a named one."""
@@ -72,10 +80,8 @@ def encode_key(name, mods, ch=None):
     if ch is not None:
         if mods & CTRL:
             b = ctrl_byte(ch)
-            if b is None:
-                raise ScriptError(f"Ctrl+{ch} cannot be sent over the console")
-            if b == DUMP_BYTE.decode():
-                raise ScriptError("Ctrl+] is the screen dump, not a key")
+            if b is None or b == DUMP_BYTE.decode():  # 0x1D is the screen dump
+                return csi_u(ord(ch.lower()), mods)
             return alt + b
         if mods & SHIFT and ch.isascii() and ch.isalpha():
             ch = ch.upper()
@@ -103,6 +109,9 @@ def encode_key(name, mods, ch=None):
         return ESC
     if name == "kana" and mods == 0:
         return "\x1c"
+    code = {"enter": 13, "tab": 9, "backspace": 127, "esc": 27}.get(name)
+    if code is not None:
+        return csi_u(code, mods)
     label = "+".join([m.capitalize() for m, bit in MODS.items() if mods & bit] + [name.capitalize()])
     raise ScriptError(f"{label} cannot be sent over the console")
 

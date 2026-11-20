@@ -557,6 +557,23 @@ static void test_keyseq(void)
     CHECK(gives("\x1b[1;5R", E200_KEY_F3, 0, C));
     CHECK(gives("\x1bO2P", E200_KEY_F1, 0, S));
 
+    /* CSI u: chords that have no byte of their own. */
+    CHECK(gives("\x1b[61;7u", E200_KEY_CHAR, '=', C | A)); /* brighter */
+    CHECK(gives("\x1b[45;7u", E200_KEY_CHAR, '-', C | A)); /* dimmer */
+    CHECK(gives("\x1b[13;5u", E200_KEY_ENTER, 0, C));
+    CHECK(gives("\x1b[13;2u", E200_KEY_ENTER, 0, S));
+    CHECK(gives("\x1b[127;5u", E200_KEY_BACKSPACE, 0, C));
+    CHECK(gives("\x1b[9;5u", E200_KEY_TAB, 0, C));
+    CHECK(gives("\x1b[27u", E200_KEY_ESC, 0, 0));
+    CHECK(gives("\x1b[93;5u", E200_KEY_CHAR, ']', C));
+    CHECK(gives("\x1b[104;5u", E200_KEY_CHAR, 'h', C));
+    CHECK(gives("\x1b[72;5u", E200_KEY_CHAR, 'h', C | S));
+    CHECK(gives("\x1b[97;2u", E200_KEY_CHAR, 'A', S));
+    CHECK(gives("\x1b[12354u", E200_KEY_CHAR, 0x3042, 0));
+    CHECK_EQ(keys_from("\x1b[1;5u", 6, ev, 8), 0);       /* a control code */
+    CHECK_EQ(keys_from("\x1b[55296;5u", 10, ev, 8), 0);  /* a surrogate */
+    CHECK_EQ(keys_from("\x1b[9999999u", 10, ev, 8), 0);  /* past Unicode */
+
     /* Sequences with no key here make nothing, and nothing of them is
      * typed: F11, F12, mouse and focus reports, a bracketed paste mark. */
     CHECK_EQ(keys_from("\x1b[23~", 5, ev, 8), 0);

@@ -1128,7 +1128,12 @@ bytes go through `e200_keyseq` (`core/src/keyseq.c`), a portable decoder of
 what xterm-style terminals send: UTF-8, control characters as Ctrl chords
 (0x00 is Ctrl+Space, 0x1C is Ctrl+\\), CR, LF and CR LF each as one Enter,
 Esc and a key as Alt with that key, the CSI and SS3 forms of the cursor,
-editing and function keys up to F10, and xterm's modifier parameter.
+editing and function keys up to F10, xterm's modifier parameter, and the
+"CSI u" form of fixterms and kitty (`ESC [ code ; modifier u`, any key by
+its code point), for chords that have no byte of their own: Ctrl+Alt+= for
+the brightness, Ctrl+Enter, Ctrl+Backspace, or Ctrl+] while 0x1D is the
+dump request. `tools/device_screenshot.py` sends that form for those
+chords.
 Sequences it does not know (F11, F12, mouse and focus reports) are dropped
 whole rather than typed. A lone Esc is told from the start of a sequence by
 a 30 ms gap. `test_core` checks it, including that what the terminal app

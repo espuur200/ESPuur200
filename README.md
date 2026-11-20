@@ -370,7 +370,9 @@ Ctrl+] (which the monitor never sends; followed by `S` it starts a
 settings upload instead), and the tool saves it as PBM, or as
 PNG when Pillow is installed. `--keys` presses keys first, in the same
 script syntax as the simulator's (see below), as a terminal would send
-them; keys a terminal cannot send, such as Ctrl+Enter, are refused.
+them. Chords with no byte of their own, such as Ctrl+Alt+= (brighter),
+Ctrl+Enter or Ctrl+], go in the "CSI u" form (`ESC [ 61 ; 7 u`), which the
+board reads too; only Menu, Quit and Fn are refused.
 `--reset` restarts the board and waits for the editor first; `--dry-run`
 prints the bytes a script sends. The dump can be switched off with
 `CONFIG_ESP200_SCREEN_DUMP` (under "ESP200" in `idf.py menuconfig`).
