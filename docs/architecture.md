@@ -1486,8 +1486,8 @@ Aa, Sym, Ctrl and Alt), so the test bed uses it, with a key map on the
 port's side that keeps the set of keys down and builds boot reports: Aa as
 Shift and Sym as a layer for F1-F10 and the missing keys. The addresses
 are the firmware source's (`user_i2c_reg.h`, which also has a
-firmware-update register at 0xFD); the Tab5 Keyboard has not been tried on
-a board yet.
+firmware-update register at 0xFD). The Tab5 Keyboard itself works on the
+CoreS3-SE (2026-11-21, below).
 
 The project's own keyboard queues whole 8-byte boot reports in the same
 frame, which ZMK already makes for USB and BLE. It adds one mode and one
@@ -1523,8 +1523,10 @@ launcher (F20) on `&`. Keys whose
 printed symbol is shifted (`+`, the row of `! @ #`, `_`, and Sym's `? < >`)
 carry Shift in the report while held. The usages are US ones. Checked
 2026-11-19 with the XIAO stand-in playing the Tab5 Keyboard (`tab5 1` in
-the sketch: it ignores modes above 2 and serves single events at 0x20);
-not yet on the keyboard itself. The interrupt line comes in on Port B's G8
+the sketch: it ignores modes above 2 and serves single events at 0x20),
+and on 2026-11-21 with the Tab5 Keyboard itself, wired to the M-Bus as in
+the README, with its own firmware: the board finds it in matrix mode and
+typing works well. The interrupt line comes in on Port B's G8
 (`CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO`): a falling edge wakes the task,
 which reads the count and the reports until the count is 0, then writes 0
 to the status. As on the Tab5, the keyboard sets the status bit again at
@@ -1586,7 +1588,7 @@ Next steps, in order:
    for each configuration. Done 2026-11-17 ("Keyboard sources" below).
 4. The Tab5 Keyboard in normal mode with the key map. Built 2026-11-19
    (above) and checked with the stand-in; the keyboard itself, bought the
-   same day, is still to be tried.
+   same day, tried on the CoreS3-SE 2026-11-21 and works well.
 5. ZMK on the XIAO with an I2C output. Planned 2026-11-19 ("Keyboard
    firmware" below).
 6. USB host last; it may be dropped.
