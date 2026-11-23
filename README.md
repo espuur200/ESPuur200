@@ -184,7 +184,8 @@ in the log) and maps them itself, for the US layout (leave `E200_KEYBOARD`
 unset or `us`). Wire its 2×5 header to the CoreS3-SE's M-Bus with five
 wires: 3V3 (header pin 5) to M-Bus pin 12, GND (pin 2) to pin 1, SDA (pin 8)
 to pin 19 (G2), SCL (pin 7) to pin 20 (G1) and INT (pin 9) to pin 4 (G8)
-(`hardware/case/README.md`); not from a Grove port, which carries 5 V. Keys:
+(`hardware/case/README.md`); not from a Grove port, which carries 5 V. A flat
+aluminium plate across the backs holds the two together (`hardware/plate/`). Keys:
 
 | Key | Gives |
 |---|---|
@@ -818,6 +819,7 @@ The images are binary PBM files, which most image viewers open.
 | `third_party/naga10/` | Naga10 10-dot bitmap font, the complete upstream archive (its own terms; see below). |
 | `docs/` | Design notes. |
 | `hardware/case/` | Printed cases that join M5Stack's Tab5 Keyboard to the CoreS3-SE, or to Waveshare's ESP32-S3-Touch-LCD-5 with a battery, as build123d scripts (straight, tilting and clamshell for each). Its README has the wiring and the build. |
+| `hardware/plate/` | A flat 1 mm aluminium plate that joins the Tab5 Keyboard to the CoreS3-SE on the bench: the 1:1 stencil to print (PDF, SVG) and the script that draws it. |
 | `hardware/board_split.md` | Design notes for own boards with a 5 inch panel: which parts go in the lid, which in the base, and what crosses the hinge. |
 
 ## Licence
