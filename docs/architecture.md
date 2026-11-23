@@ -2040,6 +2040,120 @@ figures (138,339 B), not looked into.
 - The key matrix and keymap wait on the key layout. The Tab5 Keyboard
   cannot run ZMK (its STM32F030 has its own firmware).
 
+#### Keyboard hardware: earlier prototypes and tools
+
+The owner built two HP 200LX-style keyboards in 2024, neither finished
+(first prototypes only). They are not designs to copy; they show what the
+owner tends to want, which the keyboard's own hardware (K8 and after)
+should weigh.
+
+| | Choc version | 5×5 version |
+|---|---|---|
+| Keys | 88 Kailh Choc v1, 15 × 6, 15.4 mm pitch, 3D-printed keycaps | 83 6×6 mm SMD tactile switches, 14 × 6 and an on/off key, 10.6 mm pitch |
+| Board | 231 × 92 mm, two layers | 152 × 68 mm, two layers (the 200LX is about 160 × 86) |
+| Controller | Feather nRF52840 Express, every row and column on a GPIO | XIAO nRF52840, most rows and columns on a PCF8575 I2C expander |
+| LEDs | Status and indicator LEDs on a PCA9685 (I2C PWM) | A backlight LED under every key on one PCA9685 channel, Fn and Shift indicators |
+| Other | Three slide switches; case with a tilt base, side walls and a leather bottom | TrackPoint on PS/2 (5 V charge pump that can be switched off, level shifters), rotary encoder with push, LiPo connector, Qwiic (I2C) connector, power slide switch |
+| Firmware | CircuitPython and KMK, BLE | The same; Mac layout with 英数 and かな beside Space, a Fn layer with the USB and BLE controls; deep sleep on a pin tried |
+
+Both are grid layouts with 15 or 14 columns. The Choc version's printed
+face plate puts the shifted symbols and the Fn functions above each key in
+two colours, as the 200LX does (orange for shifted, blue for Fn): F11,
+F12, Insert, Print Screen, Caps Lock, Page Up and Down, Home and End on the
+arrows, off, brightness and volume.
+
+Tendencies: the nRF52840 on a XIAO-sized module, which the firmware plan
+already uses; I2C for every helper chip, which suits the I2C link to the
+ESP32-S3; a hard power switch; indicator and backlight LEDs; a pointing
+device and an encoder; Fn legends printed 200LX-style; Japanese input keys
+next to Space; parts that can be hand-soldered (0805) and boards made by
+JLCPCB. If the matrix goes through an I2C expander again, ZMK's support for
+scanning through it needs checking first, and the expander must leave pins
+for the mode switch and the interrupt line.
+
+**Tools and suppliers (decided 2026-11-23).**
+
+- Schematic and board layout in KiCad.
+- Boards made and assembled by JLCPCB. Parts are chosen from JLCPCB's
+  parts library (jlcpcb.com/parts): Basic parts first, then Extended parts
+  in stock (each Extended part type adds a setup fee to an assembled
+  order). Parts JLCPCB does not list come from LCSC.
+- Helpers to try: `kicad-jlcpcb-tools` (BOM and placement files for
+  JLCPCB, part search), `easyeda2kicad.py` and `kicad-lcsc-manager`
+  (symbols, footprints and 3D models from LCSC part numbers), SKiDL
+  (schematics written in Python), and the `@jlcpcb/mcp` server for part
+  searches.
+- Mechanical parts (case, keycaps, plates) in Python with build123d, and
+  SolidCraft (solidcraft.io), a CAD program with an MCP server built in.
+
+**Key switch under consideration (2026-11-24): Panasonic EVQQ2B03W**
+(LCSC C79178). A light-touch switch said to be of better quality than the
+cheap 6×6 tactile switches of the 5×5 prototype: 0.25 mm travel, 0.5 N,
+3.1 mm tall, a φ3 mm plunger, rated for 2,000,000 cycles; body 6.5 × 6.0
+mm, J-bent terminals 6.6 mm apart. Panasonic's land pattern for reference
+spans 10.0 × 5.0 mm (pads 3.2, 3.6 and 3.2 mm across, 4.0 mm between
+rows), wider than the body.
+
+- Pitch. With the reference pads along the row, the tightest pitch is
+  about 10.5 mm (0.5 mm between neighbouring pads); front to back the body
+  would allow about 7 mm, so the keycap decides. At the 5×5 prototype's
+  10.6 mm, 14 × 6 keys take 148.4 × 63.6 mm, about 152 × 68 mm with a 2 mm
+  edge (10.5 mm: about 151 × 67; 11 mm: about 158 × 70), inside the
+  200LX's width of about 160 mm. The controller, the on/off key and any
+  encoder or pointing device are extra, under the keys or beside them.
+- Room on the board. At 10.6 mm only about 0.6 mm is left between the pads
+  of neighbouring switches in a row, which reflow at JLCPCB handles but
+  which leaves no place there for the matrix diodes and LEDs (the 5×5
+  board had them between switches). They go in the strip of about 4.6 mm
+  between rows or on the back. Turning the switch 90° puts the 10 mm front
+  to back and frees room in the row. Pads trimmed towards the 6.6 mm
+  terminals (about 8 mm overall) would still reflow and free room too.
+- Keycaps sit on the φ3 mm plunger, so they need a socket or glue joint
+  for it rather than the 6×6 switch's stem.
+
+**Controller module under consideration (2026-11-24): Raytac
+MDBT50Q-1MV2.** An nRF52840 module (10.5 × 15.5 × 2.05 mm, 61 SMD pads,
+chip antenna, 48 GPIOs, USB, NFC, certified in the main markets
+including Japan) to replace the XIAO on the keyboard's own board. Its pins
+are enough for a direct matrix with no expander:
+
+| Use | Pins |
+|---|---|
+| Key matrix, 14 × 6 (a 15th column for the on/off key and spares) | 20-21 |
+| I2C link to the ESP32-S3 and the interrupt line | 3 |
+| Mode switch (I2C / Wireless) | 1-2 |
+| Indicator LEDs on PWM (Fn, Shift, Caps, power), backlight through a MOSFET | 5 |
+| Rotary encoder: A, B, push | 3 |
+| TrackPoint: PS/2 clock and data, 5 V enable | 3 |
+| Battery voltage (analog) and the divider's enable | 2 |
+| Charger status | 1 |
+| Optional: the ESP32-S3's RESET and G0 and a UART, as the bench XIAO has | 4 |
+| Total | 38-40, 42-44 with the optional pins, of 48 |
+
+USB, VBUS and SWD have pins of their own. Driving the LEDs from the
+nRF52840's PWM drops the PCA9685, and with it a second I2C bus (the one
+link to the ESP32-S3 is a target). To check before choosing it:
+
+- Pins with limits (from the nRF52840's datasheet, to be confirmed against
+  Raytac's spec): P0.00 and P0.01 go to a 32.768 kHz crystal if one is
+  fitted (whether the module has one is not on its page; a crystal is
+  better for BLE timing and sleep current); P0.09 and P0.10 are NFC and
+  become GPIOs by a UICR setting, which ZMK supports; P0.18 stays the
+  reset; a few pins near the radio are for low-frequency use only, which
+  suits a matrix and LEDs; only eight pins (P0.02-P0.05, P0.28-P0.31) take
+  analog input. That still leaves some 4-8 spare.
+- The module's inner rows of pads may need finer design rules or four
+  layers to reach every GPIO; Raytac's footprint and design guide say.
+- Supply: LCSC lists the -1MV2 as C5118826 (about US$6.65, out of stock
+  when looked up); JLCPCB's library had only the -U1MV2 (u.FL, C2688382)
+  and the -P1MV2 (PCB antenna, C5119772). All are Extended parts. If the
+  -1MV2 is not stocked, JLCPCB's parts sourcing or the -P1MV2.
+- The antenna needs Raytac's copper-free keep-out at the board's edge,
+  facing away from the metal plate that joins the keyboard to the
+  CoreS3-SE, or the Wireless mode suffers.
+- ZMK needs a board definition of the project's own (same chip as the
+  XIAO, so the I2C output and the patches carry over).
+
 #### Keyboard sources
 
 The setting `E200_KEYBOARD_SOURCE` (core `settings.c`: `i2c`, `ble`,
