@@ -418,6 +418,21 @@ bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
             }
         }
         uint64_t now = e200_hal_millis();
+        /* Before a repeat, what has already come in: after a slow key (a
+         * save, another app) the key's release can be waiting there, and
+         * the repeat would be a key never pressed. */
+        if (kbd.queue_len == 0 && e200_hidkbd_wait_ms(&kbd, now) == 0) {
+            input in;
+            if (xQueueReceive(queue, &in, 0) == pdTRUE) {
+                if (in.kind == IN_CONSOLE) {
+                    rx = in;
+                    rx_pos = 0;
+                } else {
+                    take(&in);
+                }
+                continue;
+            }
+        }
         bool from_report = kbd.queue_len > 0;
         if (e200_hidkbd_next(&kbd, ev, now)) {
             /* A repeat is due now, not when its key went down. */
