@@ -1,6 +1,6 @@
 /*
  * The link to the ESP200's main chip: an I2C target on the nRF's TWIS with
- * the register frame that port/cores3/main/i2c_keyboard.c reads (the
+ * the register frame that port/components/e200port/i2c_keyboard.c reads (the
  * table in docs/architecture.md, "Keyboard plan"):
  *
  *   0x00 R/W  interrupt enable (bit 3: reports)

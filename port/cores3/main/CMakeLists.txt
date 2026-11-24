@@ -1,39 +1,13 @@
-# A keyboard source switched off in menuconfig is left out of the build.
-set(srcs main.c board.c hal_display.c hal_keys.c hal_net.c hal_system.c hal_tls.c
-         settings_upload.c dict_upload.c storage.c storage_test.c keyboard.c power.c)
-if(CONFIG_ESP200_BLE_KEYBOARD)
-  list(APPEND srcs ble_keyboard.c)
-endif()
-if(CONFIG_ESP200_I2C_KEYBOARD)
-  list(APPEND srcs i2c_keyboard.c)
-endif()
-if(CONFIG_ESP200_TAILNET)
-  list(APPEND srcs tailnet.c)
-endif()
-
+# The CoreS3-SE's own part of the port: power and I/O start-up, the LCD and
+# the SD card. Everything else is in port/components/e200port.
 idf_component_register(
-  SRCS ${srcs}
+  SRCS board.c hal_display.c storage.c
   INCLUDE_DIRS .
-  REQUIRES e200core esp_timer heap freertos log esp_driver_i2c esp_driver_spi esp_lcd
-           esp_driver_usb_serial_jtag esp_driver_uart esp_driver_gpio esp_driver_sdspi
-           sdmmc fatfs wear_levelling esp_hw_support esp_pm
-           esp_wifi esp_netif esp_event nvs_flash mbedtls bt esp_hid
-           # MicroLink (idf_component.yml) is required whether or not
-           # CONFIG_ESP200_TAILNET is on: this build system cannot make a
-           # requirement depend on Kconfig. Without tailnet.c nothing calls
-           # it and the linker leaves it out.
-           camm2325__microlink
-  # The core calls the e200_hal_* functions defined here, and it links after
-  # this component, so keep every object.
+  REQUIRES e200port e200core
+  PRIV_REQUIRES esp_timer freertos log esp_driver_i2c esp_driver_spi esp_lcd esp_driver_gpio
+                esp_driver_sdspi sdmmc fatfs nvs_flash
+  # e200port and the core call the functions defined here.
   WHOLE_ARCHIVE)
 
 target_compile_options(${COMPONENT_LIB} PRIVATE
   -std=gnu11 -Wextra -Wshadow -Wconversion -Wno-sign-conversion)
-
-if(CONFIG_ESP200_BLE_KEYBOARD)
-  # ble_keyboard.c sees the HID host's link events first, to encrypt the
-  # link before the host reads the keyboard (see link_event there).
-  target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=ble_gap_connect")
-  # NimBLE's headers do not build with -Wconversion.
-  set_source_files_properties(ble_keyboard.c PROPERTIES COMPILE_OPTIONS -Wno-conversion)
-endif()

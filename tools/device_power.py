@@ -5,7 +5,7 @@
     python3 tools/device_power.py standby --wake a  # deep standby, then woken by the I2C stand-in
     python3 tools/device_power.py button            # as a press of the power key
 
-The board takes the bytes 0x1D 'P' and a letter (port/cores3/main/power.c):
+The board takes the bytes 0x1D 'P' and a letter (port/components/e200port/power.c):
 'i' short idle as if the last key had come a minute ago, 's' deep standby
 as after 15 minutes without a key, 'b' what a short press of the power key
 does (the AXP2101 off). The idle timers are not shortened; this only starts

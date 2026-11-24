@@ -11,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "board.h"
 #include "port.h"
 
 static const char *TAG = "board";
@@ -50,7 +51,11 @@ static const char *TAG = "board";
 #define AW_MODE_P1  0x13
 #define AW_LCD_RST  0x02 /* P1_1 */
 
-static i2c_master_bus_handle_t bus;
+/* Port A, the keyboard's bus (port_keyboard_bus). */
+#define PORTA_SDA     2
+#define PORTA_SCL     1
+
+static i2c_master_bus_handle_t bus, porta;
 static i2c_master_dev_handle_t axp, aw;
 
 static esp_err_t reg_write(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t value)
@@ -190,4 +195,28 @@ esp_err_t port_backlight(uint8_t level)
     uint8_t step = (uint8_t)((level + 641) >> 5);
     ESP_RETURN_ON_ERROR(reg_write(axp, AXP_DLDO1_V, step), TAG, "AXP DLDO1");
     return reg_update(axp, AXP_LDO_ON, 0x80, 0);
+}
+
+/* The keyboard is on Port A, a bus of its own: the internal bus's devices
+ * are the board's, and loose wires there could upset the PMIC. */
+esp_err_t port_keyboard_bus(i2c_master_bus_handle_t *out, const char **where)
+{
+    *where = "Port A";
+    if (!porta) {
+        const i2c_master_bus_config_t cfg = {
+            .i2c_port = -1,
+            .sda_io_num = PORTA_SDA,
+            .scl_io_num = PORTA_SCL,
+            .clk_source = I2C_CLK_SRC_DEFAULT,
+            .glitch_ignore_cnt = 7,
+            .flags.enable_internal_pullup = true,
+        };
+        ESP_RETURN_ON_ERROR(i2c_new_master_bus(&cfg, &porta), TAG, "Port A bus");
+        /* Its pull-ups are the chip's own: keep them through light sleep
+         * (power.c), which would otherwise float the pins. */
+        gpio_sleep_sel_dis(PORTA_SDA);
+        gpio_sleep_sel_dis(PORTA_SCL);
+    }
+    *out = porta;
+    return ESP_OK;
 }

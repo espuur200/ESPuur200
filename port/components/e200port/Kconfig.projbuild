@@ -19,13 +19,14 @@ config ESP200_BLE_KEYBOARD
         sdkconfig.no_ble does both).
 
 config ESP200_I2C_KEYBOARD
-    bool "Build the I2C keyboard source (Port A)"
+    bool "Build the I2C keyboard source"
     default y
     help
         Keyboard plan, step 2. When the settings choose it
         (E200_KEYBOARD_SOURCE=i2c or any), read a keyboard controller at I2C
-        address 0x6D on Port A (SDA G2, SCL G1) that queues HID boot
-        reports, and take its keys beside the serial console's. The
+        address 0x6D that queues HID boot reports, on the bus the board
+        gives (board.c, port_keyboard_bus: Port A on the CoreS3-SE, SDA G2
+        and SCL G1), and take its keys beside the serial console's. The
         register frame is in i2c_keyboard.c. While nothing answers, the
         bus is probed once a second. The layout is E200_KEYBOARD in the
         settings, as for BLE.
@@ -38,7 +39,9 @@ config ESP200_I2C_KEYBOARD_INT_GPIO
     help
         The keyboard pulls this line low when it has reports queued; the
         board reads them on the falling edge instead of polling every
-        5 ms. 8 is Port B's input pin (PB_IN). With -1 the board polls.
+        5 ms, and the line wakes the board from deep standby. 8 is the
+        CoreS3-SE's Port B input pin (PB_IN); another board's
+        sdkconfig.defaults sets its own. With -1 the board polls.
 
 choice ESP200_KEYBOARD_DEFAULT
     prompt "Keyboard source when the settings choose none"
@@ -68,7 +71,8 @@ config ESP200_TAILNET
     default n
     help
         When the settings say E200_TAILNET=on, join the tailnet once Wi-Fi
-        is up, through MicroLink (pinned in main/idf_component.yml), and
+        is up, through MicroLink (pinned in
+        port/components/e200port/idf_component.yml), and
         with E200_TAILNET_TEST=host:port fetch that service every 10 s,
         logging the times, the path (direct or relayed) and the internal
         heap (tailnet.c). MicroLink's four tasks take 42 KB of internal

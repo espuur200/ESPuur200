@@ -1,6 +1,6 @@
-/* Storage: the SD card at /sdcard (the notes) and the flash partition
- * "settings" at /flash (settings, learned conversions, the terminal's
- * files), both FAT through esp_vfs_fat with long UTF-8 names.
+/* Storage: the SD card at /sdcard (the notes), FAT through esp_vfs_fat
+ * with long UTF-8 names. The flash partition is mounted by e200port's
+ * storage_flash.c.
  *
  * The card is on SPI2 with the LCD (SCK G36, MOSI G37, MISO G35, CS G4).
  * G35 is also the LCD's D/C line. esp_lcd enables the D/C output only for
@@ -38,8 +38,8 @@
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
 #include "sdmmc_cmd.h"
-#include "wear_levelling.h"
 
+#include "board.h"
 #include "port.h"
 
 static const char *TAG = "storage";
@@ -59,8 +59,6 @@ static sdmmc_host_t card_host; /* as mounted, for initialising the card again */
 static BYTE card_drive = 0xFF;
 static bool card_lost;
 static int64_t last_failed_init; /* esp_timer time, 0 after a success */
-static bool flash_up;
-static wl_handle_t flash_wl = WL_INVALID_HANDLE;
 
 esp_err_t port_spi_init(size_t max_transfer)
 {
@@ -242,34 +240,4 @@ esp_err_t port_storage_sd_mount(void)
 bool port_storage_sd_ready(void)
 {
     return card && !card_lost;
-}
-
-esp_err_t port_storage_flash_mount(void)
-{
-    if (flash_up) return ESP_OK;
-    const esp_vfs_fat_mount_config_t cfg = {
-        /* An empty partition (first start) is formatted. */
-        .format_if_mount_failed = true,
-        .max_files = 4,
-        .allocation_unit_size = CONFIG_WL_SECTOR_SIZE,
-    };
-    int64_t t0 = esp_timer_get_time();
-    esp_err_t err =
-        esp_vfs_fat_spiflash_mount_rw_wl(PORT_FLASH_ROOT, "settings", &cfg, &flash_wl);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "flash partition \"settings\" not mounted (%s)", esp_err_to_name(err));
-        return err;
-    }
-    flash_up = true;
-    uint64_t total = 0, free_bytes = 0;
-    esp_vfs_fat_info(PORT_FLASH_ROOT, &total, &free_bytes);
-    ESP_LOGI(TAG, "flash FAT at %s: %llu of %llu KB free, %lld ms", PORT_FLASH_ROOT,
-             (unsigned long long)(free_bytes / 1024), (unsigned long long)(total / 1024),
-             (long long)((esp_timer_get_time() - t0) / 1000));
-    return ESP_OK;
-}
-
-bool port_storage_flash_ready(void)
-{
-    return flash_up;
 }

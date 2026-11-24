@@ -1,7 +1,7 @@
 // A stand-in for the keyboard controller on I2C (keyboard plan, step 2), on
 // a Seeed XIAO nRF52840 with Seeed's nRF52 Arduino core. It is an I2C
 // target at 0x6D on D4 (SDA) and D5 (SCL), with the register frame that
-// port/cores3/main/i2c_keyboard.c reads:
+// port/components/e200port/i2c_keyboard.c reads:
 //
 //   0x00 R/W  interrupt enable (bit 3: reports)
 //   0x01 R/W  interrupt status (bit 3 is set when a report is queued);

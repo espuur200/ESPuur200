@@ -1,0 +1,20 @@
+# ESP200 on Waveshare's ESP32-S3-Touch-LCD-5 (800x480). Build with ESP-IDF
+# v6.1.1:
+#   . ~/esp/esp-idf/export.sh
+#   idf.py -C port/waveshare5 build
+#   idf.py -C port/waveshare5 -p /dev/ttyACM0 flash monitor
+cmake_minimum_required(VERSION 3.22)
+
+# The core and the port code are shared with every board's port.
+set(EXTRA_COMPONENT_DIRS ${CMAKE_CURRENT_LIST_DIR}/../components)
+# Only what the port uses, to keep the build short.
+set(COMPONENTS main)
+
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(esp200)
+
+# MicroLink (step 13i) is built with ESP-IDF's -Werror at this project's -O2,
+# where GCC flags two deliberate strncpy truncations into zeroed buffers
+# (ml_peer_nvs.c, ml_wg_mgr.c) that its own CI at -Os does not see.
+idf_component_get_property(microlink_lib camm2325__microlink COMPONENT_LIB)
+target_compile_options(${microlink_lib} PRIVATE -Wno-stringop-truncation)

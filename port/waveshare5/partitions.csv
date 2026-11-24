@@ -1,0 +1,8 @@
+# 16 MB flash. The app gets 4 MB (the fonts are most of it); "settings" is a
+# small FAT partition for the settings file and learned conversions, kept
+# apart from the notes on the SD card. The rest, about 11 MB, is spare.
+# Name,    Type, SubType, Offset,   Size
+nvs,       data, nvs,     0x9000,   0x6000
+phy_init,  data, phy,     0xf000,   0x1000
+factory,   app,  factory, 0x10000,  4M
+settings,  data, fat,     0x410000, 1M

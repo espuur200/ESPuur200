@@ -79,13 +79,16 @@ only needed for the terminal: without it the terminal cannot connect.
 ## Building the firmware
 
 The device port is an ESP-IDF v6.1.1 project in `port/cores3` for the M5Stack
-CoreS3-SE. With ESP-IDF installed under `~/esp` (the setup is in the
+CoreS3-SE. A second project, `port/waveshare5`, is for Waveshare's
+ESP32-S3-Touch-LCD-5 (800×480); it builds, and is being brought up (no
+panel or SD card driver yet). With ESP-IDF installed under `~/esp` (the setup is in the
 ESP-IDF documentation; install it for the `esp32s3` target):
 
 ```sh
 . ~/esp/esp-idf/export.sh                      # in each shell that builds firmware
 idf.py -C port/cores3 build                    # build output in port/cores3/build
 idf.py -C port/cores3 -p /dev/ttyACM0 flash monitor
+idf.py -C port/waveshare5 build                # the Waveshare board
 ```
 
 So far the firmware powers up the LCD and runs the editor on it, with
@@ -171,7 +174,7 @@ the bench bridge while one runs), except the quiet cases of `reconnect`.
 With `any` or `i2c`, a keyboard controller is found by itself: the board looks for
 address 0x6D on Port A (SDA G2, SCL G1) and takes keys from a controller
 that queues HID boot reports there (the register frame is in
-`port/cores3/main/i2c_keyboard.c`). It reads them when the controller
+`port/components/e200port/i2c_keyboard.c`). It reads them when the controller
 pulls its interrupt line low, on Port B's G8
 (`CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO`; at -1 the board polls every 5 ms
 instead). The log says `i2c-kbd: keyboard at
@@ -803,7 +806,9 @@ The images are binary PBM files, which most image viewers open.
 | `core/include/e200/hal.h` | The hardware layer interface. |
 | `sim/` | Desktop simulator: the hardware layer on SDL2, with TLS from OpenSSL and SSH from libssh2. |
 | `port/components/e200core/` | The core as an ESP-IDF component, shared by the device ports. |
-| `port/cores3/` | ESP-IDF project for the M5Stack CoreS3-SE: the hardware layer, configuration and partition table. |
+| `port/components/e200port/` | The port code every board shares: start-up, keys, keyboards, Wi-Fi and TLS, the console uploads, power states, the storage checks; `port.h` lists what each board provides. |
+| `port/cores3/` | ESP-IDF project for the M5Stack CoreS3-SE: its board, display and SD card files, configuration and partition table. |
+| `port/waveshare5/` | ESP-IDF project for Waveshare's ESP32-S3-Touch-LCD-5, the same for that board (being brought up). |
 | `cmake/e200core.cmake` | The core's source list and font generation, used by both the desktop build and the ESP-IDF component. |
 | `tools/bdf2c.py` | Converts BDF fonts to C sources at build time. |
 | `tools/fetch_mozc.py` | Downloads the dictionary sources into `third_party/mozc`. |

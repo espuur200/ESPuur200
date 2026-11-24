@@ -1,4 +1,10 @@
-/* Shared by the CoreS3-SE port's files. Not part of the core. */
+/* The boundary between the port code all boards share (this component,
+ * e200port) and each board's own files (its project's main component:
+ * board.c, hal_display.c, storage.c). Not part of the core.
+ *
+ * Each board defines every function marked "board" below. A board that has
+ * no such thing returns ESP_ERR_NOT_SUPPORTED (or the value given), and the
+ * shared code carries on without it. */
 #ifndef PORT_H
 #define PORT_H
 
@@ -6,42 +12,44 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "driver/i2c_master.h"
 #include "esp_err.h"
 
 #include "e200/hidkbd.h"
 
-/* Log free and minimum internal heap, the largest free internal block,
- * PSRAM use and the calling task's stack margin, tagged with `when`. */
+/* main.c: log free and minimum internal heap, the largest free internal
+ * block, PSRAM use and the calling task's stack margin, tagged with
+ * `when`. */
 void port_report_memory(const char *when);
 
-/* board.c: the internal I2C bus, the AXP2101 PMIC and the AW9523B
- * expander. Call port_board_init first; it powers the LCD and the SD slot
- * and leaves the backlight off. */
+/* Board: power and I/O start-up. Called first; it powers the LCD and the
+ * SD slot and leaves the backlight off. */
 esp_err_t port_board_init(void);
-/* Pulse the LCD's reset line (AW9523B P1_1) and wait for the panel. */
-esp_err_t port_lcd_reset(void);
-/* Switch the SD slot's supply (the AXP2101's ALDO4). Off acts as pulling
- * the card out; the storage checks use it. */
+/* Board: the I2C bus the keyboard controller is on (i2c_keyboard.c), made
+ * on the first call, with `where` naming it for the log. The keyboard is
+ * added to it as a device of its own, at its own speed. */
+esp_err_t port_keyboard_bus(i2c_master_bus_handle_t *bus, const char **where);
+/* Board: switch the SD slot's supply. Off acts as pulling the card out;
+ * the storage checks use it, and skip those checks when it is not
+ * supported. */
 esp_err_t port_sd_power(bool on);
-/* Backlight level 1..255 (M5GFX's scale), or 0 for off. */
-esp_err_t port_backlight(uint8_t level);
 
-/* The battery's charge in percent from the AXP2101's fuel gauge, and
- * whether it is charging; -1 when no battery is connected. */
+/* Board: the battery's charge in percent, and whether it is charging; -1
+ * when no battery is connected or the board cannot tell. */
 int port_battery(bool *charging);
-/* True once after each short press of the power key (the AXP2101's PWRON);
- * a long press is cleared and ignored, as the AXP2101 itself powers off
- * after 4 s. */
+/* Board: true once after each short press of the power key; false on a
+ * board without one. */
 bool port_power_key_pressed(void);
-/* Every AXP2101 LDO off (backlight, LCD, SD slot and the rest), before deep
- * sleep; port_board_init puts them back. */
+/* Board: every supply the board can switch off (backlight, LCD, SD slot
+ * and the rest), before deep sleep; port_board_init puts them back. */
 esp_err_t port_rails_off(void);
-/* The AXP2101 off: everything loses power, and the power key starts the
- * board again from scratch. */
+/* Board: everything off, until the power key starts the board again from
+ * scratch. Where that is not supported, power.c goes to deep standby
+ * instead. */
 esp_err_t port_pmic_off(void);
 
-/* hal_display.c: the panel asleep (backlight off, display off, sleep in)
- * or awake again; what it showed is kept. */
+/* Board (hal_display.c): the panel asleep (backlight off, display off,
+ * sleep in) or awake again; what it showed is kept. */
 esp_err_t port_display_sleep(bool sleep);
 
 /* power.c: frequency scaling and automatic light sleep, and the idle
@@ -65,23 +73,21 @@ void port_power_command(int c);
 /* hal_net.c: drop Wi-Fi (true), or join again (false). */
 void port_net_pause(bool pause);
 
-/* hal_display.c: bring up the ILI9342C, clear it and switch the backlight
- * on. Until it succeeds, flushes are dropped. */
+/* Board (hal_display.c): bring up the panel, clear it and switch the
+ * backlight on. Until it succeeds, flushes are dropped. */
 esp_err_t port_display_init(void);
-/* Write what the panel shows to the console, for tools/device_screenshot.py
- * (format in hal_display.c). Call it from the task that flushes. */
+/* Board (hal_display.c): write what the panel shows to the console, for
+ * tools/device_screenshot.py (the format is in the CoreS3-SE's
+ * hal_display.c). Call it from the task that flushes. */
 void port_display_dump(void);
 
-/* storage.c: the SPI bus the LCD and the SD card share (SPI2). Call it
- * before port_display_init; `max_transfer` is the largest LCD transfer. */
-esp_err_t port_spi_init(size_t max_transfer);
-/* Mount the SD card at PORT_SD_ROOT. Safe to call again after a failure
- * (no card) and when already mounted. */
+/* Board (storage.c): mount the SD card at PORT_SD_ROOT. Safe to call
+ * again after a failure (no card) and when already mounted. */
 #define PORT_SD_ROOT    "/sdcard"
 esp_err_t port_storage_sd_mount(void);
 bool port_storage_sd_ready(void);
-/* Mount the flash partition "settings" at PORT_FLASH_ROOT, formatting it
- * if it holds no file system yet. */
+/* storage_flash.c: mount the flash partition "settings" at
+ * PORT_FLASH_ROOT, formatting it if it holds no file system yet. */
 #define PORT_FLASH_ROOT "/flash"
 esp_err_t port_storage_flash_mount(void);
 bool port_storage_flash_ready(void);
@@ -112,9 +118,10 @@ void port_settings_receive(int (*next_byte)(int timeout_ms));
  * bytes, save it as PORT_DICT_FILE and restart the board. */
 void port_dict_receive(int (*next_byte)(int timeout_ms));
 
-/* Latency trace (CONFIG_ESP200_LATENCY_TRACE): hal_keys.c reports each key
- * with the time its bytes were read (esp_timer microseconds), and the next
- * flush logs the time from then to its end. */
+/* Board (hal_display.c), for the latency trace
+ * (CONFIG_ESP200_LATENCY_TRACE): hal_keys.c reports each key with the time
+ * its bytes were read (esp_timer microseconds), and the next flush logs the
+ * time from then to its end. */
 void port_trace_key(const char *name, int64_t arrived_us);
 
 /* hal_keys.c: install the USB Serial/JTAG driver, move the console's
@@ -137,8 +144,8 @@ void port_keyboard_start(void);
  * background (CONFIG_ESP200_BLE_KEYBOARD). Only keyboard.c calls it. */
 esp_err_t port_ble_keyboard_start(void);
 
-/* i2c_keyboard.c: look for a keyboard controller on Port A's I2C bus in
- * the background and read it (CONFIG_ESP200_I2C_KEYBOARD). Only
+/* i2c_keyboard.c: look for a keyboard controller on the board's keyboard
+ * bus (port_keyboard_bus) in the background and read it (CONFIG_ESP200_I2C_KEYBOARD). Only
  * keyboard.c calls it. */
 esp_err_t port_i2c_keyboard_start(void);
 

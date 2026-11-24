@@ -98,7 +98,7 @@ CONFIG_BT_CTRL_BLE_ADV_REPORT_FLOW_CTRL_NUM=50
 # or DMA memory ask for it by name.
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048
 
-# Power (step 13j, main/power.c): frequency scaling between 80 and 240 MHz
+# Power (step 13j, port/components/e200port/power.c): frequency scaling between 80 and 240 MHz
 # with automatic light sleep while the editor waits for a key. The USB
 # Serial/JTAG console stops working across light sleep, so power.c keeps the
 # chip out of it while a host is connected. ESP-IDF's own option for that

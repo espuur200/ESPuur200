@@ -8,7 +8,7 @@ The files (by default ~/.config/esp200/settings.env, the simulator's) are
 joined in the order given, so a later file's value for a name wins, and
 sent to the board, which saves them as its settings file in the flash
 partition (port/cores3, CONFIG_ESP200_SETTINGS_UPLOAD; the protocol is in
-port/cores3/main/settings_upload.c). The board reads its settings when it
+port/components/e200port/settings_upload.c). The board reads its settings when it
 starts, so it is restarted afterwards unless --no-reset is given; an
 unsaved note on it is lost then.
 

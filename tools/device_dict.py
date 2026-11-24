@@ -5,7 +5,7 @@
     python3 tools/device_dict.py other/dict.bin
 
 The board (port/cores3, CONFIG_ESP200_DICT_UPLOAD; the protocol is in
-port/cores3/main/dict_upload.c) saves it on the card as .esp200/dict.bin,
+port/components/e200port/dict_upload.c) saves it on the card as .esp200/dict.bin,
 reads it back to check it, and restarts with it; an unsaved note on it is
 lost then. It refuses when the card would be left with less than 32 MB
 free. The 31 MB dictionary takes about 90 s.

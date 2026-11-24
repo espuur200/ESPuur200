@@ -1,6 +1,7 @@
 /* A keyboard with its own controller on I2C (keyboard plan, step 2), on
- * Port A (SDA G2, SCL G1), a bus of its own apart from the internal one in
- * board.c.
+ * the bus the board gives (port_keyboard_bus): on the CoreS3-SE, Port A
+ * (SDA G2, SCL G1), a bus of its own apart from the internal one in
+ * board.c; on a board with one I2C bus, that bus.
  *
  * The keyboard is an I2C target at 0x6D with the register frame of
  * M5Stack's Tab5 Keyboard (docs/architecture.md, "Keyboard plan"), and one
@@ -26,10 +27,11 @@
  * Sym as a layer (core/include/e200/tab5kbd.h). Its usages are US ones.
  *
  * The interrupt line (open drain, low while an enabled status bit is set)
- * is wired to CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO, G8 on Port B, as Port A
- * has no wire for it. The line low wakes a task, which reads the queue
- * until it is empty and then clears the status; if a report came in
- * between, the line stays low and the task goes round again. The interrupt
+ * is wired to CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO (on the CoreS3-SE G8 on
+ * Port B, as Port A has no wire for it). The line low wakes a task, which
+ * reads the queue until it is empty and then clears the status; if a
+ * report came in between, the line stays low and the task goes round
+ * again. The interrupt
  * is on the level rather than the edge, because only a level wakes the
  * chip from light sleep (power.c), and an edge during light sleep could be
  * missed; the interrupt masks itself and the task unmasks it when it waits
@@ -59,9 +61,8 @@
 
 static const char *TAG = "i2c-kbd";
 
-#define PORTA_SDA    2
-#define PORTA_SCL    1
-/* Loose wires and the chip's own weak pull-ups only. */
+/* The keyboard's own speed, whatever else is on the bus: on the CoreS3-SE
+ * loose wires and the chip's own weak pull-ups only. */
 #define BUS_HZ       100000
 #define KBD_ADDR     0x6D
 #define TIMEOUT_MS   50
@@ -271,19 +272,8 @@ static esp_err_t line_start(void)
 
 esp_err_t port_i2c_keyboard_start(void)
 {
-    const i2c_master_bus_config_t bus_cfg = {
-        .i2c_port = -1,
-        .sda_io_num = PORTA_SDA,
-        .scl_io_num = PORTA_SCL,
-        .clk_source = I2C_CLK_SRC_DEFAULT,
-        .glitch_ignore_cnt = 7,
-        .flags.enable_internal_pullup = true,
-    };
-    ESP_RETURN_ON_ERROR(i2c_new_master_bus(&bus_cfg, &bus), TAG, "Port A bus");
-    /* Its pull-ups are the chip's own: keep them through light sleep
-     * (power.c), which would otherwise float the pins. */
-    gpio_sleep_sel_dis(PORTA_SDA);
-    gpio_sleep_sel_dis(PORTA_SCL);
+    const char *where = "";
+    ESP_RETURN_ON_ERROR(port_keyboard_bus(&bus, &where), TAG, "keyboard bus");
     const i2c_device_config_t dev_cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
         .device_address = KBD_ADDR,
@@ -297,6 +287,6 @@ esp_err_t port_i2c_keyboard_start(void)
     if (xTaskCreateWithCaps(keyboard_task, "i2c kbd", 3072, NULL, 2, NULL, MALLOC_CAP_SPIRAM) !=
         pdPASS)
         return ESP_ERR_NO_MEM;
-    ESP_LOGI(TAG, "looking for a keyboard on Port A");
+    ESP_LOGI(TAG, "looking for a keyboard on %s", where);
     return ESP_OK;
 }

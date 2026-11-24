@@ -38,6 +38,7 @@
 #include "nvs_flash.h"
 
 #include "e200/hal.h"
+#include "board.h"
 #include "port.h"
 
 static const char *TAG = "display";

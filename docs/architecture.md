@@ -1054,10 +1054,22 @@ would add platform integration work without a current benefit.
 The port lives in `port/`. `port/components/e200core` is the core as an
 ESP-IDF component: it takes its source list and font generation from
 `cmake/e200core.cmake`, the same file the top `CMakeLists.txt` uses, so a
-new core file reaches both builds or neither. Each board is an ESP-IDF
-project beside it (`port/cores3` first) whose `main` component holds that
-board's `e200_hal_*` functions; it is linked as a whole archive, because
-the core, which calls them, links after it. The core is compiled as GNU C11
+new core file reaches both builds or neither. `port/components/e200port`
+is the port code every board shares (split out 2026-11-24): the start-up
+(`main.c`), keys from the console and the keyboards, Wi-Fi and TLS, the
+uploads over the console, the flash partition, the storage checks, power
+states and the tailnet, with the Kconfig options and the pinned registry
+components. Each board is an ESP-IDF project beside it (`port/cores3`, and
+`port/waveshare5` for the Waveshare 5 inch board) whose `main` component
+holds only that board's own files: `board.c` (power and I/O start-up, and
+the I2C bus the keyboard is on), `hal_display.c` and `storage.c` (the SD
+card). `e200port/port.h` is the boundary: it lists what each board
+defines, and a board without something (a power key, a switch on the
+card's supply, a battery gauge) returns `ESP_ERR_NOT_SUPPORTED` or the
+value given there, so the shared code carries on without it. Calls between
+a board's own files are in its `board.h`. Both port components are linked
+as whole archives, because each calls the other and the core, which links
+after them, calls them both. The core is compiled as GNU C11
 with the desktop warnings except `-Wpedantic`, which ESP-IDF's own libc
 headers trip, and ESP-IDF's `-Werror`. Its system headers must exist on
 both: `<sys/poll.h>`, not `<poll.h>`, which ESP-IDF lacks.
@@ -1070,7 +1082,8 @@ the terminal's files; the rest of the flash is spare. FatFs has long names
 (up to 255 characters, buffer on the heap) and UTF-8 at its API, so note
 names can be Japanese.
 
-Storage (`port/cores3/main/storage.c`): the SD card is mounted at
+Storage (the card in `port/cores3/main/storage.c`, the flash partition in
+`port/components/e200port/storage_flash.c`): the SD card is mounted at
 `/sdcard`, the storage root, and the `settings` partition at `/flash`,
 through wear levelling; it holds `settings.env`, `learn.tsv`, `ssh_config`
 and `known_hosts`, and is formatted if it has no file system (the card
@@ -2189,7 +2202,7 @@ link to the ESP32-S3 is a target). To check before choosing it:
 
 The setting `E200_KEYBOARD_SOURCE` (core `settings.c`: `i2c`, `ble`,
 `any` or `none`; empty when not set) names the keyboard sources the board
-starts. `port/cores3/main/keyboard.c` reads it with the layout
+starts. `port/components/e200port/keyboard.c` reads it with the layout
 (`E200_KEYBOARD`) once, after the flash partition is mounted, and calls
 the chosen sources' start functions and no others, so a source not chosen
 has no task, no driver and no heap. `any` starts every source in the
@@ -2208,7 +2221,7 @@ layout us` says which one runs.
 
 Each source has a Kconfig switch, `CONFIG_ESP200_I2C_KEYBOARD` and
 `CONFIG_ESP200_BLE_KEYBOARD`; a source switched off is left out of the
-build (`main/CMakeLists.txt` drops its file, and BLE's `--wrap` goes with
+build (`port/components/e200port/CMakeLists.txt` drops its file, and BLE's `--wrap` goes with
 it). The BLE switch depends on NimBLE's HID service, so it goes when
 Bluetooth is turned off, and only that removes Bluetooth's own static RAM
 and code. `port/cores3/sdkconfig.no_ble` holds that one line, to be added
@@ -2290,7 +2303,7 @@ the final device):
   key to a GPIO that can wake the chip. Not done: ESP32-S3's ULP could read
   the AXP2101 over I2C in deep sleep and wake the chip on a press.
 
-How it is built (`port/cores3/main/power.c`, step 13j):
+How it is built (`port/components/e200port/power.c`, step 13j):
 
 - Frequency scaling and light sleep: `CONFIG_PM_ENABLE` with tickless idle,
   80-240 MHz. The key wait (`hal_keys.c`) holds a CPU-at-maximum lock from
@@ -2451,7 +2464,7 @@ behaves on a relay and across reconnects.
 
 **What is built.** MicroLink v2.3.0 (CamM2325/microlink, tag v2.3.0) and
 cJSON 1.7.19~2 come from the ESP Component Registry, pinned exactly in
-`port/cores3/main/idf_component.yml`. `main` always requires MicroLink (the
+`port/components/e200port/idf_component.yml`. `e200port` always requires MicroLink (the
 build system cannot make a requirement depend on Kconfig), but only
 `tailnet.c`, built with `CONFIG_ESP200_TAILNET`, calls it, so without the
 switch the linker leaves it out (the usual image grew 160 bytes, the

@@ -7,7 +7,7 @@
 
 The firmware must be built with CONFIG_ESP200_STORAGE_TEST (and, for
 --loop and --watch, CONFIG_ESP200_STORAGE_TEST_LOOP); see storage_test.c in
-port/cores3/main. Every file the checks write is in an "e200test" folder.
+port/components/e200port. Every file the checks write is in an "e200test" folder.
 
 Without options the board is restarted and the log read until the checks
 report how many failed.

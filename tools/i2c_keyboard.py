@@ -16,7 +16,7 @@
 
 The XIAO runs tools/i2c_kbd/i2c_kbd.ino (Seeed's nRF52 Arduino core), an
 I2C target at 0x6D that queues the 8-byte boot reports it takes over USB
-serial, in the register frame port/cores3/main/i2c_keyboard.c polls; see
+serial, in the register frame port/components/e200port/i2c_keyboard.c polls; see
 the sketch. The keyboard's ZMK firmware (tools/zmk.py) speaks the same
 protocol and is found too, so every command here but "flash" and "tab5"
 works with either. It is wired to the CoreS3-SE's Port A: SDA G2 to D4, SCL G1 to

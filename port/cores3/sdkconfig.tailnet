@@ -1,4 +1,4 @@
-# The tailnet through MicroLink (step 13i spike, main/tailnet.c), built apart
+# The tailnet through MicroLink (step 13i spike, port/components/e200port/tailnet.c), built apart
 # from the usual build with its own sdkconfig:
 #
 #   idf.py -C port/cores3 -B port/cores3/build-tailnet \

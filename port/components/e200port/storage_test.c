@@ -207,6 +207,11 @@ static void card_back(void)
  * on again for putting it back. */
 static void check_removal(const char *dir)
 {
+    /* A board whose slot has no switched supply cannot take the card out. */
+    if (port_sd_power(true) == ESP_ERR_NOT_SUPPORTED) {
+        ESP_LOGW(TAG, "%s: card removal not checked (no switch on the slot's supply)", dir);
+        return;
+    }
     char path[160];
     name(path, sizeof path, dir, "removal.md", "");
     EXPECT(save_text(path, "before removal", 14));

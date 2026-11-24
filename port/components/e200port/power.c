@@ -8,18 +8,22 @@
  *                 after WIFI_OFF_MS. Any key brings the screen back and is
  *                 kept
  *   deep standby  STANDBY_MS without a key: the session written (the run
- *                 loop's e200_app_checkpoint), every AXP2101 LDO off and
- *                 deep sleep until the I2C keyboard's interrupt line (G8)
- *                 goes low (EXT1); the next start is a full one
- *   power key     a short press: the session written, then the AXP2101
- *                 off; the power key starts the board again
+ *                 loop's e200_app_checkpoint), the board's supplies off
+ *                 (port_rails_off) and deep sleep until the I2C keyboard's
+ *                 interrupt line goes low (EXT1); the next start is a full
+ *                 one
+ *   power key     a short press: the session written, then the board off
+ *                 (port_pmic_off); the power key starts it again. A board
+ *                 that cannot switch itself off goes to deep standby
+ *                 instead
  *
- * The power key reaches only the AXP2101's PWRON, and its IRQ pin no GPIO
- * (M5Unified's notes on the CoreS3 say the same), so the key cannot wake
- * the chip from deep sleep: it is read over I2C every KEY_POLL_MS while the
- * board runs, and a press turns the PMIC off instead, which the key itself
- * undoes. From deep standby, the reset button or the I2C keyboard starts
- * the board.
+ * On the CoreS3-SE the supplies are the AXP2101's LDOs and the wake line
+ * is G8. The power key reaches only the AXP2101's PWRON, and its IRQ pin no
+ * GPIO (M5Unified's notes on the CoreS3 say the same), so the key cannot
+ * wake the chip from deep sleep: it is read over I2C every KEY_POLL_MS
+ * while the board runs, and a press turns the PMIC off instead, which the
+ * key itself undoes. From deep standby, the reset button or the I2C
+ * keyboard starts the board.
  *
  * Light sleep never happens while a USB host is connected, because the USB
  * Serial/JTAG console does not work across it: a lock holds the chip awake
@@ -300,9 +304,10 @@ void e200_hal_power_down(bool saved)
         port_rails_off();
         port_pmic_off();
         /* The chip loses power within milliseconds. If it is still here,
-         * the AXP2101 stayed on: deep standby instead. */
+         * the board stayed on (on the CoreS3-SE, the AXP2101), or it
+         * cannot switch itself off: deep standby instead. */
         vTaskDelay(pdMS_TO_TICKS(1000));
-        ESP_LOGW(TAG, "the AXP2101 stayed on; deep standby instead");
+        ESP_LOGW(TAG, "the board stayed on; deep standby instead");
         fflush(stdout);
         vTaskDelay(pdMS_TO_TICKS(50));
     }

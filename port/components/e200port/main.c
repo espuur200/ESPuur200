@@ -1,8 +1,9 @@
-/* ESP200 on the M5Stack CoreS3-SE.
+/* ESP200 on an ESP32-S3 board: the start-up every board shares.
  *
- * The editor runs on the LCD, typed from the serial console (13d), with
- * the notes on the SD card and the settings in flash (13e), and completion
- * over Wi-Fi (13f). */
+ * The editor runs on the board's panel, typed from the serial console
+ * (13d) and a keyboard (13h), with the notes on the SD card and the
+ * settings in flash (13e), and completion over Wi-Fi (13f). The board's own
+ * parts are behind port.h. */
 #include <stdio.h>
 
 #include "esp_heap_caps.h"
