@@ -537,6 +537,9 @@ of them with Maximize Compatibility on (the board has 2.4 GHz only) and
 the hotspot's page open on the phone, or once the board has joined it
 before.
 
+[settings.env.example](settings.env.example) lists every setting with its
+default; copy it as a start.
+
 `OPENROUTER_API_KEY` in the environment takes precedence over the file.
 `--config FILE` reads another file and `--no-config` reads none. Use a key
 made for this purpose, with a spending limit.

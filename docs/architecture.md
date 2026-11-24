@@ -391,12 +391,13 @@ come next and shows them after the cursor as ghost text.
 
 ### When a suggestion is asked for
 
-- Only after a key that changed the text, once 400 ms (a setting) have
-  passed without another key. Moving the cursor, undo and redo ask for
-  nothing.
+- Only after a key that changed the text, once 400 ms
+  (`E200_COMPLETE_DELAY_MS`, 0 to 60000) have passed without another key.
+  Moving the cursor, undo and redo ask for nothing.
 - Only with the cursor at the end of a line and nothing selected. The model
   is shown the text before the cursor, not what follows it.
-- Not while completion is switched off (F2), the network is down, or for
+- Not while completion is switched off (F2; `E200_COMPLETE=off` starts
+  with it off), there is no API key, the network is down, or for
   30 seconds after a request failed. A failure shows once in the info
   field (`AI offline`, `AI key refused`, `AI no credit` and so on).
 - Any key cancels a request in flight.
@@ -426,10 +427,13 @@ block is drawn plain.
 ### Request
 
 The request goes to OpenRouter's chat completions endpoint (any OpenAI-style
-endpoint works; the URL is a setting) with `stream` set, 80 tokens at most,
-and the last 3,000 bytes before the cursor as the user message. Reasoning
-effort is set to `none`: a reasoning model otherwise spends the token limit
-on thinking, and the suggestion arrives late and cut short.
+endpoint works; the URL is `E200_API_URL`) for the model `E200_MODEL`
+(`openai/gpt-6-luna`), with `stream` set, 80 tokens at most, and the last
+3,000 bytes before the cursor as the user message. Reasoning effort
+(`E200_REASONING`) is `none` unless set: a reasoning model otherwise spends
+the token limit on thinking, and the suggestion arrives late and cut
+short. `E200_REASONING=off` leaves the field out, for an endpoint that
+refuses it. The key is `OPENROUTER_API_KEY`, whatever the endpoint.
 
 A chat model does not reliably say whether a space belongs between the note
 and its reply. So the prompt, and four worked examples sent as earlier
@@ -816,6 +820,8 @@ network.
   same host and key type is refused with a warning, and the user must take
   the old line out by hand. A new key type for a known host is asked about
   like a new host.
+- **Host offered.** The connect screen starts with `E200_SSH_HOST`
+  (`user@host[:port]`) in its field, when set.
 - **Login.** First the key file from the settings, if the server offers
   `publickey`; a locked key asks for its passphrase (three tries). Then a
   password, by the `password` method or, when the server offers only that,
@@ -900,12 +906,35 @@ OPENROUTER_API_KEY=sk-or-...
 E200_MODEL=openai/gpt-6-luna
 ```
 
-The other names (`E200_COMPLETE`, `E200_COMPLETE_DELAY_MS`,
-`E200_REASONING`, `E200_API_URL`, `E200_SSH_HOST`, `E200_SSH_KEY`, and on
-the device `E200_WIFI_SSID` and `E200_WIFI_PASSWORD`) are listed in the
-README. Lines that cannot be understood are skipped, and so is a value
-that does not fit (a Wi-Fi password must be empty, 8 to 63 characters or
-64 hex digits).
+An optional `export ` prefix and matching quotes around the value are
+taken off. Lines that cannot be understood are skipped, and so is a value
+that does not fit, keeping the default. `settings.env.example` at the top
+of the repository has every name with its default. The core knows these
+names (`core/src/settings.c`, one parser for both targets); each is
+described in the section given:
+
+| Name | Values (default) | Target | Described in |
+|---|---|---|---|
+| `OPENROUTER_API_KEY` | the key (none: completion off) | both | this section |
+| `E200_MODEL` | a model name (`openai/gpt-6-luna`) | both | Text completion, "Request" |
+| `E200_API_URL` | a chat completions URL (OpenRouter's) | both | Text completion, "Request" |
+| `E200_REASONING` | an effort, or `off` to leave the field out (`none`) | both | Text completion, "Request" |
+| `E200_COMPLETE` | `on`/`off`, `1`/`0`, `true`/`false` (`on`) | both | Text completion, "When a suggestion is asked for" |
+| `E200_COMPLETE_DELAY_MS` | 0 to 60000 (`400`) | both | Text completion, "When a suggestion is asked for" |
+| `E200_TZ` | POSIX `TZ` (the desktop's; UTC on the device) | both | App launcher |
+| `E200_SSH_HOST` | `user@host[:port]` (none) | both | Terminal, "SSH client" |
+| `E200_SSH_KEY` | a private key file (none) | both | Terminal, "SSH client" |
+| `E200_WIFI_SSID`, `_2` to `_4` | 1 to 32 bytes (none: offline) | device | Device platform and acceptance gates, "The network" |
+| `E200_WIFI_PASSWORD`, `_2` to `_4` | empty, 8 to 63 characters or 64 hex digits (empty) | device | Device platform and acceptance gates, "The network" |
+| `E200_KEYBOARD` | `us` or `jis` (`us`) | device | Device platform and acceptance gates, "The keyboard" |
+| `E200_KEYBOARD_SOURCE` | `any`, `i2c`, `ble`, `none` (the build's) | device | Keyboard sources |
+| `E200_TAILNET` | `on`/`off` (`off`) | device, tailnet build | The tailnet through MicroLink |
+| `E200_TAILNET_AUTH_KEY` | `tskey-auth-...` (none) | device, tailnet build | The tailnet through MicroLink |
+| `E200_TAILNET_NAME` | a DNS label (`esp200`) | device, tailnet build | The tailnet through MicroLink |
+| `E200_TAILNET_TEST` | `host:port` (none) | device, tailnet build | The tailnet through MicroLink |
+
+The simulator reads the device-only names without using them, so one file
+serves both. The README's tables list them for the user.
 
 The file is kept apart from the notes. The vault is synced to other
 machines, so a key stored in it would travel with the notes.
@@ -1158,7 +1187,9 @@ The network (`hal_net.c`, `hal_tls.c`). At start-up, after the flash
 partition is mounted, the port reads the settings file and, if it names a
 network, starts the Wi-Fi station; with none it stays offline and starts
 nothing. Up to four networks can be named, in order of preference
-(`E200_WIFI_SSID`, then `_2` to `_4`). With one, the driver joins it as
+(`E200_WIFI_SSID` with `E200_WIFI_PASSWORD`, then `E200_WIFI_SSID_2` with
+`E200_WIFI_PASSWORD_2`, and so on to `_4`; a password left out or empty
+means an open network). With one, the driver joins it as
 before (it scans every channel and takes the strongest access point). With
 more, each join is a scan of the port's own, then the first network in the
 settings' order that was heard, on its strongest access point by BSSID and
