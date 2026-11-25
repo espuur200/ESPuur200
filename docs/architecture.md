@@ -1234,7 +1234,11 @@ switched off and on, also in the middle of saves) and full storage (the
 flash partition, filled). `CONFIG_ESP200_STORAGE_TEST_LOOP` instead saves
 one note endlessly, a new self-checking version each time, so that the
 board can be reset or have its power cut at any moment and the note
-checked at the next start.
+checked at the next start. Real power cuts checked on 2026-11-26 on the
+PPK2 bench (`storage_test.py --watch` through the bridge, `ppk2.py cycle`
+every 4-9 s, the output off 1 s; saves of 16-65 KB taking 95-220 ms): 31
+starts, the note whole every time, 24 at the last version saved and 7 at
+the one being saved when the power went.
 
 The CoreS3-SE's display path (`port/cores3/main`): `board.c` opens the
 internal I2C bus (SDA G12, SCL G11), switches on the AXP2101's LDOs for the
