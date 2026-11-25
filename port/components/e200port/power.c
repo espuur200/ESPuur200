@@ -254,6 +254,18 @@ void port_power_command(int c)
         esp_pm_dump_locks(stdout);
 #endif
         break;
+    case 'n':
+    case 'N':
+        /* Wi-Fi off ('n') or on again ('N'), as a drop and a return of
+         * the network: for the combined-load checks. A key does not undo
+         * 'n'; the idle timer's own Wi-Fi off is kept apart. */
+        port_net_pause(c == 'n');
+        break;
+    case 'm':
+        /* Memory now; the heap minimum is since the start. The stack
+         * margin is the console reader's, not the editor's. */
+        port_report_memory("bench");
+        break;
     default:
         ESP_LOGW(TAG, "unknown power command 0x%02x", c & 0xFF);
         break;

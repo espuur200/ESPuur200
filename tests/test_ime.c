@@ -22,6 +22,7 @@
 #endif
 
 #define LEARN_FILE "ti_learn.tsv"
+#define SESSION_FILE "ti_session.txt"
 
 /* ---- Romaji ------------------------------------------------------------- */
 
@@ -1235,6 +1236,36 @@ static void test_app(void)
         CHECK(strcmp(doc(), "かな") == 0);
         CHECK(app.msg[0] == '\0');
         e200_app_close(&app);
+
+        /* The input mode is kept in the session: switching it alone
+         * writes the file after the pause, and the next start has it. */
+        remove(SESSION_FILE);
+        CHECK(e200_app_open(&app, &profile, TV, TV "/Home.md"));
+        e200_app_set_japanese(&app, plain);
+        e200_app_set_session(&app, SESSION_FILE);
+        CHECK(!e200_app_resume(&app, false));
+        CHECK(!app.ime.on);
+        press(E200_KEY_KANA, 0, 0);
+        CHECK(app.ime.on);
+        e200_app_tick(&app, 1000, false);
+        e200_app_tick(&app, 1000 + E200_APP_SESSION_PAUSE_MS, false);
+        e200_app_close(&app);
+        CHECK(e200_app_open(&app, &profile, TV, TV "/Home.md"));
+        e200_app_set_japanese(&app, plain);
+        e200_app_set_session(&app, SESSION_FILE);
+        CHECK(e200_app_resume(&app, false));
+        CHECK(app.ime.on);
+        /* Off again, kept by a checkpoint (deep standby, the power key). */
+        press(E200_KEY_KANA, 0, 0);
+        CHECK(e200_app_checkpoint(&app));
+        e200_app_close(&app);
+        CHECK(e200_app_open(&app, &profile, TV, TV "/Home.md"));
+        e200_app_set_japanese(&app, plain);
+        e200_app_set_session(&app, SESSION_FILE);
+        e200_app_resume(&app, false);
+        CHECK(!app.ime.on);
+        e200_app_close(&app);
+        remove(SESSION_FILE);
         e200_kkc_free(plain);
     }
 

@@ -1079,13 +1079,15 @@ bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
 
 static e200_session_mark session_mark(const e200_app *app)
 {
-    e200_session_mark m = {app->doc_serial, app->ed.edits, app->ed.undo.count, app->ed.modified};
+    e200_session_mark m = {app->doc_serial, app->ed.edits, app->ed.undo.count, app->ed.modified,
+                           app->ime.on};
     return m;
 }
 
 static bool mark_same(e200_session_mark a, e200_session_mark b)
 {
-    return a.doc == b.doc && a.edits == b.edits && a.undo == b.undo && a.modified == b.modified;
+    return a.doc == b.doc && a.edits == b.edits && a.undo == b.undo && a.modified == b.modified &&
+           a.japanese == b.japanese;
 }
 
 /* Write the session file, with the text when `with_text`. A note outside
@@ -1095,7 +1097,7 @@ static bool session_write(e200_app *app, bool with_text)
     if (!app->session_file) return true;
     e200_session_mark now = session_mark(app);
     const char *rel = e200_path_inside(app->root, app->path);
-    if (rel && !e200_session_write(app->session_file, rel, app->ed.cursor,
+    if (rel && !e200_session_write(app->session_file, rel, app->ed.cursor, app->ime.on,
                                    with_text ? &app->ed.buf : NULL))
         return false;
     app->session_kept = now;
@@ -1160,10 +1162,19 @@ bool e200_app_resume(e200_app *app, bool keep_note)
     }
     bool here = strcmp(path, app->path) == 0;
 
+    /* The input mode comes back whichever note opens; it needs the
+     * converter, which the caller sets before this. */
+    bool mode_changed = false;
+    if (app->ime.kkc && app->ime.on != s.japanese) {
+        e200_ime_reset(&app->ime);
+        app->ime.on = s.japanese;
+        mode_changed = true;
+    }
+
     if (!s.text) {
-        bool changed = false;
+        bool changed = mode_changed;
         if (!keep_note && !here && e200_path_stat(path) == E200_PATH_FILE)
-            changed = load_document(app, path, false, s.cursor);
+            changed = load_document(app, path, false, s.cursor) || changed;
         else if (!keep_note && here) {
             place_cursor(app, s.cursor);
             changed = true;

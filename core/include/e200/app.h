@@ -52,12 +52,13 @@ typedef struct {
 #define E200_APP_SESSION_RETRY_MS 10000
 
 /* What the session file records, as far as deciding when to write it
- * goes: which note is open and the state of its text. */
+ * goes: which note is open, the state of its text and the input mode. */
 typedef struct {
     unsigned doc;        /* app->doc_serial */
     unsigned long edits; /* the editor's edit count */
     size_t undo;         /* undo records: changes with undo and redo */
     bool modified;
+    bool japanese; /* Japanese input on */
 } e200_session_mark;
 
 typedef struct {

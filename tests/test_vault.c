@@ -726,25 +726,38 @@ static void test_session_file(void)
     CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_NONE);
     CHECK_EQ(e200_session_read(NULL, &s), E200_SESSION_NONE);
 
-    CHECK(e200_session_write(SESSION, "sub/a.md", 7, NULL));
+    CHECK(e200_session_write(SESSION, "sub/a.md", 7, false, NULL));
     CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
     CHECK(strcmp(s.note, "sub/a.md") == 0);
     CHECK_EQ(s.cursor, 7);
+    CHECK(!s.japanese);
     CHECK(s.text == NULL);
     e200_session_free(&s);
+    CHECK(e200_session_write(SESSION, "sub/a.md", 7, true, NULL));
+    CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
+    CHECK(s.japanese);
+    e200_session_free(&s);
+    /* A file from before the input line reads as English input. */
+    put(SESSION, "esp200-session 1\nnote a.md\ncursor 2\ntext none\n");
+    CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
+    CHECK(!s.japanese && s.cursor == 2);
+    e200_session_free(&s);
+    put(SESSION, "esp200-session 1\nnote a.md\ncursor 2\ninput jp\ntext none\n");
+    CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_BAD);
 
     /* Text with a malformed byte and no line end round-trips as it is. */
     e200_buf b;
     e200_buf_init(&b);
     const char text[] = "line\n\xff\xe6\x97\xa5 end";
     CHECK(e200_buf_insert(&b, 0, text, sizeof text - 1));
-    CHECK(e200_session_write(SESSION, "\xe6\x97\xa5.md", 3, &b));
+    CHECK(e200_session_write(SESSION, "\xe6\x97\xa5.md", 3, true, &b));
     CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
     CHECK(s.text && s.len == sizeof text - 1 && memcmp(s.text, text, s.len) == 0);
+    CHECK(s.japanese);
     e200_session_free(&s);
     /* Empty unsaved text is still text. */
     e200_buf_delete(&b, 0, e200_buf_len(&b));
-    CHECK(e200_session_write(SESSION, "a.md", 0, &b));
+    CHECK(e200_session_write(SESSION, "a.md", 0, false, &b));
     CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
     CHECK(s.text != NULL && s.len == 0);
     e200_session_free(&s);
@@ -759,7 +772,7 @@ static void test_session_file(void)
     CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_BAD);
     put(SESSION, "esp200-session 1\nnote a.md\ncursor x\ntext none\n");
     CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_BAD);
-    CHECK(!e200_session_write(SESSION, "bad\nname.md", 0, NULL));
+    CHECK(!e200_session_write(SESSION, "bad\nname.md", 0, false, NULL));
     remove(SESSION);
 }
 

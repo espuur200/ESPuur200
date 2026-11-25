@@ -359,6 +359,11 @@ each key to the end of its screen update" (`CONFIG_ESP200_LATENCY_TRACE`)
 under ESP200 in menuconfig, flash, close the monitor and run
 `python3 tools/ime_bench.py` (`--passes N`, `--json FILE`). It restarts the
 board, switches completion off and types a fixed set of sentences.
+`python3 tools/load_bench.py` types the same sentences without a restart,
+with completion off, then on (a few paid requests), then while Wi-Fi goes
+off and on again, and checks key, conversion and memory limits; open a
+scratch note first, and an SSH session behind the editor if it should
+be part of the load.
 
 A save never leaves a half-written note: it writes `NAME.e200new`, then
 puts it in place of the note (on FAT by way of `NAME.e200old`). If power
@@ -531,7 +536,8 @@ folders in the link that are missing (the question then reads `+Folder? Y/N`). M
 note saves the current one first. Links that lead outside the vault, and web
 links, are not followed.
 
-The editor starts where it was left: the last note, at the cursor. While a
+The editor starts where it was left: the last note, at the cursor, with
+Japanese input on or off as it was. While a
 note has unsaved changes, a recovery copy of it is written after each pause
 in typing of 2 seconds (at the latest every 30 seconds), apart from the note
 itself. After a crash, a reset or a power cut the editor opens that note

@@ -330,14 +330,16 @@ The editor's session is kept in a file the target names
 (`e200_hal_session_file`), apart from the vault like the settings:
 `session.c` writes and reads it, and its format is at the top of
 `session.h`. It holds the open note (relative to the vault root), the
-cursor and, while the note has unsaved changes, the whole text as the
+cursor, whether Japanese input is on (since 2026-11-25; an older file
+reads as off) and, while the note has unsaved changes, the whole text as the
 buffer holds it, with its length and an FNV-1a hash. It is replaced
 through `safefile.c`, so a write cut short leaves the previous one.
 
 The note itself changes only when the user saves; the session's text is a
 recovery copy beside it. The app decides when to write by a mark of the
 open note and its text (`e200_session_mark`: which note, the edit count,
-the undo depth, modified or not). `e200_app_tick` writes once the mark has
+the undo depth, modified or not, and the input mode, so that switching
+Japanese input alone is written after the pause). `e200_app_tick` writes once the mark has
 stood still for 2 s and differs from what the file holds, or at the latest
 30 s after it first differed while typing goes on; moving the cursor alone
 writes nothing. Saving and changing notes change the mark, so the file
@@ -356,7 +358,9 @@ At start-up (`e200_app_run`) `e200_app_resume` reads it. Unsaved text wins
 over the note asked for: its note is opened, and the text replaces the
 note's as one undo step, so Ctrl+Z goes back to the note as saved; it stays
 unsaved and `Recovered` shows. Without text the session's note opens at its
-cursor, unless the caller named a note of its own. A note outside the vault
+cursor, unless the caller named a note of its own. Japanese input comes
+back on or off as it was, whichever note opens, when a converter is set
+(`e200_app_set_japanese` comes first). A note outside the vault
 is refused, as a link would be, and a damaged file shows `Recovery bad`
 and is left alone until the next write.
 
@@ -2373,6 +2377,20 @@ Measure cold/warm conversion and input-to-display latency under shared SPI
 traffic, then with BLE, TLS handshakes and VPN reconnects. Define numeric
 latency and memory-margin limits before accepting the combined workload.
 
+`tools/load_bench.py` runs the combined workload without restarting the
+board, so that an SSH session opened by hand stays open behind the editor:
+the sentences of `tools/ime_bench.py` with completion off, then English
+lines and conversions with completion on (a few paid requests), then
+again with Wi-Fi switched off and on while typing (bench commands `n`,
+`N`), with a memory report (`m`) after each phase. Its limits (in the
+script): a key while composing median 25 ms, p99 100 ms, worst 250 ms;
+warm conversion median 80 ms; any conversion 800 ms; internal heap at
+least 16 KB, largest free block 8 KB. First run 2026-11-25 on the
+tailnet build with `top` in an SSH session: all met; keys 12-18 ms
+median, worst 66 ms; conversion worst 627 ms (cold); heap at least
+19,268 B, largest block 15,360 B; the tailnet back 15 s after Wi-Fi, the
+SSH session kept.
+
 Power states and targets (step 13j, agreed 2026-11-17; figures for the
 CoreS3-SE development board, measured at its 5 V USB input, not targets for
 the final device):
@@ -2491,7 +2509,9 @@ How it is built (`port/components/e200port/power.c`, step 13j):
 - Bench commands: 0x1D 'P' and a letter on the console: `i` short idle now,
   `s` deep standby, `b` as the power button, `w` the wake cause and when the
   editor first waited, `l` the power-management locks
-  (`tools/device_power.py`).
+  (`tools/device_power.py`), `n` and `N` Wi-Fi off and on again (a
+  network drop for `tools/load_bench.py`; a key does not undo `n`), `m` a
+  memory report (the heap minimum is since the start).
 - Echo at open: when the board comes back on the USB bus, the host's new
   tty starts with echo on (and 9600 baud), and the first program to open it
   sends back whatever arrives before it sets raw mode: log text sitting in
