@@ -48,7 +48,8 @@ using ESP-IDF with its integrated FreeRTOS. Storage recovery, input latency,
 memory use and sleep/resume come first, followed by completion and a minimal
 MicroLink test under combined load (run 2026-11-20: it works, with a relay
 gap and little memory to spare). An RPN calculator and sync follow those
-hardware checks; the SSH terminal was built in the simulator ahead of them.
+hardware checks; the SSH terminal was built in the simulator ahead of them
+and has since logged in from the CoreS3-SE over the tailnet (2026-11-25).
 See [docs/architecture.md](docs/architecture.md).
 
 ## Building
@@ -129,6 +130,13 @@ test service on the dev machine and `tailnet_test.py watch` sums up the
 board's fetches. Over a relay the board cannot yet reach a peer that has
 not sent it anything (see docs/architecture.md, "The tailnet through
 MicroLink (13i)").
+
+The SSH terminal works on the board too (`CONFIG_ESP200_SSH`, on by
+default), with libssh2 on ESP-IDF's mbedTLS: see [SSH
+terminal](#ssh-terminal) for the key it needs. The log has a line for the
+handshake and one for the key login, each with its time, the memory left
+and the worker's stack margin, and the methods agreed. While a session is
+open, Wi-Fi stays on through idle.
 
 The board starts the keyboard sources chosen by `E200_KEYBOARD_SOURCE` in
 the settings: `any` (the default: every source in the build, so either
@@ -321,6 +329,14 @@ settings file in flash, and the tool restarts the board (`--no-reset` to
 leave it running; the settings then apply at its next start). Only the
 names of the settings are printed, and the board never sends the file
 back. The upload can be switched off with `CONFIG_ESP200_SETTINGS_UPLOAD`.
+
+The terminal's files go with the settings into the same flash partition:
+the key named by `E200_SSH_KEY` as `/flash/ssh_key`, its `.pub` beside it
+as `/flash/ssh_key.pub`, and `~/.config/esp200/ssh_config` (or
+`--ssh-config FILE`) as `/flash/ssh_config`. In what is sent,
+`E200_SSH_KEY` and each alias's `IdentityFile` become `/flash/ssh_key`.
+The board holds one key, so an alias naming another is refused; `--no-ssh`
+sends none of them.
 
 The dictionary is `build/dict.bin`, the same file the simulator uses,
 copied onto the card as `.esp200/dict.bin` (the vault does not list
@@ -654,7 +670,7 @@ can be copied from there:
 Host home
     HostName 192.0.2.10
     User me
-    IdentityFile ~/.config/esp200/id_ed25519
+    IdentityFile ~/.config/esp200/id_ecdsa
 
 Host work
     HostName work.example.org
@@ -667,19 +683,30 @@ Settings before the first `Host`, or under `Host *`, apply to every host.
 A host that needs `ProxyJump` or `ProxyCommand` is refused. What you type
 wins over the file: `bob@work` logs in as bob.
 
-**A key for the device.** Make a key for the simulator (and later the
-device) alone, keep it outside the vault, and give each server its public
-half:
+**A key for the device.** Make a key for the device alone, keep it outside
+the vault, and give each server its public half. The board's libssh2 runs
+on mbedTLS, which has no Ed25519, so make an ECDSA key (or an RSA key in
+PEM format); the simulator takes the same key:
 
 ```sh
-ssh-keygen -t ed25519 -f ~/.config/esp200/id_ed25519 -C esp200
-ssh-copy-id -i ~/.config/esp200/id_ed25519.pub me@server
+ssh-keygen -t ecdsa -b 256 -f ~/.config/esp200/id_ecdsa -C esp200
+ssh-copy-id -i ~/.config/esp200/id_ecdsa.pub me@server
 ```
 
 Then name it with `IdentityFile` in the alias file, or for every host with
-`E200_SSH_KEY=/home/me/.config/esp200/id_ed25519` in `settings.env`. A key
-with a passphrase is asked for it on each connection. If the device is
-lost, take its public key out of each server's `~/.ssh/authorized_keys`.
+`E200_SSH_KEY=/home/me/.config/esp200/id_ecdsa` in `settings.env`, and copy
+it to the board with `tools/device_settings.py` (above), which sends the
+`.pub` file too. The board needs that file, as it cannot work out the
+public key from a key in OpenSSH's format. A key with a passphrase is
+asked for it on each connection. On the board, unlocking the key takes
+some 5 s (OpenSSH's default of 16 bcrypt rounds or more; `ssh-keygen -a`
+sets fewer, which also makes a stolen key file easier to break). If the
+device is lost, take its public key out of each server's
+`~/.ssh/authorized_keys`.
+
+On the board, Enter on the connect screen also wakes Wi-Fi if idle had
+turned it off, so the connection is tried again for up to 30 s while
+Wi-Fi and the tailnet come back.
 
 Trusted host keys are kept in `~/.local/share/esp200/known_hosts`, one
 `host:port type SHA256:fingerprint` line each, apart from OpenSSH's own
@@ -824,6 +851,8 @@ The images are binary PBM files, which most image viewers open.
 | `third_party/shinonome/` | Shinonome bitmap fonts (public domain). |
 | `third_party/misaki/` | Misaki 8-dot bitmap font (free to use, change and distribute). |
 | `third_party/mozc/` | Where the Mozc open-source dictionary is downloaded to. Only its README is checked in. |
+| `third_party/libssh2/` | libssh2 at a pinned, unmerged revision with mbedTLS 4 support and three local fixes, for the device's terminal; its README says which and why. |
+| `port/components/libssh2/` | Builds it as an ESP-IDF component. |
 | `third_party/naga10/` | Naga10 10-dot bitmap font, the complete upstream archive (its own terms; see below). |
 | `docs/` | Design notes. |
 | `hardware/case/` | Printed cases that join M5Stack's Tab5 Keyboard to the CoreS3-SE, or to Waveshare's ESP32-S3-Touch-LCD-5 with a battery, as build123d scripts (straight, tilting and clamshell for each). Its README has the wiring and the build. |
@@ -838,6 +867,9 @@ This project's own code is released under the MIT License; see
 The Shinonome fonts in `third_party/shinonome` are in the public domain, and
 the Misaki font in `third_party/misaki` may be used, copied and distributed
 freely, changed or not; see the files in those directories.
+
+libssh2 in `third_party/libssh2` is under the BSD 3-clause licence; see
+its `COPYING`. A firmware binary contains it, so its notice goes with one.
 
 The conversion dictionary is built from the open-source dictionary of Mozc
 (BSD 3-clause; its data carries the IPAdic notices of NAIST and ICOT). It is

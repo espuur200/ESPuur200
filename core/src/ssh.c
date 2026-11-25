@@ -13,10 +13,24 @@
 #include "e200/net.h"
 
 #define CONNECT_TIMEOUT_MS 15000
+/* How long a failed connect is tried again, or 0 not to. A target whose
+ * network may still be coming up sets it (the device's e200core
+ * component: a key that ends idle brings Wi-Fi back, and with the tailnet
+ * that takes some 15 s, so Enter on the connect screen would fail). */
+#ifndef E200_SSH_CONNECT_RETRY_MS
+#define E200_SSH_CONNECT_RETRY_MS 0
+#endif
+#define CONNECT_PAUSE_MS 500
 #define STEP_TIMEOUT_MS 15000
 #define POLL_MS 15        /* longest a typed key waits before it is sent */
 #define IN_MAX 16384      /* bytes from the shell not yet taken */
 #define LOGIN_TRIES 3
+/* The worker's stack in bytes, or 0 for the platform's default. A target
+ * with small default stacks sets it (the device's e200core component). */
+#ifndef E200_SSH_STACK
+#define E200_SSH_STACK 0
+#endif
+#define READ_MAX 4096     /* bytes read from the shell at a time */
 
 /* ---- Targets ------------------------------------------------------------- */
 
@@ -301,6 +315,9 @@ struct e200_ssh {
     size_t out_len;
     int cols, rows;
     bool resize;
+
+    /* The worker's own, outside the lock: here rather than on its stack. */
+    unsigned char send_buf[E200_SSH_OUT_MAX], read_buf[READ_MAX];
 };
 
 static void wipe(void *p, size_t n)
@@ -443,7 +460,7 @@ static void sleep_ms(e200_ssh *s, int ms)
 static e200_ssh_state pump(e200_ssh *s, void *session, e200_ssh_error *err)
 {
     const e200_ssh_ops *ops = s->ops;
-    unsigned char out[E200_SSH_OUT_MAX], in[4096];
+    unsigned char *out = s->send_buf, *in = s->read_buf;
     for (;;) {
         pthread_mutex_lock(&s->lock);
         if (s->quit) {
@@ -470,7 +487,7 @@ static e200_ssh_state pump(e200_ssh *s, void *session, e200_ssh_error *err)
             sleep_ms(s, POLL_MS);
             continue;
         }
-        int r = ops->read(session, in, room < sizeof in ? room : sizeof in, POLL_MS);
+        int r = ops->read(session, in, room < READ_MAX ? room : READ_MAX, POLL_MS);
         if (r < 0) {
             *err = E200_SSH_OK;
             return E200_SSH_CLOSED;
@@ -492,9 +509,20 @@ static void run(e200_ssh *s)
         set_state(s, E200_SSH_FAILED, E200_SSH_ERR_NO_SSH);
         return;
     }
-    int fd = e200_net_connect_tcp(s->target.host, s->target.port, CONNECT_TIMEOUT_MS);
+    struct timespec t0, t;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    int fd = -1;
+    for (;;) {
+        fd = e200_net_connect_tcp(s->target.host, s->target.port, CONNECT_TIMEOUT_MS);
+        if (fd >= 0 || quitting(s)) break;
+        clock_gettime(CLOCK_MONOTONIC, &t);
+        if ((t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000 >=
+            E200_SSH_CONNECT_RETRY_MS)
+            break;
+        sleep_ms(s, CONNECT_PAUSE_MS);
+    }
     if (fd < 0) {
-        set_state(s, E200_SSH_FAILED, E200_SSH_ERR_CONNECT);
+        set_state(s, E200_SSH_FAILED, quitting(s) ? E200_SSH_ERR_CANCELLED : E200_SSH_ERR_CONNECT);
         return;
     }
     void *session = quitting(s) ? NULL : ops->start(fd, STEP_TIMEOUT_MS);
@@ -572,8 +600,13 @@ e200_ssh *e200_ssh_new(const e200_ssh_ops *ops, const e200_ssh_target *target,
     s->refs = 2;
     pthread_mutex_init(&s->lock, NULL);
     pthread_cond_init(&s->wake, NULL);
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    if (E200_SSH_STACK > 0) pthread_attr_setstacksize(&attr, E200_SSH_STACK);
     pthread_t thread;
-    if (pthread_create(&thread, NULL, worker, s) != 0) {
+    int rc = pthread_create(&thread, &attr, worker, s);
+    pthread_attr_destroy(&attr);
+    if (rc != 0) {
         s->refs = 1;
         release(s);
         return NULL;

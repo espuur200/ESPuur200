@@ -31,3 +31,12 @@ target_compile_options(${COMPONENT_LIB} PRIVATE
 # (complete.c), and per conversion with the dictionary's reads (kkc.c, dict.c),
 # for the measurements of steps 13f and 13g.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE E200_COMPLETE_TRACE E200_KKC_TRACE)
+
+# The SSH worker's stack (ssh.c), in internal RAM, as it writes the
+# known-hosts file to flash. The pthread default (8 KB, sdkconfig.defaults)
+# is sized for TLS; libssh2's key exchange and login go deeper. A first
+# figure, to be set from the margin hal_ssh.c logs.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE E200_SSH_STACK=16384)
+# A key that ends idle brings Wi-Fi back (power.c), and the tailnet joins
+# again some 15 s later: Enter on the connect screen keeps trying that long.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE E200_SSH_CONNECT_RETRY_MS=30000)

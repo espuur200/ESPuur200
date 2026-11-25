@@ -79,6 +79,15 @@ config ESP200_TAILNET
         RAM for their stacks. Off, MicroLink is still compiled but not
         linked.
 
+config ESP200_SSH
+    bool "SSH terminal (libssh2 on mbedTLS)"
+    default y
+    help
+        The terminal app's SSH client (hal_ssh.c), on the copy of libssh2
+        in third_party/libssh2. About 57 KB of flash; a session's memory
+        is in PSRAM, apart from the worker's stack. Off, the terminal says
+        that the device has no SSH.
+
 config ESP200_SCREEN_DUMP
     bool "Send the screen over the console on Ctrl+]"
     default y

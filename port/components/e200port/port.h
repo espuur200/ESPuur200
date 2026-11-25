@@ -69,6 +69,10 @@ int port_power_poll(int wait_ms);
  * standby now, 'b' as the power key, 'w' the wake cause and when the editor
  * was ready, 'l' the power-management locks. */
 void port_power_command(int c);
+/* hal_ssh.c: an SSH session has started (true) or ended (false). While any
+ * is open, short idle keeps Wi-Fi on, so the session is not dropped. Any
+ * task. */
+void port_power_net_hold(bool hold);
 
 /* hal_net.c: drop Wi-Fi (true), or join again (false). */
 void port_net_pause(bool pause);

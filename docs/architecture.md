@@ -49,10 +49,10 @@ Storage and network deliberately reuse standard interfaces. ESP-IDF provides
 the C file functions through its virtual file system and BSD sockets through
 lwIP, so the same core code runs on the desktop and on the device. TLS is
 the exception, because no standard interface offers it: the simulator
-implements it with OpenSSL and the device will with mbedTLS. The core makes
+implements it with OpenSSL and the device with mbedTLS. The core makes
 the TCP connection itself, so a target's TLS code is small. SSH follows the
-same pattern: libssh2 on the simulator, and on the device libssh2 on mbedTLS
-or another library behind the same table.
+same pattern: libssh2 on OpenSSL in the simulator, and on the device
+libssh2 on mbedTLS (`hal_ssh.c`; see "SSH on the device").
 
 ## Framebuffer
 
@@ -846,6 +846,60 @@ network.
   over the file. The key file is the alias's, then the one for every host,
   then `E200_SSH_KEY`. The file is read again each time the connect screen
   opens, and its hosts are listed there to pick with Up and Down.
+- **Connecting again.** A target whose network may still be coming up sets
+  `E200_SSH_CONNECT_RETRY_MS` (the device: 30 s), and a failed TCP connect
+  is tried again every 0.5 s for that long, until the app cancels. The
+  simulator sets none and fails at once.
+- **Stack.** The worker gets `E200_SSH_STACK` bytes when it is set (the
+  device: 16 KB), and its send and read buffers live in the session, not on
+  the stack.
+
+### SSH on the device
+
+`port/components/e200port/hal_ssh.c` is the simulator's `sim_ssh.c` on
+ESP-IDF, built when `CONFIG_ESP200_SSH` is on (the default).
+
+- **Library.** libssh2 is vendored in `third_party/libssh2` and built by
+  `port/components/libssh2` with only its mbedTLS backend. ESP-IDF v6.1.1
+  ships mbedTLS 4.1.1, whose public API is PSA alone; libssh2 1.11.1 and
+  its master branch do not compile against it, so the copy is the head of
+  libssh2's unmerged pull request 2284, which moves the backend to PSA.
+  That code had been tried only as far as the key exchange, and a key
+  login needed three local fixes (the curve sizes, the ECDSA signature's
+  wire format, and the algorithm in each private key's PSA policy), listed
+  in its README. Move to a release once one has the change.
+- **Keys.** mbedTLS has no Ed25519 or curve25519, so the device logs in
+  with ECDSA (or RSA in PEM format), and the key exchange is
+  ecdh-sha2-nistp256. mbedTLS cannot work out the public key from a key in
+  OpenSSH's format, so the `.pub` file goes beside the key. libssh2 reports
+  a passphrase that does not open the key and a signature that fails alike
+  (-19, "Callback returned error"); a locked key's failure is taken as a
+  wrong passphrase and asked again, and the log line has libssh2's message.
+  Before the key is tried, `hal_ssh.c` reads its header to know whether it
+  is locked, so that the passphrase is asked first.
+- **Files.** The key, its `.pub` and the alias file are in the `settings`
+  flash partition (`/flash/ssh_key`, `/flash/ssh_key.pub`,
+  `/flash/ssh_config`), copied by `tools/device_settings.py` through the
+  settings upload, whose header names the file (`<len> <hash> <name>`;
+  without a name it is the settings file). Key files are read into PSRAM
+  and wiped once used.
+- **Memory.** libssh2's allocations go to PSRAM (`libssh2_session_init_ex`);
+  the worker's stack stays in internal RAM, as it writes to flash (the
+  known-hosts file). The handshake and the login hold the CPU at full speed
+  (a PM lock).
+- **Network.** While a session is open, short idle does not turn Wi-Fi off
+  (`port_power_net_hold`). A key that ends idle brings Wi-Fi back and the
+  tailnet joins again about 7-15 s later, which the connect retries cover.
+
+Measured 2026-11-25 on the CoreS3-SE (tailnet build, BLE and I2C keyboard
+sources, an ECDSA P-256 key in OpenSSH format with a passphrase, 24 bcrypt
+rounds), to OpenSSH 9.6 over the tailnet: the handshake 0.7 s
+(ecdh-sha2-nistp256, an ecdsa-sha2-nistp256 host key, chacha20-poly1305);
+the key login 5.4 s, nearly all of it bcrypt unlocking the key. Internal
+heap at least 23.5 KB free throughout; with the shell open, 32.7 KB free
+against 50 KB before, the largest block 15 KB against 31 KB, and about
+120 KB more PSRAM in use. The worker's stack kept 8.3 KB of its 16 KB
+unused at the deepest (the login), so it could go to about 12 KB.
 
 ### Terminal app
 
@@ -883,6 +937,10 @@ OpenSSH asks them, and answered there; typed secrets are not echoed.
 - Host patterns (`*.example.org`) other than `Host *` are not matched.
 - One session at a time. No port forwarding, agent forwarding, X11, SFTP
   or file transfer, and no ssh-agent on the simulator.
+- On the device: no Ed25519 keys or curve25519 key exchange (mbedTLS), one
+  key on the board, and libssh2 from an unmerged pull request with local
+  fixes. Only ECDSA P-256 login has been tried there; RSA keys and
+  password login have not.
 - No mosh-style resilience: a dropped connection ends the session.
 - No locale is sent (no `LANG`): the remote side's own setting applies,
   which is UTF-8 on an ordinary server. Without it, programs such as vi
@@ -1035,9 +1093,11 @@ Planned, in execution order (hardware behavior is not yet validated):
    2026-11-20: the function-key conventions, the host ("App host") and the
    launcher ("App launcher").
 5. **RPN calculator.** Decimal arithmetic, then its equation solver. The
-   SSH terminal (step 7) was built in the simulator ahead of this order;
-   on the device it needs an SSH library on mbedTLS and a memory check
-   with everything else running.
+   SSH terminal (step 7) was built in the simulator ahead of this order.
+   On the device it logs in over the tailnet since 2026-11-25 (libssh2 on
+   mbedTLS, "SSH on the device"); a memory check with everything else
+   running (completion and Japanese input with a shell open) is still to
+   do.
 6. **File sync** through a server-side file interface, after specifying and
    testing conflict handling and interrupted-transfer recovery.
 
@@ -1085,8 +1145,8 @@ names can be Japanese.
 Storage (the card in `port/cores3/main/storage.c`, the flash partition in
 `port/components/e200port/storage_flash.c`): the SD card is mounted at
 `/sdcard`, the storage root, and the `settings` partition at `/flash`,
-through wear levelling; it holds `settings.env`, `learn.tsv`, `ssh_config`
-and `known_hosts`, and is formatted if it has no file system (the card
+through wear levelling; it holds `settings.env`, `learn.tsv`, `ssh_config`,
+`ssh_key`, `ssh_key.pub` and `known_hosts`, and is formatted if it has no file system (the card
 never is). A board without a mounted partition reports no settings
 file. When no card is found at start-up, the editor still runs and saving
 fails; the mount is tried again each time the editor starts.
@@ -2369,7 +2429,9 @@ How it is built (`port/components/e200port/power.c`, step 13j):
   Waking sends SLPOUT (at least 120 ms after SLPIN), waits 5 ms, DISPON,
   backlight. In short idle the app's 250 ms waits are stretched to 1 s.
   Wi-Fi is stopped after 5 minutes (`port_net_pause`: no retries until it
-  starts again) and started on the next key.
+  starts again) and started on the next key, unless an SSH session is open
+  (`port_power_net_hold`, taken by `hal_ssh.c` from the handshake until the
+  session is freed): a shell left untouched stays connected.
 - Deep standby: every wake source is cleared first (automatic light sleep
   leaves a timer armed, which woke the board after a few seconds), then
   EXT1 on G8 low with the chip's pull-up, every AXP2101 LDO off and
@@ -2601,7 +2663,10 @@ vault, which is synced to other machines. The key should be one made for
 the device alone, so that a lost device is dealt with by taking its public
 key out of each server's `authorized_keys`. Entering a passphrase for it
 on each connection keeps it useless on a stolen device without flash
-encryption.
+encryption. `tools/device_settings.py` copies the key named by
+`E200_SSH_KEY`, its `.pub` and the alias file with the settings, and
+points the settings and aliases at the board's copy; the board takes one
+key.
 
 ### Display
 

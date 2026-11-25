@@ -16,6 +16,9 @@ endif()
 if(CONFIG_ESP200_TAILNET)
   list(APPEND srcs tailnet.c)
 endif()
+if(CONFIG_ESP200_SSH)
+  list(APPEND srcs hal_ssh.c)
+endif()
 
 idf_component_register(
   SRCS ${srcs}
@@ -30,6 +33,8 @@ idf_component_register(
                 # make a requirement depend on Kconfig. Without tailnet.c
                 # nothing calls it and the linker leaves it out.
                 camm2325__microlink
+                # The same for libssh2 and CONFIG_ESP200_SSH (hal_ssh.c).
+                libssh2
   # The core calls the e200_hal_* functions defined here, and this
   # component calls the board's (port.h), so keep every object.
   WHOLE_ARCHIVE)

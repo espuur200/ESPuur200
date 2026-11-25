@@ -5,6 +5,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "sdkconfig.h"
 
 #include "e200/hal.h"
 #include "port.h"
@@ -95,7 +96,10 @@ const char *e200_hal_known_hosts_file(void)
     return flash_file(PORT_FLASH_ROOT "/known_hosts");
 }
 
+#if !CONFIG_ESP200_SSH
+/* Without hal_ssh.c the terminal has no SSH. */
 const e200_ssh_ops *e200_hal_ssh(void)
 {
     return NULL;
 }
+#endif
