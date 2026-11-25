@@ -519,6 +519,23 @@ static void test_session(e200_kkc *kkc)
     CHECK_EQ(key(&ta, E200_KEY_F10, 0, E200_MOD_CTRL), E200_TERM_APP_LEAVE);
     CHECK_EQ(ta.mode, E200_TERM_APP_OPEN);
 
+    /* Ctrl+F1 lists the device's keys over the session; while it shows,
+     * no key reaches the remote program, and Ctrl+F1 or Esc closes it. */
+    key(&ta, E200_KEY_F1, 0, E200_MOD_CTRL);
+    CHECK(ta.help);
+    key(&ta, E200_KEY_CHAR, 'Z', 0);
+    key(&ta, E200_KEY_DOWN, 0, 0);
+    CHECK_EQ(ta.help_top, 1); /* Down scrolls the list, not the remote program */
+    key(&ta, E200_KEY_F1, 0, E200_MOD_CTRL);
+    CHECK(!ta.help);
+    key(&ta, E200_KEY_F1, 0, E200_MOD_CTRL);
+    key(&ta, E200_KEY_ESC, 0, 0);
+    CHECK(!ta.help);
+    CHECK_EQ(ta.mode, E200_TERM_APP_OPEN);
+    key(&ta, E200_KEY_CHAR, 'W', 0);
+    CHECK(wait_got("W"));
+    CHECK(!remote_got("Z"));
+
     /* A smaller font makes a bigger terminal, and the remote side is told. */
     int cols = e200_term_cols(ta.term);
     key(&ta, E200_KEY_F3, 0, E200_MOD_CTRL);

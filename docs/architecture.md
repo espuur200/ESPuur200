@@ -170,6 +170,45 @@ Current rules:
   status row on every grid, as nothing else would show the info.
 - The smallest supported grid is 40 × 10.
 
+### Network icons
+
+The status row ends with the network's state as icons (`indicator.c`,
+decided 2026-11-25), so that every app shows it, the terminal included:
+Wi-Fi as a fan of a dot and three arcs, 3 cells wide, and the tailnet as a
+padlock, 2 cells, with a blank cell between. The fan is drawn by hand for
+each font size (8 to 16 dots), as arcs worked out from circles came out
+ragged at these sizes; the padlock is drawn from rectangles.
+
+- **Wi-Fi.** Up: one to three solid arcs for the signal, the rest dotted
+  (thresholds -70 and -60 dBm, with 3 dB of margin against the last
+  level, so that it does not flicker). Joining: the arcs fill in turn, a
+  step every 400 ms. Off on purpose (short idle, `port_net_pause`): all
+  dotted, with no cross, as this is not a fault. Lost (a link that dropped
+  or a join that failed, until the link is up again): dotted and crossed
+  out. No icon when the settings name no network.
+- **The tailnet** (only with `E200_TAILNET=on`): a solid padlock when up, a
+  hollow one while waiting for Wi-Fi or joining, crossed out when
+  MicroLink failed to start or needs a login.
+- **The cross** is two pixels wide from 10 dots up, with paper either side:
+  a one-pixel line at 45° falls on the dotted arcs' own diagonals and is
+  lost in them.
+- **Room.** The icons take their cells first, then the info, then the
+  title in what is left: a title too long for both is cut, down to 8
+  cells, before the info is left out (before 2026-11-25 the info went
+  first, so a long note name hid `Ln Col`). A cut title keeps a trailing
+  ` *`, the editor's mark for unsaved changes. On a short screen (no
+  status row) the icons go to the right end of the key bar's info field
+  when the info leaves room.
+- **State.** `e200_hal_net_status` gives the Wi-Fi state, the RSSI and the
+  tailnet's state; the run loop (`app_run.c`) passes it to
+  `e200_indicator_update` before each wait and draws the screen again when
+  the icons change, so the apps need not know about it. The state is one
+  for the program, which the render tests set for their cases with icons
+  (`_net1` to `_net5`). On the device `hal_net.c` keeps the state in
+  atomics and reads the RSSI from the driver at most every 5 s;
+  `tailnet.c` maps MicroLink's state (`port_tailnet_state`). The
+  simulator takes it from `--net`.
+
 On 640×200 with the 16-dot font (80 × 12) this leaves 11 text rows and boxes
 5 cells wide beside the info field. The editor's messages are kept to the 14
 usable cells of that field so that they fit on this panel.
@@ -742,10 +781,11 @@ the one used last if that was closed since.
 (User's Guide, chapter 24): a 32 × 32 icon per app with its name below,
 the chosen name in inverse and its first letter underlined as the letter
 that opens it, "Applications" and the date and time in the status bar,
-and the device's state on the line under the icons: free and total memory
-(`102K free / 323K`, as the 200LX's "426K Free / 529K Total"; on the
-device the internal RAM, the scarce part), Wi-Fi and the battery's charge
-from the AXP2101's fuel gauge. Its keys are those of the Application
+and the device's state on the lines under the icons: the network in words
+(`Wi-Fi -62 dBm  Tailnet up`; the status row has it as icons), then free
+and total memory (`102K free / 323K`, as the 200LX's "426K Free / 529K
+Total"; on the device the internal RAM, the scarce part) and the battery's
+charge from the AXP2101's fuel gauge. Its keys are those of the Application
 Manager that apply: Enter or F5 Open, F6 Close, a letter; Esc or F9 goes
 back. Add, Edit, Delete, Order, List and paging are left out while there
 are two apps.
@@ -757,7 +797,7 @@ are two apps.
 - What it shows of the device comes through a function the owner gives
   (`e200_launcher_device_status` in `app_run.c` reads the hardware layer:
   `e200_hal_unix_time`, `e200_hal_battery`, `e200_hal_memory`,
-  `e200_hal_net_state`), so the launcher needs no hardware layer and the
+  `e200_hal_net_status`), so the launcher needs no hardware layer and the
   tests draw it with fixed values. It is drawn again every 10 s while it
   shows, for the clock.
 - **The clock** is set by SNTP (`pool.ntp.org`) once Wi-Fi first comes up
@@ -911,8 +951,15 @@ OpenSSH asks them, and answered there; typed secrets are not echoed.
 
 - **Keys.** While the shell runs, every key goes to the remote program,
   the function keys included, because full-screen programs use them. The
-  device's commands are then on Ctrl and the same function key: Ctrl+F3
-  font, Ctrl+F8 end, Ctrl+F10 back to the editor. Ctrl+Space and the Kana
+  device's commands are then on Ctrl and the same function key: Ctrl+F1
+  the list of the device's keys, Ctrl+F3 font, Ctrl+F8 end, Ctrl+F10 back
+  to the editor. The session has no key bar, as its labels would name
+  keys that go elsewhere; the list (decided 2026-11-25) is how the keys
+  are found instead. It covers the terminal with the usual status row
+  and key bar (F9 Close), scrolls as the editor's F1 list does, keeps
+  every key from the remote program while it shows, and closes with
+  Esc, Enter, F9, F10 or Ctrl+F1; before connecting F1 alone opens it,
+  as F3 alone is the font there. Ctrl+Space and the Kana
   key switch Japanese input; Ctrl+\\ goes to the remote program (SIGQUIT),
   and Ctrl+@ sends the NUL that Ctrl+Space would. In the questions while
   connecting, F10 is Yes or OK and F9 No or Cancel; after the session,

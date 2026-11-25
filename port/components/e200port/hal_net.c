@@ -20,7 +20,12 @@
  *
  * Short idle drops Wi-Fi after a while (power.c): the driver is stopped,
  * nothing retries until it is started again, and the join then starts
- * afresh. */
+ * afresh.
+ *
+ * For the status row (e200_hal_net_status): a join that has failed, or a
+ * link that dropped, counts as lost until the link is up again; Wi-Fi off
+ * in short idle counts as off, and the join after it as joining. The
+ * signal is read from the driver at most every RSSI_MS. */
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +37,7 @@
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "nvs_flash.h"
+#include "sdkconfig.h"
 
 #include "e200/hal.h"
 #include "e200/safefile.h"
@@ -42,6 +48,7 @@ static const char *TAG = "net";
 
 #define RETRY_FIRST_MS 1000
 #define RETRY_MAX_MS   30000
+#define RSSI_MS        5000
 
 static _Atomic int state = E200_NET_DOWN;
 static esp_timer_handle_t retry_timer;
@@ -49,6 +56,8 @@ static int retry_ms = RETRY_FIRST_MS;
 static int64_t join_started_us;
 static bool started;            /* port_net_start got Wi-Fi going */
 static _Atomic bool paused;     /* port_net_pause: stopped on purpose */
+static _Atomic bool failed;     /* a join failed or the link dropped, since it was last up */
+static bool configured;         /* the settings name a network */
 
 /* With more than one network: the settings' networks in order, and what
  * the last scan found of them, in the same order. */
@@ -104,6 +113,7 @@ static void join(void)
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "scan: %s", esp_err_to_name(err));
             atomic_store(&state, E200_NET_DOWN);
+            atomic_store(&failed, true);
             schedule_retry();
         }
         return;
@@ -144,6 +154,7 @@ static void scan_done(void)
     if (atomic_load(&paused)) return;
     if (found_count == 0) {
         atomic_store(&state, E200_NET_DOWN);
+        atomic_store(&failed, true);
         ESP_LOGW(TAG, "trying again in %d ms", retry_ms);
         schedule_retry();
         return;
@@ -177,6 +188,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             join_found();
             return;
         }
+        atomic_store(&failed, true);
         ESP_LOGW(TAG, "%s (reason %d); trying again in %d ms",
                  was_up ? "link lost" : "could not join", d ? (int)d->reason : -1, retry_ms);
         schedule_retry();
@@ -192,6 +204,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
                  net_count > 1 ? joining + 1 : 1, net_count > 1 ? net_count : 1,
                  IP2STR(&ip->ip_info.ip), (int)ap.primary, (int)ap.rssi);
         retry_ms = RETRY_FIRST_MS;
+        atomic_store(&failed, false);
         atomic_store(&state, E200_NET_UP);
         /* The clock, for the launcher: set from the network once it is up,
          * and kept by SNTP from then on. Nothing else uses the time. */
@@ -218,6 +231,7 @@ esp_err_t port_net_start(void)
         net_count++;
     }
     memset(&s, 0, sizeof s);
+    configured = net_count > 0;
     if (net_count == 0) {
         ESP_LOGI(TAG, "no Wi-Fi network in the settings (E200_WIFI_SSID); staying offline");
         return ESP_ERR_NOT_FOUND;
@@ -265,6 +279,7 @@ esp_err_t port_net_start(void)
         err = esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL);
     if (err == ESP_OK) err = esp_wifi_start();
     if (err != ESP_OK) {
+        atomic_store(&failed, true);
         ESP_LOGE(TAG, "Wi-Fi start-up failed (%s)", esp_err_to_name(err));
         return err;
     }
@@ -280,6 +295,7 @@ void port_net_pause(bool pause)
 {
     if (!started || atomic_load(&paused) == pause) return;
     atomic_store(&paused, pause);
+    atomic_store(&failed, false); /* off, then a fresh join */
     if (pause) {
         esp_timer_stop(retry_timer);
         esp_err_t err = esp_wifi_stop();
@@ -295,4 +311,36 @@ void port_net_pause(bool pause)
 e200_net_state e200_hal_net_state(void)
 {
     return (e200_net_state)atomic_load(&state);
+}
+
+void e200_hal_net_status(e200_net_status *out)
+{
+    static int rssi;
+    static int64_t rssi_us = -1;
+    memset(out, 0, sizeof *out);
+    const int st = atomic_load(&state);
+    if (!configured)
+        out->wifi = E200_WIFI_NONE;
+    else if (atomic_load(&paused))
+        out->wifi = E200_WIFI_OFF;
+    else if (st == E200_NET_UP)
+        out->wifi = E200_WIFI_UP;
+    else if (!started || atomic_load(&failed))
+        out->wifi = E200_WIFI_LOST;
+    else
+        out->wifi = E200_WIFI_CONNECTING;
+    if (out->wifi == E200_WIFI_UP) {
+        const int64_t now = esp_timer_get_time();
+        if (rssi_us < 0 || now - rssi_us >= (int64_t)RSSI_MS * 1000) {
+            wifi_ap_record_t ap = {0};
+            if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) rssi = ap.rssi;
+            rssi_us = now;
+        }
+        out->rssi = rssi;
+    } else {
+        rssi_us = -1; /* read it afresh when the link is next up */
+    }
+#if CONFIG_ESP200_TAILNET
+    out->tailnet = port_tailnet_state();
+#endif
 }

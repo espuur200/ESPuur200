@@ -455,7 +455,14 @@ To capture a screen without opening a window, use `--screenshot`. Add
 ./build/esp200-sim --screenshot shot.pbm notes.md
 ./build/esp200-sim --screenshot shot.pbm --keys 'F4 Down Enter' --root vault vault/Home.md
 ./build/esp200-sim --screenshot shot.pbm --keys 'Ctrl+End "some text" Enter Shift+Left*4' notes.md
+./build/esp200-sim --screenshot shot.pbm --net lost,joining notes.md
 ```
+
+`--net WIFI[:DBM][,TAILNET]` sets what the status row shows of the network
+(below): WIFI is `up`, `connecting`, `lost`, `off` or `none`, DBM the
+signal while up (`up:-75`), and TAILNET `up`, `joining` or `failed`. The
+default is `up:-50` with no tailnet. The simulator uses the desktop's
+network either way, but the editor counts as offline unless WIFI is `up`.
 
 A key script is words separated by spaces: a key name (`F4`, `Enter`,
 `PgDn`), a key with modifiers (`Ctrl+S`, `Shift+Down`), one character (`a`,
@@ -471,6 +478,22 @@ F1-F4, F5-F8 and F9-F10 in one row on a wide screen; on a narrow one (under
 64 columns, such as 320×240 with the 16-dot font) F1-F4 with F9 at the
 right, and F5-F8 with F10 under them. An empty box is a key that does
 nothing there.
+
+The status row at the top shows the network at its right end, in every app
+(the terminal keeps it while a session runs):
+
+| Icon | Meaning |
+|---|---|
+| Wi-Fi fan, 1 to 3 solid arcs | Up; the solid arcs are the signal (about -70 and -60 dBm between them) |
+| Arcs filling in turn | Joining |
+| All dotted | Off on purpose: Wi-Fi is off in short idle, and comes back with a key |
+| All dotted, crossed out | Lost, or no network found; it keeps trying |
+| Solid padlock | The tailnet is up (only with `E200_TAILNET=on`) |
+| Hollow padlock | The tailnet is joining, or waiting for Wi-Fi |
+| Hollow padlock, crossed out | The tailnet could not start, or needs a login |
+
+There is no Wi-Fi icon when the settings name no network. Applications
+(below) shows the same in words, with the signal in dBm.
 
 | Keys | Action |
 |---|---|
@@ -599,8 +622,9 @@ makes a real request with your key.
 
 The launcher follows the HP 200LX's Application Manager (its Icons View):
 the apps as icons with their names, the date and time in the status bar,
-and below the icons the free memory (as `102K free / 323K`, the device's
-internal RAM), Wi-Fi and the battery (`Battery 85%`, or `Charging 85%`).
+and below the icons the network (`Wi-Fi -62 dBm  Tailnet up`, or `Wi-Fi
+...`, `lost`, `off`), then the free memory (as `102K free / 323K`, the
+device's internal RAM) and the battery (`Battery 85%`, or `Charging 85%`).
 The simulator shows no memory or battery. The clock shows `--:--` until
 the device has set it from the network; `E200_TZ` gives the time zone.
 
@@ -642,12 +666,18 @@ key bar:
 
 | Keys | Action |
 |---|---|
+| Ctrl+F1 | The list of these keys (F1 alone before connecting). Up, Down, PgUp and PgDn scroll it; Esc, Enter, F9, F10 or Ctrl+F1 closes it. While it shows, no key goes to the remote program; the session goes on underneath. |
 | Ctrl+F3 | Change the font size; the remote side is told the new size |
 | Ctrl+F8 | End the session |
 | Ctrl+F10 | The app used last, usually the editor. The session goes on. |
 | Ctrl+Alt++, Ctrl+Alt+- | The display brighter, dimmer, as in the editor; not sent to the remote program |
 | Ctrl+Space | Japanese input on or off (so does the Kana key). Settled text is sent as if typed. Ctrl+\ goes to the remote program, and Ctrl+@ sends the NUL that Ctrl+Space would. |
 | Shift+PgUp, Shift+PgDn | Scroll back through older lines |
+| Fn+8, Fn+1 to Fn+7 | Applications and the apps, as everywhere |
+
+Every other key goes to the remote program: F1-F10 alone, Esc, Ctrl+\
+and Ctrl and Alt chords (also while Japanese input is on, as long as
+nothing is being composed). A keyboard's F13-F20 are taken as Fn+1 to Fn+8.
 
 When the session is over its last screen stays; Enter or F10 connects
 again, and Esc or F9 goes back to the editor.

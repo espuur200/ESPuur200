@@ -49,9 +49,12 @@ bool e200_layout_compute(const e200_grid *g, e200_layout *out);
  * shown, as nothing else would carry the info. */
 bool e200_layout_compute_no_keys(const e200_grid *g, e200_layout *out);
 
-/* Draw the status row: title on the left, info on the right. When the
- * layout has no status row, info goes to the key bar's info field (if any)
- * and the title is not shown. */
+/* Draw the status row: title on the left, info on the right, and the
+ * network icons (indicator.h) at the right end. The icons get their room
+ * first and the info next; a title too long for both is cut, down to 8
+ * cells, before the info is left out. When the layout has no status row,
+ * info goes to the key bar's info field (if any), the icons to the field's
+ * right end when the info leaves room, and the title is not shown. */
 void e200_status_draw(const e200_grid *g, const e200_layout *l, const char *title,
                       const char *info);
 

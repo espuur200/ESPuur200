@@ -2,7 +2,10 @@
 
 #include <string.h>
 
+#include "e200/indicator.h"
+
 #define SHORT_SCREEN_ROWS 14
+#define TITLE_KEEP_CELLS 8 /* a title is cut for the info down to this */
 #define NARROW_SCREEN_COLS 64
 #define INFO_FIELD_CELLS 16
 #define GROUP_GAP_MIN 2 /* blank cells between groups, beyond a key's own one */
@@ -72,25 +75,61 @@ bool e200_layout_compute_no_keys(const e200_grid *g, e200_layout *out)
     return compute(g, out, false);
 }
 
+/* The title in at most `max` cells. One that is cut keeps a trailing " *"
+ * (the editor's mark for unsaved changes), cutting the name before it. */
+static void put_title(const e200_grid *g, int row, const char *title, int width, int max)
+{
+    size_t len = strlen(title);
+    bool mark = len >= 2 && strcmp(title + len - 2, " *") == 0;
+    if (width <= max || !mark || max < 4 || len - 2 >= 256) {
+        e200_grid_put(g, 1, row, title, max, E200_ATTR_INVERSE);
+        return;
+    }
+    char name[256];
+    memcpy(name, title, len - 2);
+    name[len - 2] = '\0';
+    int used = e200_grid_put(g, 1, row, name, max - 2, E200_ATTR_INVERSE);
+    e200_grid_put(g, 1 + used, row, " *", 2, E200_ATTR_INVERSE);
+}
+
 void e200_status_draw(const e200_grid *g, const e200_layout *l, const char *title,
                       const char *info)
 {
     if (!g || !l) return;
+    int icons = e200_indicator_cells();
     if (l->status.rows > 0) {
+        /* From the right: the network icons, the info, then the title in
+         * what is left, cut short rather than hiding the info. */
         int row = l->status.row;
         e200_grid_fill(g, 0, row, g->cols, 1, E200_ATTR_INVERSE);
-        if (title) e200_grid_put(g, 1, row, title, g->cols - 2, E200_ATTR_INVERSE);
-        if (info) {
-            int w = e200_text_cells(g->font, info);
-            int col = g->cols - 1 - w;
-            int title_end = 1 + (title ? e200_text_cells(g->font, title) : 0);
-            if (col > title_end) e200_grid_put(g, col, row, info, w, E200_ATTR_INVERSE);
+        int right = g->cols - 1; /* the first cell past the info */
+        if (icons > 0 && icons + 2 <= g->cols / 2) {
+            right -= icons;
+            e200_indicator_draw(g, right, row, E200_ATTR_INVERSE);
+            right--;
         }
+        int title_w = title ? e200_text_cells(g->font, title) : 0;
+        int info_w = info ? e200_text_cells(g->font, info) : 0;
+        int info_col = right - info_w;
+        int title_max = right - 1;
+        if (info_w > 0) {
+            int keep = title_w < TITLE_KEEP_CELLS ? title_w : TITLE_KEEP_CELLS;
+            if (info_col > 1 + keep)
+                title_max = info_col - 2;
+            else
+                info_w = 0;
+        }
+        if (title && title_max > 0) put_title(g, row, title, title_w, title_max);
+        if (info_w > 0) e200_grid_put(g, info_col, row, info, info_w, E200_ATTR_INVERSE);
     } else if (l->info_cells > 0) {
         int col = g->cols - l->info_cells;
         int row = l->keys.row + l->keys.rows - 1;
         e200_grid_fill(g, col, row, l->info_cells, 1, E200_ATTR_INVERSE);
-        if (info) e200_grid_put(g, col + 1, row, info, l->info_cells - 2, E200_ATTR_INVERSE);
+        int w = info ? e200_grid_put(g, col + 1, row, info, l->info_cells - 2, E200_ATTR_INVERSE)
+                     : 0;
+        /* The icons at the field's right end, when the info leaves room. */
+        int icon_col = g->cols - 1 - icons;
+        if (icons > 0 && icon_col > col + 1 + w) e200_indicator_draw(g, icon_col, row, E200_ATTR_INVERSE);
     }
 }
 

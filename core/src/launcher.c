@@ -7,6 +7,7 @@
 
 #include "e200/font.h"
 #include "e200/grid.h"
+#include "e200/indicator.h"
 #include "e200/layout.h"
 
 /* Each icon's place: ITEM_COLS cells wide and at least ITEM_PX pixels, the
@@ -114,18 +115,13 @@ static void memory_text(char *out, size_t cap, const e200_launcher_status *s, bo
 
 static void device_text(char *out, size_t cap, const e200_launcher_status *s)
 {
-    char wifi[16] = "", battery[24] = "";
-    if (s->has_net)
-        snprintf(wifi, sizeof wifi, "Wi-Fi %s",
-                 s->net == E200_NET_UP ? "on" : s->net == E200_NET_CONNECTING ? "..." : "off");
+    out[0] = '\0';
     if (s->battery >= 0)
-        snprintf(battery, sizeof battery, "%s %d%%", s->charging ? "Charging" : "Battery",
-                 s->battery);
-    snprintf(out, cap, "%s%s%s", wifi, wifi[0] && battery[0] ? "  " : "", battery);
+        snprintf(out, cap, "%s %d%%", s->charging ? "Charging" : "Battery", s->battery);
 }
 
-/* The bottom line: memory on the left, Wi-Fi and the battery on the right,
- * the total dropped when the line is short of room. */
+/* The bottom line: memory on the left, the battery on the right, the total
+ * dropped when the line is short of room. */
 static void draw_device(const e200_grid *g, int row, int cols, const e200_launcher_status *s)
 {
     char left[48], right[48];
@@ -175,6 +171,14 @@ static void render(void *self, e200_fb *fb)
         rows--;
     }
     draw_device(&g, top + rows - 1, g.cols, &s);
+    /* The network on a line of its own above it: the status row has its
+     * icons, this has the figures. */
+    char net[64] = "";
+    if (s.has_net) e200_indicator_text(&s.net, net, sizeof net);
+    if (net[0]) {
+        e200_grid_put(&g, 1, top + rows - 2, net, g.cols - 2, E200_ATTR_NORMAL);
+        rows--;
+    }
 
     /* The icons, in rows, between the top and the device line. */
     int apps[E200_HOST_MAX_APPS];
@@ -186,7 +190,7 @@ static void render(void *self, e200_fb *fb)
     l->per_row = per_row;
     int icon_rows = (E200_HOST_ICON_PX + font->cell_h - 1) / font->cell_h;
     int item_rows = icon_rows + 1;
-    int avail = rows - 2; /* a blank row above, the device line below */
+    int avail = rows - 2; /* a blank row above, the device (or network) line below */
     int fit = (avail + 1) / (item_rows + 1);
     if (fit < 1) fit = 1;
     int first = l->sel / per_row - fit + 1;

@@ -15,6 +15,7 @@
 #include "driver/i2c_master.h"
 #include "esp_err.h"
 
+#include "e200/hal.h"
 #include "e200/hidkbd.h"
 
 /* main.c: log free and minimum internal heap, the largest free internal
@@ -113,6 +114,10 @@ esp_err_t port_net_start(void);
  * background once Wi-Fi is up (CONFIG_ESP200_TAILNET). Call it after
  * port_net_start. Returns ESP_ERR_NOT_FOUND when the settings leave it off. */
 esp_err_t port_tailnet_start(void);
+
+/* tailnet.c: the tailnet's state for the status row (E200_TAILNET_NONE
+ * until port_tailnet_start has started it). */
+e200_tailnet_state port_tailnet_state(void);
 
 /* settings_upload.c: read a new settings file from the console, after its
  * command bytes, with `next_byte` (-1 when nothing comes in time). */

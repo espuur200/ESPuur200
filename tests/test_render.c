@@ -16,6 +16,7 @@
 #include "e200/term_app.h"
 #include "e200/demo.h"
 #include "e200/dict.h"
+#include "e200/indicator.h"
 #include "e200/kkc.h"
 #include "e200/launcher.h"
 #include "e200/llmconv.h"
@@ -37,7 +38,8 @@ static uint8_t expected[MAX_IMAGE + 1];
 
 typedef enum {
     SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST, SCREEN_IME, SCREEN_OFFER,
-    SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS, SCREEN_HELP, SCREEN_TERM_END, SCREEN_LAUNCHER
+    SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS, SCREEN_HELP, SCREEN_TERM_END, SCREEN_LAUNCHER,
+    SCREEN_TERM_HELP
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -205,7 +207,7 @@ static bool render_ime(e200_fb *fb, const e200_display_profile *p, int font_px, 
  * characters, line drawing, a coloured status bar and kana being converted.
  * No SSH is involved: the session's bytes are fed straight in. */
 static bool render_term(e200_fb *fb, const e200_display_profile *p, int font_px, bool session,
-                        bool hosts, bool ask_end)
+                        bool hosts, bool ask_end, bool help)
 {
     static e200_term_app ta;
     e200_display_profile profile = *p;
@@ -254,6 +256,18 @@ static bool render_term(e200_fb *fb, const e200_display_profile *p, int font_px,
                  e200_term_rows(ta.term));
         e200_term_feed(ta.term, bar, strlen(bar));
 
+        if (help) {
+            /* The list of keys over the session, a line scrolled. */
+            e200_key_event ev = {E200_KEY_F1, 0, E200_MOD_CTRL};
+            e200_term_app_handle_key(&ta, &ev);
+            e200_term_app_render(&ta, fb);
+            ev = (e200_key_event){E200_KEY_DOWN, 0, 0};
+            e200_term_app_handle_key(&ta, &ev);
+            ok = ok && ta.help && ta.help_top == 1;
+            e200_term_app_render(&ta, fb);
+            e200_term_app_close(&ta);
+            return ok;
+        }
         if (ask_end) {
             /* The question when the program closes (set as the Quit key
              * would with a session there). */
@@ -306,7 +320,7 @@ static void fixed_status(e200_launcher_status *out)
     out->time = 1795167300; /* 2026-11-20 09:35 UTC */
     out->battery = 85;
     out->charging = true;
-    out->net = E200_NET_UP;
+    out->net = (e200_net_status){E200_WIFI_UP, -62, E200_TAILNET_UP};
     out->has_net = true;
     out->has_memory = true;
     out->free_bytes = 162 * 1024;
@@ -382,8 +396,23 @@ static bool render_lists(e200_fb *fb, const e200_display_profile *p, int font_px
     return ok;
 }
 
-static size_t render(screen kind, const char *display, int font_px)
+/* The network states the icons are drawn in, by number; 0 is none. */
+static const struct {
+    e200_net_status net;
+    uint64_t now_ms; /* picks the step of joining's animation */
+} nets[] = {
+    {{E200_WIFI_NONE, 0, E200_TAILNET_NONE}, 0},
+    {{E200_WIFI_UP, -62, E200_TAILNET_UP}, 0},
+    {{E200_WIFI_LOST, 0, E200_TAILNET_JOINING}, 0},
+    {{E200_WIFI_OFF, 0, E200_TAILNET_NONE}, 0},
+    {{E200_WIFI_CONNECTING, 0, E200_TAILNET_FAILED}, 400},
+    {{E200_WIFI_UP, -50, E200_TAILNET_NONE}, 0},
+};
+
+static size_t render(screen kind, const char *display, int font_px, int net)
 {
+    e200_indicator_update(NULL, 0);
+    if (net > 0) e200_indicator_update(&nets[net].net, nets[net].now_ms);
     e200_display_profile p;
     e200_fb fb;
     if (!e200_profile_parse(display, &p)) return 0;
@@ -400,9 +429,11 @@ static size_t render(screen kind, const char *display, int font_px)
     } else if (kind == SCREEN_OFFER) {
         if (!render_ime(&fb, &p, font_px, true)) return 0;
     } else if (kind == SCREEN_TERM_SETUP || kind == SCREEN_TERM || kind == SCREEN_TERM_HOSTS ||
-               kind == SCREEN_TERM_END) {
-        if (!render_term(&fb, &p, font_px, kind == SCREEN_TERM || kind == SCREEN_TERM_END,
-                         kind == SCREEN_TERM_HOSTS, kind == SCREEN_TERM_END))
+               kind == SCREEN_TERM_END || kind == SCREEN_TERM_HELP) {
+        if (!render_term(&fb, &p, font_px,
+                         kind == SCREEN_TERM || kind == SCREEN_TERM_END || kind == SCREEN_TERM_HELP,
+                         kind == SCREEN_TERM_HOSTS, kind == SCREEN_TERM_END,
+                         kind == SCREEN_TERM_HELP))
             return 0;
     } else if (kind == SCREEN_LAUNCHER) {
         if (!render_launcher(&fb, &p, font_px)) return 0;
@@ -412,6 +443,7 @@ static size_t render(screen kind, const char *display, int font_px)
     int n = snprintf((char *)actual, 32, "P4\n%u %u\n", (unsigned)fb.width, (unsigned)fb.height);
     size_t body = (size_t)fb.stride * fb.height;
     memcpy(actual + n, fb.bits, body);
+    e200_indicator_update(NULL, 0);
     return (size_t)n + body;
 }
 
@@ -429,46 +461,54 @@ int main(void)
         screen kind;
         const char *display;
         int font_px;
+        int net; /* the network icons: an index into nets, 0 for none */
     } cases[] = {
-        {SCREEN_DEMO, "640x200", 16},   {SCREEN_DEMO, "640x200", 12},
-        {SCREEN_DEMO, "640x480", 16},   {SCREEN_DEMO, "792x272", 16},
-        {SCREEN_DEMO, "640x172", 14},   {SCREEN_DEMO, "400x300", 16},
-        {SCREEN_EDITOR, "640x200", 16}, {SCREEN_EDITOR, "640x480", 16},
-        {SCREEN_EDITOR, "400x300", 16}, {SCREEN_EDITOR, "640x200", 12},
-        {SCREEN_EDITOR, "640x480", 12}, {SCREEN_BROWSER, "640x200", 16},
-        {SCREEN_SWITCHER, "640x200", 16}, {SCREEN_BROWSER, "400x300", 16},
-        {SCREEN_GHOST, "640x200", 16},  {SCREEN_GHOST, "640x200", 12},
-        {SCREEN_GHOST, "400x300", 16},
-        {SCREEN_DEMO, "640x200", 8},    {SCREEN_EDITOR, "640x200", 8},
-        {SCREEN_BROWSER, "640x200", 8}, {SCREEN_SWITCHER, "640x200", 8},
-        {SCREEN_GHOST, "640x200", 8},   {SCREEN_EDITOR, "400x300", 8},
-        {SCREEN_DEMO, "640x200", 10},   {SCREEN_EDITOR, "640x200", 10},
-        {SCREEN_BROWSER, "640x200", 10}, {SCREEN_SWITCHER, "640x200", 10},
-        {SCREEN_GHOST, "640x200", 10},
-        {SCREEN_DEMO, "800x480", 16},   {SCREEN_EDITOR, "800x480", 16},
-        {SCREEN_EDITOR, "800x480", 12},
-        {SCREEN_IME, "640x200", 16},    {SCREEN_IME, "640x200", 12},
-        {SCREEN_IME, "640x200", 8},     {SCREEN_IME, "400x300", 16},
-        {SCREEN_OFFER, "640x200", 16},  {SCREEN_OFFER, "640x200", 8},
-        {SCREEN_OFFER, "400x300", 16},
-        {SCREEN_TERM_SETUP, "640x200", 16}, {SCREEN_TERM_SETUP, "400x300", 16},
-        {SCREEN_TERM, "640x200", 16},   {SCREEN_TERM, "640x200", 12},
-        {SCREEN_TERM, "640x200", 8},    {SCREEN_TERM, "400x300", 16},
-        {SCREEN_TERM, "800x480", 16},
-        {SCREEN_TERM_HOSTS, "640x200", 16}, {SCREEN_TERM_HOSTS, "640x200", 8},
-        {SCREEN_TERM_HOSTS, "400x300", 16},
-        {SCREEN_DEMO, "320x240", 16},   {SCREEN_EDITOR, "320x240", 16},
-        {SCREEN_EDITOR, "320x240", 12}, {SCREEN_BROWSER, "320x240", 16},
-        {SCREEN_IME, "320x240", 16},    {SCREEN_OFFER, "320x240", 16},
-        {SCREEN_TERM, "320x240", 16},   {SCREEN_SWITCHER, "320x240", 16},
-        {SCREEN_HELP, "320x240", 16},   {SCREEN_HELP, "640x200", 16},
-        {SCREEN_TERM_SETUP, "320x240", 16},
-        {SCREEN_TERM_END, "320x240", 16}, {SCREEN_TERM_END, "640x200", 16},
-        {SCREEN_LAUNCHER, "320x240", 16}, {SCREEN_LAUNCHER, "640x200", 16},
-        {SCREEN_LAUNCHER, "640x480", 16}, {SCREEN_LAUNCHER, "640x200", 8},
+        {SCREEN_DEMO, "640x200", 16, 0},   {SCREEN_DEMO, "640x200", 12, 0},
+        {SCREEN_DEMO, "640x480", 16, 0},   {SCREEN_DEMO, "792x272", 16, 0},
+        {SCREEN_DEMO, "640x172", 14, 0},   {SCREEN_DEMO, "400x300", 16, 0},
+        {SCREEN_EDITOR, "640x200", 16, 0}, {SCREEN_EDITOR, "640x480", 16, 0},
+        {SCREEN_EDITOR, "400x300", 16, 0}, {SCREEN_EDITOR, "640x200", 12, 0},
+        {SCREEN_EDITOR, "640x480", 12, 0}, {SCREEN_BROWSER, "640x200", 16, 0},
+        {SCREEN_SWITCHER, "640x200", 16, 0}, {SCREEN_BROWSER, "400x300", 16, 0},
+        {SCREEN_GHOST, "640x200", 16, 0},  {SCREEN_GHOST, "640x200", 12, 0},
+        {SCREEN_GHOST, "400x300", 16, 0},
+        {SCREEN_DEMO, "640x200", 8, 0},    {SCREEN_EDITOR, "640x200", 8, 0},
+        {SCREEN_BROWSER, "640x200", 8, 0}, {SCREEN_SWITCHER, "640x200", 8, 0},
+        {SCREEN_GHOST, "640x200", 8, 0},   {SCREEN_EDITOR, "400x300", 8, 0},
+        {SCREEN_DEMO, "640x200", 10, 0},   {SCREEN_EDITOR, "640x200", 10, 0},
+        {SCREEN_BROWSER, "640x200", 10, 0}, {SCREEN_SWITCHER, "640x200", 10, 0},
+        {SCREEN_GHOST, "640x200", 10, 0},
+        {SCREEN_DEMO, "800x480", 16, 0},   {SCREEN_EDITOR, "800x480", 16, 0},
+        {SCREEN_EDITOR, "800x480", 12, 0},
+        {SCREEN_IME, "640x200", 16, 0},    {SCREEN_IME, "640x200", 12, 0},
+        {SCREEN_IME, "640x200", 8, 0},     {SCREEN_IME, "400x300", 16, 0},
+        {SCREEN_OFFER, "640x200", 16, 0},  {SCREEN_OFFER, "640x200", 8, 0},
+        {SCREEN_OFFER, "400x300", 16, 0},
+        {SCREEN_TERM_SETUP, "640x200", 16, 0}, {SCREEN_TERM_SETUP, "400x300", 16, 0},
+        {SCREEN_TERM, "640x200", 16, 0},   {SCREEN_TERM, "640x200", 12, 0},
+        {SCREEN_TERM, "640x200", 8, 0},    {SCREEN_TERM, "400x300", 16, 0},
+        {SCREEN_TERM, "800x480", 16, 0},
+        {SCREEN_TERM_HOSTS, "640x200", 16, 0}, {SCREEN_TERM_HOSTS, "640x200", 8, 0},
+        {SCREEN_TERM_HOSTS, "400x300", 16, 0},
+        {SCREEN_DEMO, "320x240", 16, 0},   {SCREEN_EDITOR, "320x240", 16, 0},
+        {SCREEN_EDITOR, "320x240", 12, 0}, {SCREEN_BROWSER, "320x240", 16, 0},
+        {SCREEN_IME, "320x240", 16, 0},    {SCREEN_OFFER, "320x240", 16, 0},
+        {SCREEN_TERM, "320x240", 16, 0},   {SCREEN_SWITCHER, "320x240", 16, 0},
+        {SCREEN_HELP, "320x240", 16, 0},   {SCREEN_HELP, "640x200", 16, 0},
+        {SCREEN_TERM_SETUP, "320x240", 16, 0},
+        {SCREEN_TERM_END, "320x240", 16, 0}, {SCREEN_TERM_END, "640x200", 16, 0},
+        {SCREEN_LAUNCHER, "320x240", 16, 0}, {SCREEN_LAUNCHER, "640x200", 16, 0},
+        {SCREEN_LAUNCHER, "640x480", 16, 0}, {SCREEN_LAUNCHER, "640x200", 8, 0},
+        {SCREEN_EDITOR, "320x240", 16, 1}, {SCREEN_EDITOR, "320x240", 16, 2},
+        {SCREEN_TERM, "320x240", 16, 1},   {SCREEN_LAUNCHER, "320x240", 16, 1},
+        {SCREEN_EDITOR, "640x200", 8, 3},  {SCREEN_EDITOR, "640x480", 12, 4},
+        {SCREEN_TERM, "640x200", 16, 5},   {SCREEN_EDITOR, "640x200", 10, 1},
+        {SCREEN_EDITOR, "800x480", 14, 2}, {SCREEN_HELP, "640x200", 16, 5},
+        {SCREEN_TERM_HELP, "320x240", 16, 1}, {SCREEN_TERM_HELP, "640x200", 16, 0},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
-                                           "termsetup", "term", "termhosts", "help", "termend", "launcher"};
+                                           "termsetup", "term", "termhosts", "help", "termend", "launcher",
+                                           "termhelp"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
@@ -476,10 +516,12 @@ int main(void)
         snprintf(name, sizeof name, "%s_%s_%d",
                  kind_names[cases[i].kind], cases[i].display,
                  cases[i].font_px);
+        if (cases[i].net > 0)
+            snprintf(name + strlen(name), sizeof name - strlen(name), "_net%d", cases[i].net);
         snprintf(golden, sizeof golden, "%s/%s.pbm", E200_GOLDEN_DIR, name);
         snprintf(out, sizeof out, "%s.actual.pbm", name);
 
-        size_t len = render(cases[i].kind, cases[i].display, cases[i].font_px);
+        size_t len = render(cases[i].kind, cases[i].display, cases[i].font_px, cases[i].net);
         CHECK(len > 0);
         if (len == 0) continue;
 

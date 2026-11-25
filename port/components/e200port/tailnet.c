@@ -48,6 +48,24 @@ static int64_t up_us;            /* when Wi-Fi last came up */
 static char test_host[E200_SETTING_MAX];
 static uint16_t test_port;
 static uint32_t test_ip;         /* the test peer, once known */
+static _Atomic int shown = E200_TAILNET_NONE; /* port_tailnet_state */
+
+e200_tailnet_state port_tailnet_state(void)
+{
+    return (e200_tailnet_state)atomic_load(&shown);
+}
+
+/* What the status row shows for MicroLink's state, with Wi-Fi up. */
+static e200_tailnet_state shown_for(microlink_state_t st)
+{
+    switch (st) {
+    case ML_STATE_CONNECTED: return E200_TAILNET_UP;
+    case ML_STATE_ERROR:
+    case ML_STATE_AUTH_FAILED:
+    case ML_STATE_NEEDS_LOGIN: return E200_TAILNET_FAILED;
+    default: return E200_TAILNET_JOINING;
+    }
+}
 
 static const char *state_name(microlink_state_t s)
 {
@@ -236,11 +254,13 @@ static void tailnet_task(void *arg)
                 start_waiter = xTaskGetCurrentTaskHandle();
                 if (xTaskCreate(start_task, "tailnet start", 6144, NULL, 3, NULL) != pdPASS) {
                     ESP_LOGE(TAG, "no memory for the start task");
+                    atomic_store(&shown, E200_TAILNET_FAILED);
                     break;
                 }
                 ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
                 if (!ml) {
                     ESP_LOGE(TAG, "MicroLink did not start");
+                    atomic_store(&shown, E200_TAILNET_FAILED);
                     break;
                 }
                 report("started");
@@ -253,8 +273,10 @@ static void tailnet_task(void *arg)
         }
         was_up = up;
 
+        if (!up) atomic_store(&shown, E200_TAILNET_JOINING);
         if (ml) {
             microlink_state_t st = microlink_get_state(ml);
+            if (up) atomic_store(&shown, shown_for(st));
             if (st != last) {
                 ESP_LOGI(TAG, "state %s, %lld ms after Wi-Fi", state_name(st), ms_since_up());
                 last = st;
@@ -291,8 +313,10 @@ esp_err_t port_tailnet_start(void)
              test_port ? "; a test service is set" : "");
     /* Its stack in PSRAM, as the BLE keyboard's: internal RAM is the scarce
      * kind, and MicroLink's own tasks already take 42 KB of it. */
+    atomic_store(&shown, E200_TAILNET_JOINING);
     if (xTaskCreateWithCaps(tailnet_task, "tailnet", 6144, s, 3, NULL, MALLOC_CAP_SPIRAM) !=
         pdPASS) {
+        atomic_store(&shown, E200_TAILNET_FAILED);
         free(s);
         return ESP_ERR_NO_MEM;
     }

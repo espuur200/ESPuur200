@@ -9,6 +9,7 @@
 #include "e200/app.h"
 #include "e200/dict.h"
 #include "e200/host.h"
+#include "e200/indicator.h"
 #include "e200/kkc.h"
 #include "e200/launcher.h"
 #include "e200/net.h"
@@ -44,7 +45,7 @@ void e200_launcher_device_status(e200_launcher_status *out)
     memset(out, 0, sizeof *out);
     out->time = e200_hal_unix_time();
     out->battery = e200_hal_battery(&out->charging);
-    out->net = e200_hal_net_state();
+    e200_hal_net_status(&out->net);
     out->has_net = true;
     out->has_memory = e200_hal_memory(&out->free_bytes, &out->total_bytes);
 }
@@ -119,6 +120,9 @@ int e200_app_run(const char *path)
     e200_host_set_front_file(&host, e200_hal_front_file());
     if (!asked) e200_host_resume(&host);
 
+    e200_net_status net;
+    e200_hal_net_status(&net);
+    e200_indicator_update(&net, e200_hal_millis());
     e200_host_render(&host, &fb);
     e200_hal_display_flush(&fb, e200_fb_take_dirty(&fb));
 
@@ -145,6 +149,9 @@ int e200_app_run(const char *path)
         if (quit) break;
         if (e200_host_tick(&host, e200_hal_millis(), e200_hal_net_state() == E200_NET_UP))
             redraw = true;
+        /* The status row's network icons (indicator.h). */
+        e200_hal_net_status(&net);
+        if (e200_indicator_update(&net, e200_hal_millis())) redraw = true;
         /* Deep standby: the session first, with the cursor where it is.
          * When the target stays on (the write failed), the editor goes on
          * and says why. */

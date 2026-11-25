@@ -329,9 +329,29 @@ bool e200_hal_memory(size_t *free_bytes, size_t *total_bytes)
     return false; /* the desktop's memory says nothing about the device's */
 }
 
+/* The simulator uses the host's network whatever --net says; --net only
+ * changes what the status row shows, and whether the editor thinks it is
+ * online. */
+static e200_net_status net = {E200_WIFI_UP, -50, E200_TAILNET_NONE};
+
+void sim_set_net(const e200_net_status *status)
+{
+    net = *status;
+}
+
 e200_net_state e200_hal_net_state(void)
 {
-    return E200_NET_UP; /* the simulator uses the host's network */
+    switch (net.wifi) {
+    case E200_WIFI_UP: return E200_NET_UP;
+    case E200_WIFI_CONNECTING: return E200_NET_CONNECTING;
+    default: return E200_NET_DOWN;
+    }
+}
+
+void e200_hal_net_status(e200_net_status *out)
+{
+    *out = net;
+    if (out->wifi != E200_WIFI_UP) out->rssi = 0;
 }
 
 const e200_tls_ops *e200_hal_tls(void)

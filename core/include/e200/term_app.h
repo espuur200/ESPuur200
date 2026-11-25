@@ -74,6 +74,9 @@ typedef struct {
     size_t input_len;
     char msg[E200_TERM_APP_MSG_MAX];
     bool ask_end; /* asking whether to end the session, before quitting */
+    bool help;    /* the list of the device's keys shows (Ctrl+F1) */
+    int help_top;  /* its first line shown */
+    int help_rows; /* the lines it showed when last drawn */
 } e200_term_app;
 
 /* Set up the app. host is the user@host offered at first (may be NULL),

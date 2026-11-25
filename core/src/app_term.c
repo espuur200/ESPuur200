@@ -484,6 +484,84 @@ static void key_open(e200_term_app *ta, const e200_key_event *ev)
 
 #define END_QUESTION "End session?"
 
+/* ---- The list of keys (Ctrl+F1) ----------------------------------------- */
+
+/* The keys the device keeps from the remote program, short enough for 40
+ * columns. */
+static const char *const help_lines[] = {
+    "Ctrl+F1    This list (F1 unconnected)",
+    "Ctrl+F3    Font size",
+    "Ctrl+F8    End the session",
+    "Ctrl+F10   The app used last",
+    "Fn+8       Applications (Tab5: Sym+&)",
+    "Fn+1, 2    Notes, Terminal",
+    "Ctrl+Alt++ Brighter (Ctrl+Alt+-: dim)",
+    "Ctrl+Space Japanese input (or Kana)",
+    "Ctrl+@     The NUL Ctrl+Space sends",
+    "Shift+PgUp Scroll back (Shift+PgDn)",
+    "",
+    "Every other key goes to the remote",
+    "program: F1-F10, Esc and Ctrl+\\ too.",
+    "",
+    "Unconnected:",
+    "F10, Enter Connect, or the list again",
+    "F9, Esc    Close (cancel connecting)",
+    "F3         Font size",
+    "",
+    "Japanese input, while composing:",
+    "Space      Convert, next candidate",
+    "Enter      Send the text",
+    "F6, F7     Hiragana, katakana",
+    "Esc        Back to the kana",
+};
+#define HELP_LINES ((int)(sizeof help_lines / sizeof help_lines[0]))
+
+static void key_help(e200_term_app *ta, const e200_key_event *ev)
+{
+    int rows = ta->help_rows > 0 ? ta->help_rows : 1;
+    int last = HELP_LINES > rows ? HELP_LINES - rows : 0;
+    int step = rows > 1 ? rows - 1 : 1;
+    switch (ev->key) {
+    case E200_KEY_UP: ta->help_top--; break;
+    case E200_KEY_DOWN: ta->help_top++; break;
+    case E200_KEY_PAGE_UP: ta->help_top -= step; break;
+    case E200_KEY_PAGE_DOWN: ta->help_top += step; break;
+    case E200_KEY_HOME: ta->help_top = 0; break;
+    case E200_KEY_END: ta->help_top = last; break;
+    case E200_KEY_ESC:
+    case E200_KEY_ENTER:
+    case E200_KEY_F1:
+    case E200_KEY_F9:
+    case E200_KEY_F10: ta->help = false; break;
+    default: break; /* nothing reaches the remote program meanwhile */
+    }
+    if (ta->help_top > last) ta->help_top = last;
+    if (ta->help_top < 0) ta->help_top = 0;
+}
+
+static void draw_help(e200_term_app *ta, const e200_grid *g)
+{
+    e200_layout l;
+    if (!e200_layout_compute(g, &l)) return;
+    const e200_region c = l.content;
+    e200_grid_fill(g, c.col, c.row, c.cols, c.rows, E200_ATTR_NORMAL);
+    int rows = c.rows;
+    ta->help_rows = rows;
+    int last = HELP_LINES > rows ? HELP_LINES - rows : 0;
+    if (ta->help_top > last) ta->help_top = last; /* the font may have grown */
+    for (int i = 0; i < rows && ta->help_top + i < HELP_LINES; i++)
+        e200_grid_put(g, c.col + 1, c.row + i, help_lines[ta->help_top + i], c.cols - 2,
+                      E200_ATTR_NORMAL);
+    char info[24];
+    int shown = HELP_LINES < rows ? HELP_LINES : rows;
+    snprintf(info, sizeof info, "%d-%d/%d", ta->help_top + 1, ta->help_top + shown, HELP_LINES);
+    e200_status_draw(g, &l, "Terminal keys", info);
+    static const char *const keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "Close", "",
+    };
+    e200_keybar_draw(g, &l, keys);
+}
+
 /* The answer to "End session?", asked when the program closes. */
 static e200_term_app_result key_ask_end(e200_term_app *ta, const e200_key_event *ev)
 {
@@ -517,11 +595,25 @@ e200_term_app_result e200_term_app_handle_key(e200_term_app *ta, const e200_key_
     }
     ta->msg[0] = '\0';
     bool ctrl = (ev->mods & E200_MOD_CTRL) != 0;
+    bool open = ta->mode == E200_TERM_APP_OPEN;
+
+    /* The list of keys: Ctrl+F1 always, F1 alone while no shell runs. */
+    if (ta->help) {
+        if (ctrl && is_fkey(ev, E200_KEY_F1))
+            ta->help = false;
+        else
+            key_help(ta, ev);
+        return E200_TERM_APP_STAY;
+    }
+    if ((ctrl || !open) && is_fkey(ev, E200_KEY_F1)) {
+        ta->help = true;
+        ta->help_top = 0;
+        return E200_TERM_APP_STAY;
+    }
 
     /* The device's own commands: Ctrl and a function key always, and F3
      * alone while no shell runs. Ctrl+F10 (the app used last) is the
      * host's; here it only keeps the terminal usable without a host. */
-    bool open = ta->mode == E200_TERM_APP_OPEN;
     if (ctrl && is_fkey(ev, E200_KEY_F10)) return E200_TERM_APP_LEAVE;
     if ((ctrl || !open) && is_fkey(ev, E200_KEY_F3)) {
         change_font(ta);
@@ -631,10 +723,8 @@ static void draw_setup(e200_term_app *ta, const e200_grid *g, const e200_region 
         "",
         "While connected, the function keys go",
         "to the remote program. Hold Ctrl for",
-        "the device's: Ctrl+F3 font, Ctrl+F8",
-        "end, Ctrl+F10 the app used last.",
-        "Shift+PgUp scrolls back. Ctrl+Space",
-        "switches Japanese input.",
+        "the device's: Ctrl+F1 lists them.",
+        "Ctrl+Space switches Japanese input.",
     };
     int row = c->row + 2, last = c->row + c->rows;
     if (ta->aliases.count > 0) {
@@ -714,13 +804,17 @@ void e200_term_app_render(e200_term_app *ta, e200_fb *fb)
     /* Only the setup screen has a key bar: once a session shows, the
      * function keys belong to the remote program. */
     static const char *const setup_keys[E200_KEYBAR_MAX_KEYS] = {
-        "", "", "Font", "", "", "", "", "", "Close", "Login",
+        "Help", "", "Font", "", "", "", "", "", "Close", "Login",
     };
     /* The question when the program closes covers the bottom of the
      * terminal for as long as it waits. */
     static const char *const end_keys[E200_KEYBAR_MAX_KEYS] = {
         "", "", "", "", "", "", "", "", "Cancel", "End",
     };
+    if (ta->help && !ta->ask_end) {
+        draw_help(ta, &g);
+        return;
+    }
     e200_layout bar;
     if (ta->ask_end && !setup && e200_layout_compute(&g, &bar))
         e200_keybar_draw(&g, &bar, end_keys);

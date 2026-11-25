@@ -1,6 +1,7 @@
 /* The launcher, after the HP 200LX's Application Manager (its Icons View):
  * the apps on the app host as icons with their names, the date and time in
- * the status bar, and the battery, Wi-Fi and free memory below the icons.
+ * the status bar, and the network, the battery and free memory below the
+ * icons.
  *
  * Keys: the arrows move between the icons; Enter or F5 opens the one
  * chosen, and a letter opens the app whose name starts with it; F6 closes
@@ -30,7 +31,7 @@ typedef struct {
     int64_t time;        /* seconds since 1970 (UTC), or 0 when not known */
     int battery;         /* percent, or -1 when there is none */
     bool charging;
-    e200_net_state net;
+    e200_net_status net; /* shown when has_net */
     bool has_net;        /* false: the target has no network to show */
     bool has_memory;     /* false: no memory figures */
     size_t free_bytes, total_bytes;

@@ -30,6 +30,7 @@ set(E200_CORE_FILES
   ime_ui.c
   grid.c
   hidkbd.c
+  indicator.c
   keys.c
   keyseq.c
   kkc.c

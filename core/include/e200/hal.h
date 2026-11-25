@@ -182,6 +182,33 @@ typedef enum {
 /* Link state. Core code talks to servers with BSD sockets when it is UP. */
 e200_net_state e200_hal_net_state(void);
 
+/* What the status row shows of the network (indicator.h). */
+typedef enum {
+    E200_WIFI_NONE = 0,   /* no network in the settings, or no Wi-Fi at all */
+    E200_WIFI_OFF,        /* stopped on purpose (short idle) */
+    E200_WIFI_CONNECTING, /* joining, before any failure */
+    E200_WIFI_LOST,       /* the link dropped or a join failed; still trying */
+    E200_WIFI_UP
+} e200_wifi_state;
+
+typedef enum {
+    E200_TAILNET_NONE = 0, /* not in the build, or off in the settings */
+    E200_TAILNET_JOINING,  /* waiting for Wi-Fi, or joining */
+    E200_TAILNET_UP,
+    E200_TAILNET_FAILED    /* it could not start, or needs a login */
+} e200_tailnet_state;
+
+typedef struct {
+    e200_wifi_state wifi;
+    int rssi; /* dBm of the access point while UP, else 0 */
+    e200_tailnet_state tailnet;
+} e200_net_status;
+
+/* Fill `out`. Called from the main loop several times a second, so it
+ * must be cheap: the target keeps the values, it does not ask the radio
+ * each time. */
+void e200_hal_net_status(e200_net_status *out);
+
 /* TLS over a socket that the core has already connected. Sockets and the C
  * library do not provide it, so the target does: OpenSSL on the simulator,
  * mbedTLS on the device. The functions are called from a worker thread and

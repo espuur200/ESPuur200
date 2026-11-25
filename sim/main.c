@@ -11,6 +11,7 @@
 #include "e200/dict.h"
 #include "e200/font.h"
 #include "e200/host.h"
+#include "e200/indicator.h"
 #include "e200/kkc.h"
 #include "e200/launcher.h"
 #include "e200/net.h"
@@ -68,6 +69,13 @@ static void usage(const char *argv0)
            "                         Wait                 no key: wait for a suggestion\n"
            "                                              to arrive (uses the network)\n"
            "                       The keys act for real: saving writes the file.\n"
+           "  --net WIFI[:DBM][,TAILNET]\n"
+           "                       what the status row shows of the network\n"
+           "                       (default up:-50): WIFI is up, connecting,\n"
+           "                       lost, off or none; DBM the signal while up;\n"
+           "                       TAILNET is up, joining or failed. The host's\n"
+           "                       network is used either way, but the editor is\n"
+           "                       offline unless WIFI is up\n"
            "  --exit-after-ms N    quit after N milliseconds (for automated tests)\n"
            "  --list               list the built-in panels\n"
            "  --help               show this help\n"
@@ -367,6 +375,7 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         }
         if (done < keys->count)
             fprintf(stderr, "note: the editor quit at key %zu of %zu\n", done + 1, keys->count);
+        e200_indicator_update(&cfg->net, 0);
         e200_host_render(&host, &fb);
         e200_app_close(&app);
         e200_term_app_close(&term_app);
@@ -466,10 +475,38 @@ static bool parse_int(const char *s, int *out)
     return true;
 }
 
+/* --net WIFI[:DBM][,TAILNET]. Returns false on anything else. */
+static bool parse_net(const char *spec, e200_net_status *out)
+{
+    static const char *const wifi[] = {"none", "off", "connecting", "lost", "up"};
+    static const char *const tail[] = {"none", "joining", "up", "failed"};
+    char buf[64];
+    if (strlen(spec) >= sizeof buf) return false;
+    strcpy(buf, spec);
+    char *comma = strchr(buf, ',');
+    if (comma) *comma++ = '\0';
+    char *colon = strchr(buf, ':');
+    if (colon) *colon++ = '\0';
+    e200_net_status n = {E200_WIFI_NONE, -50, E200_TAILNET_NONE};
+    size_t i;
+    for (i = 0; i < sizeof wifi / sizeof wifi[0] && strcmp(buf, wifi[i]) != 0; i++) {}
+    if (i == sizeof wifi / sizeof wifi[0]) return false;
+    n.wifi = (e200_wifi_state)i;
+    if (colon && (!parse_int(colon, &n.rssi) || n.rssi > 0 || n.rssi < -120)) return false;
+    if (comma) {
+        for (i = 0; i < sizeof tail / sizeof tail[0] && strcmp(comma, tail[i]) != 0; i++) {}
+        if (i == sizeof tail / sizeof tail[0]) return false;
+        n.tailnet = (e200_tailnet_state)i;
+    }
+    *out = n;
+    return true;
+}
+
 int main(int argc, char **argv)
 {
     sim_config cfg = {.scale = 2, .root = ".", .exit_after_ms = 0};
     cfg.settings = default_settings();
+    cfg.net = (e200_net_status){E200_WIFI_UP, -50, E200_TAILNET_NONE};
     cfg.ssh_config = default_ssh_config();
     cfg.dict = default_dict();
     bool learn_set = false, known_set = false, session_set = false;
@@ -546,6 +583,12 @@ int main(int argc, char **argv)
         } else if (strcmp(a, "--keys") == 0 && v) {
             script = v;
             i++;
+        } else if (strcmp(a, "--net") == 0 && v) {
+            if (!parse_net(v, &cfg.net)) {
+                fprintf(stderr, "--net takes WIFI[:DBM][,TAILNET], such as up:-70,joining\n");
+                return 2;
+            }
+            i++;
         } else if (strcmp(a, "--exit-after-ms") == 0 && v) {
             if (!parse_int(v, &cfg.exit_after_ms) || cfg.exit_after_ms < 1) {
                 fprintf(stderr, "--exit-after-ms must be a positive number\n");
@@ -591,6 +634,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "--keys needs --screenshot\n");
         return 2;
     }
+    sim_set_net(&cfg.net);
     if (shot) {
         key_list keys = {0};
         if (script && !parse_keys(script, &keys)) {

@@ -6,6 +6,7 @@
 #include "e200/font.h"
 #include "e200/grid.h"
 #include "e200/hidkbd.h"
+#include "e200/indicator.h"
 #include "e200/tab5kbd.h"
 #include "e200/keyseq.h"
 #include "e200/layout.h"
@@ -983,6 +984,84 @@ static void test_tab5kbd(void)
     CHECK(out[0][0] == 0 && out[0][2] == 0x14 && out[0][3] == 0);
 }
 
+/* The network icons: signal bars with their margin, when the icons need
+ * drawing again, and the room they take in the status row. */
+static void test_indicator(void)
+{
+    CHECK_EQ(e200_indicator_bars(-50, 0), 3);
+    CHECK_EQ(e200_indicator_bars(-65, 0), 2);
+    CHECK_EQ(e200_indicator_bars(-85, 0), 1);
+    /* Near -60 the bars stay where they were until 3 dB past it. */
+    CHECK_EQ(e200_indicator_bars(-61, 3), 3);
+    CHECK_EQ(e200_indicator_bars(-63, 3), 3);
+    CHECK_EQ(e200_indicator_bars(-64, 3), 2);
+    CHECK_EQ(e200_indicator_bars(-59, 2), 2);
+    CHECK_EQ(e200_indicator_bars(-57, 2), 3);
+    CHECK_EQ(e200_indicator_bars(-90, 3), 1);
+
+    e200_indicator_update(NULL, 0);
+    CHECK_EQ(e200_indicator_cells(), 0);
+    e200_net_status n = {E200_WIFI_UP, -50, E200_TAILNET_NONE};
+    CHECK(e200_indicator_update(&n, 0));
+    CHECK(!e200_indicator_update(&n, 1000));
+    CHECK_EQ(e200_indicator_cells(), 3);
+    n.rssi = -52; /* the same bars: nothing to draw */
+    CHECK(!e200_indicator_update(&n, 2000));
+    n.rssi = -75;
+    CHECK(e200_indicator_update(&n, 3000));
+    n.tailnet = E200_TAILNET_JOINING;
+    CHECK(e200_indicator_update(&n, 4000));
+    CHECK_EQ(e200_indicator_cells(), 6);
+    /* Joining moves on a step every 400 ms. */
+    n.wifi = E200_WIFI_CONNECTING;
+    CHECK(e200_indicator_update(&n, 0));
+    CHECK(!e200_indicator_update(&n, 399));
+    CHECK(e200_indicator_update(&n, 400));
+    n.wifi = E200_WIFI_NONE;
+    n.tailnet = E200_TAILNET_NONE;
+    CHECK(e200_indicator_update(&n, 0));
+    CHECK_EQ(e200_indicator_cells(), 0);
+    CHECK(e200_indicator_update(NULL, 0));
+    CHECK(!e200_indicator_update(NULL, 0));
+
+    char text[64];
+    n = (e200_net_status){E200_WIFI_UP, -62, E200_TAILNET_UP};
+    e200_indicator_text(&n, text, sizeof text);
+    CHECK(strcmp(text, "Wi-Fi -62 dBm  Tailnet up") == 0);
+    n = (e200_net_status){E200_WIFI_LOST, 0, E200_TAILNET_NONE};
+    e200_indicator_text(&n, text, sizeof text);
+    CHECK(strcmp(text, "Wi-Fi lost") == 0);
+    n = (e200_net_status){E200_WIFI_NONE, 0, E200_TAILNET_NONE};
+    e200_indicator_text(&n, text, sizeof text);
+    CHECK(text[0] == '\0');
+
+    /* In the status row the icons come first, then the info; the title is
+     * cut and keeps its mark for unsaved changes. */
+    static uint8_t bits[(320 / 8) * 240];
+    e200_fb fb;
+    e200_grid g;
+    e200_layout l;
+    CHECK_EQ(e200_fb_init(&fb, bits, sizeof bits, 320, 240), 0);
+    CHECK_EQ(e200_grid_init(&g, &fb, &e200_font_shinonome16), 0);
+    CHECK(e200_layout_compute(&g, &l));
+    n = (e200_net_status){E200_WIFI_UP, -50, E200_TAILNET_UP};
+    e200_indicator_update(&n, 0);
+    e200_status_draw(&g, &l, "a-very-long-file-name-indeed.md *", "Ln 3 Col 55");
+    /* 40 cells: icons in 33-38, info "Ln 3 Col 55" in 21-31, the title in
+     * 1-19 ending with " *". The star is drawn in paper on ink. */
+    e200_rect star = e200_grid_rect(&g, 19, 0, 1, 1);
+    bool star_ink = false;
+    for (int y = star.y; y < star.y + star.h; y++)
+        for (int x = star.x; x < star.x + star.w; x++) star_ink |= e200_fb_get_pixel(&fb, x, y) == 0;
+    CHECK(star_ink);
+    e200_rect gap = e200_grid_rect(&g, 32, 0, 1, 1);
+    bool gap_all_ink = true;
+    for (int y = gap.y; y < gap.y + gap.h; y++)
+        for (int x = gap.x; x < gap.x + gap.w; x++) gap_all_ink &= e200_fb_get_pixel(&fb, x, y) == 1;
+    CHECK(gap_all_ink);
+    e200_indicator_update(NULL, 0);
+}
+
 int main(void)
 {
     test_utf8();
@@ -995,5 +1074,6 @@ int main(void)
     test_keyseq();
     test_hidkbd();
     test_tab5kbd();
+    test_indicator();
     return check_report("test_core");
 }

@@ -18,7 +18,12 @@ typedef struct {
     const char *known_hosts; /* SSH host keys the user trusted, or NULL */
     const char *ssh_config;  /* SSH host aliases, or NULL */
     int exit_after_ms;      /* > 0: post a quit after this long (test aid) */
+    e200_net_status net;    /* what the status row shows of the network (--net) */
 } sim_config;
+
+/* What e200_hal_net_status gives, from --net. Set before sim_init or a
+ * screenshot. */
+void sim_set_net(const e200_net_status *net);
 
 /* Open the window. Returns false and prints a message on failure. */
 bool sim_init(const sim_config *cfg);
