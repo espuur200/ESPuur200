@@ -22,6 +22,9 @@ static const char *TAG = "board";
 #define I2C_TIMEOUT   50 /* ms */
 #define AXP2101_ADDR  0x34
 #define AW9523B_ADDR  0x58
+#define TOUCH_ADDR    0x38 /* FT6336U */
+#define TOUCH_POWER   0xA5 /* power mode: 3 hibernate, left only by its reset */
+#define TOUCH_HIBERNATE 0x03
 
 /* AXP2101 registers. */
 #define AXP_CHIP_ID      0x03 /* reads 0x4A */
@@ -175,6 +178,18 @@ bool port_power_key_pressed(void)
 esp_err_t port_rails_off(void)
 {
     if (!axp) return ESP_ERR_INVALID_STATE;
+    /* The touch controller is on the chip's own 3.3 V, which stays, and
+     * scans for touches until told to hibernate: 0.8 mA at the 5 V input
+     * in deep standby (4.9 mA to 4.1). Nothing reads it; its reset line
+     * (the expander's P0_0) or a power cut would wake it. */
+    i2c_master_dev_handle_t touch;
+    if (i2c_master_probe(bus, TOUCH_ADDR, I2C_TIMEOUT) == ESP_OK &&
+        add_device(TOUCH_ADDR, &touch) == ESP_OK) {
+        esp_err_t err = reg_write(touch, TOUCH_POWER, TOUCH_HIBERNATE);
+        if (err != ESP_OK) ESP_LOGW(TAG, "touch hibernate: %s", esp_err_to_name(err));
+        i2c_master_bus_rm_device(touch);
+    }
+
     /* Every LDO: the backlight, the SD slot and the rest that
      * port_board_init switches on. The chip's own 3.3 V (DCDC1) stays. */
     return reg_write(axp, AXP_LDO_ON, 0);

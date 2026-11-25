@@ -2400,7 +2400,7 @@ the final device):
 | Offline writing | typing, Wi-Fi off | CPU scaled 80-240 MHz with automatic light sleep between keys, backlight on | the I2C keyboard's interrupt (G8), timers |
 | Connected writing | typing, Wi-Fi joined | as offline, with Wi-Fi modem sleep and the connection kept | as offline, and Wi-Fi |
 | Short idle | 60 s without a key | backlight off, panel asleep, light sleep; Wi-Fi in modem sleep, dropped after 5 minutes | any key; RAM is kept, nothing to restore |
-| Deep standby | 15 minutes without a key | the session written (`e200_app_checkpoint`), every AXP2101 LDO off, deep sleep | the I2C keyboard's G8 (EXT1) or the reset button, then a full start |
+| Deep standby | 15 minutes without a key | the session written (`e200_app_checkpoint`), the touch controller hibernated, every AXP2101 LDO off, deep sleep | the I2C keyboard's G8 (EXT1) or the reset button, then a full start |
 | Off | a short press of the power button | the session written, then the AXP2101 off | the power button, then a full start |
 
 - Wake to edit: from short idle the screen is back within 150 ms and the
@@ -2574,11 +2574,29 @@ after the start):
 | Editor waiting | 75.5 mA | 86 mA | 113-115 mA | 93.5 mA |
 | Typing, about 8 characters a second | 87 mA | | | |
 | Short idle (Wi-Fi still on) | 10.0 mA | 17 mA | 43.5-45.5 mA | 28.1 mA (1 s means 20.9-46.6) |
-| Deep standby | 5.2 mA | | | |
+| Deep standby | 5.2 mA (4.1 mA since 2026-11-26) | | | |
 
-The panel and backlight are about 65 mA of the 75.5. Deep standby misses the
-3 mA target; the XIAO's lines on UART0 and G8 are not yet ruled out. Woken
-from deep standby by the keyboard line, the editor was ready at 880 ms.
+The panel and backlight are about 65 mA of the 75.5. Woken from deep
+standby by the keyboard line, the editor was ready at 880 ms.
+
+Deep standby, looked into on 2026-11-26 (the same bench, 15 s medians;
+4.9 mA before, with the ZMK board as the stand-in): the touch controller
+(FT6336U, on the chip's own 3.3 V, which stays on) kept scanning, and
+putting it into hibernate in `port_rails_off` brought standby to 4.1 mA.
+With the AXP2101 switched off (`b`) the input draws 1.1 mA, so about 3 mA is
+on the 3.3 V side. None of these changed it: every XIAO wire unplugged
+(4.17 mA, so the bench adds nothing), the IMU and light sensor put to sleep,
+the ES7210 powered down, the AW88298 held in reset, DCDC3 off, the internal
+I2C pull-ups off, the RTC peripherals left unpowered (no keyboard wake), the
+SPI pins to the panel and the card floated or held low, the AXP2101's fuel
+gauge, charger and ADCs off. Driving every expander output low raised it
+(4.6 mA), and making them all inputs switched something on (66 mA). The
+rest is not found from the firmware; it misses the provisional 3 mA target
+by 1.1 mA. A measurement on the battery's side would tell whether the 1.1
+mA on VUSB applies on battery at all. Left 15 minutes without a key on the
+same day (Wi-Fi up, the source `any` with a bond): backlight on 60-70 mA,
+short idle 40-45 mA, Wi-Fi off 12-18 mA (the slow BLE scan), then deep
+standby.
 
 Verification proceeds from existing host tests to board storage fault tests,
 then combined-load latency/memory tests and power/resume tests. Preserve the
