@@ -1196,13 +1196,35 @@ brief; the pieces below are cut so that it plugs in without changing them.
   history). Filer reads nothing at start-up: the host tells an app when it
   comes to the front (`shown`), and Filer reads its windows and the room
   left then, so the lists are also fresh after the editor made a note.
+- **Tree, Sync, Backup, Text Search** (step 19b, after Filer's in DOSBox
+  on 2026-11-27). A window in the Directory Tree lists `..` and the
+  directories below its own, three levels deep, each level by name, as
+  entries whose names are paths from the window's directory, so the same
+  path, copy and delete code serves both; a directory at the third level
+  is marked `...` when it has more below (one more listing each). The
+  tree stops at 2,000 directories and 600 listings. Enter re-roots it,
+  as Filer's does. Sync keeps the other window on the directory chosen in
+  the tree after every key, and forces two windows where they fit. Backup
+  is a Copy job of what the directory holds (hidden names included,
+  never a `.e200part` or safefile leftover), into a target made after
+  asking, with two job options: Modified files only leaves a file whose
+  target has the same size and a time not older (2 s either way, for
+  FAT's clock) alone, in place of DOS's archive bit; Overwrite replaces
+  without the question. Backing up into the directory itself or below it
+  is refused. Text Search (`e200_filer_search` in `filer.c`) reads the
+  matching files of one directory in 4 KB blocks, keeping the end of each
+  block so a text across two is found, ASCII letter case aside, up to 500
+  files found; it runs from the tick like a job, Esc stopping it, and
+  its results box lists them with View (F8) and OK, as Filer's. Nothing
+  found gives Filer's Information box.
 - **Departures from Filer:** the date as `yy-mm-dd` (year first); the Sort
   dialog's order as a Descending check box (the dialog toolkit has one run
   of radio buttons), without "make default"; Tag as Tag All and Untag All;
   Esc at the top does nothing; Ctrl+Q closes, as in the other apps. Left
   out: Print, Undelete, running programs, formatting a card, Hangup and
-  the serial settings. F6 Remote, F9 Tree and F10 Connect, Backup and Text
-  Search come with 19b-19e.
+  the serial settings. Backup's Modified files only compares size and
+  time, not an archive bit; Text Search's results close with the file
+  chosen in the window. F6 Remote and F10 Connect come with 19d.
 
 Checked on the CoreS3-SE 2026-11-27 (PPK2 bench, the bench UART build),
 all in `/e200test` on the card. The device build logs one `[e200-filer]`
@@ -1223,6 +1245,11 @@ line per reading of the windows and per job, with counts and times only
 - Rename, Create Dir and Move by rename (181 ms for the 31 MB file) all
   worked, as did File View with PgDn and Delete of a tree (314 ms).
 - Afterwards the room left was back to the byte it had been.
+- 19b, the same day: Text Search over `/e200test` (2 files, 52 KB) in 64
+  ms, finding the note with a Japanese name; the tree of a new
+  `f19b/a/b/c/d` with `b...`; a Backup of two files in 528 ms, then
+  again with Modified files only, 0 copied and 2 unchanged in 40 ms (the
+  times survive FAT); the tree deleted again.
 
 Found and fixed on the way:
 

@@ -13,6 +13,12 @@
  * right first, and Filer's own temporary files (".NAME.e200part"), which
  * a listing removes.
  *
+ * A window can show the Directory Tree instead (Filer's F9): ".." and the
+ * directories below its own, three levels deep, each level in order of
+ * name, a directory at the third level marked when it has more below.
+ * There an entry's name is its path from the window's directory
+ * ("notes/old"), so that e200_filer_path works the same.
+ *
  * The list is kept in two blocks (the entries and their names), so that a
  * large directory goes to PSRAM on the device in one allocation. */
 #ifndef E200_FILER_H
@@ -20,6 +26,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "e200/fs.h"
 #include "e200/vault.h"
@@ -52,6 +59,8 @@ typedef struct {
     e200_fs_info info;
     bool up;     /* the ".." entry */
     bool tagged;
+    uint8_t level; /* in a tree: 0, 1 or 2 below the window's directory */
+    bool more;     /* in a tree: a directory at level 2 with more below */
 } e200_filer_entry;
 
 typedef struct {
@@ -64,6 +73,7 @@ typedef struct {
     size_t names_len, names_cap;
     bool truncated; /* more than E200_FILER_MAX_ENTRIES */
     size_t sel, top; /* the entry chosen and the first shown */
+    bool tree; /* Directory Tree: directories only, three levels */
 } e200_filer_pane;
 
 void e200_filer_opts_init(e200_filer_opts *o);
@@ -85,6 +95,17 @@ e200_fs_err e200_filer_go(e200_filer_pane *p, const e200_filer_opts *o, const ch
 
 /* Up one directory, the one left chosen. False at the root. */
 bool e200_filer_up(e200_filer_pane *p, const e200_filer_opts *o);
+
+/* The last part of entry i's name: what a tree shows. */
+const char *e200_filer_base(const e200_filer_pane *p, size_t i);
+
+/* The directory a tree's entry i stands for, relative to the root: the
+ * window's own for "..". False if it does not fit. */
+bool e200_filer_entry_rel(const e200_filer_pane *p, size_t i, char *out, size_t cap);
+
+/* The most directories a tree lists, and the most it reads to make it. */
+#define E200_FILER_TREE_MAX 2000
+#define E200_FILER_TREE_READS 600
 
 /* The name of entry i, and the full path (root, rel and name) of it or of
  * the directory itself (i < 0). False if it does not fit. */
@@ -119,6 +140,35 @@ bool e200_filer_seek(e200_filer_pane *p, const char *prefix, size_t from);
 /* True if `name` matches one of the patterns in `filter` (separated by
  * ';' or blanks; '*' and '?', ASCII letter case aside). */
 bool e200_filer_match(const char *filter, const char *name);
+
+/* ---- Text Search -----------------------------------------------------------
+ *
+ * Filer's Text Search: the files of one directory whose names match a
+ * filter are read a slice at a time for a text, ASCII letter case aside,
+ * and the names of those that have it are kept. Subdirectories are not
+ * searched, as in Filer. */
+
+#define E200_FILER_SEARCH_HITS 500
+#define E200_FILER_SEARCH_FILES 2000
+
+typedef struct e200_filer_search e200_filer_search;
+
+/* Start searching the files in `dir` (a full path) that match `files`
+ * (as the filter) for `text`; names starting with '.' only when `hidden`.
+ * NULL when memory runs out or `text` is empty. */
+e200_filer_search *e200_filer_search_new(const e200_fs *fs, const char *dir, const char *text,
+                                         const char *files, bool hidden);
+void e200_filer_search_free(e200_filer_search *s);
+
+/* Read up to about `budget` bytes. True while there is more to do. */
+bool e200_filer_search_step(e200_filer_search *s, size_t budget);
+
+/* The files that have the text, in the order of name. */
+size_t e200_filer_search_hits(const e200_filer_search *s);
+const char *e200_filer_search_hit(const e200_filer_search *s, size_t i);
+
+/* How far it has got: files done of the total, and the one being read. */
+size_t e200_filer_search_done(const e200_filer_search *s, size_t *total, const char **name);
 
 /* "1,234,567" */
 void e200_filer_thousands(unsigned long long n, char *out, size_t cap);

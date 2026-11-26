@@ -858,8 +858,9 @@ Hidden Files is ticked.
 | F4 | Filter: the files shown, as `*.md` or `*.md;*.txt` |
 | F5 | Goto: a directory, or a file's directory with the file chosen |
 | F7 | Two windows or one; on a narrow screen, the other window |
-| F8 | File View: the file as text, wrapped to the screen (Up, Down, PgUp, PgDn, Home, End; F8 or Esc back), the first megabyte |
-| Alt alone or Menu | Filer's menus: File (Copy, Move, Delete, Rename, Create Dir, Exit), View (Split Screen, File View, Hidden Files), Options (Filter, Sort, Goto, Tag All, Untag All), Quit, Help |
+| F8 | File View: the file as text, wrapped to the screen (Up, Down, PgUp, PgDn, Home, End; F8 or Esc back), the first megabyte. In the Directory Tree: Sync, and Unsync |
+| F9 | Directory Tree, and File List again |
+| Alt alone or Menu | Filer's menus: File (Copy, Move, Delete, Rename, Backup, Create Dir, Exit), View (Full Screen, Split Screen, File List, Directory Tree, Sync, Unsync, File View, Hidden Files), Options (Filter, Sort, Goto, Text Search, Tag All, Untag All), Quit, Help |
 | Ctrl+Q | Close |
 
 Copy and Move show how far they have got in a box; Esc stops them. A
@@ -871,9 +872,25 @@ the old file or none, never part of one. Move renames where it can, and
 otherwise copies and then removes what was copied. Before writing, the
 bytes to copy are compared with the room left.
 
-F6 (Remote), F9 (Tree) and F10 (Connect), Filer's on the 200LX, are not
-there yet, nor Backup or Text Search; nor is Japanese input in Filer's
-boxes.
+The Directory Tree (F9) shows the window's directories three levels
+deep, `...` after one with more below; Enter goes into a directory and
+the tree starts from there. Sync (F8 in the tree) makes the other window
+list the directory chosen in the tree, following the choice as it moves.
+
+Backup (File, Backup) copies everything the window's directory holds
+into another directory, made if it is not there: all directories and
+files, or the files alone; with Modified files only, a file whose copy
+there has the same size and is not older is left alone; with Overwrite
+existing files, files there are replaced without asking. Nothing is
+removed from the target.
+
+Text Search (Options, Text Search) lists the files of the window's
+directory that have a text, letter case aside (In Files narrows them, as
+`*.md`); F8 views one, and Enter closes the list with it chosen.
+Directories below are not searched, as in the 200LX's Filer.
+
+F6 (Remote) and F10 (Connect), Filer's on the 200LX, are not there yet,
+nor is Japanese input in Filer's boxes.
 
 ### Japanese input
 

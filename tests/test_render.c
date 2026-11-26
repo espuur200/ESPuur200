@@ -44,7 +44,8 @@ typedef enum {
     SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS, SCREEN_HELP, SCREEN_TERM_END, SCREEN_LAUNCHER,
     SCREEN_TERM_HELP, SCREEN_CALC, SCREEN_CALC_REGS,
     SCREEN_CALC_ERROR, SCREEN_CALC_INFO, SCREEN_CALC_NOTE, SCREEN_CALC_TYPING, SCREEN_MENU, SCREEN_FIND, SCREEN_REPLACE, SCREEN_EXIT, SCREEN_VIEW, SCREEN_SIZE, SCREEN_CALC_MENU, SCREEN_CALC_FORMAT,
-    SCREEN_LAUNCHER_MENU, SCREEN_FILER, SCREEN_FILER_COPY, SCREEN_FILER_VIEW
+    SCREEN_LAUNCHER_MENU, SCREEN_FILER, SCREEN_FILER_COPY, SCREEN_FILER_VIEW, SCREEN_FILER_TREE,
+    SCREEN_FILER_RESULTS, SCREEN_FILER_BACKUP
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -500,13 +501,39 @@ static bool render_filer(e200_fb *fb, const e200_display_profile *p, int font_px
     static const e200_key_event list_keys[] = {
         {E200_KEY_DOWN, 0, 0}, {E200_KEY_ENTER, 0, 0}, {E200_KEY_DOWN, 0, 0},
         {E200_KEY_CHAR, ' ', 0}, {E200_KEY_TAB, 0, 0}, {E200_KEY_TAB, 0, 0}};
-    for (size_t i = 0; i < sizeof list_keys / sizeof list_keys[0]; i++)
-        e200_filer_host_app.key(&a, &list_keys[i]);
+    /* The tree, synced, on notes; Text Search for "line" in notes; the
+     * Backup box. */
+    static const e200_key_event tree_keys[] = {
+        {E200_KEY_F9, 0, 0}, {E200_KEY_DOWN, 0, 0}, {E200_KEY_F8, 0, 0}};
+    static const e200_key_event search_keys[] = {
+        {E200_KEY_DOWN, 0, 0}, {E200_KEY_ENTER, 0, 0}, {E200_KEY_CHAR, 'o', E200_MOD_ALT},
+        {E200_KEY_CHAR, 'e', 0}, {E200_KEY_CHAR, 'l', 0}, {E200_KEY_CHAR, 'i', 0},
+        {E200_KEY_CHAR, 'n', 0}, {E200_KEY_CHAR, 'e', 0}, {E200_KEY_F10, 0, 0}};
+    static const e200_key_event backup_keys[] = {{E200_KEY_CHAR, 'f', E200_MOD_ALT},
+                                                 {E200_KEY_CHAR, 'b', 0}};
+    const e200_key_event *keys = list_keys;
+    size_t nkeys = sizeof list_keys / sizeof list_keys[0];
+    if (kind == SCREEN_FILER_TREE) {
+        keys = tree_keys;
+        nkeys = sizeof tree_keys / sizeof tree_keys[0];
+    } else if (kind == SCREEN_FILER_RESULTS) {
+        keys = search_keys;
+        nkeys = sizeof search_keys / sizeof search_keys[0];
+    } else if (kind == SCREEN_FILER_BACKUP) {
+        keys = backup_keys;
+        nkeys = sizeof backup_keys / sizeof backup_keys[0];
+    }
+    for (size_t i = 0; i < nkeys; i++) e200_filer_host_app.key(&a, &keys[i]);
+    for (uint64_t now = 1000; e200_filer_host_app.wants_tick(&a) && now < 100000; now += 20)
+        e200_filer_host_app.tick(&a, now, false);
     e200_key_event ev = {kind == SCREEN_FILER_COPY ? E200_KEY_F2 : E200_KEY_F8, 0, 0};
-    if (kind != SCREEN_FILER) e200_filer_host_app.key(&a, &ev);
-    bool ok = a.mode == (kind == SCREEN_FILER        ? E200_FILER_MAIN
-                         : kind == SCREEN_FILER_COPY ? E200_FILER_DIALOG
-                                                     : E200_FILER_VIEW);
+    if (kind == SCREEN_FILER_COPY || kind == SCREEN_FILER_VIEW) e200_filer_host_app.key(&a, &ev);
+    bool ok = a.mode == (kind == SCREEN_FILER || kind == SCREEN_FILER_TREE ? E200_FILER_MAIN
+                         : kind == SCREEN_FILER_COPY || kind == SCREEN_FILER_BACKUP
+                             ? E200_FILER_DIALOG
+                         : kind == SCREEN_FILER_RESULTS ? E200_FILER_RESULTS
+                                                        : E200_FILER_VIEW);
+    if (kind == SCREEN_FILER_TREE) ok = ok && a.sync;
     e200_filer_host_app.render(&a, fb);
     e200_filer_app_close(&a);
     rv_remove();
@@ -582,7 +609,9 @@ static size_t render(screen kind, const char *display, int font_px, int net)
         if (!render_launcher(&fb, &p, font_px, false)) return 0;
     } else if (kind == SCREEN_LAUNCHER_MENU) {
         if (!render_launcher(&fb, &p, font_px, true)) return 0;
-    } else if (kind == SCREEN_FILER || kind == SCREEN_FILER_COPY || kind == SCREEN_FILER_VIEW) {
+    } else if (kind == SCREEN_FILER || kind == SCREEN_FILER_COPY || kind == SCREEN_FILER_VIEW ||
+               kind == SCREEN_FILER_TREE || kind == SCREEN_FILER_RESULTS ||
+               kind == SCREEN_FILER_BACKUP) {
         if (!render_filer(&fb, &p, font_px, kind)) return 0;
     } else if (kind == SCREEN_CALC_MENU) {
         render_calc(&fb, &p, font_px, CALC_KEYS " !o");
@@ -641,6 +670,10 @@ int main(void)
         {SCREEN_FILER, "800x480", 16, 0}, {SCREEN_FILER, "640x200", 8, 0},
         {SCREEN_FILER_COPY, "640x200", 16, 0}, {SCREEN_FILER_COPY, "320x240", 16, 0},
         {SCREEN_FILER_VIEW, "320x240", 16, 0}, {SCREEN_FILER_VIEW, "640x200", 16, 0},
+        {SCREEN_FILER_TREE, "640x200", 16, 0}, {SCREEN_FILER_TREE, "320x240", 16, 0},
+        {SCREEN_FILER_TREE, "800x480", 16, 0}, {SCREEN_FILER_RESULTS, "640x200", 16, 0},
+        {SCREEN_FILER_RESULTS, "320x240", 16, 0}, {SCREEN_FILER_BACKUP, "320x240", 16, 0},
+        {SCREEN_FILER_BACKUP, "640x200", 16, 0},
         {SCREEN_DEMO, "640x200", 16, 0},   {SCREEN_DEMO, "640x200", 12, 0},
         {SCREEN_DEMO, "640x480", 16, 0},   {SCREEN_DEMO, "792x272", 16, 0},
         {SCREEN_DEMO, "640x172", 14, 0},   {SCREEN_DEMO, "400x300", 16, 0},
@@ -693,7 +726,7 @@ int main(void)
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
                                            "termhelp", "calc", "calcregs", "calcerror",
-                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview"};
+                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

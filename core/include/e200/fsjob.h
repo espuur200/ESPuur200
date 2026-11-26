@@ -77,6 +77,15 @@ e200_fsjob *e200_fsjob_new(e200_fsjob_kind kind, const e200_fs *src, const e200_
                            bool as_name);
 void e200_fsjob_free(e200_fsjob *j);
 
+/* Before the first step, for Backup: `unchanged` leaves a file alone when
+ * the target has the same size and is not older (2 s either way, for
+ * FAT's clock), and `overwrite` replaces files at the target without
+ * asking. */
+void e200_fsjob_options(e200_fsjob *j, bool unchanged, bool overwrite);
+
+/* How many files were left alone as unchanged. */
+size_t e200_fsjob_unchanged(const e200_fsjob *j);
+
 /* Do up to about `budget` bytes of work (a directory listed or a file
  * made or removed counts 4 KB). Returns the state after it. */
 e200_fsjob_state e200_fsjob_step(e200_fsjob *j, size_t budget);

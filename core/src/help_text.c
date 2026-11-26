@@ -351,8 +351,9 @@ static const e200_help_page filer_pages[] = {
      "{Keys|keys}: Filer's keys.\n"
      "\n"
      "{The file list|list}, {Two windows|split}, {Tagging|tag}.\n"
-     "{Copy and Move|copy}, {Delete, Rename, Create Dir|files}.\n"
-     "{Filter, Sort, Goto|options}, {File View|view}.\n"
+     "{Directory Tree and Sync|tree}.\n"
+     "{Copy and Move|copy}, {Delete, Rename, Create Dir|files}, {Backup|backup}.\n"
+     "{Filter, Sort, Goto|options}, {Text Search|search}, {File View|view}.\n"
      "\n"
      "{Menus|menus}. {How to use help|help}. {About Filer|about}."},
     {"keys", "Keys",
@@ -368,7 +369,8 @@ static const e200_help_page filer_pages[] = {
      "F4          Filter ({more|options})\n"
      "F5          Goto\n"
      "F7          Split screen, Full screen, or the other window\n"
-     "F8          File View ({more|view})\n"
+     "F8          File View ({more|view}); in the tree, Sync and Unsync\n"
+     "F9          Directory Tree and File List ({more|tree})\n"
      "Alt, Menu   The {menus|menus}\n"
      "Ctrl+Q      Close\n" SHARED_KEYS},
     {"list", "The File List",
@@ -394,6 +396,15 @@ static const e200_help_page filer_pages[] = {
      "Copy, Move and Delete take the tagged entries, or the chosen one when none is tagged.\n"
      "\n"
      "Options, Tag All and Untag All do the whole window."},
+    {"tree", "Directory Tree and Sync",
+     "F9 shows the window's directories as a tree, three levels deep, and F9 again its files. "
+     "A directory with more below the third level has ... after its name.\n"
+     "\n"
+     "Enter goes into the directory chosen, and the tree starts from there; Esc goes up. Copy, "
+     "Move, Delete and Rename take the directory chosen.\n"
+     "\n"
+     "F8 Sync: the other window lists the files of the directory chosen in the tree, and "
+     "follows as the choice moves. F8 again, Unsync."},
     {"copy", "Copy and Move",
      "F2 copies, F3 moves. The box says what goes, and where: the other window's directory. "
      "Type another place (/notes, ../old) or, for one entry, a new name, then F10.\n"
@@ -412,6 +423,25 @@ static const e200_help_page filer_pages[] = {
      "File, Rename: a new name for the chosen entry.\n"
      "\n"
      "File, Create Dir: a new directory in this one."},
+    {"backup", "Backup",
+     "File, Backup copies everything the window's directory holds into another directory, "
+     "which is made if it is not there.\n"
+     "\n"
+     "All directories and files  Everything, the directories below too\n"
+     "Files only  The files of this directory alone\n"
+     "Modified files only  Leaves a file alone when the copy there has the same size and is "
+     "not older\n"
+     "Overwrite existing files  Replaces files there without asking\n"
+     "\n"
+     "Nothing is removed from the target. Backing up a directory into itself is refused."},
+    {"search", "Text Search",
+     "Options, Text Search looks for a text in the files of the window's directory (or the "
+     "directory chosen in the tree), letter case aside. In Files narrows them, as *.md.\n"
+     "\n"
+     "The files that have it are listed. F8 views the one chosen, and F8 or Esc comes back; "
+     "Enter or F10 closes the list with that file chosen in the window.\n"
+     "\n"
+     "Directories below are not searched. Esc stops a search."},
     {"options", "Filter, Sort, Goto",
      "F4 Filter: which files to show, such as *.md or *.md;*.txt (* for all). Directories are "
      "always shown.\n"
@@ -432,9 +462,10 @@ static const e200_help_page filer_pages[] = {
     {"menus", "Menus",
      "Alt alone or the Menu key opens the bar.\n"
      "\n"
-     "File: Copy, Move, Delete, Rename, Create Dir, Exit.\n"
-     "View: Split Screen, File View, Hidden Files.\n"
-     "Options: Filter, Sort, Goto, Tag All, Untag All.\n"
+     "File: Copy, Move, Delete, Rename, Backup, Create Dir, Exit.\n"
+     "View: Full Screen, Split Screen, File List, Directory Tree, Sync, Unsync, File View, "
+     "Hidden Files.\n"
+     "Options: Filter, Sort, Goto, Text Search, Tag All, Untag All.\n"
      "Quit closes Filer; Help is this."},
     {"help", "How to Use Help", USING_HELP},
     {"about", "About Filer",

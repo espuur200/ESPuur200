@@ -52,6 +52,8 @@ struct e200_fsjob {
     char tmp[E200_PATH_MAX];
     char *buf;
     bool replace_all;
+    bool skip_unchanged;
+    size_t unchanged;
     bool answered; /* the question about the current step was answered yes */
     size_t skipped;
 
@@ -306,6 +308,9 @@ static bool on_scan(void *arg, const char *name, const e200_fs_info *info)
         return false;
     }
     if (info->kind != E200_FS_DIR && info->kind != E200_FS_FILE) return true;
+    /* Another copy's temporary file is never copied. */
+    size_t nl = strlen(name), pl = strlen(E200_FILER_PART);
+    if (name[0] == '.' && nl > pl && strcmp(name + nl - pl, E200_FILER_PART) == 0) return true;
     bool dir = info->kind == E200_FS_DIR;
     size_t so = put(j, s);
     if (j->kind == E200_FSJOB_DELETE) {
@@ -383,6 +388,17 @@ static bool open_copy(e200_fsjob *j, const step *st)
         if (there.kind == E200_FS_DIR) {
             fail(j, E200_FS_EXISTS, d, "A directory has that name");
             return false;
+        }
+        if (j->skip_unchanged) {
+            e200_fs_info si;
+            if (j->src->stat(j->src->ctx, s, &si) == E200_FS_OK && si.size == there.size &&
+                there.mtime >= si.mtime - 2) {
+                j->unchanged++;
+                j->prog.files_done++;
+                j->prog.bytes_done += st->size;
+                next(j);
+                return false;
+            }
         }
         if (!j->replace_all && !j->answered) {
             j->state = E200_FSJOB_ASK_REPLACE;
@@ -623,6 +639,17 @@ e200_fs_err e200_fsjob_error(const e200_fsjob *j, const char **name, const char 
     if (name) *name = j->err_name;
     if (text) *text = j->err_text ? j->err_text : "";
     return j->err;
+}
+
+void e200_fsjob_options(e200_fsjob *j, bool unchanged, bool overwrite)
+{
+    j->skip_unchanged = unchanged;
+    j->replace_all = overwrite;
+}
+
+size_t e200_fsjob_unchanged(const e200_fsjob *j)
+{
+    return j->unchanged;
 }
 
 size_t e200_fsjob_skipped(const e200_fsjob *j)

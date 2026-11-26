@@ -690,6 +690,222 @@ static void test_narrow(void)
     e200_filer_app_close(&a);
 }
 
+
+/* ---- 19b: the tree, Backup's options, Text Search ----------------------- */
+
+static void test_tree(void)
+{
+    fresh();
+    mkdir(at("a"), 0777);
+    mkdir(at("a/b"), 0777);
+    mkdir(at("a/b/c"), 0777);
+    mkdir(at("a/b/c/d"), 0777); /* below the third level: "more" on c */
+    mkdir(at("a/b2"), 0777);
+    mkdir(at("Z"), 0777);
+    mkdir(at(".hid"), 0777);
+    put_file("a/file.md", "x");
+    e200_filer_opts o;
+    e200_filer_opts_init(&o);
+    e200_filer_pane p;
+    e200_filer_pane_init(&p, &e200_fs_local, root);
+    p.tree = true;
+    CHECK_EQ(e200_filer_read(&p, &o, NULL), E200_FS_OK);
+    const char *want[] = {"a", "a/b", "a/b/c", "a/b2", "Z"};
+    const int level[] = {0, 1, 2, 1, 0};
+    CHECK_EQ(p.count, 5);
+    for (size_t i = 0; i < 5 && i < p.count; i++) {
+        CHECK_EQ(strcmp(e200_filer_name(&p, i), want[i]), 0);
+        CHECK_EQ(p.items[i].level, level[i]);
+    }
+    CHECK(p.items[2].more);
+    CHECK(!p.items[1].more);
+    CHECK_EQ(strcmp(e200_filer_base(&p, 2), "c"), 0);
+    char rel[E200_PATH_MAX];
+    CHECK(e200_filer_entry_rel(&p, 2, rel, sizeof rel) && !strcmp(rel, "a/b/c"));
+    /* Into a, as Enter does: the tree from there, ".." first. */
+    CHECK_EQ(e200_filer_go(&p, &o, "a", NULL), E200_FS_OK);
+    CHECK(p.items[0].up);
+    CHECK_EQ(strcmp(e200_filer_name(&p, 1), "b"), 0);
+    CHECK(e200_filer_entry_rel(&p, 0, rel, sizeof rel) && !strcmp(rel, "a"));
+    CHECK(e200_filer_seek(&p, "b2", 0));
+    CHECK_EQ(strcmp(e200_filer_name(&p, p.sel), "b2"), 0);
+    e200_filer_pane_free(&p);
+}
+
+static void test_backup_options(void)
+{
+    fresh();
+    mkdir(at("src"), 0777);
+    mkdir(at("bak"), 0777);
+    put_file("src/same.md", "same");
+    put_file("src/new.md", "new");
+    put_file("src/changed.md", "changed!");
+    put_file("bak/same.md", "same");
+    put_file("bak/changed.md", "old");
+    put_file("src/.x" E200_FILER_PART, "never copied");
+    struct utimbuf t = {1600000000, 1600000000};
+    utime(at("src/same.md"), &t);
+    utime(at("bak/same.md"), &t);
+    const char *list[] = {at("src/same.md"), at("src/new.md"), at("src/changed.md")};
+    e200_fsjob *j = e200_fsjob_new(E200_FSJOB_COPY, &e200_fs_local, NULL, list, 3, at("bak"), false);
+    e200_fsjob_options(j, true, false);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_ASK_REPLACE); /* changed.md, not overwrite */
+    CHECK_EQ(strcmp(e200_fsjob_asking(j), "changed.md"), 0);
+    e200_fsjob_answer(j, E200_FSJOB_YES);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_DONE);
+    CHECK_EQ(e200_fsjob_unchanged(j), 1);
+    e200_fsjob_free(j);
+    CHECK_EQ(strcmp(read_file("bak/changed.md"), "changed!"), 0);
+    CHECK_EQ(strcmp(read_file("bak/new.md"), "new"), 0);
+
+    /* Overwrite: no question. A directory's copy leaves a stray
+     * temporary file behind. */
+    put_file("bak/changed.md", "old again");
+    const char *dir[] = {at("src")};
+    j = e200_fsjob_new(E200_FSJOB_COPY, &e200_fs_local, NULL, dir, 1, at("bak"), false);
+    e200_fsjob_options(j, false, true);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_DONE);
+    e200_fsjob_free(j);
+    CHECK(!exists("bak/src/.x" E200_FILER_PART));
+    CHECK(exists("bak/src/same.md"));
+}
+
+static void test_search(void)
+{
+    fresh();
+    mkdir(at("d"), 0777);
+    mkdir(at("d/sub"), 0777);
+    put_file("d/a.md", "nothing here");
+    put_file("d/b.txt", "The Quick fox");
+    put_file("d/sub/c.md", "quick, but below"); /* not searched */
+    put_file("d/.h.md", "quick but hidden");
+    /* The text across two blocks of 4096. */
+    FILE *f = fopen(at("d/big.md"), "wb");
+    for (int i = 0; f && i < 4093; i++) fputc('x', f);
+    if (f) {
+        fputs("QUICK", f);
+        fclose(f);
+    }
+    e200_filer_search *s = e200_filer_search_new(&e200_fs_local, at("d"), "quick", "*", false);
+    CHECK(s != NULL);
+    if (!s) return;
+    int guard = 0;
+    while (e200_filer_search_step(s, 100) && ++guard < 10000) {}
+    size_t total;
+    CHECK_EQ(e200_filer_search_done(s, &total, NULL), 3);
+    CHECK_EQ(total, 3);
+    CHECK_EQ(e200_filer_search_hits(s), 2);
+    CHECK_EQ(strcmp(e200_filer_search_hit(s, 0), "b.txt"), 0);
+    CHECK_EQ(strcmp(e200_filer_search_hit(s, 1), "big.md"), 0);
+    e200_filer_search_free(s);
+    s = e200_filer_search_new(&e200_fs_local, at("d"), "quick", "*.md", true);
+    while (s && e200_filer_search_step(s, 1 << 20)) {}
+    CHECK(s && e200_filer_search_hits(s) == 2); /* .h.md and big.md */
+    e200_filer_search_free(s);
+    CHECK(e200_filer_search_new(&e200_fs_local, at("d"), "", "*", false) == NULL);
+}
+
+static void test_app_19b(void)
+{
+    fresh();
+    mkdir(at("notes"), 0777);
+    mkdir(at("notes/old"), 0777);
+    mkdir(at("pics"), 0777);
+    put_file("notes/fox.md", "the quick fox\n");
+    put_file("notes/old/dog.md", "lazy dog\n");
+    e200_display_profile prof;
+    CHECK(e200_profile_parse("640x200", &prof));
+    static e200_filer_app a;
+    e200_filer_app_init(&a, &prof, NULL, root);
+    e200_filer_host_app.shown(&a);
+    e200_fb fb;
+    static uint8_t px[640 * 200 / 8];
+    e200_fb_init(&fb, px, sizeof px, 640, 200);
+    e200_filer_host_app.render(&a, &fb);
+
+    /* F9: the tree; F8: Sync, the other window follows. */
+    press(&a, &e200_filer_host_app, E200_KEY_F9, 0, 0);
+    CHECK(a.pane[0].tree);
+    CHECK_EQ(a.pane[0].count, 3); /* notes, notes/old, pics */
+    press(&a, &e200_filer_host_app, E200_KEY_F8, 0, 0);
+    CHECK(a.sync);
+    CHECK_EQ(strcmp(a.pane[1].rel, "notes"), 0);
+    press(&a, &e200_filer_host_app, E200_KEY_DOWN, 0, 0);
+    CHECK_EQ(strcmp(a.pane[1].rel, "notes/old"), 0);
+    e200_filer_host_app.render(&a, &fb);
+    press(&a, &e200_filer_host_app, E200_KEY_F9, 0, 0); /* not while synced */
+    CHECK(a.pane[0].tree);
+    press(&a, &e200_filer_host_app, E200_KEY_F8, 0, 0);
+    CHECK(!a.sync);
+    /* Enter goes into notes, still a tree; F9 back to the list. */
+    press(&a, &e200_filer_host_app, E200_KEY_HOME, 0, 0);
+    press(&a, &e200_filer_host_app, E200_KEY_ENTER, 0, 0);
+    CHECK_EQ(strcmp(a.pane[0].rel, "notes"), 0);
+    CHECK(a.pane[0].tree);
+    press(&a, &e200_filer_host_app, E200_KEY_F9, 0, 0);
+    CHECK(!a.pane[0].tree);
+    CHECK_EQ(a.pane[0].count, 3); /* .., old, fox.md */
+
+    /* Text Search in notes. */
+    press(&a, &e200_filer_host_app, E200_KEY_CHAR, 'o', E200_MOD_ALT);
+    type(&a, "e");
+    CHECK_EQ(a.mode, E200_FILER_DIALOG);
+    type(&a, "QUICK");
+    press(&a, &e200_filer_host_app, E200_KEY_F10, 0, 0);
+    CHECK_EQ(a.mode, E200_FILER_SEARCH);
+    e200_filer_host_app.render(&a, &fb);
+    finish(&a);
+    CHECK_EQ(a.mode, E200_FILER_RESULTS);
+    e200_filer_host_app.render(&a, &fb);
+    press(&a, &e200_filer_host_app, E200_KEY_F8, 0, 0);
+    CHECK_EQ(a.mode, E200_FILER_VIEW);
+    press(&a, &e200_filer_host_app, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(a.mode, E200_FILER_RESULTS);
+    press(&a, &e200_filer_host_app, E200_KEY_ENTER, 0, 0);
+    CHECK_EQ(a.mode, E200_FILER_MAIN);
+    CHECK_EQ(strcmp(chosen(&a), "fox.md"), 0);
+    /* Nothing found: Filer's Information box. */
+    press(&a, &e200_filer_host_app, E200_KEY_CHAR, 'o', E200_MOD_ALT);
+    type(&a, "e");
+    type(&a, "zebra");
+    press(&a, &e200_filer_host_app, E200_KEY_F10, 0, 0);
+    finish(&a);
+    CHECK_EQ(a.mode, E200_FILER_DIALOG);
+    CHECK_EQ(strcmp(a.line[0], "No matching text string found"), 0);
+    press(&a, &e200_filer_host_app, E200_KEY_ENTER, 0, 0);
+
+    /* Backup of notes to /bak, made after asking; again with Modified
+     * files only: nothing copied. */
+    press(&a, &e200_filer_host_app, E200_KEY_CHAR, 'f', E200_MOD_ALT);
+    type(&a, "b");
+    CHECK_EQ(a.mode, E200_FILER_DIALOG);
+    type(&a, "/bak");
+    press(&a, &e200_filer_host_app, E200_KEY_F10, 0, 0);
+    CHECK_EQ(a.mode, E200_FILER_DIALOG); /* Create Destination */
+    press(&a, &e200_filer_host_app, E200_KEY_F3, 0, 0);
+    finish(&a);
+    CHECK_EQ(strcmp(read_file("bak/fox.md"), "the quick fox\n"), 0);
+    CHECK_EQ(strcmp(read_file("bak/old/dog.md"), "lazy dog\n"), 0);
+    press(&a, &e200_filer_host_app, E200_KEY_CHAR, 'f', E200_MOD_ALT);
+    type(&a, "b");
+    type(&a, "/bak");
+    press(&a, &e200_filer_host_app, E200_KEY_CHAR, 'm', E200_MOD_ALT); /* Modified only */
+    CHECK(a.dlg.checked[4]);
+    press(&a, &e200_filer_host_app, E200_KEY_F10, 0, 0);
+    finish(&a);
+    CHECK_EQ(a.mode, E200_FILER_MAIN);
+    CHECK_EQ(strcmp(a.msg, "Backed up 0, 2 unchanged"), 0);
+    /* Into itself is refused. */
+    press(&a, &e200_filer_host_app, E200_KEY_CHAR, 'f', E200_MOD_ALT);
+    type(&a, "b");
+    type(&a, "old/x");
+    press(&a, &e200_filer_host_app, E200_KEY_F10, 0, 0);
+    CHECK_EQ(a.mode, E200_FILER_DIALOG);
+    CHECK_EQ(strcmp(a.line[0], "Cannot back up into itself"), 0);
+    press(&a, &e200_filer_host_app, E200_KEY_ENTER, 0, 0);
+    e200_filer_app_close(&a);
+}
+
 int main(void)
 {
     const char *tmp = getenv("TMPDIR");
@@ -703,6 +919,10 @@ int main(void)
     test_jobs();
     test_app();
     test_narrow();
+    test_tree();
+    test_backup_options();
+    test_search();
+    test_app_19b();
     rm_tree(root);
     return check_report("filer");
 }

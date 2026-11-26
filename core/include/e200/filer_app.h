@@ -19,9 +19,18 @@
  *   Left Right Tab the other window
  *   Del            Delete
  *   F1 Help, F2 Copy, F3 Move, F4 Filter, F5 Goto, F7 Split (Full, or
- *   Other on a narrow screen), F8 File View; F6 Remote, F9 Tree and F10
- *   Connect are Filer's and come later. Ctrl+Q closes.
- *   Alt alone or Menu: File, View, Options, Quit, Help.
+ *   Other on a narrow screen), F8 File View (Sync and Unsync in the
+ *   tree), F9 Directory Tree and File List; F6 Remote and F10 Connect are
+ *   Filer's and come later. Ctrl+Q closes.
+ *   Alt alone or Menu: File (with Backup), View, Options (with Text
+ *   Search), Quit, Help.
+ *
+ * The Directory Tree (F9) shows three levels of directories below the
+ * window's; Enter goes into one and the tree stays. Sync (F8 in the tree)
+ * makes the other window list the directory chosen in the tree as the
+ * choice moves. Backup copies what the window's directory holds into
+ * another, leaving unchanged files alone if asked. Text Search lists the
+ * files of the directory that have a text, to view them.
  *
  * Copy and Move work on the tagged entries, or the chosen one when none
  * is tagged, and go to the other window's directory unless another place
@@ -55,8 +64,10 @@ typedef enum {
     E200_FILER_MENU,
     E200_FILER_DIALOG,
     E200_FILER_HELP,
-    E200_FILER_VIEW, /* File View */
-    E200_FILER_JOB   /* a job runs; its box is shown */
+    E200_FILER_VIEW,    /* File View */
+    E200_FILER_JOB,     /* a job runs; its box is shown */
+    E200_FILER_SEARCH,  /* Text Search reads the files; its box is shown */
+    E200_FILER_RESULTS  /* Text Search Results */
 } e200_filer_mode;
 
 typedef struct {
@@ -93,6 +104,23 @@ typedef struct {
 
     e200_fsjob *job;
     bool job_asked; /* the question about a file at the target is shown */
+    bool job_backup; /* the job is a Backup */
+    bool backup_files_only, backup_unchanged, backup_overwrite;
+    bool make_for_backup; /* the directory being offered is Backup's target */
+
+    /* Sync: the window in a tree, whose other window lists the directory
+     * chosen in it. */
+    bool sync;
+    int sync_pane;
+
+    /* Text Search, and its results. */
+    e200_filer_search *search;
+    char search_text[E200_DLG_TEXT_MAX];
+    char search_files[E200_FILER_FILTER_MAX];
+    char search_dir[E200_PATH_MAX];   /* the directory searched, full */
+    char search_shown[E200_PATH_MAX]; /* as shown */
+    size_t res_sel, res_top;
+    bool view_from_results; /* File View goes back to the results */
     uint64_t job_drawn_ms;
     long long job_start_ms; /* for the log line at its end */
 
