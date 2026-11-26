@@ -41,7 +41,7 @@ typedef enum {
     SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST, SCREEN_IME, SCREEN_OFFER,
     SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS, SCREEN_HELP, SCREEN_TERM_END, SCREEN_LAUNCHER,
     SCREEN_TERM_HELP, SCREEN_CALC, SCREEN_CALC_REGS,
-    SCREEN_CALC_ERROR, SCREEN_CALC_INFO, SCREEN_CALC_NOTE, SCREEN_CALC_TYPING, SCREEN_MENU
+    SCREEN_CALC_ERROR, SCREEN_CALC_INFO, SCREEN_CALC_NOTE, SCREEN_CALC_TYPING, SCREEN_MENU, SCREEN_FIND, SCREEN_REPLACE, SCREEN_EXIT
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -80,7 +80,7 @@ static const char editor_text[] =
     "A very long word: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa end.\n";
 
-static bool render_editor(e200_fb *fb, const e200_display_profile *p, int font_px, bool menu)
+static bool render_editor(e200_fb *fb, const e200_display_profile *p, int font_px, screen kind)
 {
     static e200_app app;
     e200_display_profile profile = *p;
@@ -103,7 +103,35 @@ static bool render_editor(e200_fb *fb, const e200_display_profile *p, int font_p
     ev = (e200_key_event){E200_KEY_RIGHT, 0, E200_MOD_SHIFT};
     for (int i = 0; i < 6; i++) e200_app_handle_key(&app, &ev);
 
-    if (menu) {
+    if (kind == SCREEN_FIND || kind == SCREEN_REPLACE) {
+        /* The dialog with "plan" typed, and for Replace a match found
+         * and the second field half typed, its focus there. */
+        ev = (e200_key_event){kind == SCREEN_FIND ? E200_KEY_F4 : E200_KEY_F5, 0, 0};
+        e200_app_handle_key(&app, &ev);
+        for (const char *c = "plan"; *c; c++) {
+            ev = (e200_key_event){E200_KEY_CHAR, (uint32_t)*c, 0};
+            e200_app_handle_key(&app, &ev);
+        }
+        if (kind == SCREEN_REPLACE) {
+            ev = (e200_key_event){E200_KEY_F4, 0, 0};
+            e200_app_handle_key(&app, &ev);
+            ev = (e200_key_event){E200_KEY_TAB, 0, 0};
+            e200_app_handle_key(&app, &ev);
+            for (const char *c = "sch"; *c; c++) {
+                ev = (e200_key_event){E200_KEY_CHAR, (uint32_t)*c, 0};
+                e200_app_handle_key(&app, &ev);
+            }
+        }
+    }
+    if (kind == SCREEN_EXIT) {
+        /* Typeover on (REPLACE in the status row), then Ctrl+Q with the
+         * note unsaved: Memo's exit box. */
+        ev = (e200_key_event){E200_KEY_INSERT, 0, 0};
+        e200_app_handle_key(&app, &ev);
+        ev = (e200_key_event){E200_KEY_CHAR, 'q', E200_MOD_CTRL};
+        e200_app_handle_key(&app, &ev);
+    }
+    if (kind == SCREEN_MENU) {
         /* The Edit menu, down past Redo (which cannot be chosen) to Cut. */
         static const e200_key keys[] = {E200_KEY_MENU, E200_KEY_RIGHT, E200_KEY_DOWN,
                                         E200_KEY_DOWN};
@@ -464,9 +492,10 @@ static size_t render(screen kind, const char *display, int font_px, int net)
     if (kind == SCREEN_DEMO)
         render_demo(&fb, &p, font_px);
     else if (kind == SCREEN_EDITOR) {
-        if (!render_editor(&fb, &p, font_px, false)) return 0;
-    } else if (kind == SCREEN_MENU) {
-        if (!render_editor(&fb, &p, font_px, true)) return 0;
+        if (!render_editor(&fb, &p, font_px, kind)) return 0;
+    } else if (kind == SCREEN_MENU || kind == SCREEN_FIND || kind == SCREEN_REPLACE ||
+               kind == SCREEN_EXIT) {
+        if (!render_editor(&fb, &p, font_px, kind)) return 0;
     } else if (kind == SCREEN_GHOST) {
         if (!render_ghost(&fb, &p, font_px)) return 0;
     } else if (kind == SCREEN_IME) {
@@ -522,6 +551,10 @@ int main(void)
     } cases[] = {
         {SCREEN_MENU, "640x200", 16, 0},   {SCREEN_MENU, "320x240", 16, 0},
         {SCREEN_MENU, "640x200", 8, 0},    {SCREEN_MENU, "800x480", 16, 0},
+        {SCREEN_FIND, "640x200", 16, 0},   {SCREEN_FIND, "320x240", 16, 0},
+        {SCREEN_REPLACE, "640x200", 16, 0}, {SCREEN_REPLACE, "320x240", 16, 0},
+        {SCREEN_REPLACE, "800x480", 12, 0},
+        {SCREEN_EXIT, "640x200", 16, 0},   {SCREEN_EXIT, "320x240", 16, 0},
         {SCREEN_DEMO, "640x200", 16, 0},   {SCREEN_DEMO, "640x200", 12, 0},
         {SCREEN_DEMO, "640x480", 16, 0},   {SCREEN_DEMO, "792x272", 16, 0},
         {SCREEN_DEMO, "640x172", 14, 0},   {SCREEN_DEMO, "400x300", 16, 0},
@@ -574,7 +607,7 @@ int main(void)
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
                                            "termhelp", "calc", "calcregs", "calcerror",
-                                           "calcinfo", "calcnote", "calctyping", "menu"};
+                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

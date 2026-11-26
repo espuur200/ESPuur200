@@ -272,6 +272,70 @@ static void move_rows(e200_editor *e, const e200_edit_view *v, int count)
     e->cursor = pos_at_col(e, v, &r, e->goal_col);
 }
 
+/* What a character is to word movement: 0 a space or punctuation, which
+ * words are not made of; else its kind of word. */
+static int word_class(uint32_t cp)
+{
+    if (cp == 0x3005 || (cp >= 0x3400 && cp <= 0x9FFF) || (cp >= 0xF900 && cp <= 0xFAFF))
+        return 2; /* kanji */
+    if (cp >= 0x3041 && cp <= 0x309F) return 3; /* hiragana */
+    if ((cp >= 0x30A1 && cp <= 0x30FF) || (cp >= 0xFF66 && cp <= 0xFF9F)) return 4; /* katakana */
+    if ((cp >= '0' && cp <= '9') || (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z') ||
+        cp == '_' || (cp >= 0xC0 && cp < 0x3000) || (cp >= 0xFF10 && cp <= 0xFF5A))
+        return 1; /* letters and digits, Latin and full-width */
+    return 0;
+}
+
+static int class_at(const e200_buf *b, size_t pos)
+{
+    size_t nx;
+    return word_class(e200_buf_decode(b, pos, &nx));
+}
+
+/* The start of the next word, or of the next line. */
+static size_t word_right(const e200_buf *b, size_t pos)
+{
+    size_t len = e200_buf_len(b);
+    if (pos >= len) return len;
+    if (e200_buf_at(b, pos) == '\n') return pos + 1;
+    int k = class_at(b, pos);
+    if (k) /* past the rest of this word */
+        while (pos < len && e200_buf_at(b, pos) != '\n' && class_at(b, pos) == k)
+            pos = e200_buf_next(b, pos);
+    while (pos < len && e200_buf_at(b, pos) != '\n' && class_at(b, pos) == 0)
+        pos = e200_buf_next(b, pos);
+    /* A line that ends in spaces: on to the start of the next one. */
+    if (pos < len && e200_buf_at(b, pos) == '\n') pos++;
+    return pos;
+}
+
+/* The start of this word, or of the one before, or of this line. */
+static size_t word_left(const e200_buf *b, size_t pos)
+{
+    if (pos == 0) return 0;
+    size_t p = e200_buf_prev(b, pos);
+    if (e200_buf_at(b, p) == '\n') {
+        /* At the start of a line: to the last word of the one before. */
+        pos = p;
+        if (pos == 0) return 0;
+        p = e200_buf_prev(b, pos);
+    }
+    while (p > 0 && e200_buf_at(b, p) != '\n' && class_at(b, p) == 0) {
+        pos = p;
+        p = e200_buf_prev(b, p);
+    }
+    if (e200_buf_at(b, p) == '\n') return pos;
+    int k = class_at(b, p);
+    if (k == 0) return p; /* only spaces and signs back to the start */
+    pos = p;
+    while (pos > 0) {
+        p = e200_buf_prev(b, pos);
+        if (e200_buf_at(b, p) == '\n' || class_at(b, p) != k) break;
+        pos = p;
+    }
+    return pos;
+}
+
 void e200_editor_move(e200_editor *e, const e200_edit_view *v, e200_move m, bool extend)
 {
     if (extend) {
@@ -296,6 +360,8 @@ void e200_editor_move(e200_editor *e, const e200_edit_view *v, e200_move m, bool
     case E200_MOVE_DOWN: move_rows(e, v, 1); return;
     case E200_MOVE_PAGE_UP: move_rows(e, v, -page); return;
     case E200_MOVE_PAGE_DOWN: move_rows(e, v, page); return;
+    case E200_MOVE_WORD_LEFT: e->cursor = word_left(&e->buf, e->cursor); break;
+    case E200_MOVE_WORD_RIGHT: e->cursor = word_right(&e->buf, e->cursor); break;
     }
     e->goal_col = -1; /* horizontal moves forget the remembered column */
 }
@@ -444,6 +510,38 @@ bool e200_editor_insert_at(e200_editor *e, unsigned step, size_t pos, const char
 bool e200_editor_delete_at(e200_editor *e, unsigned step, size_t pos, size_t n)
 {
     if (pos + n > e200_buf_len(&e->buf) || !do_delete(e, pos, n, step)) return false;
+    after_edit(e);
+    return true;
+}
+
+bool e200_editor_overwrite(e200_editor *e, const char *utf8, size_t n)
+{
+    size_t c = e->cursor;
+    if (n == 0) return true;
+    if (e200_editor_selection(e, NULL, NULL)) return e200_editor_insert(e, utf8, n);
+    /* Past the line's end it adds, in the same run. */
+    size_t next = c == e200_buf_line_end(&e->buf, c) ? c : e200_buf_next(&e->buf, c);
+    /* The run goes on while nothing else was done since and the cursor is
+     * where the last one left it; a space after a word starts a new step. */
+    bool merge = e->undo.count > 0 && e->undo.recs[e->undo.count - 1].group == e->over_group &&
+                 e->over_at == c && !(utf8[0] == ' ' && c > 0 && e200_buf_at(&e->buf, c - 1) != ' ');
+    e->typing_run = false;
+    unsigned group = merge ? e->over_group : ++e->group_counter;
+    size_t undo_before = e->undo.count;
+    if (!do_delete(e, c, next - c, group)) return false;
+    if (!do_insert(e, c, utf8, n, group)) {
+        /* Put back the character: the delete is the newest record. */
+        if (e->undo.count > undo_before) {
+            e200_undo_rec r = e->undo.recs[--e->undo.count];
+            e200_buf_insert(&e->buf, r.pos, r.text, r.len);
+            e->undo.bytes -= r.len;
+            free(r.text);
+            e->cursor = c;
+        }
+        return false;
+    }
+    e->over_group = group;
+    e->over_at = e->cursor;
     after_edit(e);
     return true;
 }
@@ -728,4 +826,45 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
         if (has_sel) cell.w = 2;
         e200_fb_fill_rect(g->fb, cell, E200_FILL_INVERT);
     }
+}
+
+/* ---- Search ------------------------------------------------------------- */
+
+static char fold(char c, bool case_sensitive)
+{
+    return !case_sensitive && c >= 'A' && c <= 'Z' ? (char)(c + ('a' - 'A')) : c;
+}
+
+static bool match_at(const e200_buf *b, size_t pos, const char *pat, size_t n, bool cs)
+{
+    for (size_t i = 0; i < n; i++)
+        if (fold(e200_buf_at(b, pos + i), cs) != fold(pat[i], cs)) return false;
+    return true;
+}
+
+bool e200_editor_find(const e200_editor *e, const char *pat, size_t n, size_t from,
+                      bool backward, bool case_sensitive, size_t *at)
+{
+    const e200_buf *b = &e->buf;
+    size_t len = e200_buf_len(b);
+    if (n == 0 || n > len) return false;
+    size_t last = len - n; /* the last place a match can start */
+    if (!backward) {
+        for (size_t p = from; p <= last; p++) {
+            if (match_at(b, p, pat, n, case_sensitive)) {
+                *at = p;
+                return true;
+            }
+        }
+        return false;
+    }
+    size_t p = from > last + 1 ? last + 1 : from;
+    while (p > 0) {
+        p--;
+        if (match_at(b, p, pat, n, case_sensitive)) {
+            *at = p;
+            return true;
+        }
+    }
+    return false;
 }

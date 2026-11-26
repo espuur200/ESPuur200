@@ -512,6 +512,11 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | Alt (pressed and let go alone) or Menu | The menus, after Memo's: File, Edit, View, Format, Search, Options, Quit, Help. Left and Right move along the bar, Down or Enter opens a menu, Up and Down move in it, Enter or F10 chooses, a menu's or an item's underlined letter goes straight to it, Esc or F9 goes back. Items that cannot be used now are dimmed; a check mark shows a setting that is on. `Alt` alone in a key script. |
 | Alt and a letter | That menu, opened (Alt+F: File) |
 | F2, F3 | Bold, underline: in Markdown `**` and `_` around the selection, removed again if they are there; with nothing selected, a pair to type between, and pressed again at its end, out of it (Memo's "starts or stops bold"). Also Format in the menus. |
+| F4, Shift+F4 | Find (a dialog: Search for, Case sensitive, Prev F3, Next F4; Enter is Next), and find the same again without the dialog. The match is selected and its line goes to the top. Nothing found: an Error box, OK closes it. Searches do not wrap round. |
+| F5 | Find and Replace: a dialog at the foot of the screen with Search for, Replace with, Case sensitive; Find Next (F4 or Enter), Replace (F5, the match found, then the next), Replace All (F6, from the cursor to the end, one undo step). |
+| Search, Goto Line Number in the menus | Go to a line |
+| Ins | Typeover on or off: `REPLACE` in the status row (`R` before the line number on a short screen). Typing replaces the character at the cursor, Enter goes to the next line, Backspace steps back, Ctrl+Enter breaks the line. |
+| Ctrl+Left, Ctrl+Right | A word left, right (with Shift, selecting); punctuation is passed over and a line end is a stop |
 | F7, F8 | Promote, demote: a heading gets one `#` fewer or more (levels 1-6), a list item one level of indent (a tab) less or more; every line of a selection, as one undo step. Also Edit in the menus. |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Ctrl+X, Ctrl+C, Ctrl+V | Cut, copy, paste |
@@ -522,9 +527,9 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | View in the menus | The font size (16, 14, 12, 10, 8 dot) |
 | File, Files in the menus | File browser. Enter or F10 opens, Backspace or F7 goes up a folder, F9 or Esc closes, N or F2 makes a new note; a name like `trip/Day 1` puts it in a folder, created after a Y/N question if it is missing. File, New goes straight to the new note's name. |
 | Options in the menus | Text completion on or off; Japanese input on or off |
-| Ctrl+Enter or F6 | Follow the link under the cursor (Search in the menus) |
+| Ctrl+Enter or F6 | Follow the link under the cursor (Search in the menus); in typeover Ctrl+Enter breaks the line instead, as in Memo |
 | Alt+Left, Alt+Right | Back and forward through the notes you visited (Search in the menus) |
-| Ctrl+Q | Close: back to Applications (the launcher, below); also Quit on the menu bar and File, Exit. Asks first if there are unsaved changes; changes you choose not to save are dropped, and the note opens as last saved next time. |
+| Ctrl+Q | Close: back to Applications (the launcher, below); also Quit on the menu bar and File, Exit. Asks first if there are unsaved changes, in Memo's box: Yes (F3 or Y) saves, No (F6 or N) leaves without saving, Cancel (F9 or Esc) stays; changes you choose not to save are dropped, and the note opens as last saved next time. |
 | Ctrl+O or F9 | Quick switcher: type part of a note's name, Enter or F10 opens it |
 | Ctrl+S or F10 | Save |
 | Ctrl+Space or Ctrl+\ | Japanese input on or off (see below) |
@@ -535,9 +540,10 @@ There is no Wi-Fi icon when the settings name no network. Applications
 
 In every menu, list and question F10 (or Enter, or Y) is OK and F9 (or
 Esc) is Cancel, as in the HP 200LX's dialog boxes. The function keys are
-Memo's (HP 200LX Memo, compared in its Connectivity Pack); F4 and F5 are
-kept for Find and Replace, which come next (step 18b), and F6, Memo's
-print field, follows a link.
+Memo's (HP 200LX Memo, compared in its Connectivity Pack); F6, Memo's
+print field, follows a link. In a dialog, Tab and Shift+Tab move between
+fields and buttons, Alt and an underlined letter goes to one (the letter
+alone outside a field), and Japanese input works in its fields.
 
 Links are `[[Note]]`, `[[folder/Note|shown text]]` and `[text](path.md)`.
 A `[[Note]]` link finds the note by name anywhere in the vault; following a

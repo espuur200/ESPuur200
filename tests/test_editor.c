@@ -1030,6 +1030,212 @@ static void test_app_commands(void)
     remove(path);
 }
 
+
+/* Memo's Find, Repeat Last Find, Find and Replace and Goto. */
+static void test_app_search(void)
+{
+    static e200_app app;
+    const char *path = "test_app_find_tmp.md";
+    const e200_display_profile *profile = e200_profile_find("640x200");
+    remove(path);
+    CHECK(e200_app_open(&app, profile, ".", path));
+    static const char text[] = "The cat sat.\nA cat, a Cat, a CAT.\n" "\xE6\x97\xA5\xE6\x9C\xAC" "cat\nend";
+    CHECK(e200_editor_insert(&app.ed, text, sizeof text - 1));
+    CHECK(press(&app, E200_KEY_HOME, 0, E200_MOD_CTRL));
+    size_t from, to;
+
+    /* F4, the text, Enter: the first match after the cursor, selected. */
+    CHECK(press(&app, E200_KEY_F4, 0, 0));
+    CHECK_EQ(app.mode, E200_APP_DIALOG);
+    type(&app, "cat");
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    CHECK_EQ(app.mode, E200_APP_EDIT);
+    CHECK(e200_editor_selection(&app.ed, &from, &to));
+    CHECK(from == 4 && to == 7);
+    /* Shift+F4 goes on, letters in either case. */
+    CHECK(press(&app, E200_KEY_F4, 0, E200_MOD_SHIFT));
+    CHECK(e200_editor_selection(&app.ed, &from, &to) && from == 15);
+    CHECK(press(&app, E200_KEY_F4, 0, E200_MOD_SHIFT));
+    CHECK(e200_editor_selection(&app.ed, &from, &to) && from == 22);
+    CHECK(press(&app, E200_KEY_F4, 0, E200_MOD_SHIFT));
+    CHECK(e200_editor_selection(&app.ed, &from, &to) && from == 29);
+    CHECK(press(&app, E200_KEY_F4, 0, E200_MOD_SHIFT));
+    CHECK(e200_editor_selection(&app.ed, &from, &to) && from == 40); /* after 日本 */
+    /* None left: Memo's Error box, which any of Enter, Esc, F10 closes. */
+    CHECK(press(&app, E200_KEY_F4, 0, E200_MOD_SHIFT));
+    CHECK_EQ(app.mode, E200_APP_DIALOG);
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    CHECK_EQ(app.mode, E200_APP_EDIT);
+    /* Prev (F3 in the dialog) goes back; the text is remembered, selected. */
+    CHECK(press(&app, E200_KEY_F4, 0, 0));
+    CHECK(strcmp(e200_dialog_text(&app.dlg, 0), "cat") == 0 && app.dlg.whole[0]);
+    CHECK(press(&app, E200_KEY_F3, 0, 0));
+    CHECK(e200_editor_selection(&app.ed, &from, &to) && from == 29);
+    CHECK(press(&app, E200_KEY_F4, 0, E200_MOD_SHIFT)); /* Prev again */
+    CHECK(e200_editor_selection(&app.ed, &from, &to) && from == 22);
+    /* Case sensitive (Alt+C in the dialog), and Japanese. */
+    CHECK(press(&app, E200_KEY_HOME, 0, E200_MOD_CTRL));
+    CHECK(press(&app, E200_KEY_F4, 0, 0));
+    type(&app, "Cat");
+    CHECK(press(&app, E200_KEY_CHAR, 'c', E200_MOD_ALT));
+    CHECK(press(&app, E200_KEY_F10, 0, 0));
+    CHECK(e200_editor_selection(&app.ed, &from, &to) && from == 22);
+    CHECK(press(&app, E200_KEY_F4, 0, 0));
+    CHECK(press(&app, E200_KEY_CHAR, 0x672C, 0)); /* 本 */
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    CHECK(e200_editor_selection(&app.ed, &from, &to) && from == 37 && to == 40);
+    /* Esc closes the dialog and leaves things as they were. */
+    CHECK(press(&app, E200_KEY_F4, 0, 0));
+    CHECK(press(&app, E200_KEY_ESC, 0, 0));
+    CHECK(e200_editor_selection(&app.ed, &from, &to) && from == 37);
+
+    /* Find and Replace: Replace waits for a match; Replace takes it and
+     * finds the next; Replace All does the rest as one undo step. */
+    CHECK(press(&app, E200_KEY_HOME, 0, E200_MOD_CTRL));
+    CHECK(press(&app, E200_KEY_F5, 0, 0));
+    CHECK_EQ(app.mode, E200_APP_DIALOG);
+    type(&app, "cat");
+    CHECK(press(&app, E200_KEY_TAB, 0, 0));
+    type(&app, "dog");
+    CHECK(press(&app, E200_KEY_CHAR, 'c', E200_MOD_ALT)); /* case sensitive off again */
+    CHECK(press(&app, E200_KEY_F5, 0, 0)); /* dimmed: nothing found yet */
+    CHECK(!e200_editor_selection(&app.ed, NULL, NULL));
+    CHECK(press(&app, E200_KEY_F4, 0, 0)); /* Find Next */
+    CHECK(e200_editor_selection(&app.ed, &from, &to) && from == 4);
+    CHECK(text_is(&app.ed, text));
+    CHECK(press(&app, E200_KEY_F5, 0, 0));
+    CHECK(e200_buf_len(&app.ed.buf) == sizeof text - 1);
+    CHECK(e200_editor_selection(&app.ed, &from, &to) && from == 15);
+    CHECK(press(&app, E200_KEY_F4, 0, 0)); /* Find Next skips one */
+    CHECK(e200_editor_selection(&app.ed, &from, &to) && from == 22);
+    CHECK_EQ(app.mode, E200_APP_DIALOG);
+    CHECK(press(&app, E200_KEY_F6, 0, 0));
+    CHECK_EQ(app.mode, E200_APP_EDIT);
+    CHECK(strcmp(app.msg, "Replaced 3") == 0);
+    CHECK(text_is(&app.ed, "The dog sat.\nA cat, a dog, a dog.\n" "\xE6\x97\xA5\xE6\x9C\xAC" "dog\nend"));
+    CHECK(press(&app, E200_KEY_CHAR, 'z', E200_MOD_CTRL));
+    CHECK(text_is(&app.ed, "The dog sat.\nA cat, a Cat, a CAT.\n" "\xE6\x97\xA5\xE6\x9C\xAC" "cat\nend"));
+
+    /* Goto, from the Search menu: a line; past the end, the last. */
+    CHECK(press(&app, E200_KEY_MENU, 0, 0));
+    CHECK(press(&app, E200_KEY_CHAR, 's', 0));
+    CHECK(press(&app, E200_KEY_CHAR, 'g', 0));
+    CHECK_EQ(app.mode, E200_APP_DIALOG);
+    type(&app, "2");
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    CHECK_EQ(app.ed.cursor, 13);
+    CHECK(press(&app, E200_KEY_MENU, 0, 0));
+    CHECK(press(&app, E200_KEY_CHAR, 's', 0));
+    CHECK(press(&app, E200_KEY_CHAR, 'g', 0));
+    CHECK(strcmp(e200_dialog_text(&app.dlg, 0), "2") == 0);
+    type(&app, "99");
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    CHECK_EQ(app.ed.cursor, e200_buf_len(&app.ed.buf) - 3);
+
+    /* Every dialog draws, on a narrow screen too. */
+    static uint8_t storage[(640 / 8) * 200];
+    e200_fb fb;
+    CHECK_EQ(e200_fb_init(&fb, storage, sizeof storage, 640, 200), 0);
+    CHECK(press(&app, E200_KEY_F5, 0, 0));
+    e200_app_render(&app, &fb);
+    CHECK(press(&app, E200_KEY_ESC, 0, 0));
+    app.ed.modified = false;
+    e200_app_close(&app);
+    remove(path);
+}
+
+
+/* Memo's typeover (Ins), word movement and exit box. */
+static void test_app_typeover(void)
+{
+    static e200_app app;
+    const char *path = "test_app_over_tmp.md";
+    const e200_display_profile *profile = e200_profile_find("640x200");
+    remove(path);
+    CHECK(e200_app_open(&app, profile, ".", path));
+    static const char text[] = "The cat sat.\nfoo-bar, baz.qux  end\n" "\xE6\x97\xA5\xE6\x9C\xAC" "\xE3\x81\xAE" "end";
+    CHECK(e200_editor_insert(&app.ed, text, sizeof text - 1));
+    CHECK(press(&app, E200_KEY_HOME, 0, E200_MOD_CTRL));
+
+    /* Ctrl+Right: the start of the next word, punctuation passed over,
+     * a line end a stop; kanji and hiragana are words of their own. */
+    static const size_t right[] = {4, 8, 13, 17, 22, 26, 31, 35, 41, 44, 47};
+    for (size_t i = 0; i < sizeof right / sizeof right[0]; i++) {
+        CHECK(press(&app, E200_KEY_RIGHT, 0, E200_MOD_CTRL));
+        CHECK_EQ(app.ed.cursor, right[i]);
+    }
+    static const size_t left[] = {44, 41, 35, 31, 26, 22, 17, 13, 8, 4, 0};
+    for (size_t i = 0; i < sizeof left / sizeof left[0]; i++) {
+        CHECK(press(&app, E200_KEY_LEFT, 0, E200_MOD_CTRL));
+        CHECK_EQ(app.ed.cursor, left[i]);
+    }
+    /* With Shift it selects. */
+    CHECK(press(&app, E200_KEY_RIGHT, 0, E200_MOD_CTRL | E200_MOD_SHIFT));
+    size_t from, to;
+    CHECK(e200_editor_selection(&app.ed, &from, &to) && from == 0 && to == 4);
+    CHECK(press(&app, E200_KEY_HOME, 0, E200_MOD_CTRL));
+
+    /* Typeover: characters replace, past the line's end they are added;
+     * Enter goes to the next line; Backspace only steps back; Ctrl+Enter
+     * breaks the line. A run undoes as one step. */
+    CHECK(press(&app, E200_KEY_INSERT, 0, 0));
+    CHECK(app.overtype);
+    type(&app, "A");
+    CHECK(press(&app, E200_KEY_END, 0, 0));
+    CHECK(press(&app, E200_KEY_LEFT, 0, 0));
+    type(&app, "!!!");
+    CHECK(text_is(&app.ed, "Ahe cat sat!!!\nfoo-bar, baz.qux  end\n" "\xE6\x97\xA5\xE6\x9C\xAC" "\xE3\x81\xAE" "end"));
+    CHECK(press(&app, E200_KEY_CHAR, 'z', E200_MOD_CTRL));
+    CHECK(text_is(&app.ed, "Ahe cat sat.\nfoo-bar, baz.qux  end\n" "\xE6\x97\xA5\xE6\x9C\xAC" "\xE3\x81\xAE" "end"));
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    CHECK_EQ(app.ed.cursor, 13);
+    CHECK(press(&app, E200_KEY_RIGHT, 0, 0));
+    CHECK(press(&app, E200_KEY_BACKSPACE, 0, 0));
+    CHECK_EQ(app.ed.cursor, 13);
+    CHECK_EQ(e200_buf_len(&app.ed.buf), sizeof text - 1);
+    /* A full-width character is replaced whole. */
+    CHECK(press(&app, E200_KEY_DOWN, 0, 0));
+    CHECK(press(&app, E200_KEY_HOME, 0, 0));
+    type(&app, "x");
+    CHECK(press(&app, E200_KEY_HOME, 0, 0));
+    CHECK(press(&app, E200_KEY_ENTER, 0, E200_MOD_CTRL));
+    CHECK(text_is(&app.ed, "Ahe cat sat.\nfoo-bar, baz.qux  end\n\nx" "\xE6\x9C\xAC" "\xE3\x81\xAE" "end"));
+    /* Insert again: Backspace deletes. */
+    CHECK(press(&app, E200_KEY_INSERT, 0, 0));
+    CHECK(!app.overtype);
+    CHECK(press(&app, E200_KEY_BACKSPACE, 0, 0));
+    CHECK(text_is(&app.ed, "Ahe cat sat.\nfoo-bar, baz.qux  end\nx" "\xE6\x9C\xAC" "\xE3\x81\xAE" "end"));
+
+    /* Memo's exit box: other keys keep it, Cancel stays, No leaves. */
+    CHECK(press(&app, E200_KEY_CHAR, 'q', E200_MOD_CTRL));
+    CHECK_EQ(app.mode, E200_APP_CONFIRM_QUIT);
+    CHECK(press(&app, E200_KEY_DOWN, 0, 0));
+    CHECK(press(&app, E200_KEY_CHAR, 'x', 0));
+    CHECK_EQ(app.mode, E200_APP_CONFIRM_QUIT);
+    CHECK(press(&app, E200_KEY_F9, 0, 0));
+    CHECK_EQ(app.mode, E200_APP_EDIT);
+    CHECK(press(&app, E200_KEY_CHAR, 'q', E200_MOD_CTRL));
+    CHECK(!press(&app, E200_KEY_F6, 0, 0)); /* No */
+    CHECK_EQ(read_file(path, NULL, 0), (size_t)-1);
+    e200_app_close(&app);
+
+    /* Yes (F3) saves, and so does Enter on Yes, which has the focus. */
+    CHECK(e200_app_open(&app, profile, ".", path));
+    type(&app, "kept");
+    CHECK(press(&app, E200_KEY_CHAR, 'q', E200_MOD_CTRL));
+    CHECK(!press(&app, E200_KEY_ENTER, 0, 0));
+    e200_app_close(&app);
+    char back[16];
+    CHECK_EQ(read_file(path, back, sizeof back), 4);
+    CHECK(e200_app_open(&app, profile, ".", path));
+    type(&app, "!");
+    CHECK(press(&app, E200_KEY_CHAR, 'q', E200_MOD_CTRL));
+    CHECK(!press(&app, E200_KEY_F3, 0, 0));
+    e200_app_close(&app);
+    CHECK_EQ(read_file(path, back, sizeof back), 5);
+    remove(path);
+}
+
 int main(void)
 {
     test_buf_basic();
@@ -1045,5 +1251,7 @@ int main(void)
     test_random_sessions();
     test_app();
     test_app_commands();
+    test_app_search();
+    test_app_typeover();
     return check_report("test_editor");
 }

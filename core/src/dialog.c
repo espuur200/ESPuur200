@@ -1,0 +1,405 @@
+/* Dialog boxes. See dialog.h. */
+#include "e200/dialog.h"
+
+#include <string.h>
+
+#include "e200/menu.h"
+#include "e200/utf8.h"
+
+/* ---- State ---------------------------------------------------------------- */
+
+static const e200_dlg_control *ctl(const e200_dialog *d, int i)
+{
+    return &d->spec->controls[i];
+}
+
+static int count(const e200_dialog *d)
+{
+    int n = d->spec->count;
+    return n > E200_DLG_MAX_CONTROLS ? E200_DLG_MAX_CONTROLS : n;
+}
+
+static bool can_focus(const e200_dialog *d, int i)
+{
+    return ctl(d, i)->kind != E200_DLG_TEXT && !d->disabled[i];
+}
+
+void e200_dialog_open(e200_dialog *d, const e200_dlg_spec *spec)
+{
+    memset(d, 0, sizeof *d);
+    d->spec = spec;
+    d->focus = -1;
+    for (int i = 0; i < count(d) && d->focus < 0; i++)
+        if (ctl(d, i)->kind == E200_DLG_FIELD) d->focus = i;
+    for (int i = 0; i < count(d) && d->focus < 0; i++)
+        if (can_focus(d, i)) d->focus = i;
+}
+
+void e200_dialog_set_text(e200_dialog *d, int i, const char *utf8)
+{
+    if (i < 0 || i >= count(d)) return;
+    size_t n = strlen(utf8);
+    if (n >= E200_DLG_TEXT_MAX) {
+        n = E200_DLG_TEXT_MAX - 1;
+        while (n > 0 && ((unsigned char)utf8[n] & 0xC0u) == 0x80u) n--;
+    }
+    memcpy(d->text[i], utf8, n);
+    d->text[i][n] = '\0';
+    d->len[i] = d->cur[i] = n;
+    d->whole[i] = n > 0;
+}
+
+const char *e200_dialog_text(const e200_dialog *d, int i)
+{
+    return i >= 0 && i < count(d) ? d->text[i] : "";
+}
+
+bool e200_dialog_typing(const e200_dialog *d)
+{
+    return d->focus >= 0 && ctl(d, d->focus)->kind == E200_DLG_FIELD;
+}
+
+void e200_dialog_insert(e200_dialog *d, const char *utf8, size_t n)
+{
+    if (!e200_dialog_typing(d)) return;
+    int i = d->focus;
+    if (d->whole[i]) {
+        d->len[i] = d->cur[i] = 0;
+        d->text[i][0] = '\0';
+        d->whole[i] = false;
+    }
+    size_t room = E200_DLG_TEXT_MAX - 1 - d->len[i];
+    if (n > room) {
+        n = room;
+        while (n > 0 && ((unsigned char)utf8[n] & 0xC0u) == 0x80u) n--;
+    }
+    char *t = d->text[i];
+    memmove(t + d->cur[i] + n, t + d->cur[i], d->len[i] - d->cur[i] + 1);
+    memcpy(t + d->cur[i], utf8, n);
+    d->len[i] += n;
+    d->cur[i] += n;
+}
+
+/* ---- Keys ----------------------------------------------------------------- */
+
+static void move_focus(e200_dialog *d, int dir)
+{
+    int n = count(d);
+    for (int k = 1; k <= n; k++) {
+        int i = ((d->focus < 0 ? 0 : d->focus) + dir * k + n * k) % n;
+        if (can_focus(d, i)) {
+            d->focus = i;
+            return;
+        }
+    }
+}
+
+static size_t prev_char(const char *t, size_t pos)
+{
+    while (pos > 0 && ((unsigned char)t[--pos] & 0xC0u) == 0x80u) {
+    }
+    return pos;
+}
+
+static size_t next_char(const char *t, size_t len, size_t pos)
+{
+    if (pos < len) pos++;
+    while (pos < len && ((unsigned char)t[pos] & 0xC0u) == 0x80u) pos++;
+    return pos;
+}
+
+/* Edit the field in focus. Returns true if the key was an editing key. */
+static bool field_key(e200_dialog *d, const e200_key_event *ev)
+{
+    int i = d->focus;
+    char *t = d->text[i];
+    bool plain = !(ev->mods & (E200_MOD_CTRL | E200_MOD_ALT));
+    switch (ev->key) {
+    case E200_KEY_CHAR:
+        if (!plain || ev->ch < 0x20) return false;
+        {
+            char enc[4];
+            int n = e200_utf8_encode(ev->ch, enc);
+            if (n > 0) e200_dialog_insert(d, enc, (size_t)n);
+        }
+        return true;
+    case E200_KEY_BACKSPACE:
+    case E200_KEY_DELETE:
+        if (d->whole[i]) {
+            d->len[i] = d->cur[i] = 0;
+            t[0] = '\0';
+        } else {
+            size_t from = ev->key == E200_KEY_BACKSPACE ? prev_char(t, d->cur[i]) : d->cur[i];
+            size_t to = ev->key == E200_KEY_BACKSPACE ? d->cur[i] : next_char(t, d->len[i], d->cur[i]);
+            memmove(t + from, t + to, d->len[i] - to + 1);
+            d->len[i] -= to - from;
+            d->cur[i] = from;
+        }
+        d->whole[i] = false;
+        return true;
+    case E200_KEY_LEFT:
+        d->cur[i] = d->whole[i] ? 0 : prev_char(t, d->cur[i]);
+        d->whole[i] = false;
+        return true;
+    case E200_KEY_RIGHT:
+        d->cur[i] = d->whole[i] ? d->len[i] : next_char(t, d->len[i], d->cur[i]);
+        d->whole[i] = false;
+        return true;
+    case E200_KEY_HOME:
+    case E200_KEY_END:
+        d->cur[i] = ev->key == E200_KEY_HOME ? 0 : d->len[i];
+        d->whole[i] = false;
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* Go to control i by its letter: tick a check box, press a button. */
+static int activate(e200_dialog *d, int i)
+{
+    if (!can_focus(d, i)) return 0;
+    d->focus = i;
+    switch (ctl(d, i)->kind) {
+    case E200_DLG_CHECK: d->checked[i] = !d->checked[i]; return 0;
+    case E200_DLG_BUTTON: return ctl(d, i)->cmd;
+    default: return 0;
+    }
+}
+
+static int press_default(e200_dialog *d)
+{
+    int cmd = d->spec->default_cmd;
+    for (int i = 0; i < count(d); i++)
+        if (ctl(d, i)->kind == E200_DLG_BUTTON && ctl(d, i)->cmd == cmd && d->disabled[i]) return 0;
+    return cmd;
+}
+
+int e200_dialog_key(e200_dialog *d, const e200_key_event *ev)
+{
+    bool ctrl = (ev->mods & E200_MOD_CTRL) != 0;
+    bool alt = (ev->mods & E200_MOD_ALT) != 0;
+    bool shift = (ev->mods & E200_MOD_SHIFT) != 0;
+    switch (ev->key) {
+    case E200_KEY_ESC: return E200_DLG_CANCEL;
+    case E200_KEY_F9:
+        if (!ctrl && !alt) return E200_DLG_CANCEL;
+        break;
+    case E200_KEY_F10:
+        if (!ctrl && !alt) return press_default(d);
+        return 0; /* Ctrl+F10 is the host's */
+    case E200_KEY_ENTER:
+        if (d->focus >= 0 && ctl(d, d->focus)->kind == E200_DLG_BUTTON)
+            return activate(d, d->focus);
+        return press_default(d);
+    case E200_KEY_TAB:
+        move_focus(d, shift ? -1 : 1);
+        return 0;
+    case E200_KEY_DOWN:
+    case E200_KEY_UP:
+        move_focus(d, ev->key == E200_KEY_UP ? -1 : 1);
+        return 0;
+    default:
+        break;
+    }
+    /* A button's own function key. */
+    if (!ctrl && !alt) {
+        for (int i = 0; i < count(d); i++) {
+            const e200_dlg_control *c = ctl(d, i);
+            if (c->kind == E200_DLG_BUTTON && c->fkey != E200_KEY_NONE && c->fkey == ev->key &&
+                (ev->mods & E200_MOD_SHIFT) == 0)
+                return d->disabled[i] ? 0 : c->cmd;
+        }
+    }
+    bool typing = e200_dialog_typing(d);
+    if (ev->key == E200_KEY_CHAR && !ctrl && (alt || !typing)) {
+        uint32_t c = ev->ch >= 'A' && ev->ch <= 'Z' ? ev->ch + ('a' - 'A') : ev->ch;
+        for (int i = 0; i < count(d); i++)
+            if (e200_label_letter(ctl(d, i)->label) == c) return activate(d, i);
+        if (!typing && c == ' ' && d->focus >= 0) return activate(d, d->focus);
+        return 0;
+    }
+    if (typing) field_key(d, ev);
+    return 0;
+}
+
+/* ---- Drawing -------------------------------------------------------------- */
+
+#define BUTTON_GAP 2
+
+static int button_cells(const e200_font *font, const char *label)
+{
+    return e200_label_cells(font, label) + 2;
+}
+
+/* Rows the buttons take in `width` cells, and the first button of each. */
+static int button_rows(const e200_dialog *d, const e200_font *font, int width, int *starts)
+{
+    int rows = 0, used = 0;
+    for (int i = 0; i < count(d); i++) {
+        if (ctl(d, i)->kind != E200_DLG_BUTTON) continue;
+        int w = button_cells(font, ctl(d, i)->label);
+        if (rows == 0 || used + BUTTON_GAP + w > width) {
+            starts[rows++] = i;
+            used = w;
+        } else {
+            used += BUTTON_GAP + w;
+        }
+    }
+    return rows;
+}
+
+/* A field: its text, scrolled so that the cursor shows when it has the
+ * focus, with the text being composed underlined at the cursor and the
+ * character there inverse; selected whole, all of it inverse. A line
+ * under it marks its length. */
+static void draw_field(const e200_dialog *d, int i, const e200_grid *g, int col, int row, int w,
+                       const char *pre)
+{
+    const char *t = d->text[i];
+    bool focus = d->focus == i;
+    bool composing = pre && *pre;
+    e200_grid_fill(g, col, row, w, 1, E200_ATTR_NORMAL);
+    if (!focus || (d->whole[i] && !composing)) {
+        e200_grid_put(g, col, row, t, w, focus ? E200_ATTR_INVERSE : E200_ATTR_NORMAL);
+    } else {
+        /* Start late enough that what is before the cursor, the text
+         * being composed and the cursor's cell fit. */
+        int need = (composing ? e200_text_cells(g->font, pre) : 0) + 1;
+        size_t from = 0;
+        char head[E200_DLG_TEXT_MAX];
+        for (;;) {
+            size_t n = d->cur[i] - from;
+            memcpy(head, t + from, n);
+            head[n] = '\0';
+            if (e200_text_cells(g->font, head) + need <= w || from >= d->cur[i]) break;
+            from = next_char(t, d->len[i], from);
+        }
+        int x = e200_grid_put(g, col, row, head, w, E200_ATTR_NORMAL);
+        if (composing) x += e200_grid_put(g, col + x, row, pre, w - x, E200_ATTR_UNDERLINE);
+        const char *rest = t + d->cur[i], *end = t + d->len[i], *p = rest;
+        char one[8] = " ";
+        if (rest < end) {
+            e200_utf8_next(&p, end);
+            memcpy(one, rest, (size_t)(p - rest));
+            one[p - rest] = '\0';
+        }
+        if (x < w) x += e200_grid_put(g, col + x, row, one, w - x, E200_ATTR_INVERSE);
+        if (x < w) e200_grid_put(g, col + x, row, p, w - x, E200_ATTR_NORMAL);
+    }
+    e200_rect r = e200_grid_rect(g, col, row, w, 1);
+    e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, 1);
+}
+
+void e200_dialog_draw(const e200_dialog *d, const e200_grid *g, const e200_layout *l,
+                      const char *pre, int *free_row)
+{
+    const e200_region c = l->content;
+    const e200_font *font = g->font;
+    int n = count(d);
+
+    /* Width: the title, the widest field label with room to type, the
+     * check boxes and texts, and the buttons on one row if they fit. */
+    int label_w = 0, w = e200_text_cells(font, d->spec->title) + 4, lines = 0;
+    int buttons_w = 0, nbuttons = 0;
+    for (int i = 0; i < n; i++) {
+        const e200_dlg_control *k = ctl(d, i);
+        int lw = e200_label_cells(font, k->label);
+        switch (k->kind) {
+        case E200_DLG_FIELD:
+            if (lw > label_w) label_w = lw;
+            lines++;
+            break;
+        case E200_DLG_CHECK:
+            if (lw + 6 > w) w = lw + 6;
+            lines++;
+            break;
+        case E200_DLG_TEXT:
+            if (lw + 4 > w) w = lw + 4;
+            lines++;
+            break;
+        case E200_DLG_BUTTON:
+            buttons_w += (nbuttons++ ? BUTTON_GAP : 0) + button_cells(font, k->label);
+            break;
+        }
+    }
+    if (label_w > 0 && label_w + 1 + 24 + 2 > w) w = label_w + 1 + 24 + 2;
+    if (buttons_w + 4 > w) w = buttons_w + 4;
+    if (d->spec->bottom || w > c.cols) w = c.cols;
+    int inner = w - 2;
+    int starts[E200_DLG_MAX_CONTROLS];
+    int brows = button_rows(d, font, inner, starts);
+    int h = 1 + lines + brows;
+    if (h > c.rows) h = c.rows;
+    int col = c.col + (c.cols - w) / 2;
+    int row = d->spec->bottom ? c.row + c.rows - h : c.row + (c.rows - h) / 2;
+    if (free_row) *free_row = d->spec->bottom ? row - 1 : (row + h < c.row + c.rows ? row + h : c.row);
+
+    /* The box, as the calculator's: shadow, paper, frame, title. */
+    e200_rect box = e200_grid_rect(g, col, row, w, h);
+    e200_rect cell = e200_grid_rect(g, 0, 0, 1, 1);
+    int16_t sx = (int16_t)(cell.w / 2 > 2 ? cell.w / 2 : 2);
+    if (!d->spec->bottom) {
+        e200_rect right = {(int16_t)(box.x + box.w), (int16_t)(box.y + sx), sx, box.h};
+        e200_rect under = {(int16_t)(box.x + sx), (int16_t)(box.y + box.h), box.w, sx};
+        e200_fb_fill_rect(g->fb, right, E200_FILL_DITHER);
+        e200_fb_fill_rect(g->fb, under, E200_FILL_DITHER);
+    }
+    e200_grid_fill(g, col, row, w, h, E200_ATTR_NORMAL);
+    e200_fb_frame_rect(g->fb, box);
+    e200_grid_fill(g, col, row, w, 1, E200_ATTR_INVERSE);
+    int tw = e200_text_cells(font, d->spec->title);
+    e200_grid_put(g, col + (w - tw) / 2, row, d->spec->title, w, E200_ATTR_INVERSE);
+
+    int y = row + 1;
+    for (int i = 0; i < n && y < row + h; i++) {
+        const e200_dlg_control *k = ctl(d, i);
+        bool focus = d->focus == i;
+        unsigned dim = d->disabled[i] ? E200_ATTR_DIM : 0u;
+        switch (k->kind) {
+        case E200_DLG_FIELD: {
+            e200_label_put(g, col + 1, y, k->label, label_w, E200_ATTR_NORMAL | dim);
+            int fx = col + 1 + label_w + 1;
+            draw_field(d, i, g, fx, y, col + w - 1 - fx, focus ? pre : NULL);
+            y++;
+            break;
+        }
+        case E200_DLG_CHECK:
+            e200_grid_put(g, col + 1, y, d->checked[i] ? "[x]" : "[ ]", 3, E200_ATTR_NORMAL);
+            e200_label_put(g, col + 5, y, k->label, inner - 4,
+                           (focus ? E200_ATTR_INVERSE : E200_ATTR_NORMAL) | dim);
+            y++;
+            break;
+        case E200_DLG_TEXT: {
+            int lw = e200_label_cells(font, k->label);
+            e200_label_put(g, col + (w - lw) / 2, y, k->label, inner, E200_ATTR_NORMAL);
+            y++;
+            break;
+        }
+        default:
+            break;
+        }
+    }
+
+    /* The buttons, each row centred, each in a frame. */
+    for (int r = 0; r < brows && y < row + h; r++, y++) {
+        int end = r + 1 < brows ? starts[r + 1] : n;
+        int rw = 0;
+        for (int i = starts[r]; i < end; i++)
+            if (ctl(d, i)->kind == E200_DLG_BUTTON)
+                rw += (rw ? BUTTON_GAP : 0) + button_cells(font, ctl(d, i)->label);
+        int x = col + (w - rw) / 2;
+        for (int i = starts[r]; i < end; i++) {
+            const e200_dlg_control *k = ctl(d, i);
+            if (k->kind != E200_DLG_BUTTON) continue;
+            int bw = button_cells(font, k->label);
+            unsigned attrs = (d->focus == i ? E200_ATTR_INVERSE : E200_ATTR_NORMAL) |
+                             (d->disabled[i] ? E200_ATTR_DIM : 0u);
+            e200_grid_fill(g, x, y, bw, 1, attrs & E200_ATTR_INVERSE);
+            e200_label_put(g, x + 1, y, k->label, bw - 2, attrs);
+            e200_rect b = e200_grid_rect(g, x, y, bw, 1);
+            e200_fb_frame_rect(g->fb, b);
+            x += bw + BUTTON_GAP;
+        }
+    }
+}

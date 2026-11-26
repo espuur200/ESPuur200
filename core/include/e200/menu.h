@@ -76,6 +76,14 @@ int e200_menu_key(const e200_menu_bar *bar, e200_menu_state *s, const e200_key_e
 void e200_menu_draw(const e200_menu_bar *bar, const e200_menu_state *s, const e200_grid *g,
                     int row, int bottom);
 
+/* Labels with '&' before their letter, shared with dialog.h: the letter
+ * in lower case (0 for none), the width in cells without the '&', and
+ * drawing with the letter underlined (returns the cells used). */
+uint32_t e200_label_letter(const char *label);
+int e200_label_cells(const e200_font *font, const char *label);
+int e200_label_put(const e200_grid *g, int col, int row, const char *label, int max,
+                   unsigned attrs);
+
 #ifdef __cplusplus
 }
 #endif

@@ -69,6 +69,10 @@ typedef struct {
     size_t pre_from, pre_to, pre_focus_from, pre_focus_to;
     char *clip;
     size_t clip_len;
+    /* The last typeover: its undo group and the cursor after it, so that a
+     * run of it merges. */
+    unsigned over_group;
+    size_t over_at;
 } e200_editor;
 
 typedef enum {
@@ -81,7 +85,13 @@ typedef enum {
     E200_MOVE_DOC_START,
     E200_MOVE_DOC_END,
     E200_MOVE_PAGE_UP,
-    E200_MOVE_PAGE_DOWN
+    E200_MOVE_PAGE_DOWN,
+    /* To the start of the next or this word, as Memo's Ctrl+Right and
+     * Ctrl+Left: a word is letters and digits, or a run of kanji, of
+     * hiragana or of katakana; spaces and punctuation are passed over; a
+     * line end is a stop of its own. */
+    E200_MOVE_WORD_LEFT,
+    E200_MOVE_WORD_RIGHT
 } e200_move;
 
 void e200_editor_init(e200_editor *e);
@@ -95,6 +105,10 @@ e200_buf_status e200_editor_save(e200_editor *e, const char *path);
 
 /* Insert text at the cursor, replacing the selection if there is one. */
 bool e200_editor_insert(e200_editor *e, const char *utf8, size_t n);
+/* Typeover (Memo's REPLACE): put text in place of the character at the
+ * cursor, or add it at the end of a line; a selection is replaced as by
+ * insert. A run of it undoes a word at a time, as typing does. */
+bool e200_editor_overwrite(e200_editor *e, const char *utf8, size_t n);
 /* Delete the selection, or else the character before or after the cursor. */
 bool e200_editor_backspace(e200_editor *e);
 bool e200_editor_delete(e200_editor *e);
@@ -116,6 +130,16 @@ bool e200_editor_redo(e200_editor *e);
 bool e200_editor_copy(e200_editor *e);
 bool e200_editor_cut(e200_editor *e);
 bool e200_editor_paste(e200_editor *e);
+
+/* ---- Search ------------------------------------------------------------- */
+
+/* Look for the n bytes of `pat`: forward, the first match that starts at
+ * or after `from`; backward, the last that starts before `from`. ASCII
+ * letters match either case unless `case_sensitive`; everything else,
+ * Japanese included, matches as it is. Sets *at and returns true when
+ * found. */
+bool e200_editor_find(const e200_editor *e, const char *pat, size_t n, size_t from,
+                      bool backward, bool case_sensitive, size_t *at);
 
 /* ---- Cursor and selection ---------------------------------------------- */
 

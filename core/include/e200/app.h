@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include "e200/complete.h"
+#include "e200/dialog.h"
 #include "e200/editor.h"
 #include "e200/fb.h"
 #include "e200/hal.h"
@@ -32,13 +33,14 @@ extern "C" {
 
 typedef enum {
     E200_APP_EDIT,
-    E200_APP_CONFIRM_QUIT,   /* unsaved changes: waiting for Y, N or Esc */
+    E200_APP_CONFIRM_QUIT,   /* unsaved changes: Memo's exit box, Yes, No or Cancel */
     E200_APP_CONFIRM_CREATE, /* a note or folder to be made: waiting for Y or N */
     E200_APP_BROWSER,        /* file browser */
     E200_APP_NEW_NAME,       /* file browser, typing the name of a new note */
     E200_APP_SWITCHER,       /* quick switcher */
     E200_APP_HELP,           /* the list of keys (F1) */
-    E200_APP_MENU            /* the menu bar over the note (Alt alone, Menu) */
+    E200_APP_MENU,           /* the menu bar over the note (Alt alone, Menu) */
+    E200_APP_DIALOG          /* a dialog box over the note (Find, Goto, a message) */
 } e200_app_mode;
 
 typedef struct {
@@ -95,6 +97,17 @@ typedef struct {
     size_t sel, scroll;
     size_t help_top; /* first line of the help screen shown */
     e200_menu_state menu;
+
+    /* Dialogs: the one open, which it is, and what Find, Replace and
+     * Goto remember from one use to the next. */
+    e200_dialog dlg;
+    int dlg_kind;
+    char find_text[E200_DLG_TEXT_MAX];
+    char repl_text[E200_DLG_TEXT_MAX];
+    bool find_case;
+    bool find_back; /* the last search went backward (Prev) */
+    char goto_text[16];
+    bool overtype; /* Ins: typing replaces the character at the cursor (Memo's REPLACE) */
     char input[E200_APP_INPUT_MAX];
     size_t input_len;
 

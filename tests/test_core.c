@@ -2,6 +2,7 @@
 
 #include "check.h"
 #include "e200/demo.h"
+#include "e200/dialog.h"
 #include "e200/fb.h"
 #include "e200/font.h"
 #include "e200/grid.h"
@@ -1198,6 +1199,100 @@ static void test_menu(void)
     CHECK(ink > 0);
 }
 
+
+/* ---- Dialogs --------------------------------------------------------------- */
+
+static int dlg_press(e200_dialog *d, e200_key key, uint32_t ch, uint8_t mods)
+{
+    e200_key_event ev = {key, ch, mods};
+    return e200_dialog_key(d, &ev);
+}
+
+static void test_dialog(void)
+{
+    static const e200_dlg_control controls[] = {
+        {E200_DLG_FIELD, "&Name", E200_KEY_NONE, 0},
+        {E200_DLG_CHECK, "&Exact", E200_KEY_NONE, 0},
+        {E200_DLG_TEXT, "A line", E200_KEY_NONE, 0},
+        {E200_DLG_BUTTON, "&Go", E200_KEY_F4, 7},
+        {E200_DLG_BUTTON, "&Skip", E200_KEY_F5, 8},
+        {E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL},
+    };
+    static const e200_dlg_spec spec = {"Test", controls, 6, 7, false};
+    static e200_dialog d;
+    e200_dialog_open(&d, &spec);
+    CHECK_EQ(d.focus, 0);
+    CHECK(e200_dialog_typing(&d));
+
+    /* The text starts selected whole: typing replaces it. */
+    e200_dialog_set_text(&d, 0, "old");
+    CHECK(d.whole[0]);
+    dlg_press(&d, E200_KEY_CHAR, 'a', 0);
+    dlg_press(&d, E200_KEY_CHAR, 0x65E5, 0); /* 日 */
+    dlg_press(&d, E200_KEY_CHAR, 'c', 0);
+    CHECK(strcmp(e200_dialog_text(&d, 0), "a\xE6\x97\xA5" "c") == 0);
+    dlg_press(&d, E200_KEY_LEFT, 0, 0);
+    dlg_press(&d, E200_KEY_BACKSPACE, 0, 0); /* the whole of 日 */
+    CHECK(strcmp(e200_dialog_text(&d, 0), "ac") == 0);
+    dlg_press(&d, E200_KEY_HOME, 0, 0);
+    dlg_press(&d, E200_KEY_DELETE, 0, 0);
+    CHECK(strcmp(e200_dialog_text(&d, 0), "c") == 0);
+    dlg_press(&d, E200_KEY_END, 0, 0);
+    e200_dialog_insert(&d, "\xE3\x81\x82", 3); /* あ, from an input method */
+    CHECK(strcmp(e200_dialog_text(&d, 0), "c\xE3\x81\x82") == 0);
+    /* Letters type in a field; with Alt they go to a control. */
+    CHECK_EQ(dlg_press(&d, E200_KEY_CHAR, 'e', E200_MOD_ALT), 0);
+    CHECK(d.checked[1] && d.focus == 1);
+    CHECK(!e200_dialog_typing(&d));
+    CHECK_EQ(dlg_press(&d, E200_KEY_CHAR, ' ', 0), 0); /* Space ticks it */
+    CHECK(!d.checked[1]);
+    CHECK_EQ(dlg_press(&d, E200_KEY_CHAR, 'e', 0), 0); /* its letter, alone */
+    CHECK(d.checked[1]);
+    /* Tab skips the text; Shift+Tab goes back; the focus wraps. */
+    dlg_press(&d, E200_KEY_TAB, 0, 0);
+    CHECK_EQ(d.focus, 3);
+    dlg_press(&d, E200_KEY_TAB, 0, E200_MOD_SHIFT);
+    CHECK_EQ(d.focus, 1);
+    dlg_press(&d, E200_KEY_UP, 0, 0);
+    dlg_press(&d, E200_KEY_UP, 0, 0);
+    CHECK_EQ(d.focus, 5);
+    /* Buttons: Enter on one, its key, its letter; a disabled one gives
+     * nothing; F10 and Enter elsewhere give the default; Esc cancels. */
+    CHECK_EQ(dlg_press(&d, E200_KEY_ENTER, 0, 0), E200_DLG_CANCEL);
+    CHECK_EQ(dlg_press(&d, E200_KEY_F5, 0, 0), 8);
+    CHECK_EQ(dlg_press(&d, E200_KEY_CHAR, 's', 0), 8);
+    d.disabled[4] = true;
+    CHECK_EQ(dlg_press(&d, E200_KEY_F5, 0, 0), 0);
+    dlg_press(&d, E200_KEY_TAB, 0, 0);
+    CHECK(d.focus != 4);
+    CHECK_EQ(dlg_press(&d, E200_KEY_F10, 0, 0), 7);
+    CHECK_EQ(dlg_press(&d, E200_KEY_F10, 0, E200_MOD_CTRL), 0); /* the host's */
+    CHECK_EQ(dlg_press(&d, E200_KEY_F9, 0, 0), E200_DLG_CANCEL);
+    CHECK_EQ(dlg_press(&d, E200_KEY_ESC, 0, 0), E200_DLG_CANCEL);
+
+    /* A text longer than the field fits, cut at a character. */
+    char big[300];
+    memset(big, 'x', sizeof big - 1);
+    big[sizeof big - 1] = '\0';
+    e200_dialog_set_text(&d, 0, big);
+    CHECK_EQ(strlen(e200_dialog_text(&d, 0)), E200_DLG_TEXT_MAX - 1);
+
+    /* Drawn in the middle and at the foot of small and wide screens. */
+    static uint8_t bits[(640 / 8) * 200];
+    e200_fb fb;
+    for (int wide = 0; wide < 2; wide++) {
+        CHECK_EQ(e200_fb_init(&fb, bits, sizeof bits, wide ? 640 : 320, wide ? 200 : 160), 0);
+        e200_grid g;
+        CHECK_EQ(e200_grid_init(&g, &fb, &e200_font_shinonome16), 0);
+        e200_layout l;
+        CHECK(e200_layout_compute(&g, &l));
+        int free_row = -1;
+        d.focus = 0;
+        e200_dialog_draw(&d, &g, &l, "\xE3\x81\x8B", &free_row);
+        CHECK(free_row >= l.content.row && free_row < l.content.row + l.content.rows);
+    }
+}
+
 int main(void)
 {
     test_utf8();
@@ -1211,6 +1306,7 @@ int main(void)
     test_hidkbd();
     test_tab5kbd();
     test_menu();
+    test_dialog();
     test_indicator();
     return check_report("test_core");
 }

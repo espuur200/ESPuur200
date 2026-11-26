@@ -221,11 +221,12 @@ Guide, chapters 1, 7 and 24; decided 2026-11-20):
   everywhere; the other apps follow once they have a help screen.
 - **F10 is OK and F9 Cancel** in every list and question, beside Enter and
   Esc (and Y and N where the question has them). The key bar labels them
-  while a question waits (`Cancel`/`Save` for quitting with unsaved
-  changes, `No`/`Yes` for creating a note or folder).
+  while a question waits (`Yes`, `No`, `Cancel` and `OK` on F3, F6, F9
+  and F10 for Memo's exit box with unsaved changes, `No`/`Yes` for
+  creating a note or folder).
 - **The editor's keys are Memo's** (since 2026-11-26, step 18): F2 Bold,
-  F3 Underline, F4 Find and F5 Find and Replace (both kept free until 18b
-  builds them), F7 Promote, F8 Demote, F9 Open (the quick switcher) and
+  F3 Underline, F4 Find (Shift+F4 Repeat Last Find) and F5 Find and
+  Replace (since 18b), F7 Promote, F8 Demote, F9 Open (the quick switcher) and
   F10 Save. F6 is Memo's print field, which a Markdown note has no use
   for, so it follows the link under the cursor. The commands that had
   function keys before (completion on F2, the font size on F3, the file
@@ -291,7 +292,7 @@ The editor's menus, with the vault's commands put where they fit Memo's:
 | Edit | Undo, Redo, Cut, Copy, Paste, Delete, Select All, Promote F7, Demote F8 |
 | View | The font: 16, 14, 12, 10 or 8 dot, the one in use checked (Memo's Character Size) |
 | Format | Bold F2, Underline F3 |
-| Search | Follow link F6, Back Alt+Left, Forward Alt+Right (Find, Replace and Goto Line come in 18b) |
+| Search | Goto Line Number..., Find... F4, Find/Replace... F5, Repeat Last Find Shift+F4, Follow link F6, Back Alt+Left, Forward Alt+Right |
 | Options | Text completion (checked when on; dimmed without a client), Japanese input Ctrl+Space (dimmed without a converter) |
 | Quit | Closes the editor, as Ctrl+Q |
 | Help | Keys... F1 |
@@ -317,9 +318,88 @@ when nothing changed the info field says `Not an outline`, `Top level` or
 step, through `e200_editor_begin_step` and the editor's insert and delete
 at a position, which record the edits under one group.
 
-Left for later steps (step 18 in the brief): Find, Replace, Repeat Last
-Find and Goto Line in boxed dialogs (18b); typeover, word movement,
-Memo's exit box and status indicators (18c); View options, Save As,
+### Dialogs, Find and Replace
+
+`dialog.c` is the dialog toolkit (step 18b, built and checked on the
+CoreS3-SE 2026-11-26), after
+Memo's boxes: a frame with a title bar and the calculator's shadow,
+holding text fields (a label, the text over a line), check boxes
+(`[x]`), centred lines of text and framed buttons, which wrap onto more
+rows on a narrow screen. A box sits in the middle of the content, or at
+its foot across its width (Memo's Find and Replace, so that the matches
+above stay in sight). The app gives static tables and keeps an
+`e200_dialog`; the toolkit gives back the command of the button pressed.
+Tab, Shift+Tab, Up and Down move the focus; Alt and a letter (the letter
+alone outside a field) goes to a control, ticks a check box or presses a
+button; Space does the same for the control in focus; a button's
+function key presses it, a dimmed one never; Enter presses the button in
+focus or else the default, F10 the default; Esc and F9 cancel. A field
+edits with Left, Right, Home, End, Backspace and Delete, scrolls to keep
+its cursor in sight, and starts with its text selected whole, so that
+typing replaces it. Japanese input works in fields as in the note: the
+text being composed shows underlined in the field, its candidates on a
+row the box leaves free.
+
+The editor's dialogs, compared with Memo in the Connectivity Pack:
+
+- **Find (F4):** Search for, Case sensitive, Prev (F3), Next (F4), OK,
+  Cancel; the last text comes back selected. Next and OK look forward from
+  after the cursor (after the selection), Prev back from before it, and
+  the dialog closes. **Shift+F4** repeats the last search in its
+  direction, without the dialog (the dialog when there has been none).
+- **Find and Replace (F5):** Search for, Replace with, Case sensitive,
+  Find Next (F4, also Enter), Replace (F5), Replace All (F6), Cancel. It
+  stays open while finding and replacing. Replace is dimmed until a match
+  is found; it replaces the selected match and finds the next. Replace
+  All replaces every match from the cursor to the end, closes the dialog,
+  says `Replaced N` and is one undo step.
+- **Goto Line Number** (Search in the menus): the logical line, as the
+  status row counts it; one past the end goes to the last line. The
+  number is remembered.
+- Not found: Memo's Error box, `Text not found`, with OK. Searches do
+  not wrap round, as Memo's do not.
+- Search is byte for byte, ASCII letters folded unless Case sensitive is
+  ticked (`e200_editor_find`), so Japanese is found as typed. As in Memo
+  the line of a match, or of the line gone to, goes to the top of the
+  window.
+- Departure: Memo puts the cursor on the first character of a match; here
+  the match is selected, which shows it whole on a small screen and lets
+  the next search start after it.
+
+### Typeover, words and the exit box
+
+Step 18c (built and checked on the CoreS3-SE 2026-11-26), each checked
+against Memo in DOSBox first:
+
+- **Typeover.** Ins switches it; the status row says `REPLACE` before
+  `Ln` (an `R` before `L` in the key bar's info field on a short screen),
+  Memo's name for it, and nothing in insert mode, the usual one. A typed
+  character takes the place of the one at the cursor (a full-width one
+  whole) and is added at the end of a line; Enter goes to the start of
+  the next line without breaking this one (a new line at the end of the
+  note), Backspace only steps back, Ctrl+Enter breaks the line (in
+  insert mode Ctrl+Enter still follows a link). A selection is replaced
+  as in insert mode. `e200_editor_overwrite` records the old character
+  and the new one under one undo group, and a run of typeover shares a
+  group while the cursor stays where the last one left it, so it undoes
+  as typing does; a space after a word starts a new step. Text settled
+  by Japanese input is inserted, not typed over.
+- **Words.** Ctrl+Left and Ctrl+Right go to the start of this or the
+  previous word and of the next one (`E200_MOVE_WORD_LEFT`, `_RIGHT`),
+  with Shift to select. As in Memo, a word is letters and digits, so
+  `foo-bar` is two and punctuation and spaces are passed over; a line end
+  is a stop of its own (from the last word of a line Ctrl+Right goes to
+  the start of the next). For Japanese a run of kanji, of hiragana or of
+  katakana is a word. While a suggestion shows, Ctrl+Right still takes its
+  next word instead.
+- **Exit box.** Closing with unsaved changes asks in Memo's box, `Exit
+  Notes` / `Save changes?`, with Yes (F3, the focus, Y), No (F6, N) and
+  Cancel (F9, Esc); F10 is OK, which is Yes. Other keys keep it open.
+- **Modified** stays the ` *` after the title (`*` in the info field on a
+  short screen): Memo's `MODIFIED` box would take the room the title
+  needs on 40 columns.
+
+Left for later steps (step 18 in the brief): View options, Save As,
 Insert File, the notes used last and a right margin (18d); help pages
 after Memo's and menus for the other apps (18e).
 

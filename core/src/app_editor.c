@@ -671,13 +671,18 @@ static void handle_switcher(e200_app *app, const e200_key_event *ev, int page)
 static const char *const help_lines[] = {
     "F1         This list",
     "F2, F3     Bold, underline (** and _)",
+    "F4         Find (Shift+F4: again)",
+    "F5         Find and replace",
+    "Ins        Typeover on or off (REPLACE)",
+    "Ctrl+Left  A word left (Ctrl+Right:",
+    "           right, or a suggested word)",
     "F6         Follow the link (Ctrl+Enter)",
     "F7, F8     Promote, demote a heading",
     "           or a list item",
     "F9         Open a note (Ctrl+O)",
     "F10        Save (Ctrl+S)",
     "Alt, Menu  The menus: completion, font",
-    "           size, files, Japanese input",
+    "           size, files, Goto line",
     "Alt+letter That menu (Alt+F: File)",
     "Ctrl+Q     Close",
     "Alt+Left   Back (Alt+Right: forward)",
@@ -693,8 +698,9 @@ static const char *const help_lines[] = {
     "Ctrl+X C V Cut, copy, paste",
     "Ctrl+A     Select all",
     "",
-    "In menus, lists and questions:",
+    "In menus, dialogs and questions:",
     "F10, Enter OK or Yes",
+    "Tab        The next field or button",
     "F9, Esc    Cancel",
     "",
     "Japanese input, while composing:",
@@ -1240,6 +1246,8 @@ static void ime_deliver(e200_app *app)
         ed->typing_run = false;
         check(app, e200_editor_insert(ed, ime->out, ime->out_len));
         ed->typing_run = false;
+    } else if (app->mode == E200_APP_DIALOG) {
+        e200_dialog_insert(&app->dlg, ime->out, ime->out_len);
     } else {
         size_t n = ime->out_len, room = sizeof app->input - 1 - app->input_len;
         if (n > room) {
@@ -1323,6 +1331,16 @@ void e200_app_reopen(e200_app *app)
 
 /* ---- Keys --------------------------------------------------------------- */
 
+/* Memo's exit box: save the changes first? */
+enum { EXIT_YES = 1, EXIT_NO };
+static const e200_dlg_control exit_controls[] = {
+    {E200_DLG_TEXT, "Save changes?", E200_KEY_NONE, 0},
+    {E200_DLG_BUTTON, "&Yes", E200_KEY_F3, EXIT_YES},
+    {E200_DLG_BUTTON, "&No", E200_KEY_F6, EXIT_NO},
+    {E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL},
+};
+static const e200_dlg_spec exit_spec = {"Exit Notes", exit_controls, 4, EXIT_YES, false};
+
 /* Returns false when the app should exit now. */
 static bool request_quit(e200_app *app)
 {
@@ -1331,8 +1349,31 @@ static bool request_quit(e200_app *app)
         return false;
     }
     app->mode = E200_APP_CONFIRM_QUIT;
-    set_msg(app, "Save? Y/N/Esc");
+    e200_dialog_open(&app->dlg, &exit_spec);
     return true;
+}
+
+static bool handle_confirm_quit(e200_app *app, const e200_key_event *ev)
+{
+    switch (e200_dialog_key(&app->dlg, ev)) {
+    case EXIT_YES:
+        if (save(app)) {
+            session_write(app, false);
+            return false;
+        }
+        app->mode = E200_APP_EDIT; /* stay, with "Save failed" showing */
+        return true;
+    case EXIT_NO:
+        /* The changes are thrown away, so is their recovery copy. */
+        session_write(app, false);
+        return false;
+    case E200_DLG_CANCEL:
+        app->mode = E200_APP_EDIT;
+        app->msg[0] = '\0';
+        return true;
+    default:
+        return true; /* any other key: keep asking */
+    }
 }
 
 static bool is_char(const e200_key_event *ev, char lower_case)
@@ -1345,30 +1386,6 @@ static bool is_char(const e200_key_event *ev, char lower_case)
 static bool is_plain(const e200_key_event *ev, e200_key key)
 {
     return ev->key == key && !(ev->mods & (E200_MOD_CTRL | E200_MOD_ALT));
-}
-
-static bool handle_confirm_quit(e200_app *app, const e200_key_event *ev)
-{
-    if (is_char(ev, 'y') || is_plain(ev, E200_KEY_F10)) {
-        if (save(app)) {
-            session_write(app, false);
-            return false;
-        }
-        app->mode = E200_APP_EDIT; /* stay, with "Save failed" showing */
-        return true;
-    }
-    if (is_char(ev, 'n')) {
-        /* The changes are thrown away, so is their recovery copy. */
-        session_write(app, false);
-        return false;
-    }
-    if (ev->key == E200_KEY_ESC || is_plain(ev, E200_KEY_F9)) {
-        app->mode = E200_APP_EDIT;
-        app->msg[0] = '\0';
-        return true;
-    }
-    set_msg(app, "Save? Y/N/Esc"); /* any other key: keep asking */
-    return true;
 }
 
 static void handle_confirm_create(e200_app *app, const e200_key_event *ev)
@@ -1408,6 +1425,10 @@ enum {
     CMD_FONT_8,
     CMD_BOLD,
     CMD_UNDERLINE,
+    CMD_FIND,
+    CMD_REPLACE,
+    CMD_FIND_AGAIN,
+    CMD_GOTO,
     CMD_LINK,
     CMD_BACK,
     CMD_FORWARD,
@@ -1451,9 +1472,15 @@ static const e200_menu_item format_items[] = {
     {"&Underline", "F3", CMD_UNDERLINE},
 };
 static const e200_menu_item search_items[] = {
-    {"Follow &link", "F6", CMD_LINK},
+    {"&Goto Line Number...", NULL, CMD_GOTO},
+    {NULL, NULL, 0},
+    {"&Find...", "F4", CMD_FIND},
+    {"Find/&Replace...", "F5", CMD_REPLACE},
+    {"Repeat &Last Find", "Shift+F4", CMD_FIND_AGAIN},
+    {NULL, NULL, 0},
+    {"Follow lin&k", "F6", CMD_LINK},
     {"&Back", "Alt+Left", CMD_BACK},
-    {"&Forward", "Alt+Right", CMD_FORWARD},
+    {"For&ward", "Alt+Right", CMD_FORWARD},
 };
 static const e200_menu_item options_items[] = {
     {"Text &completion", NULL, CMD_AI},
@@ -1707,6 +1734,272 @@ static void open_help(e200_app *app)
     app->mode = E200_APP_HELP;
 }
 
+/* ---- Find, Replace and Goto --------------------------------------------- */
+
+enum { DLG_FIND = 1, DLG_REPLACE, DLG_GOTO, DLG_NOT_FOUND };
+enum { B_PREV = 1, B_NEXT, B_OK, B_FIND_NEXT, B_REPLACE, B_REPLACE_ALL, B_GOTO };
+
+/* Memo's dialogs. The index of each control is used below. */
+static const e200_dlg_control find_controls[] = {
+    {E200_DLG_FIELD, "&Search for", E200_KEY_NONE, 0},
+    {E200_DLG_CHECK, "&Case sensitive", E200_KEY_NONE, 0},
+    {E200_DLG_BUTTON, "&Prev", E200_KEY_F3, B_PREV},
+    {E200_DLG_BUTTON, "&Next", E200_KEY_F4, B_NEXT},
+    {E200_DLG_BUTTON, "OK", E200_KEY_NONE, B_NEXT},
+    {E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL},
+};
+static const e200_dlg_spec find_spec = {"Find", find_controls, 6, B_NEXT, false};
+
+static const e200_dlg_control replace_controls[] = {
+    {E200_DLG_FIELD, "&Search for", E200_KEY_NONE, 0},
+    {E200_DLG_FIELD, "&Replace with", E200_KEY_NONE, 0},
+    {E200_DLG_CHECK, "&Case sensitive", E200_KEY_NONE, 0},
+    {E200_DLG_BUTTON, "&Find Next", E200_KEY_F4, B_FIND_NEXT},
+    {E200_DLG_BUTTON, "Re&place", E200_KEY_F5, B_REPLACE},
+    {E200_DLG_BUTTON, "Replace &All", E200_KEY_F6, B_REPLACE_ALL},
+    {E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL},
+};
+#define REPLACE_BUTTON 4
+/* At the foot of the screen, so that the matches above stay in sight. */
+static const e200_dlg_spec replace_spec = {"Find and Replace", replace_controls, 7, B_FIND_NEXT,
+                                           true};
+
+static const e200_dlg_control goto_controls[] = {
+    {E200_DLG_FIELD, "&Goto line", E200_KEY_NONE, 0},
+    {E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL},
+    {E200_DLG_BUTTON, "OK", E200_KEY_NONE, B_GOTO},
+};
+static const e200_dlg_spec goto_spec = {"Goto", goto_controls, 3, B_GOTO, false};
+
+static const e200_dlg_control not_found_controls[] = {
+    {E200_DLG_TEXT, "Text not found", E200_KEY_NONE, 0},
+    {E200_DLG_BUTTON, "OK", E200_KEY_NONE, B_OK},
+};
+static const e200_dlg_spec not_found_spec = {"Error", not_found_controls, 2, B_OK, false};
+
+static void open_dialog(e200_app *app, const e200_dlg_spec *spec, int kind)
+{
+    e200_dialog_open(&app->dlg, spec);
+    app->dlg_kind = kind;
+    app->mode = E200_APP_DIALOG;
+}
+
+static void open_find(e200_app *app)
+{
+    open_dialog(app, &find_spec, DLG_FIND);
+    e200_dialog_set_text(&app->dlg, 0, app->find_text);
+    app->dlg.checked[1] = app->find_case;
+}
+
+static void open_replace(e200_app *app)
+{
+    open_dialog(app, &replace_spec, DLG_REPLACE);
+    e200_dialog_set_text(&app->dlg, 0, app->find_text);
+    e200_dialog_set_text(&app->dlg, 1, app->repl_text);
+    app->dlg.checked[2] = app->find_case;
+    app->dlg.disabled[REPLACE_BUTTON] = true; /* until something is found */
+}
+
+static void open_goto(e200_app *app)
+{
+    open_dialog(app, &goto_spec, DLG_GOTO);
+    e200_dialog_set_text(&app->dlg, 0, app->goto_text);
+}
+
+/* Memo's Error box. */
+static void not_found(e200_app *app)
+{
+    open_dialog(app, &not_found_spec, DLG_NOT_FOUND);
+}
+
+/* Put the row that shows `pos` at the top of the window, as Memo does
+ * with a match and with Goto. */
+static void row_to_top(e200_app *app, size_t pos)
+{
+    e200_edit_view v;
+    app_view(app, &v);
+    e200_row r;
+    e200_editor_row_of(&app->ed, &v, pos, &r);
+    app->ed.top = r.start;
+}
+
+/* Look for the search text from the cursor and select what is found: on
+ * a small screen a selection shows the whole match where Memo's cursor
+ * shows its first character. Forward starts after the cursor (after the
+ * selection, a match found before), backward before the selection. */
+static bool find_next(e200_app *app, bool backward)
+{
+    e200_editor *ed = &app->ed;
+    size_t n = strlen(app->find_text), from, to, at;
+    if (!e200_editor_selection(ed, &from, &to)) {
+        from = ed->cursor;
+        to = e200_buf_next(&ed->buf, ed->cursor);
+    }
+    if (!e200_editor_find(ed, app->find_text, n, backward ? from : to, backward, app->find_case,
+                          &at))
+        return false;
+    ed->anchor = at;
+    ed->cursor = at + n;
+    ed->selecting = true;
+    ed->goal_col = -1;
+    ed->typing_run = false;
+    row_to_top(app, at);
+    return true;
+}
+
+/* True if the selection is a match of the search text. */
+static bool at_match(const e200_app *app)
+{
+    size_t from, to, at;
+    size_t n = strlen(app->find_text);
+    return e200_editor_selection(&app->ed, &from, &to) && to - from == n && n > 0 &&
+           e200_editor_find(&app->ed, app->find_text, n, from, false, app->find_case, &at) &&
+           at == from;
+}
+
+/* The selected match replaced, as one undo step; the cursor after it. */
+static bool replace_here(e200_app *app, unsigned step)
+{
+    e200_editor *ed = &app->ed;
+    size_t from, to;
+    e200_editor_selection(ed, &from, &to);
+    size_t rn = strlen(app->repl_text);
+    if (!e200_editor_delete_at(ed, step, from, to - from) ||
+        !e200_editor_insert_at(ed, step, from, app->repl_text, rn)) {
+        set_msg(app, "Out of memory");
+        return false;
+    }
+    ed->cursor = from + rn;
+    ed->selecting = false;
+    return true;
+}
+
+/* Every match from the selection or the cursor to the end, as one undo
+ * step. Returns how many were replaced. */
+static long replace_all(e200_app *app)
+{
+    e200_editor *ed = &app->ed;
+    size_t n = strlen(app->find_text), rn = strlen(app->repl_text), from, to, at;
+    if (!e200_editor_selection(ed, &from, &to)) from = ed->cursor;
+    unsigned step = e200_editor_begin_step(ed);
+    long done = 0;
+    size_t end = from;
+    while (e200_editor_find(ed, app->find_text, n, from, false, app->find_case, &at)) {
+        if (!e200_editor_delete_at(ed, step, at, n) ||
+            !e200_editor_insert_at(ed, step, at, app->repl_text, rn)) {
+            set_msg(app, "Out of memory");
+            break;
+        }
+        done++;
+        from = end = at + rn;
+    }
+    ed->cursor = end;
+    ed->selecting = false;
+    return done;
+}
+
+static void goto_line(e200_app *app, long line)
+{
+    const e200_buf *b = &app->ed.buf;
+    size_t pos = 0, len = e200_buf_len(b);
+    for (long k = 1; k < line; k++) {
+        size_t e = e200_buf_line_end(b, pos);
+        if (e >= len) break; /* past the end: the last line, as Memo */
+        pos = e + 1;
+    }
+    app->ed.cursor = pos;
+    app->ed.selecting = false;
+    app->ed.goal_col = -1;
+    row_to_top(app, pos);
+}
+
+/* Read what the Find or Replace dialog holds into what is remembered. */
+static void take_search(e200_app *app, int case_index)
+{
+    copy_fitting(app->find_text, sizeof app->find_text, e200_dialog_text(&app->dlg, 0));
+    app->find_case = app->dlg.checked[case_index];
+}
+
+static void dialog_done(e200_app *app)
+{
+    app->mode = E200_APP_EDIT;
+    app->dlg_kind = 0;
+}
+
+static void handle_dialog(e200_app *app, const e200_key_event *ev)
+{
+    int cmd = e200_dialog_key(&app->dlg, ev);
+    if (cmd == 0) return;
+    switch (app->dlg_kind) {
+    case DLG_FIND:
+        if (cmd == E200_DLG_CANCEL) {
+            dialog_done(app);
+            return;
+        }
+        take_search(app, 1);
+        dialog_done(app);
+        if (!app->find_text[0]) return;
+        app->find_back = cmd == B_PREV;
+        if (!find_next(app, app->find_back)) not_found(app);
+        return;
+    case DLG_REPLACE: {
+        if (cmd == E200_DLG_CANCEL) {
+            dialog_done(app);
+            return;
+        }
+        take_search(app, 2);
+        copy_fitting(app->repl_text, sizeof app->repl_text, e200_dialog_text(&app->dlg, 1));
+        app->find_back = false;
+        if (!app->find_text[0]) return;
+        if (cmd == B_REPLACE_ALL) {
+            long n = replace_all(app);
+            dialog_done(app);
+            if (n == 0) {
+                not_found(app);
+                return;
+            }
+            char text[32]; /* cut to the info field by set_msg */
+            snprintf(text, sizeof text, "Replaced %ld", n);
+            set_msg(app, text);
+            row_to_top(app, app->ed.cursor);
+            return;
+        }
+        if (cmd == B_REPLACE && at_match(app)) {
+            if (!replace_here(app, e200_editor_begin_step(&app->ed))) return;
+        }
+        if (find_next(app, false))
+            app->dlg.disabled[REPLACE_BUTTON] = false;
+        else
+            not_found(app);
+        return;
+    }
+    case DLG_GOTO:
+        if (cmd == B_GOTO) {
+            copy_fitting(app->goto_text, sizeof app->goto_text, e200_dialog_text(&app->dlg, 0));
+            long line = strtol(app->goto_text, NULL, 10);
+            dialog_done(app);
+            goto_line(app, line < 1 ? 1 : line);
+            return;
+        }
+        dialog_done(app);
+        return;
+    default:
+        dialog_done(app);
+        return;
+    }
+}
+
+/* Shift+F4: the last search again, in the same direction; the Find dialog
+ * when there has been none. */
+static void find_again(e200_app *app)
+{
+    if (!app->find_text[0]) {
+        open_find(app);
+        return;
+    }
+    if (!find_next(app, app->find_back)) not_found(app);
+}
+
 /* Carry out a command. Returns false when the app should exit. */
 static bool run_cmd(e200_app *app, int cmd)
 {
@@ -1745,6 +2038,10 @@ static bool run_cmd(e200_app *app, int cmd)
     case CMD_DEMOTE: outline(app, false); break;
     case CMD_BOLD: toggle_style(app, "**"); break;
     case CMD_UNDERLINE: toggle_style(app, "_"); break;
+    case CMD_FIND: open_find(app); break;
+    case CMD_REPLACE: open_replace(app); break;
+    case CMD_FIND_AGAIN: find_again(app); break;
+    case CMD_GOTO: open_goto(app); break;
     case CMD_LINK: follow_link(app); break;
     case CMD_BACK: go_history(app, &app->back, &app->forward); break;
     case CMD_FORWARD: go_history(app, &app->forward, &app->back); break;
@@ -1781,6 +2078,8 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
     case E200_KEY_F1: return run_cmd(app, CMD_HELP);
     case E200_KEY_F2: return run_cmd(app, CMD_BOLD);
     case E200_KEY_F3: return run_cmd(app, CMD_UNDERLINE);
+    case E200_KEY_F4: return run_cmd(app, shift ? CMD_FIND_AGAIN : CMD_FIND);
+    case E200_KEY_F5: return run_cmd(app, CMD_REPLACE);
     case E200_KEY_F6: return run_cmd(app, CMD_LINK);
     case E200_KEY_F7: return run_cmd(app, CMD_PROMOTE);
     case E200_KEY_F8: return run_cmd(app, CMD_DEMOTE);
@@ -1815,29 +2114,52 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
         } else if (ev->ch >= 0x20) {
             char enc[4];
             int n = e200_utf8_encode(ev->ch, enc);
-            if (n > 0) check(app, e200_editor_insert(ed, enc, (size_t)n));
+            if (n > 0)
+                check(app, app->overtype ? e200_editor_overwrite(ed, enc, (size_t)n)
+                                         : e200_editor_insert(ed, enc, (size_t)n));
         }
         break;
+    case E200_KEY_INSERT:
+        if (!ctrl && !alt && !shift) app->overtype = !app->overtype;
+        break;
     case E200_KEY_ENTER:
-        if (ctrl)
+        if (app->overtype && !e200_editor_selection(ed, NULL, NULL)) {
+            /* Memo's typeover: Enter goes to the next line, Ctrl+Enter
+             * breaks this one. */
+            size_t end = e200_buf_line_end(&ed->buf, ed->cursor);
+            if (!ctrl && end < e200_buf_len(&ed->buf)) {
+                ed->cursor = end + 1;
+                ed->typing_run = false;
+                ed->goal_col = -1;
+            } else {
+                check(app, e200_editor_insert(ed, "\n", 1));
+            }
+        } else if (ctrl) {
             follow_link(app);
-        else
+        } else {
             check(app, e200_editor_insert(ed, "\n", 1));
+        }
         break;
     case E200_KEY_TAB: check(app, e200_editor_insert(ed, "\t", 1)); break;
-    case E200_KEY_BACKSPACE: check(app, e200_editor_backspace(ed)); break;
+    case E200_KEY_BACKSPACE:
+        /* In typeover it only steps back, as on Memo. */
+        if (app->overtype && !e200_editor_selection(ed, NULL, NULL))
+            e200_editor_move(ed, v, E200_MOVE_LEFT, false);
+        else
+            check(app, e200_editor_backspace(ed));
+        break;
     case E200_KEY_DELETE: check(app, e200_editor_delete(ed)); break;
     case E200_KEY_LEFT:
         if (alt)
             go_history(app, &app->back, &app->forward);
         else
-            e200_editor_move(ed, v, E200_MOVE_LEFT, shift);
+            e200_editor_move(ed, v, ctrl ? E200_MOVE_WORD_LEFT : E200_MOVE_LEFT, shift);
         break;
     case E200_KEY_RIGHT:
         if (alt)
             go_history(app, &app->forward, &app->back);
         else
-            e200_editor_move(ed, v, E200_MOVE_RIGHT, shift);
+            e200_editor_move(ed, v, ctrl ? E200_MOVE_WORD_RIGHT : E200_MOVE_RIGHT, shift);
         break;
     case E200_KEY_UP: e200_editor_move(ed, v, E200_MOVE_UP, shift); break;
     case E200_KEY_DOWN: e200_editor_move(ed, v, E200_MOVE_DOWN, shift); break;
@@ -1889,6 +2211,9 @@ static bool handle_key(e200_app *app, const e200_key_event *ev)
         return true;
     case E200_APP_MENU:
         return handle_menu(app, ev);
+    case E200_APP_DIALOG:
+        handle_dialog(app, ev);
+        return true;
     default:
         return handle_edit(app, ev, &v);
     }
@@ -1910,7 +2235,8 @@ static bool handle_any_key(e200_app *app, const e200_key_event *ev)
     app->ai_touched = true;
     unsigned long edits = app->ed.edits;
     bool typing = app->mode == E200_APP_EDIT || app->mode == E200_APP_NEW_NAME ||
-                  app->mode == E200_APP_SWITCHER;
+                  app->mode == E200_APP_SWITCHER ||
+                  (app->mode == E200_APP_DIALOG && e200_dialog_typing(&app->dlg));
     if (typing && !app->ime.kkc && e200_ime_is_toggle(ev)) {
         ai_reset(app);
         set_msg(app, "No kana input");
@@ -1958,7 +2284,7 @@ static const char *const ime_keys[E200_KEYBAR_MAX_KEYS] = {
 /* The function keys while a question waits: F10 is Yes and F9 Cancel, as in
  * the HP 200LX's dialogs. */
 static const char *const quit_keys[E200_KEYBAR_MAX_KEYS] = {
-    "", "", "", "", "", "", "", "", "Cancel", "Save",
+    "", "", "Yes", "", "", "No", "", "", "Cancel", "OK",
 };
 static const char *const yes_no_keys[E200_KEYBAR_MAX_KEYS] = {
     "", "", "", "", "", "", "", "", "No", "Yes",
@@ -2011,7 +2337,10 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
      * The cursor is drawn after it. */
     char pre[E200_IME_TEXT_MAX];
     size_t focus_from, focus_to;
-    size_t pre_len = e200_ime_preedit(&app->ime, pre, sizeof pre, &focus_from, &focus_to);
+    /* In a dialog's field the text being composed is the dialog's. */
+    size_t pre_len = app->mode == E200_APP_DIALOG
+                         ? 0
+                         : e200_ime_preedit(&app->ime, pre, sizeof pre, &focus_from, &focus_to);
     size_t cursor = ed->cursor;
     bool selecting = ed->selecting;
     bool composing = pre_len > 0 && e200_buf_insert(&ed->buf, cursor, pre, pre_len);
@@ -2060,22 +2389,39 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
         size_t line;
         int col;
         e200_editor_position(&app->ed, g->font, &line, &col);
+        /* Memo's REPLACE while typing replaces; insert, the usual, shows
+         * nothing. */
         if (l->status.rows > 0)
-            snprintf(info, sizeof info, "%sLn %lu Col %d", kana, (unsigned long)line, col);
+            snprintf(info, sizeof info, "%s%sLn %lu Col %d", kana,
+                     app->overtype ? "REPLACE " : "", (unsigned long)line, col);
         else
-            snprintf(info, sizeof info, "%s%sL%lu C%d", kana, app->ed.modified ? "*" : "",
-                     (unsigned long)line, col);
+            snprintf(info, sizeof info, "%s%s%sL%lu C%d", kana, app->overtype ? "R" : "",
+                     app->ed.modified ? "*" : "", (unsigned long)line, col);
     }
     e200_status_draw(g, l, title, info);
 
     static const char *const labels[E200_KEYBAR_MAX_KEYS] = {
-        "Help", "Bold", "Underln", "", "", "Link", "Promote", "Demote", "Open", "Save",
+        "Help", "Bold", "Underln", "Find", "Fnd&Rep", "Link", "Promote", "Demote", "Open", "Save",
     };
     static const char *const menu_keys[E200_KEYBAR_MAX_KEYS] = {
         "", "", "", "", "", "", "", "", "Cancel", "OK",
     };
+    static const char *const find_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "Prev", "Next", "", "", "", "", "Cancel", "OK",
+    };
+    static const char *const replace_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "FindNxt", "Replace", "Rep All", "", "", "Cancel", "",
+    };
+    static const char *const ok_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "", "OK",
+    };
     const char *const *keys = labels;
     if (app->mode == E200_APP_MENU) keys = menu_keys;
+    else if (app->mode == E200_APP_DIALOG)
+        keys = app->dlg_kind == DLG_FIND      ? find_keys
+               : app->dlg_kind == DLG_REPLACE ? replace_keys
+               : app->dlg_kind == DLG_GOTO    ? menu_keys
+                                              : ok_keys;
     if (app->mode == E200_APP_CONFIRM_QUIT) keys = quit_keys;
     else if (app->mode == E200_APP_CONFIRM_CREATE) keys = yes_no_keys;
     else if (composing) keys = ime_keys;
@@ -2083,6 +2429,18 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
     if (app->mode == E200_APP_MENU) {
         e200_menu_bar bar = menu_bar(app);
         e200_menu_draw(&bar, &app->menu, g, 0, l->keys.rows ? l->keys.row : g->rows);
+    }
+    if (app->mode == E200_APP_CONFIRM_QUIT) e200_dialog_draw(&app->dlg, g, l, NULL, NULL);
+    if (app->mode == E200_APP_DIALOG) {
+        /* Text being composed in a field shows there, its candidates on a
+         * row the box leaves free. */
+        char dpre[E200_IME_TEXT_MAX + 1];
+        size_t ff, ft;
+        size_t dn = e200_ime_preedit(&app->ime, dpre, sizeof dpre - 1, &ff, &ft);
+        dpre[dn] = '\0';
+        int free_row = l->content.row;
+        e200_dialog_draw(&app->dlg, g, l, dpre, &free_row);
+        if (dn > 0) e200_cand_draw(&app->ime, g, l->content.col, free_row, l->content.cols);
     }
 }
 

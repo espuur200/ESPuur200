@@ -20,7 +20,7 @@ static uint32_t lower(uint32_t c)
 }
 
 /* The letter after '&', in lower case, or 0. */
-static uint32_t letter_of(const char *label)
+uint32_t e200_label_letter(const char *label)
 {
     const char *a = label ? strchr(label, '&') : NULL;
     return a && a[1] ? lower((unsigned char)a[1]) : 0;
@@ -94,7 +94,7 @@ static int choose(const e200_menu_bar *bar, e200_menu_state *s, int cmd)
 static int title_with(const e200_menu_bar *bar, uint32_t c)
 {
     for (int i = 0; i < bar->count; i++)
-        if (letter_of(bar->menus[i].title) == c) return i;
+        if (e200_label_letter(bar->menus[i].title) == c) return i;
     return -1;
 }
 
@@ -158,7 +158,7 @@ int e200_menu_key(const e200_menu_bar *bar, e200_menu_state *s, const e200_key_e
         uint32_t c = lower(ev->ch);
         if (s->down && m->count > 0) {
             for (int i = 0; i < m->count; i++)
-                if (letter_of(m->items[i].label) == c && selectable(bar, &m->items[i]))
+                if (e200_label_letter(m->items[i].label) == c && selectable(bar, &m->items[i]))
                     return choose(bar, s, m->items[i].cmd);
             return 0;
         }
@@ -177,8 +177,8 @@ int e200_menu_key(const e200_menu_bar *bar, e200_menu_state *s, const e200_key_e
 /* ---- Drawing ------------------------------------------------------------- */
 
 /* Draw a label at (col, row), its letter underlined. Returns its cells. */
-static int put_label(const e200_grid *g, int col, int row, const char *label, int max,
-                     unsigned attrs)
+int e200_label_put(const e200_grid *g, int col, int row, const char *label, int max,
+                   unsigned attrs)
 {
     char text[LABEL_MAX];
     int at;
@@ -203,7 +203,7 @@ static int put_label(const e200_grid *g, int col, int row, const char *label, in
     return used;
 }
 
-static int label_cells(const e200_font *font, const char *label)
+int e200_label_cells(const e200_font *font, const char *label)
 {
     char text[LABEL_MAX];
     int at;
@@ -220,14 +220,14 @@ static int bar_layout(const e200_menu_bar *bar, const e200_grid *g, int chosen, 
                       bool *padded_out)
 {
     int total = 0;
-    for (int i = 0; i < bar->count; i++) total += label_cells(g->font, bar->menus[i].title) + 2;
+    for (int i = 0; i < bar->count; i++) total += e200_label_cells(g->font, bar->menus[i].title) + 2;
     bool padded = total <= g->cols;
     *padded_out = padded;
     int first = 0;
     for (;;) {
         int col = 0;
         for (int i = 0; i < bar->count; i++) {
-            int tw = label_cells(g->font, bar->menus[i].title) + (padded ? 2 : 0);
+            int tw = e200_label_cells(g->font, bar->menus[i].title) + (padded ? 2 : 0);
             x[i] = i < first ? -1 : col;
             w[i] = tw;
             if (i >= first) col += tw + (padded ? 0 : 1);
@@ -264,7 +264,7 @@ static void draw_menu(const e200_menu_bar *bar, const e200_menu_state *s, const 
             continue;
         }
         items++;
-        int lw = label_cells(g->font, it->label);
+        int lw = e200_label_cells(g->font, it->label);
         if (lw > label_w) label_w = lw;
         int kw = it->keys ? e200_text_cells(g->font, it->keys) : 0;
         if (kw > keys_w) keys_w = kw;
@@ -310,11 +310,11 @@ static void draw_menu(const e200_menu_bar *bar, const e200_menu_state *s, const 
         if (f & E200_MENU_DISABLED) attrs |= E200_ATTR_DIM;
         e200_grid_fill(g, col, y, w, 1, attrs & E200_ATTR_INVERSE);
         if (f & E200_MENU_CHECKED) e200_grid_put(g, col + 1, y, CHECK_MARK, MARK_CELLS, attrs);
-        put_label(g, col + 1 + MARK_CELLS, y, it->label, w - 2 - MARK_CELLS, attrs);
+        e200_label_put(g, col + 1 + MARK_CELLS, y, it->label, w - 2 - MARK_CELLS, attrs);
         if (it->keys && keys_w) {
             int kw = e200_text_cells(g->font, it->keys);
             int kx = col + w - 1 - kw;
-            if (kx > col + 1 + MARK_CELLS + label_cells(g->font, it->label))
+            if (kx > col + 1 + MARK_CELLS + e200_label_cells(g->font, it->label))
                 e200_grid_put(g, kx, y, it->keys, kw, attrs);
         }
         if (line_above) {
@@ -345,7 +345,7 @@ void e200_menu_draw(const e200_menu_bar *bar, const e200_menu_state *s, const e2
         int room = g->cols - x[i];
         int tw = w[i] < room ? w[i] : room;
         e200_grid_fill(g, x[i], row, tw, 1, attrs);
-        put_label(g, x[i] + (padded ? 1 : 0), row, bar->menus[i].title,
+        e200_label_put(g, x[i] + (padded ? 1 : 0), row, bar->menus[i].title,
                   tw - (padded ? 1 : 0), attrs);
     }
     e200_rect r = e200_grid_rect(g, 0, row, g->cols, 1);
