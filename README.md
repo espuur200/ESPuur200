@@ -42,6 +42,9 @@ exists today:
   same Japanese input as the editor.
 - An RPN calculator after the HP 200LX's, in decimal arithmetic to 12
   digits: a four-level stack, Last X and ten registers.
+- Filer, a file manager after the HP 200LX's: two windows on the card,
+  copy, move, delete, rename and new directories, with files never left
+  half written; a window on a server over SSH is planned.
 - A demo screen that shows English and Japanese text on any supported panel
   size.
 
@@ -658,7 +661,7 @@ It opens with Fn+8 on the keyboard (the 200LX's `&...` key; Sym+& on the
 Tab5 Keyboard, F20 on any other, Ctrl+Alt+8 in the simulator), from any
 app, and Fn+8 there goes back to the app used last. Fn+1 to Fn+7 (F13 to
 F19) open the apps in the launcher's order without it: Fn+1 Notes, Fn+2
-Terminal, Fn+3 Calc.
+Terminal, Fn+3 Calc, Fn+4 Filer.
 
 | Keys | Action |
 |---|---|
@@ -823,6 +826,55 @@ flash, and beside the session file in the simulator
 (`session-…-calc.txt`). A `--screenshot` run starts empty and keeps
 nothing.
 
+### Filer
+
+Filer (Fn+4, or F in the launcher) is the file manager, after the HP
+200LX's Filer and the Connectivity Pack's. It works on the files of the
+card (the folder given with `--root` in the simulator), never above it;
+the device's settings and keys, kept in its flash, are not on the card
+and never shown. A window on a server over SSH is planned (step 19 of the
+plan).
+
+It has two windows, each on a directory of its own. Where the screen has
+76 columns or more they are side by side and F7 shows one alone; on a
+narrower screen (the CoreS3-SE) F7 shows the other window in its place.
+A window lists `..` (View Up) below the top, then directories, then
+files, with the size or `<DIR>`, and the date and time where they fit.
+The row at the foot counts what is listed, or what is tagged, and the
+room left on the card. Names starting with a dot are hidden unless View,
+Hidden Files is ticked.
+
+| Keys | Action |
+|---|---|
+| Arrows, PgUp, PgDn, Home, End | Choose |
+| Enter | Open: a directory; a note (`.md`) in Notes; another file in File View |
+| Esc or Backspace | Up one directory |
+| Space | Tag or untag, then down one |
+| Letters | The next name that starts with what was typed |
+| Left, Right, Tab | The other window |
+| Del | Delete the tagged entries or the chosen one, after a question (a directory with all it holds) |
+| F1 | Help |
+| F2, F3 | Copy, Move: to the other window's directory, or a place (`/notes`, `../old`) or, for one entry, a new name typed in the box |
+| F4 | Filter: the files shown, as `*.md` or `*.md;*.txt` |
+| F5 | Goto: a directory, or a file's directory with the file chosen |
+| F7 | Two windows or one; on a narrow screen, the other window |
+| F8 | File View: the file as text, wrapped to the screen (Up, Down, PgUp, PgDn, Home, End; F8 or Esc back), the first megabyte |
+| Alt alone or Menu | Filer's menus: File (Copy, Move, Delete, Rename, Create Dir, Exit), View (Split Screen, File View, Hidden Files), Options (Filter, Sort, Goto, Tag All, Untag All), Quit, Help |
+| Ctrl+Q | Close |
+
+Copy and Move show how far they have got in a box; Esc stops them. A
+directory typed that does not exist is offered to be made; a file
+already at the target is asked about (Yes, No, All, Cancel). Each file
+is written under a temporary name and put in place only when complete,
+with the original's date, so a cancel, a full card or a power cut leaves
+the old file or none, never part of one. Move renames where it can, and
+otherwise copies and then removes what was copied. Before writing, the
+bytes to copy are compared with the room left.
+
+F6 (Remote), F9 (Tree) and F10 (Connect), Filer's on the 200LX, are not
+there yet, nor Backup or Text Search; nor is Japanese input in Filer's
+boxes.
+
 ### Japanese input
 
 Ctrl+Space or Ctrl+\ switches Japanese input on and off. The
@@ -922,7 +974,12 @@ ctest --test-dir build --output-on-failure
   against a private sshd that it starts as the current user on a local
   port, with keys made for the run. It is skipped when sshd is missing or
   will not start.
-- `render` draws the demo, editor, ghost text, Japanese input, file browser, switcher, terminal, launcher and calculator screens for several panels and compares
+- `filer` checks the local file system layer, Filer's windows (sorting,
+  the filter, tags, hidden names and leftovers of interrupted saves and
+  copies), its copy, move and delete jobs (trees, the question about a
+  file there, a cancel, a full card and too little room, with no file
+  left half written) and the app's keys on a temporary tree.
+- `render` draws the demo, editor, ghost text, Japanese input, file browser, switcher, terminal, launcher, calculator and Filer screens for several panels and compares
   each result with a reference image in `tests/golden`.
 - `sim_smoke` and `sim_smoke_demo` start the simulator on SDL's dummy video
   driver.

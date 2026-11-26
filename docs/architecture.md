@@ -983,7 +983,8 @@ editor with Ctrl+F10.
 
 The editor, the terminal and the launcher are apps on a small host
 (`host.c`): each is a table of functions (key, draw, tick, wants-tick,
-checkpoint, asking, reopen) with a name and an icon, and a pointer to its
+checkpoint, asking, reopen, and since step 19a open-file and shown) with
+a name and an icon, and a pointer to its
 state, and none knows the others. The host sends keys and drawing to the
 app in front and ticks every app, so a session behind the editor keeps
 running. It keeps the launcher key (Apps), the app keys (App1-App7, the
@@ -1131,6 +1132,125 @@ made 0.3 s before deep standby (inside the 2 s pause) was there after
 waking, so the checkpoint keeps it. The app adds 656 B of static internal
 RAM; after the first flush the bench build had 104,895 B of internal heap
 free (minimum 72,864, largest block 31,744).
+
+## Filer
+
+Step 19a: the file manager on the card, after the HP 200LX's Filer (User's
+Guide, chapter 22) and the Connectivity Pack's, compared in DOSBox on
+2026-11-27. The remote window over SSH (19c-19e) is planned in the project
+brief; the pieces below are cut so that it plugs in without changing them.
+
+- **A file system as a table** (`fs.h`): stat, list, mkdir, rmdir,
+  remove, rename (which refuses an existing target), replace (a complete
+  temporary file over the target, possibly existing), open, read, write,
+  close (synced), set the time, and the room left. `fs_local.c` is the
+  card through the C library and POSIX; replace does what `safefile.c`
+  does, so that FAT, which will not rename onto a file, and a power cut
+  leave the old file or the new one, and a listing puts a leftover
+  `.e200old` back. The room left comes through a hook the main loop sets
+  to `e200_hal_storage_free` (`statvfs` in the simulator,
+  `esp_vfs_fat_info` on the device), so the core and its tests need no
+  hardware layer for it. An SFTP table will be the second one.
+- **Windows** (`filer.c`): a directory kept relative to the root (the
+  storage root; the card on the device) and shown as `/notes`, never left
+  above it: typed places are normalised and refused if they climb out.
+  `..` first below the root, then directories, then files in the sort
+  order (name, extension, date or size, descending if asked; directories
+  always first); the filter (`*` and `?`, `;` between patterns, `*.*` as
+  every file) picks files only. Names starting with a dot are hidden
+  unless asked for; a safefile leftover is hidden and put right by the
+  editor's listing, and a `.NAME.e200part` left by a copy that a cut
+  stopped is removed. Entries and names are two growing blocks, so a big
+  directory is one allocation (PSRAM on the device), up to 5,000 entries.
+  Tags and the choice are kept by name across a new reading.
+- **Jobs** (`fsjob.c`): Copy, Move and Delete never block the screen. A
+  job first lists the sources a directory per slice and makes a plan
+  (directories to make, files to copy or remove, directories to remove
+  deepest first), then carries it out a block (32 KB) at a time; Filer
+  works on it for 60 ms each tick in 32 KB slices, with its loop ticking
+  every 20 ms while a job runs, so keys (Esc) are read about ten times a
+  second, and draws the progress box at most every 200 ms. A file is
+  copied to `.NAME.e200part` beside the target and put in place by
+  replace only when complete, with the source's time; a cancel or an error
+  removes the temporary file. An existing file at the target stops the job
+  with a question (Yes, No, All, Cancel); a directory there is merged into.
+  Move renames when nothing is at the target, otherwise copies each file
+  and removes its source once the copy is in place, and removes a source
+  directory at the end only if it is empty then (so files kept with No
+  stay where they were). Copying a file onto itself or a directory into
+  itself is refused before anything is written, and so is a copy larger
+  than the room left. The plan is two growing blocks too (up to 50,000
+  steps). A job's calls are blocking calls into the table, so a remote
+  table can run the same job on its SSH worker.
+- **The app** (`app_filer.c`, "Filer", fourth in the launcher, Fn+4):
+  Filer's screen and keys (the README lists them) with the menu, dialog
+  and help toolkits. Two windows side by side where the content has 76
+  columns, each the same width so that both show the same columns: name,
+  size or `<DIR>`, and the date (`yy-mm-dd`) and time where a name of 10
+  cells still fits; below 76 columns (the CoreS3-SE) one window, and F7
+  shows the other in its place. Filer's `◆` tag mark and `▲View Up▲` are
+  drawn as `*` and `View Up` when the font has those characters only at
+  full width, as Shinonome does. Enter on a note opens it in Notes through
+  a new host call (`e200_host_open_file`, the editor's `open_file`, which
+  follows it as a link does: the note on screen saved first, kept in the
+  history). Filer reads nothing at start-up: the host tells an app when it
+  comes to the front (`shown`), and Filer reads its windows and the room
+  left then, so the lists are also fresh after the editor made a note.
+- **Departures from Filer:** the date as `yy-mm-dd` (year first); the Sort
+  dialog's order as a Descending check box (the dialog toolkit has one run
+  of radio buttons), without "make default"; Tag as Tag All and Untag All;
+  Esc at the top does nothing; Ctrl+Q closes, as in the other apps. Left
+  out: Print, Undelete, running programs, formatting a card, Hangup and
+  the serial settings. F6 Remote, F9 Tree and F10 Connect, Backup and Text
+  Search come with 19b-19e.
+
+Checked on the CoreS3-SE 2026-11-27 (PPK2 bench, the bench UART build),
+all in `/e200test` on the card. The device build logs one `[e200-filer]`
+line per reading of the windows and per job, with counts and times only
+(`E200_FILER_TRACE`). Results:
+
+- Nothing is read at start-up: with Notes in front, the boot log has no
+  Filer line.
+- Reading the root (19 entries) took 48 ms, and the room left 92 ms the
+  first time and 0-1 ms after (FatFs keeps the free count). A
+  sub-directory reads in 13-17 ms.
+- Copying the two files from `e200test` (52 KB) into a new directory took
+  746 ms. A 31 MB file took 60.7 s; a second run, with each tick working
+  for 60 ms in 32 KB slices rather than 64 KB a tick, took 62.0 s.
+- Esc stopped a copy within 50 ms, with no `.e200part` left; the old file
+  kept all its bytes, and copies kept their source's dates.
+- Enter on a note opened it in Notes, and Alt+Left went back.
+- Rename, Create Dir and Move by rename (181 ms for the 31 MB file) all
+  worked, as did File View with PgDn and Delete of a tree (314 ms).
+- Afterwards the room left was back to the byte it had been.
+
+Found and fixed on the way:
+
+- Keys that came before File View's first drawing, such as PgDn right
+  after F8, found no lines; the lines are now made when it opens.
+- Deleting only directories said "Deleted 0 files"; directories are now
+  counted.
+
+### Known limits
+
+- A rename that changes only the letter case is refused on FAT ("Name
+  already used"): the card sees the same name. Rename through another name.
+- Filer does not tell the editor when the note it has open is renamed,
+  moved or deleted; the editor's next save writes it back at the old path.
+- No Japanese input in Filer's boxes yet, so a Japanese name cannot be
+  typed for Rename or Create Dir (it can be copied and listed).
+- The windows' places, the sort and the filter are not kept across a
+  restart.
+- File View reads the first megabyte and wraps it as text; it does not
+  guess other encodings than UTF-8.
+- Copying runs at about 500 KB/s from the card to the card (a 31 MB file
+  in 61-62 s), whatever the pacing: the card and its SPI bus are the
+  limit, read and write sharing them.
+- The app's state is 4.6 KB of static internal RAM (the dialog's fields,
+  the help state and the paths); moving it to PSRAM is for 19f if
+  internal RAM gets short.
+- A name of full-width characters is cut to the window's width with its
+  extension, as `日本語メモ.m` on the CoreS3-SE.
 
 ## App launcher
 

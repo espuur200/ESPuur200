@@ -14,6 +14,7 @@
 #include "e200/indicator.h"
 #include "e200/kkc.h"
 #include "e200/calc_app.h"
+#include "e200/filer_app.h"
 #include "e200/launcher.h"
 #include "e200/net.h"
 #include "e200/settings.h"
@@ -358,6 +359,11 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         static e200_calc_app calc_app;
         e200_calc_app_init(&calc_app, &cfg->profile);
         e200_host_add(&host, &e200_calc_host_app, &calc_app);
+        /* Filer on the root given; the room left is not shown, so that a
+         * screenshot does not depend on the disk. */
+        static e200_filer_app filer_app;
+        e200_filer_app_init(&filer_app, &cfg->profile, &host, cfg->root);
+        e200_host_add(&host, &e200_filer_host_app, &filer_app);
         static e200_launcher launcher;
         e200_launcher_init(&launcher, &host, &cfg->profile, e200_launcher_device_status);
         e200_host_add(&host, &e200_launcher_host_app, &launcher);
@@ -388,6 +394,7 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         e200_host_render(&host, &fb);
         e200_app_close(&app);
         e200_term_app_close(&term_app);
+        e200_filer_app_close(&filer_app);
         e200_complete_free(ai);
         e200_kkc_free(kkc);
         e200_dict_close(dict);

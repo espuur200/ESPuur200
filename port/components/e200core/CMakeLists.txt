@@ -29,8 +29,9 @@ target_compile_options(${COMPONENT_LIB} PRIVATE
 
 # One log line per completion or conversion request, with its timings
 # (complete.c), and per conversion with the dictionary's reads (kkc.c, dict.c),
-# for the measurements of steps 13f and 13g.
-target_compile_definitions(${COMPONENT_LIB} PRIVATE E200_COMPLETE_TRACE E200_KKC_TRACE)
+# for the measurements of steps 13f and 13g; per Filer listing and job
+# (app_filer.c), counts and times only, for step 19.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE E200_COMPLETE_TRACE E200_KKC_TRACE E200_FILER_TRACE)
 
 # The SSH worker's stack (ssh.c), in internal RAM, as it writes the
 # known-hosts file to flash. The pthread default (8 KB, sdkconfig.defaults)

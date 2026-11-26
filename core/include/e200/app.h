@@ -179,6 +179,12 @@ void e200_app_close(e200_app *app);
  * the note is as it was last saved. */
 void e200_app_reopen(e200_app *app);
 
+/* Open the note at `path` from elsewhere (Filer), as following a link
+ * does: the note on screen is saved first and kept in the history. Any
+ * list, menu or dialog is closed. False, with a reason in app->msg, if
+ * it cannot be opened (or a question waits), and nothing changes. */
+bool e200_app_open_file(e200_app *app, const char *path);
+
 /* Apply one key press. Returns false when the app should exit. */
 bool e200_app_handle_key(e200_app *app, const e200_key_event *ev);
 

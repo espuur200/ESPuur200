@@ -18,7 +18,7 @@
 /* The keys of every app. */
 #define SHARED_KEYS                                                                        \
     "Fn+8        Applications (Tab5: Sym+&)\n"                                             \
-    "Fn+1, 2, 3  Notes, Terminal, Calc\n"                                                  \
+    "Fn+1 to 4   Notes, Terminal, Calc, Filer\n"                                           \
     "Ctrl+F10    The app used last\n"                                                      \
     "Ctrl+Alt++  The display brighter (Ctrl+Alt+- dimmer)\n"
 
@@ -343,3 +343,104 @@ static const e200_help_page launcher_pages[] = {
 const e200_help_book e200_launcher_help = {
     "Applications help", launcher_pages,
     (int)(sizeof launcher_pages / sizeof launcher_pages[0])};
+
+/* ---- Filer ------------------------------------------------------------------ */
+
+static const e200_help_page filer_pages[] = {
+    {"index", "Filer Index",
+     "{Keys|keys}: Filer's keys.\n"
+     "\n"
+     "{The file list|list}, {Two windows|split}, {Tagging|tag}.\n"
+     "{Copy and Move|copy}, {Delete, Rename, Create Dir|files}.\n"
+     "{Filter, Sort, Goto|options}, {File View|view}.\n"
+     "\n"
+     "{Menus|menus}. {How to use help|help}. {About Filer|about}."},
+    {"keys", "Keys",
+     "Up, Down    Choose (PgUp, PgDn, Home, End)\n"
+     "Enter       Open: a directory, a note in Notes, another file in File View\n"
+     "Esc, Backspace  Up one directory\n"
+     "Space       Tag or untag ({more|tag})\n"
+     "Letters     The next name that starts with them\n"
+     "Left, Right, Tab  The other window ({more|split})\n"
+     "Del         Delete\n"
+     "F1          Help\n"
+     "F2, F3      Copy, Move ({more|copy})\n"
+     "F4          Filter ({more|options})\n"
+     "F5          Goto\n"
+     "F7          Split screen, Full screen, or the other window\n"
+     "F8          File View ({more|view})\n"
+     "Alt, Menu   The {menus|menus}\n"
+     "Ctrl+Q      Close\n" SHARED_KEYS},
+    {"list", "The File List",
+     "A window lists one directory of the card: directories first, then files, each with its "
+     "size or <DIR>, and the date and time it was last changed where there is room.\n"
+     "\n"
+     "Its title row has the directory, as /notes, and the filter; \"..\" at the top goes up. "
+     "The row at the foot counts the directories, files and bytes listed, or tagged, and the "
+     "room left on the card.\n"
+     "\n"
+     "Names starting with a dot are hidden; View, Hidden Files shows them."},
+    {"split", "Two Windows",
+     "Filer has two windows, each on a directory of its own. F7 shows them side by side, and "
+     "again one alone; Left, Right or Tab moves to the other.\n"
+     "\n"
+     "Where the screen is narrow, F7 shows the other window in place of this one.\n"
+     "\n"
+     "Copy and Move go to the other window's directory unless told otherwise."},
+    {"tag", "Tagging",
+     "Space tags the entry chosen, or untags it, and moves down. Tagged entries have a mark "
+     "before their names.\n"
+     "\n"
+     "Copy, Move and Delete take the tagged entries, or the chosen one when none is tagged.\n"
+     "\n"
+     "Options, Tag All and Untag All do the whole window."},
+    {"copy", "Copy and Move",
+     "F2 copies, F3 moves. The box says what goes, and where: the other window's directory. "
+     "Type another place (/notes, ../old) or, for one entry, a new name, then F10.\n"
+     "\n"
+     "A directory that does not exist is offered to be made. A file already there is asked "
+     "about: Yes, No, All (yes to every one), or Cancel.\n"
+     "\n"
+     "A box shows how far it has got; Esc stops it. A file is written under a temporary name "
+     "and takes its place only when complete, so a file is never left half copied.\n"
+     "\n"
+     "Move renames when it can, and otherwise copies, then removes what was copied."},
+    {"files", "Delete, Rename, Create Dir",
+     "Del, or File, Delete: the tagged entries or the chosen one, after a question. A directory "
+     "goes with everything in it.\n"
+     "\n"
+     "File, Rename: a new name for the chosen entry.\n"
+     "\n"
+     "File, Create Dir: a new directory in this one."},
+    {"options", "Filter, Sort, Goto",
+     "F4 Filter: which files to show, such as *.md or *.md;*.txt (* for all). Directories are "
+     "always shown.\n"
+     "\n"
+     "Options, Sort: by name, extension, date or size, and descending if ticked; directories "
+     "stay first.\n"
+     "\n"
+     "F5 Goto: a directory (/notes, ../x), or a file, to go to it."},
+    {"view", "File View",
+     "F8 shows the chosen file as text, wrapped to the screen, to read only.\n"
+     "\n"
+     "Up, Down    A line\n"
+     "PgUp, PgDn  A page\n"
+     "Home, End   The start, the end\n"
+     "F8, Esc     Back to the list\n"
+     "\n"
+     "Only the first megabyte is read."},
+    {"menus", "Menus",
+     "Alt alone or the Menu key opens the bar.\n"
+     "\n"
+     "File: Copy, Move, Delete, Rename, Create Dir, Exit.\n"
+     "View: Split Screen, File View, Hidden Files.\n"
+     "Options: Filter, Sort, Goto, Tag All, Untag All.\n"
+     "Quit closes Filer; Help is this."},
+    {"help", "How to Use Help", USING_HELP},
+    {"about", "About Filer",
+     "Filer is the ESP200's file manager, after the HP 200LX's Filer and the Connectivity "
+     "Pack's. It works on the card; a window on a server over SSH is to come."},
+};
+
+const e200_help_book e200_filer_help = {"Filer help", filer_pages,
+                                        (int)(sizeof filer_pages / sizeof filer_pages[0])};

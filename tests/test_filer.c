@@ -1,0 +1,708 @@
+#define _POSIX_C_SOURCE 200809L
+/* Filer: the local file system (fs.h), the windows (filer.h), the jobs
+ * (fsjob.h) and the app (filer_app.h), on a temporary tree. */
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utime.h>
+
+#include "check.h"
+#include "e200/app.h"
+#include "e200/filer.h"
+#include "e200/filer_app.h"
+#include "e200/fs.h"
+#include "e200/fsjob.h"
+#include "e200/host.h"
+#include "e200/profile.h"
+#include "e200/safefile.h"
+
+static char root[256];
+
+static void rm_tree(const char *path)
+{
+    DIR *d = opendir(path);
+    if (d) {
+        struct dirent *de;
+        while ((de = readdir(d)) != NULL) {
+            if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+            char p[1024];
+            snprintf(p, sizeof p, "%.700s/%.255s", path, de->d_name);
+            rm_tree(p);
+        }
+        closedir(d);
+        rmdir(path);
+    } else {
+        unlink(path);
+    }
+}
+
+static const char *at(const char *rel)
+{
+    static char buf[4][1024];
+    static int k;
+    k = (k + 1) % 4;
+    snprintf(buf[k], sizeof buf[k], "%s/%.700s", root, rel);
+    return buf[k];
+}
+
+static void put_file(const char *rel, const char *text)
+{
+    FILE *f = fopen(at(rel), "wb");
+    if (!f) return;
+    fputs(text, f);
+    fclose(f);
+}
+
+static void put_bytes(const char *rel, size_t n)
+{
+    FILE *f = fopen(at(rel), "wb");
+    if (!f) return;
+    for (size_t i = 0; i < n; i++) fputc((int)(i * 7 % 251), f);
+    fclose(f);
+}
+
+/* The file's contents, or "" (static). */
+static const char *read_file(const char *rel)
+{
+    static char buf[4096];
+    buf[0] = '\0';
+    FILE *f = fopen(at(rel), "rb");
+    if (!f) return "(missing)";
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    buf[n] = '\0';
+    fclose(f);
+    return buf;
+}
+
+static bool same_bytes(const char *a, const char *b)
+{
+    FILE *x = fopen(at(a), "rb"), *y = fopen(at(b), "rb");
+    bool same = x && y;
+    while (same) {
+        int c = fgetc(x), d = fgetc(y);
+        if (c != d) same = false;
+        if (c == EOF || d == EOF) break;
+    }
+    if (x) fclose(x);
+    if (y) fclose(y);
+    return same;
+}
+
+static bool exists(const char *rel)
+{
+    struct stat st;
+    return stat(at(rel), &st) == 0;
+}
+
+static void fresh(void)
+{
+    rm_tree(root);
+    mkdir(root, 0777);
+}
+
+/* No ".NAME.e200part" left anywhere under rel. */
+static bool no_parts(const char *rel)
+{
+    DIR *d = opendir(at(rel));
+    if (!d) return true;
+    bool ok = true;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        if (strstr(de->d_name, E200_FILER_PART)) ok = false;
+        if (de->d_name[0] != '.' || (strcmp(de->d_name, ".") && strcmp(de->d_name, ".."))) {
+            char sub[1024];
+            snprintf(sub, sizeof sub, "%.700s/%.255s", rel, de->d_name);
+            struct stat st;
+            if (de->d_name[0] != '.' && stat(at(sub), &st) == 0 && S_ISDIR(st.st_mode) &&
+                !no_parts(sub))
+                ok = false;
+        }
+    }
+    closedir(d);
+    return ok;
+}
+
+/* ---- fs_local -------------------------------------------------------------- */
+
+static int count_entries;
+static bool count_fn(void *arg, const char *name, const e200_fs_info *info)
+{
+    (void)arg;
+    (void)name;
+    (void)info;
+    count_entries++;
+    return true;
+}
+
+static void test_fs_local(void)
+{
+    fresh();
+    const e200_fs *fs = &e200_fs_local;
+    CHECK_EQ(fs->mkdir(NULL, at("d")), E200_FS_OK);
+    CHECK_EQ(fs->mkdir(NULL, at("d")), E200_FS_EXISTS);
+    e200_fs_err err;
+    void *f = fs->open(NULL, at("d/a.txt"), true, &err);
+    CHECK(f != NULL);
+    CHECK_EQ(fs->write(NULL, f, "hello", 5), E200_FS_OK);
+    CHECK_EQ(fs->close(NULL, f), E200_FS_OK);
+    e200_fs_info info;
+    CHECK_EQ(fs->stat(NULL, at("d/a.txt"), &info), E200_FS_OK);
+    CHECK_EQ(info.kind, E200_FS_FILE);
+    CHECK_EQ(info.size, 5);
+    CHECK_EQ(fs->stat(NULL, at("d/none"), &info), E200_FS_MISSING);
+    CHECK(fs->open(NULL, at("d/none"), false, &err) == NULL);
+    CHECK_EQ(err, E200_FS_MISSING);
+
+    put_file("d/b.txt", "bee");
+    CHECK_EQ(fs->rename(NULL, at("d/a.txt"), at("d/b.txt")), E200_FS_EXISTS);
+    CHECK_EQ(strcmp(read_file("d/b.txt"), "bee"), 0);
+    CHECK_EQ(fs->replace(NULL, at("d/a.txt"), at("d/b.txt")), E200_FS_OK);
+    CHECK_EQ(strcmp(read_file("d/b.txt"), "hello"), 0);
+    CHECK(!exists("d/a.txt"));
+
+    /* As on FAT, where a rename will not go onto a file. */
+    int (*old)(const char *, const char *) = e200_safe_rename;
+    put_file("d/c.txt", "sea");
+    put_file("d/new", "new");
+    e200_safe_rename = NULL;
+    extern int fat_rename(const char *, const char *);
+    e200_safe_rename = fat_rename;
+    CHECK_EQ(fs->replace(NULL, at("d/new"), at("d/c.txt")), E200_FS_OK);
+    e200_safe_rename = old;
+    CHECK_EQ(strcmp(read_file("d/c.txt"), "new"), 0);
+    CHECK(!exists("d/c.txt" E200_SAFE_OLD));
+
+    CHECK_EQ(fs->set_mtime(NULL, at("d/c.txt"), 1000000000), E200_FS_OK);
+    CHECK_EQ(fs->stat(NULL, at("d/c.txt"), &info), E200_FS_OK);
+    CHECK_EQ(info.mtime, 1000000000);
+
+    count_entries = 0;
+    CHECK_EQ(fs->list(NULL, at("d"), count_fn, NULL), E200_FS_OK);
+    CHECK_EQ(count_entries, 2);
+    CHECK_EQ(fs->rmdir(NULL, at("d")), E200_FS_NOT_EMPTY);
+    CHECK_EQ(fs->remove(NULL, at("d/b.txt")), E200_FS_OK);
+    CHECK_EQ(fs->remove(NULL, at("d/c.txt")), E200_FS_OK);
+    CHECK_EQ(fs->rmdir(NULL, at("d")), E200_FS_OK);
+
+    CHECK_EQ(e200_fs_make_dirs(fs, at("x/y/z")), E200_FS_OK);
+    CHECK(exists("x/y/z"));
+    CHECK_EQ(e200_fs_make_dirs(fs, at("x/y/z")), E200_FS_OK);
+    put_file("x/f", "");
+    CHECK_EQ(e200_fs_make_dirs(fs, at("x/f/g")), E200_FS_EXISTS);
+}
+
+int fat_rename(const char *from, const char *to)
+{
+    struct stat st;
+    if (stat(to, &st) == 0) return -1;
+    return rename(from, to);
+}
+
+/* ---- The windows ------------------------------------------------------------ */
+
+static void test_pane(void)
+{
+    fresh();
+    mkdir(at("notes"), 0777);
+    mkdir(at("Beta"), 0777);
+    mkdir(at(".hidden"), 0777);
+    put_file("b.md", "bb");
+    put_file("A.txt", "a");
+    put_file("c.MD", "cccc");
+    put_file(".dot", "");
+    put_file(".x.md" E200_FILER_PART, "part");
+    put_file("gone.md" E200_SAFE_OLD, "kept"); /* a save cut short */
+
+    e200_filer_opts o;
+    e200_filer_opts_init(&o);
+    e200_filer_pane p;
+    e200_filer_pane_init(&p, &e200_fs_local, root);
+    CHECK_EQ(e200_filer_read(&p, &o, NULL), E200_FS_OK);
+    /* Directories first, then files, by name with case aside. */
+    const char *want[] = {"Beta", "notes", "A.txt", "b.md", "c.MD", "gone.md"};
+    CHECK_EQ(p.count, 6);
+    for (size_t i = 0; i < 6 && i < p.count; i++) CHECK_EQ(strcmp(e200_filer_name(&p, i), want[i]), 0);
+    CHECK(!exists(".x.md" E200_FILER_PART)); /* removed */
+    CHECK_EQ(strcmp(read_file("gone.md"), "kept"), 0); /* put right */
+
+    e200_filer_counts c;
+    e200_filer_count(&p, false, &c);
+    CHECK_EQ(c.dirs, 2);
+    CHECK_EQ(c.files, 4);
+    CHECK_EQ(c.bytes, 1 + 2 + 4 + 4);
+
+    o.hidden = true;
+    e200_filer_read(&p, &o, NULL);
+    CHECK_EQ(p.count, 8);
+    o.hidden = false;
+
+    strcpy(o.filter, "*.md");
+    e200_filer_read(&p, &o, NULL);
+    CHECK_EQ(p.count, 5); /* two directories, b.md, c.MD, gone.md */
+    strcpy(o.filter, "*.txt;b*");
+    e200_filer_read(&p, &o, NULL);
+    CHECK_EQ(p.count, 4);
+    strcpy(o.filter, "*.*");
+    e200_filer_read(&p, &o, NULL);
+    CHECK_EQ(p.count, 6);
+    CHECK(e200_filer_match("*", "x"));
+    CHECK(e200_filer_match("?.md", "日.md"));
+    CHECK(!e200_filer_match("?.md", "ab.md"));
+    CHECK(e200_filer_match("", "anything"));
+
+    o.sort = E200_FILER_BY_SIZE;
+    o.descending = true;
+    e200_filer_read(&p, &o, NULL);
+    /* Directories still first (reversed among themselves), files by size. */
+    CHECK_EQ(p.items[2].info.size, 4);
+    CHECK_EQ(p.items[5].info.size, 1);
+    e200_filer_opts_init(&o);
+
+    /* Tags and the choice survive a reading. */
+    e200_filer_read(&p, &o, "b.md");
+    CHECK_EQ(strcmp(e200_filer_name(&p, p.sel), "b.md"), 0);
+    e200_filer_tag(&p, p.sel, true);
+    put_file("aaa.md", "");
+    e200_filer_read(&p, &o, NULL);
+    CHECK_EQ(strcmp(e200_filer_name(&p, p.sel), "b.md"), 0);
+    CHECK(p.items[p.sel].tagged);
+    CHECK_EQ(e200_filer_tagged(&p), 1);
+
+    /* Into a directory: ".." first; up again chooses it. */
+    CHECK_EQ(e200_filer_go(&p, &o, "notes", NULL), E200_FS_OK);
+    CHECK_EQ(p.count, 1);
+    CHECK(p.items[0].up);
+    CHECK_EQ(e200_filer_tagged(&p), 0);
+    CHECK(e200_filer_up(&p, &o));
+    CHECK_EQ(strcmp(e200_filer_name(&p, p.sel), "notes"), 0);
+    CHECK(!e200_filer_up(&p, &o));
+    CHECK(e200_filer_go(&p, &o, "nowhere", NULL) != E200_FS_OK);
+    CHECK_EQ(p.rel[0], '\0');
+
+    /* Typing a name. */
+    CHECK(e200_filer_seek(&p, "c", 0));
+    CHECK_EQ(strcmp(e200_filer_name(&p, p.sel), "c.MD"), 0);
+    CHECK(e200_filer_seek(&p, "NO", 0));
+    CHECK_EQ(strcmp(e200_filer_name(&p, p.sel), "notes"), 0);
+    CHECK(!e200_filer_seek(&p, "zz", 0));
+
+    char rel[E200_PATH_MAX];
+    CHECK(e200_filer_resolve("notes", "x", rel, sizeof rel) && !strcmp(rel, "notes/x"));
+    CHECK(e200_filer_resolve("notes", "/x/./y/", rel, sizeof rel) && !strcmp(rel, "x/y"));
+    CHECK(e200_filer_resolve("notes", "..", rel, sizeof rel) && !strcmp(rel, ""));
+    CHECK(e200_filer_resolve("notes", "/", rel, sizeof rel) && !strcmp(rel, ""));
+    CHECK(!e200_filer_resolve("notes", "../..", rel, sizeof rel));
+    CHECK(!e200_filer_resolve("", "/../etc", rel, sizeof rel));
+
+    char t[32];
+    e200_filer_thousands(1234567, t, sizeof t);
+    CHECK_EQ(strcmp(t, "1,234,567"), 0);
+    e200_filer_thousands(999, t, sizeof t);
+    CHECK_EQ(strcmp(t, "999"), 0);
+    e200_filer_pane_free(&p);
+}
+
+/* ---- Jobs ------------------------------------------------------------------- */
+
+static e200_fsjob_state run(e200_fsjob *j, size_t budget)
+{
+    e200_fsjob_state st;
+    int guard = 0;
+    do st = e200_fsjob_step(j, budget);
+    while ((st == E200_FSJOB_RUNNING || st == E200_FSJOB_SCANNING) && ++guard < 100000);
+    return st;
+}
+
+static e200_fsjob *job1(e200_fsjob_kind k, const e200_fs *dst, const char *src, const char *target,
+                        bool as_name)
+{
+    const char *s[1] = {src};
+    return e200_fsjob_new(k, &e200_fs_local, dst, s, 1, target, as_name);
+}
+
+/* A file system that fails writes after `limit` bytes, or says it has
+ * `room` bytes left. */
+static size_t write_limit, written;
+static uint64_t room_left;
+static e200_fs_err limited_write(void *ctx, void *file, const void *buf, size_t n)
+{
+    if (written + n > write_limit) return E200_FS_FULL;
+    written += n;
+    return e200_fs_local.write(ctx, file, buf, n);
+}
+static bool small_room(void *ctx, const char *path, uint64_t *out)
+{
+    (void)ctx;
+    (void)path;
+    *out = room_left;
+    return true;
+}
+
+static void test_jobs(void)
+{
+    fresh();
+    mkdir(at("src"), 0777);
+    mkdir(at("src/sub"), 0777);
+    mkdir(at("src/sub/deeper"), 0777);
+    mkdir(at("dst"), 0777);
+    put_file("src/a.md", "alpha");
+    put_bytes("src/sub/big.bin", 100000);
+    put_file("src/sub/deeper/日本.md", "nihon");
+    struct utimbuf t = {1500000000, 1500000000};
+    utime(at("src/a.md"), &t);
+
+    /* A tree, with times. */
+    e200_fsjob *j = job1(E200_FSJOB_COPY, &e200_fs_local, at("src"), at("dst"), false);
+    CHECK_EQ(run(j, 1000), E200_FSJOB_DONE);
+    e200_fsjob_progress pr;
+    e200_fsjob_progress_of(j, &pr);
+    CHECK_EQ(pr.files_total, 3);
+    CHECK_EQ(pr.files_done, 3);
+    CHECK_EQ(pr.bytes_total, 5 + 100000 + 5);
+    CHECK_EQ(pr.bytes_done, pr.bytes_total);
+    e200_fsjob_free(j);
+    CHECK_EQ(strcmp(read_file("dst/src/a.md"), "alpha"), 0);
+    CHECK(same_bytes("src/sub/big.bin", "dst/src/sub/big.bin"));
+    CHECK_EQ(strcmp(read_file("dst/src/sub/deeper/日本.md"), "nihon"), 0);
+    struct stat st;
+    stat(at("dst/src/a.md"), &st);
+    CHECK_EQ((long long)st.st_mtime, 1500000000);
+    CHECK(no_parts("dst"));
+
+    /* Onto itself, and into itself. */
+    j = job1(E200_FSJOB_COPY, &e200_fs_local, at("src/a.md"), at("src"), false);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_FAILED);
+    e200_fsjob_free(j);
+    j = job1(E200_FSJOB_COPY, &e200_fs_local, at("src"), at("src/sub"), false);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_FAILED);
+    const char *name, *text;
+    e200_fsjob_error(j, &name, &text);
+    CHECK(strstr(text, "itself") != NULL);
+    e200_fsjob_free(j);
+    CHECK(!exists("src/sub/src"));
+
+    /* A file there: No keeps it, Yes replaces it, All every one. */
+    put_file("dst/src/a.md", "old");
+    j = job1(E200_FSJOB_COPY, &e200_fs_local, at("src"), at("dst"), false);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_ASK_REPLACE);
+    CHECK_EQ(strcmp(e200_fsjob_asking(j), "a.md"), 0);
+    e200_fsjob_answer(j, E200_FSJOB_NO);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_ASK_REPLACE); /* big.bin */
+    e200_fsjob_answer(j, E200_FSJOB_ALL);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_DONE);
+    CHECK_EQ(e200_fsjob_skipped(j), 1);
+    e200_fsjob_free(j);
+    CHECK_EQ(strcmp(read_file("dst/src/a.md"), "old"), 0);
+    j = job1(E200_FSJOB_COPY, &e200_fs_local, at("src/a.md"), at("dst/src"), false);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_ASK_REPLACE);
+    e200_fsjob_answer(j, E200_FSJOB_YES);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_DONE);
+    e200_fsjob_free(j);
+    CHECK_EQ(strcmp(read_file("dst/src/a.md"), "alpha"), 0);
+
+    /* A new name for one file. */
+    j = job1(E200_FSJOB_COPY, &e200_fs_local, at("src/a.md"), at("dst/renamed.md"), true);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_DONE);
+    e200_fsjob_free(j);
+    CHECK_EQ(strcmp(read_file("dst/renamed.md"), "alpha"), 0);
+
+    /* Cancelled half way: nothing half written, the old file kept. */
+    put_file("dst/big.bin", "previous");
+    j = job1(E200_FSJOB_COPY, &e200_fs_local, at("src/sub/big.bin"), at("dst"), false);
+    CHECK_EQ(e200_fsjob_step(j, 1), E200_FSJOB_SCANNING);
+    run(j, 1);
+    CHECK_EQ(e200_fsjob_state_of(j), E200_FSJOB_ASK_REPLACE);
+    e200_fsjob_answer(j, E200_FSJOB_YES);
+    e200_fsjob_step(j, 40000); /* part of it */
+    CHECK_EQ(e200_fsjob_state_of(j), E200_FSJOB_RUNNING);
+    CHECK(!no_parts("dst"));
+    e200_fsjob_cancel(j);
+    CHECK_EQ(e200_fsjob_state_of(j), E200_FSJOB_CANCELLED);
+    e200_fsjob_free(j);
+    CHECK(no_parts("dst"));
+    CHECK_EQ(strcmp(read_file("dst/big.bin"), "previous"), 0);
+
+    /* The card full part way: an error, nothing half written. */
+    e200_fs full = e200_fs_local;
+    full.write = limited_write;
+    write_limit = 50000;
+    written = 0;
+    j = job1(E200_FSJOB_COPY, &full, at("src/sub/big.bin"), at("dst"), false);
+    run(j, 1 << 20);
+    e200_fsjob_answer(j, E200_FSJOB_YES);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_FAILED);
+    CHECK_EQ(e200_fsjob_error(j, NULL, NULL), E200_FS_FULL);
+    e200_fsjob_free(j);
+    CHECK(no_parts("dst"));
+    CHECK_EQ(strcmp(read_file("dst/big.bin"), "previous"), 0);
+
+    /* Not enough room, known before writing. */
+    e200_fs tight = e200_fs_local;
+    tight.free_space = small_room;
+    room_left = 1000;
+    j = job1(E200_FSJOB_COPY, &tight, at("src"), at("dst/again"), false);
+    mkdir(at("dst/again"), 0777);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_FAILED);
+    CHECK_EQ(e200_fsjob_error(j, NULL, NULL), E200_FS_FULL);
+    e200_fsjob_free(j);
+    CHECK(!exists("dst/again/src"));
+
+    /* Move: a rename when nothing is there. */
+    j = job1(E200_FSJOB_MOVE, &e200_fs_local, at("dst/renamed.md"), at("src/sub"), false);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_DONE);
+    e200_fsjob_free(j);
+    CHECK(!exists("dst/renamed.md"));
+    CHECK_EQ(strcmp(read_file("src/sub/renamed.md"), "alpha"), 0);
+
+    /* Move of a tree onto one that is there: merged, the source gone,
+     * except for what was kept with No. */
+    j = job1(E200_FSJOB_MOVE, &e200_fs_local, at("src"), at("dst"), false);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_ASK_REPLACE);
+    e200_fsjob_answer(j, E200_FSJOB_NO); /* a.md */
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_ASK_REPLACE);
+    e200_fsjob_answer(j, E200_FSJOB_ALL);
+    CHECK_EQ(run(j, 1 << 20), E200_FSJOB_DONE);
+    e200_fsjob_free(j);
+    CHECK(exists("src/a.md"));
+    CHECK(!exists("src/sub"));
+    CHECK_EQ(strcmp(read_file("dst/src/sub/renamed.md"), "alpha"), 0);
+
+    /* Delete a tree. */
+    const char *two[2] = {at("dst"), at("src")};
+    j = e200_fsjob_new(E200_FSJOB_DELETE, &e200_fs_local, NULL, two, 2, NULL, false);
+    CHECK_EQ(run(j, 1), E200_FSJOB_DONE);
+    e200_fsjob_progress_of(j, &pr);
+    CHECK_EQ(pr.files_done, pr.files_total);
+    CHECK(pr.dirs_done >= 2);
+    e200_fsjob_free(j);
+    CHECK(!exists("dst"));
+    CHECK(!exists("src"));
+}
+
+/* ---- The app ---------------------------------------------------------------- */
+
+static void press(void *self, const e200_host_app *app, e200_key key, uint32_t ch, uint8_t mods)
+{
+    e200_key_event ev = {key, ch, mods};
+    app->key(self, &ev);
+}
+
+static void type(e200_filer_app *a, const char *s)
+{
+    for (; *s; s++) press(a, &e200_filer_host_app, E200_KEY_CHAR, (uint32_t)(unsigned char)*s, 0);
+}
+
+static void finish(e200_filer_app *a)
+{
+    uint64_t now = 1000;
+    for (int i = 0; i < 10000 && e200_filer_host_app.wants_tick(a); i++)
+        e200_filer_host_app.tick(a, now += 20, false);
+}
+
+static const char *chosen(e200_filer_app *a)
+{
+    return e200_filer_name(&a->pane[a->active], a->pane[a->active].sel);
+}
+
+static void test_app(void)
+{
+    fresh();
+    mkdir(at("notes"), 0777);
+    put_file("notes/one.md", "one\n");
+    put_file("notes/two.txt", "two\n");
+    put_file("Home.md", "home\n");
+
+    e200_display_profile prof;
+    CHECK(e200_profile_parse("640x200", &prof));
+    static e200_app ed;
+    CHECK(e200_app_open(&ed, &prof, root, at("Home.md")));
+    static e200_filer_app a;
+    e200_host host;
+    e200_host_init(&host);
+    e200_host_add(&host, &e200_editor_host_app, &ed);
+    int fi = e200_host_add(&host, &e200_filer_host_app, &a);
+    e200_filer_app_init(&a, &prof, &host, root);
+    e200_host_show(&host, fi); /* reads the directories */
+    CHECK_EQ(a.pane[0].count, 2);
+
+    /* Into notes, tag both files, copy them to the other window (the
+     * root) with F2 and F10. */
+    e200_fb fb;
+    static uint8_t px[640 * 200 / 8];
+    e200_fb_init(&fb, px, sizeof px, 640, 200);
+    press(&a, &e200_filer_host_app, E200_KEY_ENTER, 0, 0);
+    CHECK_EQ(strcmp(a.pane[0].rel, "notes"), 0);
+    e200_filer_host_app.render(&a, &fb);
+    type(&a, "t");
+    CHECK_EQ(strcmp(chosen(&a), "two.txt"), 0);
+    type(&a, "o");
+    CHECK_EQ(strcmp(chosen(&a), "one.md"), 0);
+    press(&a, &e200_filer_host_app, E200_KEY_HOME, 0, 0);
+    press(&a, &e200_filer_host_app, E200_KEY_DOWN, 0, 0);
+    type(&a, "  ");
+    CHECK_EQ(e200_filer_tagged(&a.pane[0]), 2);
+    press(&a, &e200_filer_host_app, E200_KEY_F2, 0, 0);
+    CHECK_EQ(a.mode, E200_FILER_DIALOG);
+    CHECK_EQ(strcmp(e200_dialog_text(&a.dlg, 1), "/"), 0);
+    e200_filer_host_app.render(&a, &fb);
+    press(&a, &e200_filer_host_app, E200_KEY_F10, 0, 0);
+    CHECK_EQ(a.mode, E200_FILER_JOB);
+    e200_filer_host_app.render(&a, &fb);
+    finish(&a);
+    CHECK_EQ(a.mode, E200_FILER_MAIN);
+    CHECK_EQ(strcmp(read_file("one.md"), "one\n"), 0);
+    CHECK_EQ(strcmp(read_file("two.txt"), "two\n"), 0);
+    CHECK_EQ(e200_filer_tagged(&a.pane[0]), 0);
+    CHECK_EQ(a.pane[1].count, 4); /* the other window shows them */
+
+    /* Again: the question about a file there; No. */
+    press(&a, &e200_filer_host_app, E200_KEY_F2, 0, 0);
+    press(&a, &e200_filer_host_app, E200_KEY_F10, 0, 0);
+    finish(&a);
+    CHECK_EQ(a.mode, E200_FILER_DIALOG);
+    e200_filer_host_app.render(&a, &fb);
+    press(&a, &e200_filer_host_app, E200_KEY_F6, 0, 0); /* No */
+    finish(&a);
+    CHECK_EQ(a.mode, E200_FILER_MAIN);
+
+    /* Copy to a directory that is not there: made after asking. */
+    press(&a, &e200_filer_host_app, E200_KEY_F2, 0, 0);
+    type(&a, "/new/place/");
+    press(&a, &e200_filer_host_app, E200_KEY_F10, 0, 0);
+    CHECK_EQ(a.mode, E200_FILER_DIALOG);
+    press(&a, &e200_filer_host_app, E200_KEY_F3, 0, 0); /* Yes */
+    finish(&a);
+    CHECK(exists("new/place/one.md") || exists("new/place/two.txt"));
+
+    /* Rename through the menu, then Delete with Del and F10. */
+    press(&a, &e200_filer_host_app, E200_KEY_CHAR, 'f', E200_MOD_ALT);
+    CHECK_EQ(a.mode, E200_FILER_MENU);
+    type(&a, "n");
+    CHECK_EQ(a.mode, E200_FILER_DIALOG);
+    const char *was = chosen(&a);
+    char old[64];
+    snprintf(old, sizeof old, "%s", was);
+    type(&a, "renamed.txt");
+    press(&a, &e200_filer_host_app, E200_KEY_F10, 0, 0);
+    CHECK_EQ(strcmp(chosen(&a), "renamed.txt"), 0);
+    char gone[80];
+    snprintf(gone, sizeof gone, "notes/%s", old);
+    CHECK(!exists(gone));
+    press(&a, &e200_filer_host_app, E200_KEY_DELETE, 0, 0);
+    CHECK_EQ(a.mode, E200_FILER_DIALOG);
+    press(&a, &e200_filer_host_app, E200_KEY_ENTER, 0, 0); /* Cancel has the focus */
+    CHECK(exists("notes/renamed.txt"));
+    press(&a, &e200_filer_host_app, E200_KEY_DELETE, 0, 0);
+    press(&a, &e200_filer_host_app, E200_KEY_F10, 0, 0);
+    finish(&a);
+    CHECK(!exists("notes/renamed.txt"));
+    CHECK_EQ(strcmp(a.msg, "Deleted 1 file"), 0);
+
+    /* Create Dir with a path; Goto; the filter. */
+    press(&a, &e200_filer_host_app, E200_KEY_CHAR, 'f', E200_MOD_ALT);
+    type(&a, "t"); /* Create Dir: Filer's Alt F T */
+    type(&a, "a/b");
+    press(&a, &e200_filer_host_app, E200_KEY_F10, 0, 0);
+    CHECK(exists("notes/a/b"));
+    CHECK_EQ(strcmp(chosen(&a), "a"), 0);
+    press(&a, &e200_filer_host_app, E200_KEY_F5, 0, 0);
+    type(&a, "/notes/a/b");
+    press(&a, &e200_filer_host_app, E200_KEY_F10, 0, 0);
+    CHECK_EQ(strcmp(a.pane[0].rel, "notes/a/b"), 0);
+    press(&a, &e200_filer_host_app, E200_KEY_F5, 0, 0);
+    type(&a, "/../x");
+    press(&a, &e200_filer_host_app, E200_KEY_F10, 0, 0);
+    CHECK_EQ(a.mode, E200_FILER_DIALOG); /* an error: not on the card */
+    press(&a, &e200_filer_host_app, E200_KEY_ENTER, 0, 0);
+    press(&a, &e200_filer_host_app, E200_KEY_ESC, 0, 0);
+    press(&a, &e200_filer_host_app, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(strcmp(a.pane[0].rel, "notes"), 0);
+    press(&a, &e200_filer_host_app, E200_KEY_F4, 0, 0);
+    type(&a, "*.md");
+    press(&a, &e200_filer_host_app, E200_KEY_F10, 0, 0);
+    CHECK_EQ(a.pane[0].count, 3); /* .., a, one.md */
+
+    /* File View of a note's text, then Enter opens the note in Notes. */
+    type(&a, "o");
+    press(&a, &e200_filer_host_app, E200_KEY_F8, 0, 0);
+    CHECK_EQ(a.mode, E200_FILER_VIEW);
+    e200_filer_host_app.render(&a, &fb);
+    CHECK(a.view_nlines >= 1);
+    press(&a, &e200_filer_host_app, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(a.mode, E200_FILER_MAIN);
+    e200_key_event enter = {E200_KEY_ENTER, 0, 0};
+    e200_host_handle_key(&host, &enter);
+    CHECK_EQ(host.front, 0);
+    CHECK(strstr(ed.path, "notes/one.md") != NULL);
+
+    /* Two windows and one; the other window. */
+    e200_host_show(&host, fi);
+    bool split = a.split;
+    press(&a, &e200_filer_host_app, E200_KEY_F7, 0, 0);
+    CHECK(a.split != split);
+    press(&a, &e200_filer_host_app, E200_KEY_TAB, 0, 0);
+    CHECK_EQ(a.active, 1);
+    e200_filer_host_app.render(&a, &fb);
+
+    /* Ctrl+Q closes. */
+    e200_key_event q = {E200_KEY_CHAR, 'q', E200_MOD_CTRL};
+    CHECK_EQ(e200_filer_host_app.key(&a, &q), E200_HOST_EXIT);
+    e200_filer_app_close(&a);
+    e200_app_close(&ed);
+}
+
+/* A narrow screen: F7 shows the other window in place of this one. */
+static void test_narrow(void)
+{
+    fresh();
+    put_file("x.md", "x");
+    {
+        FILE *f = fopen(at("long.txt"), "wb");
+        for (int i = 0; f && i < 200; i++) fprintf(f, "line %d\n", i);
+        if (f) fclose(f);
+    }
+    e200_display_profile prof;
+    CHECK(e200_profile_parse("320x240", &prof));
+    static e200_filer_app a;
+    e200_filer_app_init(&a, &prof, NULL, root);
+    e200_filer_host_app.shown(&a);
+    e200_fb fb;
+    static uint8_t px[320 * 240 / 8];
+    e200_fb_init(&fb, px, sizeof px, 320, 240);
+    e200_filer_host_app.render(&a, &fb);
+    CHECK(a.narrow);
+    /* PgDn straight after F8, before File View is drawn, still pages. */
+    type(&a, "l");
+    press(&a, &e200_filer_host_app, E200_KEY_F8, 0, 0);
+    press(&a, &e200_filer_host_app, E200_KEY_PAGE_DOWN, 0, 0);
+    CHECK_EQ(a.mode, E200_FILER_VIEW);
+    CHECK(a.view_top > 0);
+    press(&a, &e200_filer_host_app, E200_KEY_ESC, 0, 0);
+    press(&a, &e200_filer_host_app, E200_KEY_F7, 0, 0);
+    CHECK_EQ(a.active, 1);
+    /* Enter on a note with no host to open it: File View. */
+    press(&a, &e200_filer_host_app, E200_KEY_ENTER, 0, 0);
+    CHECK_EQ(a.mode, E200_FILER_VIEW);
+    e200_filer_host_app.render(&a, &fb);
+    e200_filer_app_close(&a);
+}
+
+int main(void)
+{
+    const char *tmp = getenv("TMPDIR");
+    snprintf(root, sizeof root, "%s/e200filerXXXXXX", tmp && *tmp ? tmp : "/tmp");
+    if (!mkdtemp(root)) {
+        perror("mkdtemp");
+        return 1;
+    }
+    test_fs_local();
+    test_pane();
+    test_jobs();
+    test_app();
+    test_narrow();
+    rm_tree(root);
+    return check_report("filer");
+}

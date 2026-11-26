@@ -1,0 +1,1412 @@
+#define _POSIX_C_SOURCE 200809L /* localtime_r */
+/* Filer (filer_app.h). */
+#include "e200/filer_app.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "e200/font.h"
+#include "e200/grid.h"
+#include "e200/layout.h"
+#include "e200/utf8.h"
+#include "e200/vault.h"
+
+/* Columns below which the two windows do not fit side by side. */
+#define SPLIT_COLS 76
+/* While a job runs, each tick does slices of this much work until this
+ * long has passed, so that keys (Esc) are still read about ten times a
+ * second; and its box is drawn this often. */
+#define JOB_BUDGET (32 * 1024)
+#define JOB_TICK_MS 60
+#define JOB_DRAW_MS 200
+
+static void refresh(e200_filer_app *a);
+
+/* With E200_FILER_TRACE (the device build), a line to stderr for each
+ * reading of the windows and each job: counts and times, never names. */
+#ifdef E200_FILER_TRACE
+#define TRACE(...) fprintf(stderr, __VA_ARGS__)
+#else
+#define TRACE(...)                                                                         \
+    do {                                                                                   \
+        if (0) fprintf(stderr, __VA_ARGS__);                                               \
+    } while (0)
+#endif
+
+/* A clock for the log lines below, in milliseconds. */
+static long long mono_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+void e200_filer_app_init(e200_filer_app *a, const e200_display_profile *profile, e200_host *host,
+                         const char *root)
+{
+    memset(a, 0, sizeof *a);
+    a->profile = *profile;
+    a->font_px = e200_font_by_px(profile->default_font_px) ? profile->default_font_px : 16;
+    a->host = host;
+    snprintf(a->root, sizeof a->root, "%s", root);
+    e200_filer_opts_init(&a->opts);
+    for (int i = 0; i < 2; i++) e200_filer_pane_init(&a->pane[i], &e200_fs_local, a->root);
+    a->split = true;
+    a->narrow = profile->width / (unsigned)(a->font_px / 2) < SPLIT_COLS;
+    /* Nothing is read until Filer first comes to the front (shown), so
+     * that it costs nothing at start-up. */
+}
+
+static void view_close(e200_filer_app *a)
+{
+    free(a->view);
+    free(a->view_lines);
+    a->view = NULL;
+    a->view_lines = NULL;
+    a->view_len = a->view_nlines = a->view_top = 0;
+    a->view_width = 0;
+}
+
+static void job_end(e200_filer_app *a)
+{
+    e200_fsjob_free(a->job);
+    a->job = NULL;
+    a->job_asked = false;
+}
+
+void e200_filer_app_close(e200_filer_app *a)
+{
+    job_end(a);
+    view_close(a);
+    for (int i = 0; i < 2; i++) e200_filer_pane_free(&a->pane[i]);
+}
+
+static e200_filer_pane *cur(e200_filer_app *a)
+{
+    return &a->pane[a->active];
+}
+
+static e200_filer_pane *other(e200_filer_app *a)
+{
+    return &a->pane[1 - a->active];
+}
+
+static void set_msg(e200_filer_app *a, const char *text)
+{
+    snprintf(a->msg, sizeof a->msg, "%s", text);
+}
+
+/* Both windows read again, keeping what each had chosen. */
+static void refresh(e200_filer_app *a)
+{
+    long long t0 = mono_ms();
+    for (int i = 0; i < 2; i++) {
+        e200_filer_pane *p = &a->pane[i];
+        if (e200_filer_read(p, &a->opts, NULL) != E200_FS_OK && p->rel[0]) {
+            /* Its directory went away: back to the root. */
+            p->rel[0] = '\0';
+            e200_filer_read(p, &a->opts, NULL);
+        }
+    }
+    long long t1 = mono_ms();
+    const e200_fs *fs = a->pane[0].fs;
+    a->free_known = fs->free_space && fs->free_space(fs->ctx, a->root, &a->free_bytes);
+    /* One line to the log, counts and times only (no names). */
+    TRACE( "[e200-filer] read %zu+%zu entries %lld ms, room %s %lld ms\n",
+            a->pane[0].count, a->pane[1].count, t1 - t0, a->free_known ? "known" : "unknown",
+            mono_ms() - t1);
+}
+
+/* ---- Keys: small helpers ---------------------------------------------------- */
+
+static bool is_plain(const e200_key_event *ev)
+{
+    return !(ev->mods & (E200_MOD_CTRL | E200_MOD_ALT));
+}
+
+static const char *base_of(const char *path)
+{
+    const char *s = strrchr(path, '/');
+    return s ? s + 1 : path;
+}
+
+/* The entries Copy, Move and Delete take: the tagged ones, or the one
+ * chosen. Their full paths go to `out` (each E200_PATH_MAX, malloc'd as
+ * one block); returns the count, 0 for none. */
+static size_t sources(e200_filer_app *a, char **block)
+{
+    e200_filer_pane *p = cur(a);
+    size_t n = e200_filer_tagged(p);
+    bool tagged = n > 0;
+    if (!tagged) n = p->sel < p->count && !p->items[p->sel].up ? 1 : 0;
+    *block = NULL;
+    if (n == 0) return 0;
+    char *b = malloc(n * E200_PATH_MAX);
+    if (!b) return 0;
+    size_t k = 0;
+    for (size_t i = 0; i < p->count && k < n; i++) {
+        if (tagged ? !p->items[i].tagged : i != p->sel) continue;
+        if (!e200_filer_path(p, (long)i, b + k * E200_PATH_MAX, E200_PATH_MAX)) continue;
+        k++;
+    }
+    *block = b;
+    return k;
+}
+
+/* ---- Dialogs ---------------------------------------------------------------- */
+
+enum {
+    D_NONE,
+    D_ERROR,
+    D_COPY,
+    D_MAKE_DIR, /* the target of a Copy or Move is not there: make it? */
+    D_DELETE,
+    D_RENAME,
+    D_CREATE,
+    D_FILTER,
+    D_GOTO,
+    D_SORT,
+    D_REPLACE /* a job asks about a file at the target */
+};
+enum { B_OK = 1, B_YES, B_NO, B_ALL };
+
+static void dlg_begin(e200_filer_app *a, const char *title, int kind, int default_cmd)
+{
+    a->spec.title = title;
+    a->spec.controls = a->ctl;
+    a->spec.count = 0;
+    a->spec.default_cmd = default_cmd;
+    a->spec.bottom = false;
+    a->dlg_kind = kind;
+}
+
+static void dlg_add(e200_filer_app *a, e200_dlg_kind kind, const char *label, e200_key key, int cmd)
+{
+    if (a->spec.count >= E200_DLG_MAX_CONTROLS) return;
+    a->ctl[a->spec.count++] = (e200_dlg_control){kind, label, key, cmd};
+}
+
+static void dlg_open(e200_filer_app *a)
+{
+    e200_dialog_open(&a->dlg, &a->spec);
+    a->mode = E200_FILER_DIALOG;
+}
+
+static void ok_cancel(e200_filer_app *a)
+{
+    dlg_add(a, E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL);
+    dlg_add(a, E200_DLG_BUTTON, "OK", E200_KEY_NONE, B_OK);
+}
+
+/* An error in Filer's box: a message and, on a second line, a name. */
+static void error_box(e200_filer_app *a, const char *text, const char *name)
+{
+    snprintf(a->line[0], sizeof a->line[0], "%s", text);
+    snprintf(a->line[1], sizeof a->line[1], "%s", name ? name : "");
+    dlg_begin(a, "Error", D_ERROR, B_OK);
+    dlg_add(a, E200_DLG_TEXT, a->line[0], E200_KEY_NONE, 0);
+    if (a->line[1][0]) dlg_add(a, E200_DLG_TEXT, a->line[1], E200_KEY_NONE, 0);
+    dlg_add(a, E200_DLG_BUTTON, "OK", E200_KEY_NONE, B_OK);
+    dlg_open(a);
+}
+
+static void fs_error(e200_filer_app *a, e200_fs_err err, const char *name)
+{
+    error_box(a, e200_fs_err_text(err), name);
+}
+
+static void open_copy(e200_filer_app *a, e200_fsjob_kind kind)
+{
+    char *b;
+    size_t n = sources(a, &b);
+    if (n == 0) {
+        set_msg(a, "Nothing chosen");
+        return;
+    }
+    if (n == 1)
+        snprintf(a->line[0], sizeof a->line[0], "Source: %s", base_of(b));
+    else
+        snprintf(a->line[0], sizeof a->line[0], "Source: %zu selected", n);
+    free(b);
+    a->job_kind = kind;
+    dlg_begin(a, kind == E200_FSJOB_MOVE ? "File Move" : "File Copy", D_COPY, B_OK);
+    dlg_add(a, E200_DLG_TEXT, a->line[0], E200_KEY_NONE, 0);
+    dlg_add(a, E200_DLG_FIELD, "&To", E200_KEY_NONE, 0);
+    ok_cancel(a);
+    dlg_open(a);
+    char shown[E200_PATH_MAX];
+    e200_filer_shown_path(other(a), shown, sizeof shown);
+    e200_dialog_set_text(&a->dlg, 1, shown);
+    a->dlg.focus = 1;
+}
+
+static void open_delete(e200_filer_app *a)
+{
+    e200_filer_pane *p = cur(a);
+    e200_filer_counts c;
+    memset(&c, 0, sizeof c);
+    size_t tagged = e200_filer_tagged(p);
+    if (tagged) {
+        e200_filer_count(p, true, &c);
+        snprintf(a->line[0], sizeof a->line[0], "Delete %zu file%s and %zu director%s?", c.files,
+                 c.files == 1 ? "" : "s", c.dirs, c.dirs == 1 ? "y" : "ies");
+        if (c.dirs == 0)
+            snprintf(a->line[0], sizeof a->line[0], "Delete %zu file%s?", c.files,
+                     c.files == 1 ? "" : "s");
+        else if (c.files == 0)
+            snprintf(a->line[0], sizeof a->line[0], "Delete %zu director%s?", c.dirs,
+                     c.dirs == 1 ? "y" : "ies");
+    } else if (p->sel < p->count && !p->items[p->sel].up) {
+        c.dirs = p->items[p->sel].info.kind == E200_FS_DIR;
+        snprintf(a->line[0], sizeof a->line[0], "Delete %s?", e200_filer_name(p, p->sel));
+    } else {
+        set_msg(a, "Nothing chosen");
+        return;
+    }
+    dlg_begin(a, "File Delete", D_DELETE, B_OK);
+    dlg_add(a, E200_DLG_TEXT, a->line[0], E200_KEY_NONE, 0);
+    if (c.dirs) dlg_add(a, E200_DLG_TEXT, "Directories go with all they hold.", E200_KEY_NONE, 0);
+    ok_cancel(a); /* Cancel first: Enter does not delete */
+    dlg_open(a);
+}
+
+static void open_field(e200_filer_app *a, int kind, const char *title, const char *label,
+                       const char *text)
+{
+    dlg_begin(a, title, kind, B_OK);
+    dlg_add(a, E200_DLG_FIELD, label, E200_KEY_NONE, 0);
+    ok_cancel(a);
+    dlg_open(a);
+    e200_dialog_set_text(&a->dlg, 0, text);
+}
+
+static void open_rename(e200_filer_app *a)
+{
+    e200_filer_pane *p = cur(a);
+    if (p->sel >= p->count || p->items[p->sel].up) {
+        set_msg(a, "Nothing chosen");
+        return;
+    }
+    open_field(a, D_RENAME, "Rename", "&New name", e200_filer_name(p, p->sel));
+}
+
+static void open_sort(e200_filer_app *a)
+{
+    dlg_begin(a, "Sort", D_SORT, B_OK);
+    dlg_add(a, E200_DLG_RADIO, "&Filename", E200_KEY_NONE, 0);
+    dlg_add(a, E200_DLG_RADIO, "&Extension", E200_KEY_NONE, 0);
+    dlg_add(a, E200_DLG_RADIO, "&Date", E200_KEY_NONE, 0);
+    dlg_add(a, E200_DLG_RADIO, "&Size", E200_KEY_NONE, 0);
+    dlg_add(a, E200_DLG_CHECK, "Desce&nding", E200_KEY_NONE, 0);
+    ok_cancel(a);
+    dlg_open(a);
+    a->dlg.checked[a->opts.sort] = true;
+    a->dlg.focus = (int)a->opts.sort;
+    a->dlg.checked[4] = a->opts.descending;
+}
+
+static void open_replace(e200_filer_app *a)
+{
+    snprintf(a->line[0], sizeof a->line[0], "%s", e200_fsjob_asking(a->job));
+    dlg_begin(a, "Replace", D_REPLACE, B_NO);
+    dlg_add(a, E200_DLG_TEXT, a->line[0], E200_KEY_NONE, 0);
+    dlg_add(a, E200_DLG_TEXT, "is there already. Replace it?", E200_KEY_NONE, 0);
+    dlg_add(a, E200_DLG_BUTTON, "&Yes", E200_KEY_F3, B_YES);
+    dlg_add(a, E200_DLG_BUTTON, "&No", E200_KEY_F6, B_NO);
+    dlg_add(a, E200_DLG_BUTTON, "&All", E200_KEY_NONE, B_ALL);
+    dlg_add(a, E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL);
+    dlg_open(a);
+    a->dlg.focus = 3; /* No */
+    a->job_asked = true;
+}
+
+/* ---- Jobs ------------------------------------------------------------------- */
+
+static void start_job(e200_filer_app *a, e200_fsjob_kind kind, const char *target, bool as_name)
+{
+    char *b;
+    size_t n = sources(a, &b);
+    if (n == 0) return;
+    const char **list = malloc(n * sizeof *list);
+    if (!list) {
+        free(b);
+        fs_error(a, E200_FS_NO_MEMORY, NULL);
+        return;
+    }
+    for (size_t i = 0; i < n; i++) list[i] = b + i * E200_PATH_MAX;
+    a->job = e200_fsjob_new(kind, &e200_fs_local, &e200_fs_local, list, n, target, as_name);
+    free(list);
+    free(b);
+    if (!a->job) {
+        fs_error(a, E200_FS_NO_MEMORY, NULL);
+        return;
+    }
+    a->job_kind = kind;
+    a->job_asked = false;
+    a->job_drawn_ms = 0;
+    a->job_start_ms = mono_ms();
+    a->mode = E200_FILER_JOB;
+}
+
+/* The job has ended: say how, and show the directories as they are now. */
+static void job_finish(e200_filer_app *a)
+{
+    e200_fsjob_state st = e200_fsjob_state_of(a->job);
+    e200_fsjob_progress pr;
+    e200_fsjob_progress_of(a->job, &pr);
+    const char *name = "", *text = "";
+    e200_fsjob_error(a->job, &name, &text);
+    size_t skipped = e200_fsjob_skipped(a->job);
+    char err_name[128];
+    snprintf(err_name, sizeof err_name, "%s", name);
+    char err_text[E200_DLG_TEXT_MAX];
+    snprintf(err_text, sizeof err_text, "%s", text);
+    e200_fsjob_kind kind = a->job_kind;
+    long long ms = mono_ms() - a->job_start_ms;
+    TRACE( "[e200-filer] %s %s: %zu of %zu files, %llu bytes, %lld ms\n",
+            kind == E200_FSJOB_COPY ? "copy" : kind == E200_FSJOB_MOVE ? "move" : "delete",
+            st == E200_FSJOB_DONE ? "done" : st == E200_FSJOB_FAILED ? "failed" : "stopped",
+            pr.files_done, pr.files_total, pr.bytes_done, ms);
+    job_end(a);
+    a->mode = E200_FILER_MAIN;
+    if (st == E200_FSJOB_DONE) e200_filer_tag_all(cur(a), false);
+    refresh(a);
+    if (st == E200_FSJOB_FAILED) {
+        error_box(a, err_text, err_name[0] ? err_name : NULL);
+        return;
+    }
+    if (st == E200_FSJOB_CANCELLED) {
+        set_msg(a, "Stopped");
+        return;
+    }
+    const char *verb = kind == E200_FSJOB_COPY ? "Copied" : kind == E200_FSJOB_MOVE ? "Moved"
+                                                                                   : "Deleted";
+    size_t done = pr.files_done - skipped;
+    if (kind == E200_FSJOB_DELETE && pr.dirs_done && done)
+        snprintf(a->msg, sizeof a->msg, "Deleted %zu file%s, %zu dir%s", done, done == 1 ? "" : "s",
+                 pr.dirs_done, pr.dirs_done == 1 ? "" : "s");
+    else if (kind == E200_FSJOB_DELETE && pr.dirs_done)
+        snprintf(a->msg, sizeof a->msg, "Deleted %zu director%s", pr.dirs_done,
+                 pr.dirs_done == 1 ? "y" : "ies");
+    else if (skipped)
+        snprintf(a->msg, sizeof a->msg, "%s %zu, %zu left", verb, done, skipped);
+    else
+        snprintf(a->msg, sizeof a->msg, "%s %zu file%s", verb, done, done == 1 ? "" : "s");
+}
+
+/* Copy or Move with the place typed. */
+static void copy_to(e200_filer_app *a, const char *typed)
+{
+    char rel[E200_PATH_MAX], full[E200_PATH_MAX];
+    if (!e200_filer_resolve(cur(a)->rel, typed, rel, sizeof rel) ||
+        !(rel[0] ? e200_path_join(full, sizeof full, a->root, rel)
+                 : (snprintf(full, sizeof full, "%s", a->root) > 0))) {
+        error_box(a, "Not on the card", typed);
+        return;
+    }
+    char *b;
+    size_t n = sources(a, &b);
+    if (n == 0) return;
+    e200_fs_info src;
+    bool one_file = n == 1 && e200_fs_local.stat(NULL, b, &src) == E200_FS_OK &&
+                    src.kind == E200_FS_FILE;
+    bool one = n == 1;
+    free(b);
+    e200_fs_info info;
+    e200_fs_err err = e200_fs_local.stat(NULL, full, &info);
+    size_t tl = strlen(typed);
+    bool dir_meant = tl > 0 && typed[tl - 1] == '/';
+    if (err == E200_FS_OK && info.kind == E200_FS_DIR) {
+        start_job(a, a->job_kind, full, false);
+    } else if (err == E200_FS_OK && one_file) {
+        start_job(a, a->job_kind, full, true); /* onto that file, after asking */
+    } else if (err == E200_FS_OK) {
+        error_box(a, "Not a directory", typed);
+    } else if (err != E200_FS_MISSING) {
+        fs_error(a, err, typed);
+    } else {
+        char parent[E200_PATH_MAX];
+        e200_path_dir(full, parent, sizeof parent);
+        e200_fs_info pi;
+        if (one && !dir_meant && e200_fs_local.stat(NULL, parent, &pi) == E200_FS_OK &&
+            pi.kind == E200_FS_DIR) {
+            start_job(a, a->job_kind, full, true); /* a new name */
+            return;
+        }
+        snprintf(a->job_target, sizeof a->job_target, "%s", full);
+        snprintf(a->line[0], sizeof a->line[0], "/%.90s does not exist.", rel);
+        dlg_begin(a, "Create Directory", D_MAKE_DIR, B_YES);
+        dlg_add(a, E200_DLG_TEXT, a->line[0], E200_KEY_NONE, 0);
+        dlg_add(a, E200_DLG_TEXT, "Create it?", E200_KEY_NONE, 0);
+        dlg_add(a, E200_DLG_BUTTON, "&Yes", E200_KEY_F3, B_YES);
+        dlg_add(a, E200_DLG_BUTTON, "&No", E200_KEY_F6, B_NO);
+        dlg_open(a);
+    }
+}
+
+/* ---- The other commands ----------------------------------------------------- */
+
+static bool name_ok(const char *name)
+{
+    if (!name[0] || strcmp(name, ".") == 0 || strcmp(name, "..") == 0) return false;
+    for (const char *p = name; *p; p++)
+        if (*p == '/' || *p == '\\' || (unsigned char)*p < 0x20) return false;
+    return true;
+}
+
+static void do_rename(e200_filer_app *a, const char *typed)
+{
+    e200_filer_pane *p = cur(a);
+    char name[E200_DLG_TEXT_MAX];
+    snprintf(name, sizeof name, "%s", typed);
+    size_t n = strlen(name);
+    while (n > 0 && name[n - 1] == ' ') name[--n] = '\0';
+    if (!name_ok(name)) {
+        error_box(a, "Bad name", typed);
+        return;
+    }
+    char from[E200_PATH_MAX], to[E200_PATH_MAX], dir[E200_PATH_MAX];
+    if (!e200_filer_path(p, (long)p->sel, from, sizeof from) ||
+        !e200_filer_path(p, -1, dir, sizeof dir) || !e200_path_join(to, sizeof to, dir, name)) {
+        error_box(a, "Bad name", typed);
+        return;
+    }
+    if (strcmp(from, to) == 0) return;
+    e200_fs_err err = e200_fs_local.rename(NULL, from, to);
+    if (err != E200_FS_OK) {
+        fs_error(a, err, name);
+        return;
+    }
+    e200_filer_read(p, &a->opts, name);
+    e200_filer_read(other(a), &a->opts, NULL);
+}
+
+static void do_create(e200_filer_app *a, const char *typed)
+{
+    char rel[E200_PATH_MAX], full[E200_PATH_MAX];
+    if (!e200_filer_resolve(cur(a)->rel, typed, rel, sizeof rel) || !rel[0] ||
+        !e200_path_join(full, sizeof full, a->root, rel)) {
+        error_box(a, "Bad name", typed);
+        return;
+    }
+    e200_fs_info info;
+    if (e200_fs_local.stat(NULL, full, &info) == E200_FS_OK) {
+        error_box(a, "Name already used", typed);
+        return;
+    }
+    e200_fs_err err = e200_fs_make_dirs(&e200_fs_local, full);
+    if (err != E200_FS_OK) {
+        fs_error(a, err, typed);
+        return;
+    }
+    /* Choose the first new part, if it is in this directory. */
+    const char *in = cur(a)->rel[0] ? e200_path_inside(cur(a)->rel, rel) : rel;
+    char first[E200_PATH_MAX] = "";
+    if (in) {
+        snprintf(first, sizeof first, "%s", in);
+        char *s = strchr(first, '/');
+        if (s) *s = '\0';
+    }
+    e200_filer_read(cur(a), &a->opts, first[0] ? first : NULL);
+    e200_filer_read(other(a), &a->opts, NULL);
+}
+
+static void do_goto(e200_filer_app *a, const char *typed)
+{
+    char rel[E200_PATH_MAX], full[E200_PATH_MAX];
+    if (!e200_filer_resolve(cur(a)->rel, typed, rel, sizeof rel) ||
+        !(rel[0] ? e200_path_join(full, sizeof full, a->root, rel)
+                 : (snprintf(full, sizeof full, "%s", a->root) > 0))) {
+        error_box(a, "Not on the card", typed);
+        return;
+    }
+    e200_fs_info info;
+    e200_fs_err err = e200_fs_local.stat(NULL, full, &info);
+    if (err != E200_FS_OK) {
+        fs_error(a, err, typed);
+        return;
+    }
+    if (info.kind == E200_FS_DIR) {
+        err = e200_filer_go(cur(a), &a->opts, rel, NULL);
+    } else {
+        char parent[E200_PATH_MAX];
+        const char *slash = strrchr(rel, '/');
+        if (slash) {
+            memcpy(parent, rel, (size_t)(slash - rel));
+            parent[slash - rel] = '\0';
+        } else {
+            parent[0] = '\0';
+        }
+        err = e200_filer_go(cur(a), &a->opts, parent, base_of(rel));
+    }
+    if (err != E200_FS_OK) fs_error(a, err, typed);
+}
+
+static void set_filter(e200_filer_app *a, const char *typed)
+{
+    while (*typed == ' ') typed++;
+    snprintf(a->opts.filter, sizeof a->opts.filter, "%.63s", typed[0] ? typed : "*");
+    refresh(a);
+}
+
+/* ---- File View -------------------------------------------------------------- */
+
+static void view_layout(e200_filer_app *a, const e200_font *font, int width);
+
+static void open_view(e200_filer_app *a)
+{
+    e200_filer_pane *p = cur(a);
+    if (p->sel >= p->count || p->items[p->sel].info.kind != E200_FS_FILE) {
+        error_box(a, "Cannot view a directory", NULL);
+        return;
+    }
+    char path[E200_PATH_MAX];
+    if (!e200_filer_path(p, (long)p->sel, path, sizeof path)) return;
+    e200_fs_err err;
+    void *f = e200_fs_local.open(NULL, path, false, &err);
+    if (!f) {
+        fs_error(a, err, e200_filer_name(p, p->sel));
+        return;
+    }
+    uint64_t size = p->items[p->sel].info.size;
+    size_t want = size > E200_FILER_VIEW_MAX ? E200_FILER_VIEW_MAX : (size_t)size;
+    view_close(a);
+    a->view = malloc(want + 1);
+    if (!a->view) {
+        e200_fs_local.close(NULL, f);
+        fs_error(a, E200_FS_NO_MEMORY, NULL);
+        return;
+    }
+    size_t got = 0;
+    while (got < want) {
+        long n = e200_fs_local.read(NULL, f, a->view + got, want - got);
+        if (n <= 0) break;
+        got += (size_t)n;
+    }
+    e200_fs_local.close(NULL, f);
+    a->view[got] = '\0';
+    a->view_len = got;
+    a->view_cut = size > got;
+    snprintf(a->view_name, sizeof a->view_name, "%s", e200_filer_name(p, p->sel));
+    a->mode = E200_FILER_VIEW;
+    /* Laid out now for the screen last drawn, so that keys that come
+     * before the first drawing (PgDn right after F8) find the lines. */
+    if (a->font && a->content_cols > 0) view_layout(a, (const e200_font *)a->font, a->content_cols);
+}
+
+static bool push_line(e200_filer_app *a, size_t *cap, size_t at)
+{
+    if (a->view_nlines == *cap) {
+        size_t n = *cap ? *cap * 2 : 256;
+        size_t *l = realloc(a->view_lines, n * sizeof *l);
+        if (!l) return false;
+        a->view_lines = l;
+        *cap = n;
+    }
+    a->view_lines[a->view_nlines++] = at;
+    return true;
+}
+
+static int char_cells(const e200_font *font, uint32_t cp, int col)
+{
+    if (cp == '\t') return 8 - col % 8;
+    if (cp == '\r') return 0;
+    if (cp < 0x20 || cp == 0x7F) return 1;
+    int w = e200_font_cells(font, cp);
+    return w > 0 ? w : 1;
+}
+
+/* Where each screen line starts, wrapped to `width` at blanks where it
+ * can. */
+static void view_layout(e200_filer_app *a, const e200_font *font, int width)
+{
+    free(a->view_lines);
+    a->view_lines = NULL;
+    a->view_nlines = 0;
+    size_t cap = 0;
+    a->view_width = width;
+    a->view_font = font;
+    if (!push_line(a, &cap, 0)) return;
+    const char *end = a->view + a->view_len;
+    size_t start = 0, i = 0, brk = 0;
+    int cells = 0;
+    while (i < a->view_len) {
+        const char *p = a->view + i;
+        uint32_t cp = e200_utf8_next(&p, end);
+        size_t nx = (size_t)(p - a->view);
+        if (cp == '\n') {
+            if (nx < a->view_len && !push_line(a, &cap, nx)) return;
+            start = i = nx;
+            cells = 0;
+            brk = 0;
+            continue;
+        }
+        int w = char_cells(font, cp, cells);
+        if (cells + w > width && cells > 0) {
+            size_t at = brk > start ? brk : i;
+            if (!push_line(a, &cap, at)) return;
+            start = i = at;
+            cells = 0;
+            brk = 0;
+            continue;
+        }
+        cells += w;
+        if (cp == ' ') brk = nx;
+        i = nx;
+    }
+}
+
+static void view_key(e200_filer_app *a, const e200_key_event *ev)
+{
+    size_t rows = a->content_rows > 1 ? (size_t)a->content_rows : 1;
+    size_t page = rows > 1 ? rows - 1 : 1;
+    size_t last = a->view_nlines > rows ? a->view_nlines - rows : 0;
+    switch (ev->key) {
+    case E200_KEY_UP:
+        if (a->view_top > 0) a->view_top--;
+        break;
+    case E200_KEY_DOWN:
+        if (a->view_top < last) a->view_top++;
+        break;
+    case E200_KEY_PAGE_UP: a->view_top = a->view_top > page ? a->view_top - page : 0; break;
+    case E200_KEY_PAGE_DOWN: a->view_top = a->view_top + page < last ? a->view_top + page : last; break;
+    case E200_KEY_HOME: a->view_top = 0; break;
+    case E200_KEY_END: a->view_top = last; break;
+    case E200_KEY_ESC:
+    case E200_KEY_F8:
+    case E200_KEY_F9:
+    case E200_KEY_BACKSPACE:
+        view_close(a);
+        a->mode = E200_FILER_MAIN;
+        break;
+    default: break;
+    }
+}
+
+/* ---- Menus ------------------------------------------------------------------ */
+
+enum {
+    FC_COPY = 1,
+    FC_MOVE,
+    FC_DELETE,
+    FC_RENAME,
+    FC_CREATE,
+    FC_EXIT,
+    FC_SPLIT,
+    FC_VIEW,
+    FC_HIDDEN,
+    FC_FILTER,
+    FC_SORT,
+    FC_GOTO,
+    FC_TAG_ALL,
+    FC_UNTAG_ALL,
+    FC_HELP,
+    FC_HELP_KEYS,
+    FC_HELP_HELP,
+    FC_ABOUT
+};
+
+static const e200_menu_item file_items[] = {
+    {"&Copy...", "F2", FC_COPY},       {"&Move...", "F3", FC_MOVE},
+    {"&Delete...", "Del", FC_DELETE},  {"Re&name...", NULL, FC_RENAME},
+    {"Crea&te Dir...", NULL, FC_CREATE}, {NULL, NULL, 0},
+    {"E&xit", "Ctrl+Q", FC_EXIT},
+};
+static const e200_menu_item view_items[] = {
+    {"&Split Screen", "F7", FC_SPLIT},
+    {"&File View", "F8", FC_VIEW},
+    {NULL, NULL, 0},
+    {"&Hidden Files", NULL, FC_HIDDEN},
+};
+static const e200_menu_item options_items[] = {
+    {"&Filter...", "F4", FC_FILTER}, {"&Sort...", NULL, FC_SORT},
+    {"&Goto...", "F5", FC_GOTO},     {NULL, NULL, 0},
+    {"&Tag All", NULL, FC_TAG_ALL},  {"&Untag All", NULL, FC_UNTAG_ALL},
+};
+static const e200_menu_item help_items[] = {
+    {"&Index...", "F1", FC_HELP},
+    {NULL, NULL, 0},
+    {"&Keys...", NULL, FC_HELP_KEYS},
+    {"How to Use &Help...", NULL, FC_HELP_HELP},
+    {NULL, NULL, 0},
+    {"&About Filer...", NULL, FC_ABOUT},
+};
+#define ITEMS(x) x, (int)(sizeof x / sizeof x[0]), 0
+static const e200_menu filer_menus[] = {
+    {"&File", ITEMS(file_items)},
+    {"&View", ITEMS(view_items)},
+    {"&Options", ITEMS(options_items)},
+    {"&Quit", NULL, 0, FC_EXIT},
+    {"&Help", ITEMS(help_items)},
+};
+#undef ITEMS
+
+static unsigned filer_flags(const void *ctx, int cmd)
+{
+    const e200_filer_app *a = ctx;
+    if (cmd == FC_SPLIT) return a->split && !a->narrow ? E200_MENU_CHECKED : 0u;
+    if (cmd == FC_HIDDEN) return a->opts.hidden ? E200_MENU_CHECKED : 0u;
+    return 0;
+}
+
+static e200_menu_bar filer_bar(const e200_filer_app *a)
+{
+    e200_menu_bar bar = {filer_menus, (int)(sizeof filer_menus / sizeof filer_menus[0]),
+                         filer_flags, a};
+    return bar;
+}
+
+static void open_help(e200_filer_app *a, const char *page)
+{
+    e200_help_open(&a->help, &e200_filer_help, page);
+    a->mode = E200_FILER_HELP;
+}
+
+/* F7: two windows and one; on a narrow screen, the other window. */
+static void split_key(e200_filer_app *a)
+{
+    if (a->narrow)
+        a->active = 1 - a->active;
+    else
+        a->split = !a->split;
+}
+
+static e200_host_result run_cmd(e200_filer_app *a, int cmd)
+{
+    switch (cmd) {
+    case FC_COPY: open_copy(a, E200_FSJOB_COPY); break;
+    case FC_MOVE: open_copy(a, E200_FSJOB_MOVE); break;
+    case FC_DELETE: open_delete(a); break;
+    case FC_RENAME: open_rename(a); break;
+    case FC_CREATE: open_field(a, D_CREATE, "Create Directory", "&Name", ""); break;
+    case FC_EXIT: a->mode = E200_FILER_MAIN; return E200_HOST_EXIT;
+    case FC_SPLIT: split_key(a); break;
+    case FC_VIEW: open_view(a); break;
+    case FC_HIDDEN:
+        a->opts.hidden = !a->opts.hidden;
+        refresh(a);
+        break;
+    case FC_FILTER: open_field(a, D_FILTER, "Filter", "&Show only", a->opts.filter); break;
+    case FC_SORT: open_sort(a); break;
+    case FC_GOTO: {
+        char shown[E200_PATH_MAX];
+        e200_filer_shown_path(cur(a), shown, sizeof shown);
+        open_field(a, D_GOTO, "Goto", "&Goto", shown);
+        break;
+    }
+    case FC_TAG_ALL: e200_filer_tag_all(cur(a), true); break;
+    case FC_UNTAG_ALL: e200_filer_tag_all(cur(a), false); break;
+    case FC_HELP: open_help(a, NULL); break;
+    case FC_HELP_KEYS: open_help(a, "keys"); break;
+    case FC_HELP_HELP: open_help(a, "help"); break;
+    case FC_ABOUT: open_help(a, "about"); break;
+    default: break;
+    }
+    return E200_HOST_STAY;
+}
+
+/* ---- Keys ------------------------------------------------------------------- */
+
+static void dialog_key(e200_filer_app *a, const e200_key_event *ev)
+{
+    int cmd = e200_dialog_key(&a->dlg, ev);
+    if (cmd == 0) return;
+    int kind = a->dlg_kind;
+    char text[E200_DLG_TEXT_MAX];
+    snprintf(text, sizeof text, "%s", a->spec.count && a->ctl[0].kind == E200_DLG_FIELD
+                                          ? e200_dialog_text(&a->dlg, 0)
+                                      : kind == D_COPY ? e200_dialog_text(&a->dlg, 1)
+                                                       : "");
+    a->mode = a->job ? E200_FILER_JOB : E200_FILER_MAIN;
+    a->dlg_kind = D_NONE;
+    if (kind == D_REPLACE) {
+        a->job_asked = false;
+        e200_fsjob_answer(a->job, cmd == B_YES   ? E200_FSJOB_YES
+                                  : cmd == B_ALL ? E200_FSJOB_ALL
+                                  : cmd == B_NO  ? E200_FSJOB_NO
+                                                 : E200_FSJOB_CANCEL);
+        if (e200_fsjob_state_of(a->job) == E200_FSJOB_CANCELLED) job_finish(a);
+        return;
+    }
+    if (cmd == E200_DLG_CANCEL || cmd == B_NO) return;
+    switch (kind) {
+    case D_COPY: copy_to(a, text); break;
+    case D_MAKE_DIR: {
+        e200_fs_err err = e200_fs_make_dirs(&e200_fs_local, a->job_target);
+        if (err != E200_FS_OK)
+            fs_error(a, err, base_of(a->job_target));
+        else
+            start_job(a, a->job_kind, a->job_target, false);
+        break;
+    }
+    case D_DELETE: start_job(a, E200_FSJOB_DELETE, NULL, false); break;
+    case D_RENAME: do_rename(a, text); break;
+    case D_CREATE: do_create(a, text); break;
+    case D_FILTER: set_filter(a, text); break;
+    case D_GOTO: do_goto(a, text); break;
+    case D_SORT:
+        for (int i = 0; i < 4; i++)
+            if (a->dlg.checked[i]) a->opts.sort = (e200_filer_sort)i;
+        a->opts.descending = a->dlg.checked[4];
+        refresh(a);
+        break;
+    default: break;
+    }
+}
+
+static void move_sel(e200_filer_pane *p, long delta)
+{
+    if (p->count == 0) return;
+    long s = (long)p->sel + delta;
+    if (s < 0) s = 0;
+    if (s >= (long)p->count) s = (long)p->count - 1;
+    p->sel = (size_t)s;
+}
+
+static void enter(e200_filer_app *a)
+{
+    e200_filer_pane *p = cur(a);
+    if (p->sel >= p->count) return;
+    const e200_filer_entry *e = &p->items[p->sel];
+    if (e->up) {
+        e200_filer_up(p, &a->opts);
+        return;
+    }
+    const char *name = e200_filer_name(p, p->sel);
+    if (e->info.kind == E200_FS_DIR) {
+        char rel[E200_PATH_MAX];
+        int n = p->rel[0] ? snprintf(rel, sizeof rel, "%s/%s", p->rel, name)
+                          : snprintf(rel, sizeof rel, "%s", name);
+        e200_fs_err err = n > 0 && (size_t)n < sizeof rel ? e200_filer_go(p, &a->opts, rel, NULL)
+                                                          : E200_FS_BAD_NAME;
+        if (err != E200_FS_OK) fs_error(a, err, name);
+        return;
+    }
+    if (a->host && e200_path_is_note(name)) {
+        char path[E200_PATH_MAX];
+        if (e200_filer_path(p, (long)p->sel, path, sizeof path) &&
+            e200_host_open_file(a->host, path))
+            return;
+        error_box(a, "Notes cannot open", name);
+        return;
+    }
+    open_view(a);
+}
+
+/* A letter typed: the next name that starts with what has been typed. */
+static void seek_key(e200_filer_app *a, uint32_t ch)
+{
+    char u[4];
+    int n = e200_utf8_encode(ch, u);
+    if (n <= 0) return;
+    e200_filer_pane *p = cur(a);
+    if (a->typed_len + (size_t)n < sizeof a->typed) {
+        memcpy(a->typed + a->typed_len, u, (size_t)n);
+        a->typed_len += (size_t)n;
+        a->typed[a->typed_len] = '\0';
+        if (e200_filer_seek(p, a->typed, p->sel)) return;
+    }
+    /* Start again from this letter, after the entry chosen. */
+    memcpy(a->typed, u, (size_t)n);
+    a->typed_len = (size_t)n;
+    a->typed[n] = '\0';
+    if (!e200_filer_seek(p, a->typed, p->sel + 1)) {
+        a->typed_len = 0;
+        a->typed[0] = '\0';
+    }
+}
+
+static e200_host_result main_key(e200_filer_app *a, const e200_key_event *ev)
+{
+    e200_filer_pane *p = cur(a);
+    bool plain = is_plain(ev);
+    long page = a->rows > 1 ? a->rows - 1 : 1;
+    bool keep_typed = false;
+    switch (ev->key) {
+    case E200_KEY_CHAR:
+        if ((ev->mods & E200_MOD_ALT) && !(ev->mods & E200_MOD_CTRL)) {
+            e200_menu_bar bar = filer_bar(a);
+            if (e200_menu_open_letter(&bar, &a->menu, ev->ch)) a->mode = E200_FILER_MENU;
+        } else if (plain && ev->ch == ' ') {
+            if (p->sel < p->count) e200_filer_tag(p, p->sel, !p->items[p->sel].tagged);
+            move_sel(p, 1);
+        } else if (plain) {
+            seek_key(a, ev->ch);
+            keep_typed = true;
+        }
+        break;
+    case E200_KEY_UP: move_sel(p, -1); break;
+    case E200_KEY_DOWN: move_sel(p, 1); break;
+    case E200_KEY_PAGE_UP: move_sel(p, -page); break;
+    case E200_KEY_PAGE_DOWN: move_sel(p, page); break;
+    case E200_KEY_HOME: p->sel = 0; break;
+    case E200_KEY_END: move_sel(p, (long)p->count); break;
+    case E200_KEY_ENTER: enter(a); break;
+    case E200_KEY_ESC: e200_filer_up(p, &a->opts); break;
+    case E200_KEY_BACKSPACE:
+        if (a->typed_len) {
+            /* Take back the last character typed. */
+            while (a->typed_len && (a->typed[a->typed_len - 1] & 0xC0) == 0x80) a->typed_len--;
+            if (a->typed_len) a->typed_len--;
+            a->typed[a->typed_len] = '\0';
+            keep_typed = true;
+        } else {
+            e200_filer_up(p, &a->opts);
+        }
+        break;
+    case E200_KEY_LEFT:
+    case E200_KEY_RIGHT:
+    case E200_KEY_TAB: a->active = 1 - a->active; break;
+    case E200_KEY_DELETE: open_delete(a); break;
+    case E200_KEY_MENU:
+        e200_menu_open(&a->menu);
+        a->mode = E200_FILER_MENU;
+        break;
+    case E200_KEY_F1:
+        if (plain) open_help(a, NULL);
+        break;
+    case E200_KEY_F2:
+        if (plain) open_copy(a, E200_FSJOB_COPY);
+        break;
+    case E200_KEY_F3:
+        if (plain) open_copy(a, E200_FSJOB_MOVE);
+        break;
+    case E200_KEY_F4:
+        if (plain) run_cmd(a, FC_FILTER);
+        break;
+    case E200_KEY_F5:
+        if (plain) run_cmd(a, FC_GOTO);
+        break;
+    case E200_KEY_F7:
+        if (plain) split_key(a);
+        break;
+    case E200_KEY_F8:
+        if (plain) open_view(a);
+        break;
+    default: break;
+    }
+    if (!keep_typed) {
+        a->typed_len = 0;
+        a->typed[0] = '\0';
+    }
+    return E200_HOST_STAY;
+}
+
+static e200_host_result key(void *self, const e200_key_event *ev)
+{
+    e200_filer_app *a = self;
+    if (ev->key == E200_KEY_QUIT ||
+        (ev->key == E200_KEY_CHAR && (ev->mods & E200_MOD_CTRL) && !(ev->mods & E200_MOD_ALT) &&
+         (ev->ch == 'q' || ev->ch == 'Q'))) {
+        if (a->job) {
+            e200_fsjob_cancel(a->job);
+            job_end(a);
+            refresh(a);
+        }
+        view_close(a);
+        a->mode = E200_FILER_MAIN;
+        return E200_HOST_EXIT;
+    }
+    a->msg[0] = '\0';
+    switch (a->mode) {
+    case E200_FILER_HELP:
+        if (!e200_help_key(&a->help, ev)) a->mode = E200_FILER_MAIN;
+        return E200_HOST_STAY;
+    case E200_FILER_DIALOG: dialog_key(a, ev); return E200_HOST_STAY;
+    case E200_FILER_VIEW: view_key(a, ev); return E200_HOST_STAY;
+    case E200_FILER_MENU: {
+        e200_menu_bar bar = filer_bar(a);
+        int cmd = e200_menu_key(&bar, &a->menu, ev);
+        if (!a->menu.open) a->mode = E200_FILER_MAIN;
+        return cmd ? run_cmd(a, cmd) : E200_HOST_STAY;
+    }
+    case E200_FILER_JOB:
+        if (ev->key == E200_KEY_ESC || (ev->key == E200_KEY_F9 && is_plain(ev))) {
+            e200_fsjob_cancel(a->job);
+            job_finish(a);
+        }
+        return E200_HOST_STAY;
+    default: return main_key(a, ev);
+    }
+}
+
+/* ---- Drawing ---------------------------------------------------------------- */
+
+/* `cp` if the font draws it in one cell, else `fallback`. */
+static const char *glyph_or(const e200_font *font, uint32_t cp, const char *utf8,
+                            const char *fallback)
+{
+    return e200_font_cells(font, cp) == 1 ? utf8 : fallback;
+}
+
+static void put_right(const e200_grid *g, int right, int row, const char *text, unsigned attrs)
+{
+    int w = e200_text_cells(g->font, text);
+    e200_grid_put(g, right - w + 1, row, text, w, attrs);
+}
+
+static void entry_time(int64_t t, char *date, size_t dcap, char *hm, size_t hcap)
+{
+    time_t tt = (time_t)t;
+    struct tm tm;
+    if (t <= 0 || !localtime_r(&tt, &tm)) {
+        snprintf(date, dcap, "--------");
+        snprintf(hm, hcap, "--:--");
+        return;
+    }
+    snprintf(date, dcap, "%02d-%02d-%02d", tm.tm_year % 100, tm.tm_mon + 1, tm.tm_mday);
+    snprintf(hm, hcap, "%02d:%02d", tm.tm_hour, tm.tm_min);
+}
+
+/* One window: its title row and `rows` rows of entries. */
+static void draw_pane(e200_filer_app *a, const e200_grid *g, int idx, int col, int row, int cols,
+                      int rows)
+{
+    e200_filer_pane *p = &a->pane[idx];
+    bool active = idx == a->active;
+    const e200_font *font = g->font;
+
+    /* Title: the directory and filter, and the file system. */
+    char title[E200_PATH_MAX + E200_FILER_FILTER_MAX + 4], shown[E200_PATH_MAX];
+    e200_filer_shown_path(p, shown, sizeof shown);
+    if (strcmp(a->opts.filter, "*") != 0)
+        snprintf(title, sizeof title, " %s  %s", shown, a->opts.filter);
+    else
+        snprintf(title, sizeof title, " %s", shown);
+    char label[16];
+    if (a->narrow)
+        snprintf(label, sizeof label, "%s %d ", p->fs->label, idx + 1);
+    else
+        snprintf(label, sizeof label, "%s ", p->fs->label);
+    int lw = e200_text_cells(font, label);
+    e200_grid_fill(g, col, row, cols, 1, E200_ATTR_INVERSE);
+    if (cols - lw - 1 > 0) e200_grid_put(g, col, row, title, cols - lw - 1, E200_ATTR_INVERSE);
+    e200_grid_put(g, col + cols - lw, row, label, lw, E200_ATTR_INVERSE);
+    row++;
+
+    /* Columns: a mark, the name, the size, then the date and the time
+     * where there is room for a name of 10 cells as well. */
+    const int size_w = 11;
+    bool has_date = cols >= 1 + 10 + 1 + size_w + 1 + 8;
+    bool has_time = cols >= 1 + 10 + 1 + size_w + 1 + 8 + 1 + 5;
+    int right_w = size_w + (has_date ? 9 : 0) + (has_time ? 6 : 0);
+    int name_w = cols - 1 - right_w - 1;
+    if (name_w < 1) name_w = 1;
+    const char *mark = glyph_or(font, 0x25C6, "\xE2\x97\x86", "*");
+    char up_label[32];
+    snprintf(up_label, sizeof up_label, "%sView Up%s",
+             glyph_or(font, 0x25B2, "\xE2\x96\xB2", " "),
+             glyph_or(font, 0x25B2, "\xE2\x96\xB2", " "));
+
+    if (p->sel >= p->count && p->count) p->sel = p->count - 1;
+    if (p->sel < p->top) p->top = p->sel;
+    if (rows > 0 && p->sel >= p->top + (size_t)rows) p->top = p->sel - (size_t)rows + 1;
+    for (int r = 0; r < rows; r++) {
+        size_t i = p->top + (size_t)r;
+        if (i >= p->count) break;
+        const e200_filer_entry *e = &p->items[i];
+        unsigned attrs = active && i == p->sel ? E200_ATTR_INVERSE : E200_ATTR_NORMAL;
+        int y = row + r;
+        e200_grid_fill(g, col, y, cols, 1, attrs);
+        if (e->tagged) e200_grid_put(g, col, y, mark, 1, attrs);
+        e200_grid_put(g, col + 1, y, e200_filer_name(p, i), name_w,
+                      attrs | (e->info.kind == E200_FS_DIR ? E200_ATTR_BOLD : 0u));
+        int x = col + 1 + name_w + 1;
+        if (e->up) {
+            e200_grid_put(g, x, y, up_label, right_w, attrs);
+            continue;
+        }
+        char size[24];
+        if (e->info.kind == E200_FS_DIR)
+            snprintf(size, sizeof size, "<DIR>");
+        else
+            e200_filer_thousands(e->info.size, size, sizeof size);
+        put_right(g, x + size_w - 1, y, size, attrs);
+        x += size_w;
+        char date[40], hm[32];
+        entry_time(e->info.mtime, date, sizeof date, hm, sizeof hm);
+        if (has_date) e200_grid_put(g, x + 1, y, date, 8, attrs);
+        if (has_time) e200_grid_put(g, x + 10, y, hm, 5, attrs);
+    }
+    if (p->count == 0 || (p->count == 1 && p->items[0].up))
+        e200_grid_put(g, col + 1, row + (p->count ? 1 : 0), "(empty)", cols - 1, E200_ATTR_DIM);
+}
+
+/* The foot row: what the window lists, or what is tagged, and the room
+ * left. */
+static void draw_foot(e200_filer_app *a, const e200_grid *g, int col, int row, int cols)
+{
+    e200_filer_pane *p = cur(a);
+    e200_filer_counts c;
+    bool tagged = e200_filer_tagged(p) > 0;
+    e200_filer_count(p, tagged, &c);
+    char bytes[32], room[48] = "";
+    e200_filer_thousands(c.bytes, bytes, sizeof bytes);
+    if (a->free_known) {
+        char n[32];
+        e200_filer_thousands(a->free_bytes, n, sizeof n);
+        snprintf(room, sizeof room, "Free: %s", n);
+    }
+    /* The longest form that fits beside the room left, else the shortest
+     * alone. */
+    char forms[3][96];
+    const char *t = tagged ? "Tagged " : "";
+    snprintf(forms[0], sizeof forms[0], "%sDirs: %zu  Files: %zu  Bytes: %s", t, c.dirs, c.files,
+             bytes);
+    snprintf(forms[1], sizeof forms[1], "%s%zu dirs %zu files %s", t, c.dirs, c.files, bytes);
+    snprintf(forms[2], sizeof forms[2], "%s%zu+%zu %s", tagged ? "*" : "", c.dirs, c.files, bytes);
+    int rw = room[0] ? e200_text_cells(g->font, room) + 1 : 0;
+    int k = 0;
+    while (k < 3 && e200_text_cells(g->font, forms[k]) + rw > cols) k++;
+    if (k == 3) {
+        k = 2;
+        rw = 0; /* the room left gives way */
+    }
+    const char *left = forms[k];
+    e200_grid_put(g, col, row, left, cols - rw, E200_ATTR_NORMAL);
+    if (rw) put_right(g, col + cols - 1, row, room, E200_ATTR_NORMAL);
+}
+
+static void draw_view(e200_filer_app *a, const e200_grid *g, const e200_layout *l)
+{
+    const e200_region r = l->content;
+    if (a->view_width != r.cols || a->view_font != g->font) view_layout(a, g->font, r.cols);
+    a->rows = r.rows;
+    a->content_cols = r.cols;
+    a->content_rows = r.rows;
+    a->font = g->font;
+    char info[32];
+    size_t last = a->view_nlines > (size_t)r.rows ? a->view_nlines - (size_t)r.rows : 0;
+    if (a->view_top > last) a->view_top = last;
+    snprintf(info, sizeof info, a->view_cut ? "File View, first 1 MB" : "File View");
+    e200_status_draw(g, l, a->view_name, info);
+    static char buf[1024];
+    for (int k = 0; k < r.rows; k++) {
+        size_t li = a->view_top + (size_t)k;
+        if (li >= a->view_nlines) break;
+        size_t s = a->view_lines[li];
+        size_t e = li + 1 < a->view_nlines ? a->view_lines[li + 1] : a->view_len;
+        /* Tabs to blanks, other controls to dots, the line end dropped. */
+        size_t n = 0;
+        int cells = 0;
+        const char *p = a->view + s, *end = a->view + e;
+        while (p < end && n + 8 < sizeof buf) {
+            const char *q = p;
+            uint32_t cp = e200_utf8_next(&p, end);
+            if (cp == '\n' || cp == '\r') continue;
+            if (cp == '\t') {
+                int w = 8 - cells % 8;
+                for (int t = 0; t < w; t++) buf[n++] = ' ';
+                cells += w;
+                continue;
+            }
+            if (cp < 0x20 || cp == 0x7F) {
+                buf[n++] = '.';
+                cells++;
+                continue;
+            }
+            memcpy(buf + n, q, (size_t)(p - q));
+            n += (size_t)(p - q);
+            cells += char_cells(g->font, cp, cells);
+        }
+        buf[n] = '\0';
+        e200_grid_put(g, r.col, r.row + k, buf, r.cols, E200_ATTR_NORMAL);
+    }
+    static const char *const keys[E200_KEYBAR_MAX_KEYS] = {"", "", "", "", "", "", "", "Close", "", ""};
+    e200_keybar_draw(g, l, keys);
+}
+
+/* The progress of a job, in a box over the windows. */
+static void draw_job(e200_filer_app *a, const e200_grid *g, const e200_layout *l)
+{
+    const e200_region r = l->content;
+    e200_fsjob_progress pr;
+    e200_fsjob_progress_of(a->job, &pr);
+    const char *title = a->job_kind == E200_FSJOB_COPY   ? "File Copy"
+                        : a->job_kind == E200_FSJOB_MOVE ? "File Move"
+                                                         : "File Delete";
+    char lines[3][96];
+    int n = 0;
+    snprintf(lines[n++], sizeof lines[0], "%s", pr.name[0] ? pr.name : " ");
+    if (e200_fsjob_state_of(a->job) == E200_FSJOB_SCANNING)
+        snprintf(lines[n++], sizeof lines[0], "Looking: %zu files", pr.files_total);
+    else
+        snprintf(lines[n++], sizeof lines[0], "%zu of %zu files", pr.files_done, pr.files_total);
+    if (a->job_kind != E200_FSJOB_DELETE && pr.bytes_total) {
+        char d[32], t[32];
+        e200_filer_thousands(pr.bytes_done, d, sizeof d);
+        e200_filer_thousands(pr.bytes_total, t, sizeof t);
+        snprintf(lines[n++], sizeof lines[0], "%s of %s bytes", d, t);
+    }
+    int bw = r.cols - 4 < 44 ? r.cols - 4 : 44;
+    int bh = 2 + n + 1;
+    int col = r.col + (r.cols - bw) / 2, row = r.row + (r.rows - bh) / 2;
+    e200_rect box = e200_grid_rect(g, col, row, bw, bh);
+    e200_rect cell = e200_grid_rect(g, 0, 0, 1, 1);
+    int16_t sx = (int16_t)(cell.w / 2 > 2 ? cell.w / 2 : 2);
+    e200_rect right = {(int16_t)(box.x + box.w), (int16_t)(box.y + sx), sx, box.h};
+    e200_rect under = {(int16_t)(box.x + sx), (int16_t)(box.y + box.h), box.w, sx};
+    e200_fb_fill_rect(g->fb, right, E200_FILL_DITHER);
+    e200_fb_fill_rect(g->fb, under, E200_FILL_DITHER);
+    e200_grid_fill(g, col, row, bw, bh, E200_ATTR_NORMAL);
+    e200_fb_frame_rect(g->fb, box);
+    e200_grid_fill(g, col, row, bw, 1, E200_ATTR_INVERSE);
+    int tw = e200_text_cells(g->font, title);
+    e200_grid_put(g, col + (bw - tw) / 2, row, title, bw, E200_ATTR_INVERSE);
+    for (int i = 0; i < n; i++) e200_grid_put(g, col + 2, row + 2 + i, lines[i], bw - 4, E200_ATTR_NORMAL);
+}
+
+static void render(void *self, e200_fb *fb)
+{
+    e200_filer_app *a = self;
+    e200_fb_clear(fb);
+    const e200_font *font = e200_font_by_px(a->font_px);
+    if (!font) font = &e200_font_shinonome16;
+    e200_grid g;
+    e200_layout lay;
+    if (e200_grid_init(&g, fb, font) != 0) return;
+    if (!e200_layout_compute(&g, &lay)) {
+        e200_grid_put(&g, 0, 0, "Screen too small", -1, E200_ATTR_NORMAL);
+        return;
+    }
+    if (a->mode == E200_FILER_HELP) {
+        e200_help_draw(&a->help, &g, &lay);
+        return;
+    }
+    if (a->mode == E200_FILER_VIEW) {
+        draw_view(a, &g, &lay);
+        return;
+    }
+    const e200_region r = lay.content;
+    a->narrow = r.cols < SPLIT_COLS;
+    char info[72];
+    if (a->msg[0])
+        snprintf(info, sizeof info, "%s", a->msg);
+    else if (a->typed_len)
+        snprintf(info, sizeof info, "Find: %s", a->typed);
+    else
+        snprintf(info, sizeof info, "File List");
+    e200_status_draw(&g, &lay, "Filer", info);
+
+    int rows = r.rows - 2; /* the title row and the foot row */
+    if (rows < 1) rows = 1;
+    a->rows = rows;
+    a->content_cols = r.cols;
+    a->content_rows = r.rows;
+    a->font = font;
+    if (a->split && !a->narrow) {
+        /* The same width each, so that both show the same columns. */
+        int w0 = (r.cols - 1) / 2;
+        draw_pane(a, &g, 0, r.col, r.row, w0, rows);
+        draw_pane(a, &g, 1, r.col + w0 + 1, r.row, w0, rows);
+        e200_rect sep = e200_grid_rect(&g, r.col + w0, r.row, 1, rows + 1);
+        e200_fb_vline(fb, (int16_t)(sep.x + sep.w / 2), sep.y, sep.h, 1);
+    } else {
+        draw_pane(a, &g, a->active, r.col, r.row, r.cols, rows);
+    }
+    e200_rect rule = e200_grid_rect(&g, r.col, r.row + r.rows - 1, r.cols, 1);
+    e200_fb_hline(fb, rule.x, rule.y - 1, rule.w, 1); /* under the list, above the counts */
+    draw_foot(a, &g, r.col, r.row + r.rows - 1, r.cols);
+
+    static const char *const split_keys[E200_KEYBAR_MAX_KEYS] = {
+        "Help", "Copy", "Move", "Filtr", "Goto", "", "Full", "View", "", ""};
+    static const char *const full_keys[E200_KEYBAR_MAX_KEYS] = {
+        "Help", "Copy", "Move", "Filtr", "Goto", "", "Split", "View", "", ""};
+    static const char *const narrow_keys[E200_KEYBAR_MAX_KEYS] = {
+        "Help", "Copy", "Move", "Filtr", "Goto", "", "Other", "View", "", ""};
+    static const char *const ok_cancel_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "Cancel", "OK"};
+    static const char *const job_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "Cancel", ""};
+    bool over = a->mode == E200_FILER_MENU || a->mode == E200_FILER_DIALOG;
+    e200_keybar_draw(&g, &lay,
+                     over                          ? ok_cancel_keys
+                     : a->mode == E200_FILER_JOB   ? job_keys
+                     : a->narrow                   ? narrow_keys
+                     : a->split                    ? split_keys
+                                                   : full_keys);
+    if (a->job && (a->mode == E200_FILER_JOB || a->dlg_kind == D_REPLACE)) draw_job(a, &g, &lay);
+    if (a->mode == E200_FILER_MENU) {
+        e200_menu_bar bar = filer_bar(a);
+        e200_menu_draw(&bar, &a->menu, &g, 0, lay.keys.rows ? lay.keys.row : g.rows);
+    }
+    if (a->mode == E200_FILER_DIALOG) e200_dialog_draw(&a->dlg, &g, &lay, NULL, NULL);
+}
+
+/* ---- On the host ------------------------------------------------------------ */
+
+static bool tick(void *self, uint64_t now_ms, bool online)
+{
+    e200_filer_app *a = self;
+    (void)online;
+    if (!a->job || a->job_asked) return false;
+    e200_fsjob_state st = e200_fsjob_state_of(a->job);
+    long long start = mono_ms();
+    while ((st == E200_FSJOB_SCANNING || st == E200_FSJOB_RUNNING) &&
+           mono_ms() - start < JOB_TICK_MS)
+        st = e200_fsjob_step(a->job, JOB_BUDGET);
+    if (st == E200_FSJOB_ASK_REPLACE) {
+        open_replace(a);
+        return true;
+    }
+    if (st != E200_FSJOB_SCANNING && st != E200_FSJOB_RUNNING) {
+        job_finish(a);
+        return true;
+    }
+    if (now_ms - a->job_drawn_ms >= JOB_DRAW_MS) {
+        a->job_drawn_ms = now_ms;
+        return true;
+    }
+    return false;
+}
+
+static bool wants_tick(const void *self)
+{
+    const e200_filer_app *a = self;
+    return a->job && !a->job_asked;
+}
+
+static void reopen(void *self)
+{
+    e200_filer_app *a = self;
+    a->mode = E200_FILER_MAIN;
+    refresh(a);
+}
+
+static void shown(void *self)
+{
+    e200_filer_app *a = self;
+    if (!a->job) refresh(a);
+}
+
+static const uint8_t filer_icon[E200_HOST_ICON_PX * 4] = {
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x3F, 0xE0, 0x00, 0x00,
+    0x40, 0x10, 0x00, 0x00, 0x40, 0x0F, 0xFF, 0xFC,
+    0x40, 0x00, 0x00, 0x02, 0x40, 0x00, 0x00, 0x02,
+    0x43, 0xFF, 0xFF, 0xC2, 0x42, 0x00, 0x00, 0x42,
+    0x42, 0xFF, 0xFE, 0x42, 0x42, 0x00, 0x00, 0x42,
+    0x42, 0xFF, 0xF0, 0x42, 0x42, 0x00, 0x00, 0x42,
+    0x7F, 0xFF, 0xFF, 0xFE, 0x40, 0x00, 0x00, 0x02,
+    0x5F, 0xFF, 0xFF, 0xFA, 0x40, 0x00, 0x00, 0x02,
+    0x40, 0x00, 0x00, 0x02, 0x40, 0x00, 0x00, 0x02,
+    0x40, 0x00, 0x00, 0x02, 0x40, 0x00, 0x00, 0x02,
+    0x40, 0x00, 0x00, 0x02, 0x40, 0x00, 0x00, 0x02,
+    0x40, 0x00, 0x00, 0x02, 0x40, 0x00, 0x00, 0x02,
+    0x40, 0x00, 0x00, 0x02, 0x7F, 0xFF, 0xFF, 0xFE,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
+const e200_host_app e200_filer_host_app = {
+    .name = "Filer",
+    .key = key,
+    .render = render,
+    .tick = tick,
+    .wants_tick = wants_tick,
+    .reopen = reopen,
+    .icon = filer_icon,
+    .shown = shown,
+};

@@ -15,6 +15,7 @@ get_filename_component(E200_ROOT ${CMAKE_CURRENT_LIST_DIR}/.. ABSOLUTE)
 set(E200_CORE_FILES
   app_calc.c
   app_editor.c
+  app_filer.c
   app_run.c
   app_term.c
   host.c
@@ -28,6 +29,9 @@ set(E200_CORE_FILES
   dec.c
   dict.c
   fb.c
+  filer.c
+  fs_local.c
+  fsjob.c
   font.c
   ime.c
   ime_ui.c

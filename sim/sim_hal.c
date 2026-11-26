@@ -3,6 +3,7 @@
 #include <SDL.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/statvfs.h>
 #include <time.h>
 
 #include "e200/hal.h"
@@ -279,6 +280,14 @@ void e200_hal_power_down(bool saved)
 const char *e200_hal_storage_root(void)
 {
     return cfg.root ? cfg.root : ".";
+}
+
+bool e200_hal_storage_free(const char *path, uint64_t *out)
+{
+    struct statvfs st;
+    if (statvfs(path, &st) != 0) return false;
+    *out = (uint64_t)st.f_bavail * (uint64_t)st.f_frsize;
+    return true;
 }
 
 const char *e200_hal_settings_file(void)

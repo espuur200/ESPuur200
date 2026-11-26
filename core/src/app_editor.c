@@ -1281,6 +1281,16 @@ void e200_app_close(e200_app *app)
     app->match_count = 0;
 }
 
+bool e200_app_open_file(e200_app *app, const char *path)
+{
+    if (app->mode == E200_APP_CONFIRM_QUIT || app->mode == E200_APP_CONFIRM_CREATE) return false;
+    if (!go_to(app, path, false)) return false;
+    if (app->mode == E200_APP_SWITCHER) switcher_close(app);
+    app->mode = E200_APP_EDIT;
+    app->menu.open = false;
+    return true;
+}
+
 void e200_app_reopen(e200_app *app)
 {
     ai_reset(app);

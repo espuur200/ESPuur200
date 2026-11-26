@@ -4,6 +4,7 @@
 #include <time.h>
 
 #include "esp_heap_caps.h"
+#include "esp_vfs_fat.h"
 #include "esp_timer.h"
 #include "sdkconfig.h"
 
@@ -38,6 +39,15 @@ bool e200_hal_memory(size_t *free_bytes, size_t *total_bytes)
 const char *e200_hal_storage_root(void)
 {
     return PORT_SD_ROOT;
+}
+
+bool e200_hal_storage_free(const char *path, uint64_t *out)
+{
+    (void)path; /* only the card holds the user's files */
+    uint64_t total, free_bytes;
+    if (esp_vfs_fat_info(PORT_SD_ROOT, &total, &free_bytes) != ESP_OK) return false;
+    *out = free_bytes;
+    return true;
 }
 
 /* In the flash partition, or none while it is not mounted. */

@@ -78,6 +78,12 @@ typedef struct {
     /* Its icon: E200_HOST_ICON_PX rows of as many pixels, each row 4 bytes,
      * the leftmost pixel the top bit of the first byte. NULL for none. */
     const uint8_t *icon;
+    /* Open the file at `path` (the editor: a note). False, with nothing
+     * changed, if it cannot. NULL for an app that opens no files. */
+    bool (*open_file)(void *self, const char *path);
+    /* It has come to the front (Filer reads its directories again). NULL
+     * for nothing to do. */
+    void (*shown)(void *self);
     /* The launcher: not listed, and where a closed app goes. */
     bool home;
 } e200_host_app;
@@ -110,6 +116,11 @@ void e200_host_show(e200_host *h, int index);
 /* Open app `index`: reopen it if it was closed, and bring it to the
  * front. */
 void e200_host_open(e200_host *h, int index);
+
+/* Open `path` in the first app that opens files (the editor), opening
+ * that app if it was closed, and bring it to the front. False if no app
+ * could open it; the app in front stays. */
+bool e200_host_open_file(e200_host *h, const char *path);
 
 /* Close app `index` as F6 in the launcher does: it gets the Quit key and,
  * if it agrees, is closed and the launcher stays in front; if it asks a
@@ -146,7 +157,8 @@ bool e200_host_wants_tick(const e200_host *h);
 bool e200_host_checkpoint(e200_host *h);
 
 /* The editor and the terminal on the host: self is an e200_app or an
- * e200_term_app. The launcher's is in launcher.h. */
+ * e200_term_app. The launcher's is in launcher.h, the calculator's in
+ * calc_app.h, Filer's in filer_app.h. */
 extern const e200_host_app e200_editor_host_app;
 extern const e200_host_app e200_term_host_app;
 

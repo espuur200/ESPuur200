@@ -9,6 +9,8 @@
 #include "e200/app.h"
 #include "e200/calc_app.h"
 #include "e200/dict.h"
+#include "e200/filer_app.h"
+#include "e200/fs.h"
 #include "e200/host.h"
 #include "e200/indicator.h"
 #include "e200/kkc.h"
@@ -23,6 +25,7 @@
 static e200_app app;
 static e200_term_app term_app;
 static e200_calc_app calc_app;
+static e200_filer_app filer_app;
 static e200_host host;
 static e200_launcher launcher;
 
@@ -105,6 +108,9 @@ int e200_app_run(const char *path)
     e200_calc_app_init(&calc_app, profile);
     e200_calc_app_set_file(&calc_app, e200_hal_calc_file());
     e200_host_add(&host, &e200_calc_host_app, &calc_app);
+    e200_fs_local_free = e200_hal_storage_free;
+    e200_filer_app_init(&filer_app, profile, &host, root);
+    e200_host_add(&host, &e200_filer_host_app, &filer_app);
     e200_launcher_init(&launcher, &host, profile, e200_launcher_device_status);
     e200_host_add(&host, &e200_launcher_host_app, &launcher);
     memset(&settings, 0, sizeof settings); /* the client has its own copy */
@@ -173,6 +179,7 @@ int e200_app_run(const char *path)
     e200_calc_app_save(&calc_app);
     e200_app_close(&app);
     e200_term_app_close(&term_app);
+    e200_filer_app_close(&filer_app);
     e200_complete_free(ai);
     e200_kkc_free(kkc);
     e200_dict_close(dict);

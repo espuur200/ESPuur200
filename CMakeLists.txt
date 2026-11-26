@@ -129,6 +129,11 @@ if(E200_BUILD_TESTS)
   target_compile_options(test_term PRIVATE ${E200_WARNINGS})
   add_test(NAME term COMMAND test_term)
 
+  add_executable(test_filer tests/test_filer.c)
+  target_link_libraries(test_filer PRIVATE e200core)
+  target_compile_options(test_filer PRIVATE ${E200_WARNINGS})
+  add_test(NAME filer COMMAND test_filer)
+
   add_executable(test_vault tests/test_vault.c)
   target_link_libraries(test_vault PRIVATE e200core)
   target_compile_options(test_vault PRIVATE ${E200_WARNINGS})

@@ -139,6 +139,11 @@ void e200_hal_power_down(bool saved);
  * with the C standard library. */
 const char *e200_hal_storage_root(void);
 
+/* Room left for files on the storage that holds `path`, in bytes. False
+ * when it cannot be told. It may take a while on a large card the first
+ * time, so callers keep the answer rather than ask on every draw. */
+bool e200_hal_storage_free(const char *path, uint64_t *out);
+
 /* The settings file (see settings.h), or NULL if the target has none. It is
  * kept apart from the storage root: it holds the API key, and the notes are
  * synced to other machines. */

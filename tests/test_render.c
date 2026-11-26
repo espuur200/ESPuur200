@@ -10,10 +10,12 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <utime.h>
 
 #include "check.h"
 #include "e200/app.h"
 #include "e200/calc_app.h"
+#include "e200/filer_app.h"
 #include "e200/term_app.h"
 #include "e200/demo.h"
 #include "e200/dict.h"
@@ -42,7 +44,7 @@ typedef enum {
     SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS, SCREEN_HELP, SCREEN_TERM_END, SCREEN_LAUNCHER,
     SCREEN_TERM_HELP, SCREEN_CALC, SCREEN_CALC_REGS,
     SCREEN_CALC_ERROR, SCREEN_CALC_INFO, SCREEN_CALC_NOTE, SCREEN_CALC_TYPING, SCREEN_MENU, SCREEN_FIND, SCREEN_REPLACE, SCREEN_EXIT, SCREEN_VIEW, SCREEN_SIZE, SCREEN_CALC_MENU, SCREEN_CALC_FORMAT,
-    SCREEN_LAUNCHER_MENU
+    SCREEN_LAUNCHER_MENU, SCREEN_FILER, SCREEN_FILER_COPY, SCREEN_FILER_VIEW
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -400,6 +402,9 @@ static bool render_launcher(e200_fb *fb, const e200_display_profile *p, int font
     static e200_calc_app calc;
     e200_calc_app_init(&calc, &profile);
     e200_host_add(&host, &e200_calc_host_app, &calc);
+    static e200_filer_app filer;
+    e200_filer_app_init(&filer, &profile, &host, ".");
+    e200_host_add(&host, &e200_filer_host_app, &filer);
     e200_launcher_init(&launcher, &host, &profile, fixed_status);
     e200_host_add(&host, &e200_launcher_host_app, &launcher);
     e200_key_event ev = {E200_KEY_APPS, 0, 0};
@@ -462,6 +467,48 @@ static bool render_lists(e200_fb *fb, const e200_display_profile *p, int font_px
                                                   : E200_APP_SWITCHER);
     e200_app_render(&app, fb);
     e200_app_close(&app);
+    rv_remove();
+    return ok;
+}
+
+/* Filer on the vault of render_lists, with fixed times: two windows (or
+ * one), a file tagged; then the Copy box, or File View. */
+static bool render_filer(e200_fb *fb, const e200_display_profile *p, int font_px, screen kind)
+{
+    e200_display_profile profile = *p;
+    profile.default_font_px = (uint8_t)font_px;
+    rv_remove();
+    mkdir(RV, 0777);
+    mkdir(RV "/notes", 0777);
+    mkdir(RV "/journal", 0777);
+    struct utimbuf t = {1795000000, 1795000000}; /* 2026-11-18 */
+    for (size_t i = 0; i < sizeof rv_files / sizeof rv_files[0]; i++) {
+        FILE *f = fopen(rv_files[i], "wb");
+        if (!f) return false;
+        fprintf(f, "# %s\n\nA line of text long enough to be wrapped in File View, "
+                   "and 日本語の文も少し。\n\tA tab.\n", rv_files[i]);
+        fclose(f);
+        utime(rv_files[i], &t);
+    }
+    utime(RV "/notes", &t);
+    utime(RV "/journal", &t);
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    static e200_filer_app a;
+    e200_filer_app_init(&a, &profile, NULL, RV);
+    e200_filer_host_app.shown(&a);
+    static const e200_key_event list_keys[] = {
+        {E200_KEY_DOWN, 0, 0}, {E200_KEY_ENTER, 0, 0}, {E200_KEY_DOWN, 0, 0},
+        {E200_KEY_CHAR, ' ', 0}, {E200_KEY_TAB, 0, 0}, {E200_KEY_TAB, 0, 0}};
+    for (size_t i = 0; i < sizeof list_keys / sizeof list_keys[0]; i++)
+        e200_filer_host_app.key(&a, &list_keys[i]);
+    e200_key_event ev = {kind == SCREEN_FILER_COPY ? E200_KEY_F2 : E200_KEY_F8, 0, 0};
+    if (kind != SCREEN_FILER) e200_filer_host_app.key(&a, &ev);
+    bool ok = a.mode == (kind == SCREEN_FILER        ? E200_FILER_MAIN
+                         : kind == SCREEN_FILER_COPY ? E200_FILER_DIALOG
+                                                     : E200_FILER_VIEW);
+    e200_filer_host_app.render(&a, fb);
+    e200_filer_app_close(&a);
     rv_remove();
     return ok;
 }
@@ -535,6 +582,8 @@ static size_t render(screen kind, const char *display, int font_px, int net)
         if (!render_launcher(&fb, &p, font_px, false)) return 0;
     } else if (kind == SCREEN_LAUNCHER_MENU) {
         if (!render_launcher(&fb, &p, font_px, true)) return 0;
+    } else if (kind == SCREEN_FILER || kind == SCREEN_FILER_COPY || kind == SCREEN_FILER_VIEW) {
+        if (!render_filer(&fb, &p, font_px, kind)) return 0;
     } else if (kind == SCREEN_CALC_MENU) {
         render_calc(&fb, &p, font_px, CALC_KEYS " !o");
     } else if (kind == SCREEN_CALC_FORMAT) {
@@ -588,6 +637,10 @@ int main(void)
         {SCREEN_CALC_MENU, "320x240", 16, 0}, {SCREEN_CALC_FORMAT, "320x240", 16, 0},
         {SCREEN_CALC_FORMAT, "640x200", 16, 0}, {SCREEN_LAUNCHER_MENU, "320x240", 16, 0},
         {SCREEN_HELP, "800x480", 12, 0},
+        {SCREEN_FILER, "640x200", 16, 0}, {SCREEN_FILER, "320x240", 16, 0},
+        {SCREEN_FILER, "800x480", 16, 0}, {SCREEN_FILER, "640x200", 8, 0},
+        {SCREEN_FILER_COPY, "640x200", 16, 0}, {SCREEN_FILER_COPY, "320x240", 16, 0},
+        {SCREEN_FILER_VIEW, "320x240", 16, 0}, {SCREEN_FILER_VIEW, "640x200", 16, 0},
         {SCREEN_DEMO, "640x200", 16, 0},   {SCREEN_DEMO, "640x200", 12, 0},
         {SCREEN_DEMO, "640x480", 16, 0},   {SCREEN_DEMO, "792x272", 16, 0},
         {SCREEN_DEMO, "640x172", 14, 0},   {SCREEN_DEMO, "400x300", 16, 0},
@@ -640,7 +693,7 @@ int main(void)
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
                                            "termhelp", "calc", "calcregs", "calcerror",
-                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu"};
+                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

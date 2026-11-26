@@ -55,6 +55,7 @@ static void bring(e200_host *h, int index, bool keep)
     for (; at > 0; at--) h->recent[at] = h->recent[at - 1];
     h->recent[0] = index;
     if (keep) write_front(h);
+    if (h->apps[index].app->shown) h->apps[index].app->shown(h->apps[index].self);
 }
 
 void e200_host_show(e200_host *h, int index)
@@ -70,6 +71,22 @@ void e200_host_open(e200_host *h, int index)
         if (h->apps[index].app->reopen) h->apps[index].app->reopen(h->apps[index].self);
     }
     bring(h, index, true);
+}
+
+bool e200_host_open_file(e200_host *h, const char *path)
+{
+    for (int i = 0; i < h->count; i++) {
+        const e200_host_app *app = h->apps[i].app;
+        if (!app->open_file) continue;
+        if (!h->apps[i].open) {
+            h->apps[i].open = true;
+            if (app->reopen) app->reopen(h->apps[i].self);
+        }
+        if (!app->open_file(h->apps[i].self, path)) return false;
+        bring(h, i, true);
+        return true;
+    }
+    return false;
 }
 
 int e200_host_listed(const e200_host *h, int out[E200_HOST_MAX_APPS])
@@ -298,6 +315,11 @@ static void editor_reopen(void *self)
     e200_app_reopen(self);
 }
 
+static bool editor_open_file(void *self, const char *path)
+{
+    return e200_app_open_file(self, path);
+}
+
 static const uint8_t notes_icon[E200_HOST_ICON_PX * 4] = {
     0x00, 0x00, 0x00, 0x00, 0x04, 0x44, 0x44, 0x00,
     0x0A, 0xAA, 0xAA, 0x00, 0x3F, 0xFF, 0xFF, 0xF0,
@@ -327,6 +349,7 @@ const e200_host_app e200_editor_host_app = {
     .asking = editor_asking,
     .reopen = editor_reopen,
     .icon = notes_icon,
+    .open_file = editor_open_file,
 };
 
 static e200_host_result term_key(void *self, const e200_key_event *ev)
