@@ -2545,7 +2545,7 @@ stand-in on Port A, BLE scanning, Wi-Fi joined):
   p90 17.2, worst 29 (200 keys; 13.4 median before).
 - Internal heap after the first flush with BLE and Wi-Fi: 116,059 B free,
   minimum 84,028, largest block 43,008.
-- Not yet checked: light sleep itself (needs the board off the USB data
+- Not checked then (all since checked, below and in K6): light sleep itself (needs the board off the USB data
   lines), the power button (needs a hand on it), a BLE keyboard with BLE
   modem sleep, and every current.
 
@@ -2582,6 +2582,24 @@ after the start):
 
 The panel and backlight are about 65 mA of the 75.5. Woken from deep
 standby by the keyboard line, the editor was ready at 880 ms.
+
+Typing with light sleep, on the same bench (2026-11-26,
+`CONFIG_ESP200_LATENCY_TRACE`, `i2c_keyboard.py latency`, keys 50-150 ms
+apart, completion off): key report to the end of its flush 10.7-13.2 ms
+median, p90 16-20 ms (13.7 ms median on USB without light sleep), so light
+sleep costs nothing noticeable. Two kinds of slow key, both left as
+possible fine tuning:
+
+- About 30 s into steady typing, one key takes 360-375 ms (key 246 and 250
+  of 300 in two runs): most likely the session file written at the latest
+  every 30 s (`/flash`, through `safefile.c`) on the editor's own task,
+  holding up the key behind it. Over the combined-load check's 250 ms
+  limit; runs of 200 keys (about 24 s) never reached it. Writing it from
+  another task, or putting the 30 s write off to the next gap between
+  keys, would take it off the key path.
+- Keys 3, 9, 15, 25 and 30 of the test sentence (spaces after the first
+  words, the first time through only; the space after "fox" is not one)
+  take 60-120 ms, the same keys in every run. Not yet explained.
 
 Deep standby, looked into on 2026-11-26 (the same bench, 15 s medians;
 4.9 mA before, with the ZMK board as the stand-in): the touch controller
