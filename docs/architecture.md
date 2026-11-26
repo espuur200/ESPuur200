@@ -16,8 +16,7 @@ that do not. It is updated as decisions are made.
 ## Layers
 
 ```
-apps            editor | terminal
-apps (planned)  calculator
+apps            editor | terminal | calculator
 terminal        emulator, SSH client (worker thread), terminal app
 completion      request, answer stream, worker thread
 Japanese input  romaji to kana, conversion, candidates, learning, dictionary file
@@ -779,6 +778,117 @@ the one used last if that was closed since.
   screenshots drive the host; the editor's own tests still drive the
   editor alone.
 
+## Calculator
+
+Step 8, built 2026-11-26: the RPN calculator core and an app for it,
+after the HP 200LX's Calculator (User's Guide, chapters 12 and 20). Its
+math functions, y^x, the business functions and the Solver are step 9.
+
+### Decimal numbers
+
+`dec.c` keeps a number as a 12-digit coefficient, an exponent from -99
+to 99 (the power of ten of the first digit) and a sign. The 12 digits are
+those of HP's financial calculators of the 200LX's time (the HP-17BII);
+the range is the 200LX's own. Nothing is binary floating point, so
+0.1 + 0.2 is 0.3 and 1/3 × 3 is 1. Every operation forms at least 13 digits of the exact
+result in 64-bit integers (addition with six guard digits, multiplication
+in two halves of 12 digits, division by 18 steps of long division, the
+square root digit by digit, two at a time) and rounds once, half away
+from zero. That rounding needs only the digits dropped, never a sticky
+bit, with one exception: a subtraction whose smaller operand lost digits
+takes one unit off first. A result above the range is the largest number
+of its sign (overflow), one below it zero (underflow); division by
+zero and the root of a negative number give no result. Checked against
+Python's `decimal` (12 digits, half up) on 200,000 random operations with
+no difference, besides the cases in `test_calc`.
+
+Formats are the 200LX's (chapter 20): Fixed with 0-11 places (two to
+start), Scientific and Engineering with the places after the first digit,
+and All. Fixed follows HP Calc's rule with our precision in place of its
+16 digits: no more than 12 digits, so a long whole part takes places away
+(`123,456,789,012.`, the point kept as with no places) and one of more
+than 12 digits is Scientific with the places asked for (`1.00e12`); a
+number that is not zero but would show as zero gets the places its first
+digit needs (`0.001`, `-0.004` in Fix 2), or Scientific past 11 places
+(`1.00e-20`). Commas group the thousands in Fixed and All and in the
+number being typed. Exponents are written `1.325e4`, as the 200LX shows
+them.
+
+#### HP Calc compared
+
+Checked 2026-11-26 against HP Calc of the HP 200LX Connectivity Pack
+(the 200LX's own applications for DOS) in DOSBox. It computes in binary
+doubles and shows up to 16 digits: in All, 1/3 × 3 is
+9.999999999999999e-1 (Eng 5 rounds that to 1.00000e0), and 0.1 + 0.2
+shows as 0.3. We keep 12-digit decimal on purpose, so its results differ
+from ours in the last digits. Its exponents end at ±99, typed with two
+digits; a larger result is 9.999999999999999e99 with an Information
+Message box saying `Overflow` (any key closes it and acts), a smaller one
+is zero without a message, and division by zero and the root of a
+negative number bring up an Error Message box (`Can't divide by 0`,
+`Can't take square root of a negative number`; 1/0 says the former) with
+OK, which only Enter, Esc or F10 closes and which leaves the stack as it
+was. Fixed shows 1e15 in Fix 2 as `1,000,000,000,000,000.` and 1e16 as
+`1.00e16`; 0.0012345 as `0.001`; Fix 0 keeps the point (`5.`). A STO to a
+register not on its screen shows `Reg9 = -4` on the calc line. The
+layout (registers, then `Stack:` with T, Z, Y, the rule with `RPN` and
+`STO`, X at the bottom, all right-aligned), the letter keys and the stack
+lift are as here. We took the range, the formats, the boxes and the
+register note from it, and kept the 12 decimal digits.
+
+### Stack and registers
+
+`calc.c` is the engine, without a screen: X, Y, Z, T, Last X, ten
+registers, the number being typed, and the stack-lift flag of HP's RPN
+calculators. Typing or recalling a number pushes the stack unless the
+last operation was Enter or Clear X; Enter pushes and turns that off; a
+two-number operation drops Y into the result and keeps T; Percent keeps
+Y. An operation that fails ends the typing and changes nothing else.
+Typing is limited to 12 digits and a 2-digit exponent; the exponent's
+sign is changed with CHS while it is typed, as on HP calculators. STO
+with `+ - * /` does arithmetic in a register (the 200LX's page 12-10).
+
+### The app
+
+`app_calc.c` puts it on the app host as "Calc", third in the launcher
+(Fn+3). The 200LX's keys are kept where this keyboard has them: its
+Calculator redefines the bottom row of letters (Z √x, X 1/x, C x⇄y,
+V R↓, B LAST, N STO, M RCL, L +/-), and F7-F10 are its Arithmetic app's
+M-register keys (→M, RM, M+, M-). The 200LX's Menu commands for the
+format and for clearing become F2 and F3, each asking for one more key on
+the rule above the calc line; F5 shows or hides the registers, the
+200LX's "Show Registers" option. Departures from the 200LX: RPN only
+(its algebraic mode is out of scope), no Menu bar, no ZOOM, and Ctrl+Q
+closes, as in the editor (F8 is RM here).
+
+The screen follows the 200LX's: the calc line at the bottom, a rule above
+it with the annunciators (`RPN`, and the prompt while STO, RCL, the format
+or Clear waits), the stack above the rule, all right-aligned. A STO to a
+register the screen does not show puts `R7 = 42.00` on the calc line
+until the next key. Errors and overflow come in the 200LX's boxes,
+centred with a title bar and a shadow: an Error Message with OK (F10 in
+the key bar), closed only by Enter, Esc or F10, and an Information
+Message that any key closes before acting. The
+registers go above the stack in two columns of five where 50 columns fit,
+in one column where 15 rows do, and otherwise (40 × 15 on the CoreS3-SE)
+F5 shows them in place of the stack.
+
+The state is kept in a text file of its own (`e200_hal_calc_file`:
+`/flash/calc.txt` on the device, beside the session in the simulator),
+one `name value` line each with every digit, through `safefile.c`: after
+a pause of 2 s, at deep standby (the host's checkpoint) and when the app
+or the program closes.
+
+Checked on the CoreS3-SE 2026-11-26 (bench UART build, through the
+XIAO): the 200LX's example gives 298.12, STO, the registers' view (F5),
+Sci 3 and division by zero (then on the status line) show as in the
+simulator; after a reset the
+calculator was in front again with its stack and registers, and a STO
+made 0.3 s before deep standby (inside the 2 s pause) was there after
+waking, so the checkpoint keeps it. The app adds 656 B of static internal
+RAM; after the first flush the bench build had 104,895 B of internal heap
+free (minimum 72,864, largest block 31,744).
+
 ## App launcher
 
 `launcher.c` follows the Icons View of the 200LX's Application Manager
@@ -1144,6 +1254,8 @@ Planned, in execution order (hardware behavior is not yet validated):
    2026-11-20: the function-key conventions, the host ("App host") and the
    launcher ("App launcher").
 5. **RPN calculator.** Decimal arithmetic, then its equation solver. The
+   core and its app are built (2026-11-26, "Calculator"); the math
+   functions and the Solver are next. The
    SSH terminal (step 7) was built in the simulator ahead of this order.
    On the device it logs in over the tailnet since 2026-11-25 (libssh2 on
    mbedTLS, "SSH on the device"); a memory check with everything else

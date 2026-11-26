@@ -1,0 +1,102 @@
+/* The calculator app: the RPN calculator of calc.h on the app host, after
+ * the HP 200LX's Calculator in RPN mode (User's Guide, chapters 12 and
+ * 20).
+ *
+ * The screen has the calc line (X, or the number being typed) at the
+ * bottom of the content, a rule above it with the annunciators (RPN, and
+ * STO or RCL while one waits for a register), the stack above that (T, Z,
+ * Y) and the registers beside or above the stack where there is room;
+ * on a narrow screen F5 shows them in place of the stack.
+ *
+ * Keys, the 200LX's where it has them (its letter keys stand for the
+ * functions printed under them):
+ *
+ *   0-9 . e      type a number (e starts the exponent)
+ *   Enter, =     Enter
+ *   + - * / %    Y + X ... X% of Y
+ *   Z X L        square root, 1/X, change sign
+ *   C V B        X and Y, roll down, Last X
+ *   N, M         STO and RCL, then a register 0-9; for STO, + - * / first
+ *                does that to the register with X
+ *   Backspace    take back a character, or clear X
+ *   Del          clear X
+ *   F1 Help, F2 Format (Fix, Sci, Eng or All, then the places), F3 Clear
+ *   (the stack or the registers), F5 the registers, F7-F10 the M register
+ *   (register 0): ->M, RM, M+, M-. Ctrl+Q closes.
+ *
+ * As on the 200LX, an error (division by zero, the root of a negative
+ * number) comes in a box that only Enter, Esc or F10 (OK) closes, and an
+ * overflow in one that any key closes before doing what it does. A STO to
+ * a register not on the screen shows it on the calc line until the next
+ * key ("R7 = 12.00").
+ *
+ * The stack, the registers and the format are kept in a file after each
+ * pause of 2 s, at deep standby and on closing, and read back at start. */
+#ifndef E200_CALC_APP_H
+#define E200_CALC_APP_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "e200/calc.h"
+#include "e200/hal.h"
+#include "e200/host.h"
+#include "e200/profile.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    E200_CALC_APP_MAIN,
+    E200_CALC_APP_STO,    /* waits for a register (or + - * / first) */
+    E200_CALC_APP_RCL,    /* waits for a register */
+    E200_CALC_APP_FORMAT, /* waits for F, S, E or A */
+    E200_CALC_APP_PLACES, /* waits for 0-9 */
+    E200_CALC_APP_CLEAR,  /* waits for S (the stack) or R (the registers) */
+    E200_CALC_APP_HELP
+} e200_calc_app_mode;
+
+typedef enum {
+    E200_CALC_BOX_NONE,
+    E200_CALC_BOX_INFO, /* any key closes it, then acts */
+    E200_CALC_BOX_ERROR /* Enter, Esc or F10 closes it; other keys wait */
+} e200_calc_box;
+
+typedef struct {
+    e200_calc calc;
+    e200_display_profile profile;
+    int font_px;
+    e200_calc_app_mode mode;
+    char sto_op;                  /* 0 or + - * / while STO waits */
+    e200_dec_style pending_style; /* while the places are asked for */
+    bool show_regs;               /* F5 */
+    char msg[48];                 /* on the status line, until the next key */
+    e200_calc_box box;            /* a message box over the screen */
+    const char *box_text;
+    int note_reg;                 /* a register just stored into, or -1 */
+    const char *file;             /* where it is kept, or NULL */
+    bool dirty;                   /* changed since it was kept */
+    bool stamp;                   /* the next tick notes when it changed */
+    uint64_t changed_ms;
+    int help_top, help_rows;
+} e200_calc_app;
+
+void e200_calc_app_init(e200_calc_app *a, const e200_display_profile *profile);
+
+/* Keep it in `file` (NULL for nowhere; the string must outlive the app),
+ * and read what the file has. */
+void e200_calc_app_set_file(e200_calc_app *a, const char *file);
+
+/* Write the file now if anything changed. False if it could not be
+ * written. */
+bool e200_calc_app_save(e200_calc_app *a);
+
+/* The calculator on the host: self is an e200_calc_app. */
+extern const e200_host_app e200_calc_host_app;
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

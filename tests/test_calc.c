@@ -1,0 +1,706 @@
+/* Tests for the decimal numbers (dec.h) and the RPN calculator (calc.h).
+ * The expected results of arithmetic come from Python's decimal module at
+ * 12 digits, rounding half up. */
+#define _POSIX_C_SOURCE 200809L
+
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "check.h"
+#include "e200/calc.h"
+#include "e200/calc_app.h"
+#include "e200/dec.h"
+
+#define CHECK_STR(a, b)                                                          \
+    do {                                                                         \
+        const char *check_s = (a), *check_t = (b);                               \
+        check_count++;                                                           \
+        if (strcmp(check_s, check_t) != 0) {                                     \
+            check_failures++;                                                    \
+            fprintf(stderr, "FAIL %s:%d: %s is \"%s\", not \"%s\"\n", __FILE__,  \
+                    __LINE__, #a, check_s, check_t);                             \
+        }                                                                        \
+    } while (0)
+
+static e200_dec num(const char *s)
+{
+    e200_dec d = e200_dec_zero;
+    if (e200_dec_parse(s, &d) == E200_DEC_INVALID) {
+        fprintf(stderr, "bad number in a test: %s\n", s);
+        abort();
+    }
+    return d;
+}
+
+/* Every digit, without commas. */
+static const char *all(e200_dec d)
+{
+    static char buf[4][E200_DEC_TEXT_MAX];
+    static int k;
+    k = (k + 1) % 4;
+    e200_dec_format(d, E200_DEC_ALL, 0, false, buf[k], sizeof buf[k]);
+    return buf[k];
+}
+
+static const char *fmt(e200_dec d, e200_dec_style style, int places)
+{
+    static char buf[4][E200_DEC_TEXT_MAX];
+    static int k;
+    k = (k + 1) % 4;
+    e200_dec_format(d, style, places, true, buf[k], sizeof buf[k]);
+    return buf[k];
+}
+
+typedef e200_dec_status (*binop)(e200_dec, e200_dec, e200_dec *);
+
+static const char *op(binop f, const char *a, const char *b)
+{
+    e200_dec r = e200_dec_zero;
+    f(num(a), num(b), &r);
+    return all(r);
+}
+
+/* ---- dec.h ------------------------------------------------------------- */
+
+static void test_parse(void)
+{
+    CHECK_STR(all(num("0")), "0");
+    CHECK_STR(all(num("-0")), "0");
+    CHECK_STR(all(num("007.50")), "7.5");
+    CHECK_STR(all(num(".25")), "0.25");
+    CHECK_STR(all(num("1.5e3")), "1500");
+    CHECK_STR(all(num("1.5E-3")), "0.0015");
+    CHECK_STR(all(num("+12e+2")), "1200");
+    /* Past 12 digits: rounded, half away from zero. */
+    CHECK_STR(all(num("1234567890125")), "1.23456789013e12");
+    CHECK_STR(all(num("-0.12345678901250")), "-0.123456789013");
+    CHECK_STR(all(num("123456789012345678901234")), "1.23456789012e23");
+
+    e200_dec d = e200_dec_from_int(7);
+    const char *bad[] = {"", ".", "-", "1..2", "1e", "e5", "--1", "1x", " 1", "1e+", "1.2.3"};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK_EQ(e200_dec_parse(bad[i], &d), E200_DEC_INVALID);
+        CHECK_STR(all(d), "7");
+    }
+    CHECK_EQ(e200_dec_parse("1e100", &d), E200_DEC_OVERFLOW);
+    CHECK_STR(all(d), "9.99999999999e99");
+    CHECK_EQ(e200_dec_parse("-1e999999999", &d), E200_DEC_OVERFLOW);
+    CHECK_STR(all(d), "-9.99999999999e99");
+    CHECK_EQ(e200_dec_parse("1e-100", &d), E200_DEC_UNDERFLOW);
+    CHECK_STR(all(d), "0");
+    CHECK_EQ(e200_dec_parse("9.99999999999e99", &d), E200_DEC_OK);
+    CHECK_EQ(e200_dec_parse("1e-99", &d), E200_DEC_OK);
+    CHECK_EQ(e200_dec_parse("9.999999999995e99", &d), E200_DEC_OVERFLOW);
+
+    CHECK_STR(all(e200_dec_from_int(-1234)), "-1234");
+    CHECK_STR(all(e200_dec_from_int(INT64_MIN)), "-9.22337203685e18");
+}
+
+static void test_to_string(void)
+{
+    const char *cases[] = {"0", "1", "-1.5e3", "1.23456789012e-5", "9.99999999999e99",
+                           "1e-99", "3e-1", "1.2e1"};
+    char out[E200_DEC_TEXT_MAX];
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        e200_dec_to_string(num(cases[i]), out, sizeof out);
+        CHECK_STR(out, cases[i]);
+    }
+    e200_dec_to_string(num("1500"), out, sizeof out);
+    CHECK_STR(out, "1.5e3");
+    /* A short buffer is cut, never overrun. */
+    char small[4] = "xxx";
+    e200_dec_to_string(num("-1.5e3"), small, sizeof small);
+    CHECK_STR(small, "-1.");
+}
+
+static void test_add(void)
+{
+    CHECK_STR(op(e200_dec_add, "0.1", "0.2"), "0.3");
+    CHECK_STR(op(e200_dec_add, "54.69", "28.33"), "83.02");
+    CHECK_STR(op(e200_dec_sub, "0.3", "0.1"), "0.2");
+    CHECK_STR(op(e200_dec_sub, "5", "5"), "0");
+    CHECK_STR(op(e200_dec_add, "-5", "5"), "0");
+    CHECK_STR(op(e200_dec_add, "999999999999", "1"), "1e12");
+    CHECK_STR(op(e200_dec_add, "999999999999", "0.5"), "1e12");
+    CHECK_STR(op(e200_dec_add, "999999999999", "0.4"), "999999999999");
+    CHECK_STR(op(e200_dec_add, "1e11", "0.5"), "100000000001");
+    CHECK_STR(op(e200_dec_sub, "1", "1e-12"), "0.999999999999");
+    CHECK_STR(op(e200_dec_sub, "1", "1e-13"), "1");
+    CHECK_STR(op(e200_dec_sub, "1", "6e-13"), "0.999999999999");
+    CHECK_STR(op(e200_dec_sub, "1", "5e-13"), "1");
+    CHECK_STR(op(e200_dec_sub, "1", "5.0000001e-13"), "0.999999999999");
+    CHECK_STR(op(e200_dec_add, "1", "5e-12"), "1.00000000001");
+    CHECK_STR(op(e200_dec_add, "-1", "-5e-12"), "-1.00000000001");
+    CHECK_STR(op(e200_dec_sub, "100000000000", "99999999999.5"), "0.5");
+    CHECK_STR(op(e200_dec_add, "1e90", "1e-90"), "1e90");
+    CHECK_STR(op(e200_dec_sub, "1e90", "1e-90"), "1e90");
+    CHECK_STR(op(e200_dec_sub, "1e-90", "1e90"), "-1e90");
+    CHECK_STR(op(e200_dec_add, "0", "-2.5"), "-2.5");
+
+    e200_dec r;
+    CHECK_EQ(e200_dec_add(num("9.99999999999e99"), num("1e88"), &r), E200_DEC_OVERFLOW);
+    CHECK_STR(all(r), "9.99999999999e99");
+}
+
+static void test_mul_div(void)
+{
+    CHECK_STR(op(e200_dec_mul, "123456789012", "987654321098"), "1.21932631137e23");
+    CHECK_STR(op(e200_dec_mul, "1.00000000001", "0.99999999999"), "1");
+    CHECK_STR(op(e200_dec_mul, "123.456", "-0.001"), "-0.123456");
+    CHECK_STR(op(e200_dec_mul, "3.5e90", "2e-45"), "7e45");
+    CHECK_STR(op(e200_dec_mul, "-4", "-2.5"), "10");
+    CHECK_STR(op(e200_dec_mul, "0", "-2.5"), "0");
+    CHECK_STR(op(e200_dec_div, "1", "7"), "0.142857142857");
+    CHECK_STR(op(e200_dec_div, "2", "3"), "0.666666666667");
+    CHECK_STR(op(e200_dec_div, "10", "3"), "3.33333333333");
+    CHECK_STR(op(e200_dec_div, "98765.4321", "0.0123"), "8029709.92683");
+    CHECK_STR(op(e200_dec_div, "-1", "8"), "-0.125");
+    CHECK_STR(op(e200_dec_div, "1", "3e5"), "3.33333333333e-6");
+
+    e200_dec r = num("42");
+    CHECK_EQ(e200_dec_div(num("1"), e200_dec_zero, &r), E200_DEC_DIV_ZERO);
+    CHECK_STR(all(r), "42");
+    CHECK_EQ(e200_dec_mul(num("1e99"), num("-10"), &r), E200_DEC_OVERFLOW);
+    CHECK_STR(all(r), "-9.99999999999e99");
+    CHECK_EQ(e200_dec_div(num("1e-99"), num("10"), &r), E200_DEC_UNDERFLOW);
+    CHECK_STR(all(r), "0");
+    CHECK_EQ(e200_dec_mul(num("1e-50"), num("1e-49"), &r), E200_DEC_OK);
+    CHECK_STR(all(r), "1e-99");
+}
+
+static void test_sqrt(void)
+{
+    e200_dec r;
+    const char *cases[][2] = {
+        {"2", "1.41421356237"},  {"10", "3.16227766017"},          {"0.5", "0.707106781187"},
+        {"16", "4"},             {"0.09", "0.3"},                  {"1e-10", "0.00001"},
+        {"0", "0"},              {"1e-99", "3.16227766017e-50"}, {"9.99999999999e99", "9.99999999999e49"},
+        {"144e10", "1200000"},   {"999999999999", "999999.999999"},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        CHECK_EQ(e200_dec_sqrt(num(cases[i][0]), &r), E200_DEC_OK);
+        CHECK_STR(all(r), cases[i][1]);
+    }
+    r = num("5");
+    CHECK_EQ(e200_dec_sqrt(num("-1"), &r), E200_DEC_INVALID);
+    CHECK_STR(all(r), "5");
+}
+
+static void test_round_cmp(void)
+{
+    e200_dec r;
+    e200_dec_round_places(num("2.675"), 2, &r);
+    CHECK_STR(all(r), "2.68");
+    e200_dec_round_places(num("-2.675"), 2, &r);
+    CHECK_STR(all(r), "-2.68");
+    e200_dec_round_places(num("7.2781"), 2, &r);
+    CHECK_STR(all(r), "7.28");
+    e200_dec_round_places(num("0.004"), 2, &r);
+    CHECK_STR(all(r), "0");
+    e200_dec_round_places(num("0.005"), 2, &r);
+    CHECK_STR(all(r), "0.01");
+    e200_dec_round_places(num("9.995"), 2, &r);
+    CHECK_STR(all(r), "10");
+    e200_dec_round_places(num("1e-20"), 2, &r);
+    CHECK_STR(all(r), "0");
+    e200_dec_round_places(num("123456"), 2, &r);
+    CHECK_STR(all(r), "123456");
+    e200_dec_round_places(num("0.5"), 0, &r);
+    CHECK_STR(all(r), "1");
+
+    CHECK_EQ(e200_dec_cmp(num("1"), num("2")), -1);
+    CHECK_EQ(e200_dec_cmp(num("-1"), num("-2")), 1);
+    CHECK_EQ(e200_dec_cmp(num("-1"), num("0")), -1);
+    CHECK_EQ(e200_dec_cmp(num("0"), num("-0")), 0);
+    CHECK_EQ(e200_dec_cmp(num("1e5"), num("99999")), 1);
+    CHECK_EQ(e200_dec_cmp(num("2.5"), num("2.5")), 0);
+    CHECK(e200_dec_is_zero(e200_dec_neg(e200_dec_zero)));
+    CHECK_STR(all(e200_dec_neg(e200_dec_zero)), "0");
+    CHECK_STR(all(e200_dec_abs(num("-3"))), "3");
+}
+
+static void test_format(void)
+{
+    /* FIX: the 200LX's examples. */
+    CHECK_STR(fmt(num("298.12"), E200_DEC_FIX, 2), "298.12");
+    CHECK_STR(fmt(num("1623"), E200_DEC_FIX, 2), "1,623.00");
+    CHECK_STR(fmt(num("1337.5"), E200_DEC_FIX, 2), "1,337.50");
+    CHECK_STR(fmt(num("0"), E200_DEC_FIX, 2), "0.00");
+    /* Not zero but too small for the places: its first digit shows, as
+     * the 200LX's Calculator does it; past 11 places, SCI. */
+    CHECK_STR(fmt(num("0.001"), E200_DEC_FIX, 2), "0.001");
+    CHECK_STR(fmt(num("0.0012345"), E200_DEC_FIX, 2), "0.001");
+    CHECK_STR(fmt(num("-0.004"), E200_DEC_FIX, 2), "-0.004");
+    CHECK_STR(fmt(num("0.00096"), E200_DEC_FIX, 2), "0.0010");
+    CHECK_STR(fmt(num("0.4"), E200_DEC_FIX, 0), "0.4");
+    CHECK_STR(fmt(num("1e-11"), E200_DEC_FIX, 2), "0.00000000001");
+    CHECK_STR(fmt(num("1e-12"), E200_DEC_FIX, 2), "1.00e-12");
+    CHECK_STR(fmt(num("1e-20"), E200_DEC_FIX, 2), "1.00e-20");
+    CHECK_STR(fmt(num("-0.005"), E200_DEC_FIX, 2), "-0.01");
+    CHECK_STR(fmt(num("0.05"), E200_DEC_FIX, 2), "0.05");
+    CHECK_STR(fmt(num("2"), E200_DEC_FIX, 4), "2.0000");
+    CHECK_STR(fmt(num("0.666666666667"), E200_DEC_FIX, 4), "0.6667");
+    /* With no places the point stays, as on the 200LX. */
+    CHECK_STR(fmt(num("1234.5"), E200_DEC_FIX, 0), "1,235.");
+    CHECK_STR(fmt(num("2.5"), E200_DEC_FIX, 0), "3.");
+    CHECK_STR(fmt(num("0"), E200_DEC_FIX, 0), "0.");
+    CHECK_STR(fmt(num("-1234567.891"), E200_DEC_FIX, 2), "-1,234,567.89");
+    /* At most 12 digits: fewer places, then SCI past 12 whole digits. */
+    CHECK_STR(fmt(num("123456789.123456"), E200_DEC_FIX, 11), "123,456,789.123");
+    CHECK_STR(fmt(num("123456789012"), E200_DEC_FIX, 2), "123,456,789,012.");
+    CHECK_STR(fmt(num("12345678901.25"), E200_DEC_FIX, 2), "12,345,678,901.3");
+    CHECK_STR(fmt(num("999999999999.5"), E200_DEC_FIX, 2), "1.00e12");
+    CHECK_STR(fmt(num("1e12"), E200_DEC_FIX, 2), "1.00e12");
+    CHECK_STR(fmt(num("-1.5e20"), E200_DEC_FIX, 4), "-1.5000e20");
+    CHECK_STR(fmt(num("1e-12"), E200_DEC_FIX, 11), "1.00000000000e-12");
+    /* The largest number cannot round up past the range. */
+    CHECK_STR(fmt(num("9.99999999999e99"), E200_DEC_FIX, 2), "9.99e99");
+
+    CHECK_STR(fmt(num("13246.5798"), E200_DEC_SCI, 3), "1.325e4");
+    CHECK_STR(fmt(num("-0.000123"), E200_DEC_SCI, 2), "-1.23e-4");
+    CHECK_STR(fmt(num("9.996"), E200_DEC_SCI, 2), "1.00e1");
+    CHECK_STR(fmt(num("0"), E200_DEC_SCI, 2), "0.00e0");
+    CHECK_STR(fmt(num("5"), E200_DEC_SCI, 0), "5e0");
+
+    CHECK_STR(fmt(num("13246.5789"), E200_DEC_ENG, 3), "13.25e3");
+    CHECK_STR(fmt(num("0.00123"), E200_DEC_ENG, 2), "1.23e-3");
+    CHECK_STR(fmt(num("0.000123"), E200_DEC_ENG, 2), "123e-6");
+    CHECK_STR(fmt(num("123456"), E200_DEC_ENG, 2), "123e3");
+    CHECK_STR(fmt(num("123456"), E200_DEC_ENG, 0), "100e3");
+    CHECK_STR(fmt(num("-1.5"), E200_DEC_ENG, 3), "-1.500e0");
+
+    CHECK_STR(fmt(num("1234567.5"), E200_DEC_ALL, 0), "1,234,567.5");
+    CHECK_STR(fmt(num("0.333333333333"), E200_DEC_ALL, 0), "0.333333333333");
+    CHECK_STR(fmt(num("0.0333333333333"), E200_DEC_ALL, 0), "3.33333333333e-2");
+    CHECK_STR(fmt(num("0.000123"), E200_DEC_ALL, 0), "0.000123");
+    CHECK_STR(fmt(num("-1e12"), E200_DEC_ALL, 0), "-1e12");
+    CHECK_STR(fmt(num("-9.99999999999e-99"), E200_DEC_ALL, 0), "-9.99999999999e-99");
+}
+
+/* ---- calc.h ------------------------------------------------------------ */
+
+static void type(e200_calc *c, const char *s)
+{
+    for (; *s; s++) e200_calc_type(c, *s);
+}
+
+static const char *x_of(const e200_calc *c)
+{
+    return all(c->x);
+}
+
+static void test_calc_arith(void)
+{
+    e200_calc c;
+    e200_calc_init(&c);
+    CHECK_STR(x_of(&c), "0");
+    CHECK_EQ(c.style, E200_DEC_FIX);
+    CHECK_EQ(c.places, 2);
+
+    /* 54.69 Enter 28.33 + */
+    type(&c, "54.69");
+    CHECK(c.entering);
+    CHECK_STR(c.entry, "54.69");
+    CHECK_STR(x_of(&c), "54.69");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    CHECK_STR(all(c.y), "54.69");
+    type(&c, "28.33");
+    CHECK_STR(all(c.y), "54.69"); /* replaced X, no push */
+    e200_calc_do(&c, E200_CALC_ADD);
+    CHECK_STR(x_of(&c), "83.02");
+    CHECK_STR(all(c.last_x), "28.33");
+    CHECK(!c.entering);
+
+    /* A number after a result pushes: × 6, − 200. */
+    type(&c, "6");
+    CHECK_STR(all(c.y), "83.02");
+    e200_calc_do(&c, E200_CALC_MUL);
+    type(&c, "200");
+    e200_calc_do(&c, E200_CALC_SUB);
+    CHECK_STR(x_of(&c), "298.12");
+
+    /* 4 × 7³ + 5 × 7² + 6, as on the 200LX's page 12-5, without y^x:
+     * 7 Enter Enter × 7 × 4 × ... checks the drop keeps T. */
+    e200_calc_init(&c);
+    type(&c, "7");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    e200_calc_do(&c, E200_CALC_ENTER);
+    e200_calc_do(&c, E200_CALC_ENTER); /* 7 in X, Y, Z and T */
+    e200_calc_do(&c, E200_CALC_MUL);   /* 49, T kept as 7 */
+    CHECK_STR(all(c.t), "7");
+    CHECK_STR(all(c.z), "7");
+    e200_calc_do(&c, E200_CALC_MUL); /* 343 */
+    CHECK_STR(x_of(&c), "343");
+    type(&c, "4");
+    e200_calc_do(&c, E200_CALC_MUL); /* 1372 */
+    CHECK_STR(x_of(&c), "1372");
+    CHECK_STR(all(c.y), "7");
+    e200_calc_do(&c, E200_CALC_SWAP); /* 7, 1372 */
+    e200_calc_do(&c, E200_CALC_ENTER);
+    e200_calc_do(&c, E200_CALC_MUL); /* 49 */
+    type(&c, "5");
+    e200_calc_do(&c, E200_CALC_MUL); /* 245 */
+    e200_calc_do(&c, E200_CALC_ADD); /* 1617 */
+    type(&c, "6");
+    e200_calc_do(&c, E200_CALC_ADD);
+    CHECK_STR(x_of(&c), "1623");
+
+    /* Percent: 27% of 85.3, Y kept. */
+    e200_calc_init(&c);
+    type(&c, "85.3");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    type(&c, "27");
+    e200_calc_do(&c, E200_CALC_PERCENT);
+    CHECK_STR(x_of(&c), "23.031");
+    CHECK_STR(all(c.y), "85.3");
+    CHECK_STR(all(c.last_x), "27");
+    /* 1250 + 7%: 1,337.50. */
+    e200_calc_init(&c);
+    type(&c, "1250");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    type(&c, "7");
+    e200_calc_do(&c, E200_CALC_PERCENT);
+    e200_calc_do(&c, E200_CALC_ADD);
+    CHECK_STR(x_of(&c), "1337.5");
+
+    /* One-number operations. */
+    e200_calc_init(&c);
+    type(&c, "4");
+    e200_calc_do(&c, E200_CALC_INVERSE);
+    CHECK_STR(x_of(&c), "0.25");
+    CHECK_STR(all(c.last_x), "4");
+    type(&c, "20");
+    CHECK_STR(all(c.y), "0.25");
+    e200_calc_do(&c, E200_CALC_SQRT);
+    CHECK_STR(x_of(&c), "4.472135955");
+    e200_calc_do(&c, E200_CALC_LAST_X);
+    CHECK_STR(x_of(&c), "20");
+    CHECK_STR(all(c.y), "4.472135955");
+}
+
+static void test_calc_errors(void)
+{
+    e200_calc c;
+    e200_calc_init(&c);
+    type(&c, "5");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    type(&c, "0");
+    CHECK_EQ(e200_calc_do(&c, E200_CALC_DIV), E200_DEC_DIV_ZERO);
+    CHECK_STR(x_of(&c), "0");
+    CHECK_STR(all(c.y), "5");
+    CHECK(!c.entering);
+    /* The number typed next pushes the 0 that was kept. */
+    type(&c, "2");
+    CHECK_STR(all(c.y), "0");
+    CHECK_STR(all(c.z), "5");
+
+    e200_calc_init(&c);
+    type(&c, "9");
+    e200_calc_do(&c, E200_CALC_CHS);
+    CHECK_EQ(e200_calc_do(&c, E200_CALC_SQRT), E200_DEC_INVALID);
+    CHECK_STR(x_of(&c), "-9");
+    CHECK_EQ(e200_calc_do(&c, E200_CALC_CLEAR_X), E200_DEC_OK);
+    CHECK_EQ(e200_calc_do(&c, E200_CALC_INVERSE), E200_DEC_DIV_ZERO);
+
+    /* Overflow keeps the largest number and says so. */
+    e200_calc_init(&c);
+    type(&c, "1e99");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    CHECK_EQ(e200_calc_do(&c, E200_CALC_MUL), E200_DEC_OVERFLOW);
+    CHECK_STR(x_of(&c), "9.99999999999e99");
+}
+
+static void test_calc_typing(void)
+{
+    e200_calc c;
+    e200_calc_init(&c);
+    /* A point first is "0."; a second point and a 13th digit are refused. */
+    CHECK(e200_calc_type(&c, '.'));
+    CHECK_STR(c.entry, "0.");
+    CHECK(!e200_calc_type(&c, '.'));
+    type(&c, "123456789012");
+    CHECK(!e200_calc_type(&c, '3'));
+    CHECK_STR(c.entry, "0.12345678901");
+    CHECK(!e200_calc_type(&c, 'x'));
+
+    /* An exponent: "1e" with no digit before it, its sign by CHS, at most
+     * two digits, as on the 200LX. */
+    e200_calc_init(&c);
+    type(&c, "e");
+    CHECK_STR(c.entry, "1e");
+    CHECK_STR(x_of(&c), "1");
+    e200_calc_do(&c, E200_CALC_CHS);
+    CHECK_STR(c.entry, "1e-");
+    CHECK_STR(x_of(&c), "1");
+    type(&c, "123");
+    CHECK_STR(c.entry, "1e-12");
+    CHECK_STR(x_of(&c), "0.000000000001");
+    CHECK(!e200_calc_type(&c, 'e'));
+    CHECK(!e200_calc_type(&c, '.'));
+    e200_calc_do(&c, E200_CALC_CHS);
+    CHECK_STR(c.entry, "1e12");
+
+    /* CHS before the exponent changes the number's sign while typing. */
+    e200_calc_init(&c);
+    type(&c, "12");
+    e200_calc_do(&c, E200_CALC_CHS);
+    CHECK_STR(c.entry, "-12");
+    CHECK(c.entering);
+    type(&c, "5");
+    CHECK_STR(x_of(&c), "-125");
+    e200_calc_do(&c, E200_CALC_CHS);
+    CHECK_STR(x_of(&c), "125");
+
+    /* Backspace takes characters back, then clears X without a push. */
+    e200_calc_init(&c);
+    type(&c, "7");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    e200_calc_do(&c, E200_CALC_ADD); /* 14, lift on */
+    type(&c, "-");                   /* not a typing character */
+    type(&c, "25");
+    CHECK_STR(all(c.y), "14");
+    e200_calc_do(&c, E200_CALC_CHS);
+    e200_calc_backspace(&c);
+    CHECK_STR(c.entry, "-2");
+    e200_calc_backspace(&c);
+    CHECK(!c.entering);
+    CHECK_STR(x_of(&c), "0");
+    type(&c, "3"); /* replaces the cleared X */
+    CHECK_STR(all(c.y), "14");
+    e200_calc_do(&c, E200_CALC_ADD);
+    CHECK_STR(x_of(&c), "17");
+    e200_calc_backspace(&c); /* nothing typed: Clear X */
+    CHECK_STR(x_of(&c), "0");
+    CHECK(!c.lift);
+
+    /* CHS on a result changes its sign and nothing else. */
+    e200_calc_init(&c);
+    type(&c, "3");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    e200_calc_do(&c, E200_CALC_ADD);
+    e200_calc_do(&c, E200_CALC_CHS);
+    CHECK_STR(x_of(&c), "-6");
+    CHECK_STR(all(c.last_x), "3");
+    type(&c, "1");
+    CHECK_STR(all(c.y), "-6");
+}
+
+static void test_calc_stack(void)
+{
+    e200_calc c;
+    e200_calc_init(&c);
+    type(&c, "1");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    type(&c, "2");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    type(&c, "3");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    type(&c, "4");
+    CHECK_STR(all(c.t), "1");
+    type(&c, "");
+    e200_calc_do(&c, E200_CALC_ROLL_DOWN);
+    CHECK_STR(x_of(&c), "3");
+    CHECK_STR(all(c.y), "2");
+    CHECK_STR(all(c.z), "1");
+    CHECK_STR(all(c.t), "4");
+    for (int i = 0; i < 3; i++) e200_calc_do(&c, E200_CALC_ROLL_DOWN);
+    CHECK_STR(x_of(&c), "4");
+    CHECK_STR(all(c.t), "1");
+    e200_calc_do(&c, E200_CALC_SWAP);
+    CHECK_STR(x_of(&c), "3");
+    CHECK_STR(all(c.y), "4");
+    /* A fifth number loses T. */
+    type(&c, "5");
+    CHECK_STR(all(c.t), "2");
+    e200_calc_do(&c, E200_CALC_CLEAR_STACK);
+    CHECK_STR(x_of(&c), "0");
+    CHECK_STR(all(c.t), "0");
+    CHECK_STR(all(c.last_x), "0");
+}
+
+static void test_calc_registers(void)
+{
+    e200_calc c;
+    e200_calc_init(&c);
+    /* The 200LX's page 12-10: 45.7 STO 3, 2.5 STO × 3, RCL 3. */
+    type(&c, "45.7");
+    CHECK_EQ(e200_calc_store(&c, 3, 0), E200_DEC_OK);
+    CHECK_STR(all(c.reg[3]), "45.7");
+    type(&c, "2.5");
+    CHECK_STR(all(c.y), "45.7"); /* STO leaves the lift on */
+    e200_calc_store(&c, 3, '*');
+    CHECK_STR(all(c.reg[3]), "114.25");
+    CHECK_STR(x_of(&c), "2.5");
+    e200_calc_recall(&c, 3);
+    CHECK_STR(x_of(&c), "114.25");
+    CHECK_STR(all(c.y), "2.5");
+
+    e200_calc_store(&c, 0, 0);
+    type(&c, "4");
+    e200_calc_store(&c, 0, '+');
+    e200_calc_store(&c, 0, '-');
+    e200_calc_store(&c, 0, '-');
+    CHECK_STR(all(c.reg[0]), "110.25");
+    e200_calc_store(&c, 0, '/');
+    CHECK_STR(all(c.reg[0]), "27.5625");
+    e200_calc_do(&c, E200_CALC_CLEAR_X);
+    CHECK_EQ(e200_calc_store(&c, 0, '/'), E200_DEC_DIV_ZERO);
+    CHECK_STR(all(c.reg[0]), "27.5625");
+    CHECK_EQ(e200_calc_store(&c, 10, 0), E200_DEC_INVALID);
+    CHECK_EQ(e200_calc_recall(&c, -1), E200_DEC_INVALID);
+
+    /* Recall after Enter replaces X, as a typed number does. */
+    e200_calc_init(&c);
+    c.reg[5] = num("9");
+    type(&c, "1");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    e200_calc_recall(&c, 5);
+    CHECK_STR(x_of(&c), "9");
+    CHECK_STR(all(c.y), "1");
+    CHECK_STR(all(c.z), "0");
+
+    e200_calc_do(&c, E200_CALC_CLEAR_REGS);
+    CHECK_STR(all(c.reg[5]), "0");
+}
+
+static void test_calc_file(void)
+{
+    char dir[] = "/tmp/e200calcXXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(false);
+        return;
+    }
+    char path[64];
+    snprintf(path, sizeof path, "%s/calc.txt", dir);
+
+    e200_calc c, back;
+    e200_calc_init(&c);
+    e200_calc_init(&back);
+    CHECK(!e200_calc_load(&back, path)); /* nothing kept yet */
+    type(&c, "1.5");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    type(&c, "2");
+    e200_calc_do(&c, E200_CALC_CHS);
+    type(&c, "e");
+    e200_calc_do(&c, E200_CALC_CHS);
+    type(&c, "30"); /* still being typed */
+    c.reg[9] = num("123456789012");
+    c.last_x = num("0.1");
+    c.style = E200_DEC_ENG;
+    c.places = 4;
+    CHECK(e200_calc_save(&c, path));
+    CHECK(e200_calc_load(&back, path));
+    CHECK_STR(all(back.x), "-2e-30");
+    CHECK_STR(all(back.y), "1.5");
+    CHECK_STR(all(back.reg[9]), "123456789012");
+    CHECK_STR(all(back.last_x), "0.1");
+    CHECK_EQ(back.style, E200_DEC_ENG);
+    CHECK_EQ(back.places, 4);
+    CHECK(!back.entering);
+    CHECK(back.lift);
+
+    /* Lines not understood are skipped. */
+    FILE *f = fopen(path, "w");
+    if (f) {
+        fputs("x 12\ny oops\nr7 3\nr12 4\nplaces 99\nstyle odd\nnonsense\n", f);
+        fclose(f);
+    }
+    e200_calc_init(&back);
+    CHECK(e200_calc_load(&back, path));
+    CHECK_STR(all(back.x), "12");
+    CHECK_STR(all(back.y), "0");
+    CHECK_STR(all(back.reg[7]), "3");
+    CHECK_EQ(back.places, 2);
+    CHECK_EQ(back.style, E200_DEC_FIX);
+
+    remove(path);
+    rmdir(dir);
+}
+
+/* ---- The app's message boxes and register note ---------------------------- */
+
+static void app_keys(e200_calc_app *a, const char *keys)
+{
+    for (const char *k = keys; *k; k++) {
+        e200_key_event ev = {E200_KEY_CHAR, (uint32_t)(unsigned char)*k, 0};
+        if (*k == 'E') ev = (e200_key_event){E200_KEY_ENTER, 0, 0};
+        if (*k == 'Q') ev = (e200_key_event){E200_KEY_ESC, 0, 0};
+        if (*k == 'O') ev = (e200_key_event){E200_KEY_F10, 0, 0};
+        e200_calc_host_app.key(a, &ev);
+    }
+}
+
+static void test_app_boxes(void)
+{
+    static e200_calc_app a;
+    e200_display_profile p;
+    memset(&p, 0, sizeof p);
+    p.default_font_px = 16;
+
+    /* An error box waits for Enter, Esc or F10; Enter only closes it. */
+    e200_calc_app_init(&a, &p);
+    app_keys(&a, "5E0/");
+    CHECK_EQ(a.box, E200_CALC_BOX_ERROR);
+    CHECK_STR(a.box_text, "Can't divide by 0");
+    app_keys(&a, "7+");
+    CHECK_EQ(a.box, E200_CALC_BOX_ERROR);
+    CHECK_STR(all(a.calc.x), "0");
+    app_keys(&a, "E");
+    CHECK_EQ(a.box, E200_CALC_BOX_NONE);
+    CHECK_STR(all(a.calc.x), "0");
+    CHECK_STR(all(a.calc.y), "5");
+    app_keys(&a, "x");
+    CHECK_STR(a.box_text, "Can't divide by 0");
+    app_keys(&a, "Q");
+    CHECK_EQ(a.box, E200_CALC_BOX_NONE);
+    app_keys(&a, "2Lz");
+    CHECK_STR(a.box_text, "Can't take square root of a negative number");
+    app_keys(&a, "O");
+    CHECK_EQ(a.box, E200_CALC_BOX_NONE);
+
+    /* An overflow box closes on any key, which then does its work; an
+     * underflow says nothing. */
+    e200_calc_app_init(&a, &p);
+    app_keys(&a, "9e99E*");
+    CHECK_EQ(a.box, E200_CALC_BOX_INFO);
+    CHECK_STR(a.box_text, "Overflow");
+    CHECK_STR(all(a.calc.x), "9.99999999999e99");
+    app_keys(&a, "7");
+    CHECK_EQ(a.box, E200_CALC_BOX_NONE);
+    CHECK_STR(all(a.calc.x), "7");
+    CHECK_STR(all(a.calc.y), "9.99999999999e99");
+    e200_calc_app_init(&a, &p);
+    app_keys(&a, "1eL99E*");
+    CHECK_EQ(a.box, E200_CALC_BOX_NONE);
+    CHECK_STR(all(a.calc.x), "0");
+
+    /* A STO notes the register until the next key; a failed one does not. */
+    e200_calc_app_init(&a, &p);
+    app_keys(&a, "42n7");
+    CHECK_EQ(a.note_reg, 7);
+    app_keys(&a, "1");
+    CHECK_EQ(a.note_reg, -1);
+    app_keys(&a, "E0n/3");
+    CHECK_EQ(a.note_reg, -1);
+    CHECK_EQ(a.box, E200_CALC_BOX_ERROR);
+}
+
+int main(void)
+{
+    test_parse();
+    test_to_string();
+    test_add();
+    test_mul_div();
+    test_sqrt();
+    test_round_cmp();
+    test_format();
+    test_calc_arith();
+    test_calc_errors();
+    test_calc_typing();
+    test_calc_stack();
+    test_calc_registers();
+    test_calc_file();
+    test_app_boxes();
+    return check_report("calc");
+}

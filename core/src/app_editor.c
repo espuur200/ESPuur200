@@ -680,7 +680,7 @@ static const char *const help_lines[] = {
     "F10        Save (Ctrl+S)",
     "Ctrl+F10   The app used last",
     "Fn+8       Applications (Tab5: Sym+&)",
-    "Fn+1, 2    Notes, Terminal",
+    "Fn+1-3     Notes, Terminal, Calc",
     "Ctrl+Alt++ Brighter (Ctrl+Alt+- dimmer)",
     "Ctrl+Space Japanese input (Ctrl+\\)",
     "Tab        Take the suggestion",

@@ -13,6 +13,7 @@
 #include "e200/host.h"
 #include "e200/indicator.h"
 #include "e200/kkc.h"
+#include "e200/calc_app.h"
 #include "e200/launcher.h"
 #include "e200/net.h"
 #include "e200/settings.h"
@@ -102,7 +103,7 @@ static void usage(const char *argv0)
            "  Ctrl+F10             the app used last (the SSH terminal, below)\n"
            "  Ctrl+Alt+8           Applications (the launcher; F20, Fn+8 or\n"
            "                       Sym+& on the device)\n"
-           "  Ctrl+Alt+1, 2        Notes, Terminal (F13, F14; Fn+1, Fn+2)\n"
+           "  Ctrl+Alt+1, 2, 3     Notes, Terminal, Calc (F13-F15; Fn+1-3)\n"
            "  Ctrl+\\ or Ctrl+Space Japanese input on or off (also the Hankaku/\n"
            "                       Zenkaku key; \"Kana\" in a key script)\n"
            "In lists and questions F10 (or Enter) is OK and F9 (or Esc) Cancel.\n"
@@ -349,6 +350,10 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         e200_host_init(&host);
         e200_host_add(&host, &e200_editor_host_app, &app);
         e200_host_add(&host, &e200_term_host_app, &term_app);
+        /* The calculator starts empty and is never kept in a screenshot. */
+        static e200_calc_app calc_app;
+        e200_calc_app_init(&calc_app, &cfg->profile);
+        e200_host_add(&host, &e200_calc_host_app, &calc_app);
         static e200_launcher launcher;
         e200_launcher_init(&launcher, &host, &cfg->profile, e200_launcher_device_status);
         e200_host_add(&host, &e200_launcher_host_app, &launcher);

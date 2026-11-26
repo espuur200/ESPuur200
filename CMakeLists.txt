@@ -114,6 +114,11 @@ if(E200_BUILD_TESTS)
   target_compile_options(test_core PRIVATE ${E200_WARNINGS})
   add_test(NAME core COMMAND test_core)
 
+  add_executable(test_calc tests/test_calc.c)
+  target_link_libraries(test_calc PRIVATE e200core)
+  target_compile_options(test_calc PRIVATE ${E200_WARNINGS})
+  add_test(NAME calc COMMAND test_calc)
+
   add_executable(test_editor tests/test_editor.c)
   target_link_libraries(test_editor PRIVATE e200core)
   target_compile_options(test_editor PRIVATE ${E200_WARNINGS})

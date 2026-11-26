@@ -13,6 +13,7 @@
 
 #include "check.h"
 #include "e200/app.h"
+#include "e200/calc_app.h"
 #include "e200/term_app.h"
 #include "e200/demo.h"
 #include "e200/dict.h"
@@ -39,7 +40,8 @@ static uint8_t expected[MAX_IMAGE + 1];
 typedef enum {
     SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST, SCREEN_IME, SCREEN_OFFER,
     SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS, SCREEN_HELP, SCREEN_TERM_END, SCREEN_LAUNCHER,
-    SCREEN_TERM_HELP
+    SCREEN_TERM_HELP, SCREEN_CALC, SCREEN_CALC_REGS,
+    SCREEN_CALC_ERROR, SCREEN_CALC_INFO, SCREEN_CALC_NOTE, SCREEN_CALC_TYPING
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -341,6 +343,9 @@ static bool render_launcher(e200_fb *fb, const e200_display_profile *p, int font
     e200_host_init(&host);
     e200_host_add(&host, &e200_editor_host_app, &app);
     e200_host_add(&host, &e200_term_host_app, &ta);
+    static e200_calc_app calc;
+    e200_calc_app_init(&calc, &profile);
+    e200_host_add(&host, &e200_calc_host_app, &calc);
     e200_launcher_init(&launcher, &host, &profile, fixed_status);
     e200_host_add(&host, &e200_launcher_host_app, &launcher);
     e200_key_event ev = {E200_KEY_APPS, 0, 0};
@@ -396,6 +401,28 @@ static bool render_lists(e200_fb *fb, const e200_display_profile *p, int font_px
     return ok;
 }
 
+/* The calculator with numbers on the stack and in the registers, an
+ * exponent being typed; with `regs`, F5 pressed and STO+ waiting. */
+/* The calculator after `keys`: E is Enter, F is F5, a blank is nothing,
+ * anything else is that character. */
+static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px, const char *keys)
+{
+    static e200_calc_app a;
+    e200_display_profile profile = *p;
+    profile.default_font_px = (uint8_t)font_px;
+    e200_calc_app_init(&a, &profile);
+    for (const char *k = keys; *k; k++) {
+        e200_key_event ev = {E200_KEY_CHAR, (uint32_t)(unsigned char)*k, 0};
+        if (*k == 'E') ev = (e200_key_event){E200_KEY_ENTER, 0, 0};
+        if (*k == 'F') ev = (e200_key_event){E200_KEY_F5, 0, 0};
+        if (*k == ' ') continue;
+        e200_calc_host_app.key(&a, &ev);
+    }
+    e200_calc_host_app.render(&a, fb);
+}
+
+#define CALC_KEYS "1623N3 2E1.25/ 85.3E27%N+2 1.5eL3"
+
 /* The network states the icons are drawn in, by number; 0 is none. */
 static const struct {
     e200_net_status net;
@@ -437,6 +464,18 @@ static size_t render(screen kind, const char *display, int font_px, int net)
             return 0;
     } else if (kind == SCREEN_LAUNCHER) {
         if (!render_launcher(&fb, &p, font_px)) return 0;
+    } else if (kind == SCREEN_CALC) {
+        render_calc(&fb, &p, font_px, CALC_KEYS);
+    } else if (kind == SCREEN_CALC_REGS) {
+        render_calc(&fb, &p, font_px, CALC_KEYS " Fn+");
+    } else if (kind == SCREEN_CALC_ERROR) {
+        render_calc(&fb, &p, font_px, CALC_KEYS " E2Lz");
+    } else if (kind == SCREEN_CALC_INFO) {
+        render_calc(&fb, &p, font_px, "9e99E*");
+    } else if (kind == SCREEN_CALC_NOTE) {
+        render_calc(&fb, &p, font_px, CALC_KEYS " E42N7");
+    } else if (kind == SCREEN_CALC_TYPING) {
+        render_calc(&fb, &p, font_px, "1234567.5L");
     } else if (!render_lists(&fb, &p, font_px, kind))
         return 0;
 
@@ -505,10 +544,17 @@ int main(void)
         {SCREEN_TERM, "640x200", 16, 5},   {SCREEN_EDITOR, "640x200", 10, 1},
         {SCREEN_EDITOR, "800x480", 14, 2}, {SCREEN_HELP, "640x200", 16, 5},
         {SCREEN_TERM_HELP, "320x240", 16, 1}, {SCREEN_TERM_HELP, "640x200", 16, 0},
+        {SCREEN_CALC, "320x240", 16, 1},   {SCREEN_CALC, "640x200", 16, 0},
+        {SCREEN_CALC, "400x300", 16, 0},   {SCREEN_CALC, "640x200", 8, 0},
+        {SCREEN_CALC, "800x480", 16, 0},   {SCREEN_CALC_REGS, "320x240", 16, 0},
+        {SCREEN_CALC_REGS, "640x200", 16, 0}, {SCREEN_CALC_ERROR, "320x240", 16, 0},
+        {SCREEN_CALC_ERROR, "640x200", 16, 0}, {SCREEN_CALC_INFO, "640x200", 16, 0},
+        {SCREEN_CALC_NOTE, "320x240", 16, 0},  {SCREEN_CALC_TYPING, "320x240", 16, 0},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
-                                           "termhelp"};
+                                           "termhelp", "calc", "calcregs", "calcerror",
+                                           "calcinfo", "calcnote", "calctyping"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

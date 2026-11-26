@@ -86,6 +86,11 @@ const char *e200_hal_front_file(void)
     return flash_file(PORT_FLASH_ROOT "/front.txt");
 }
 
+const char *e200_hal_calc_file(void)
+{
+    return flash_file(PORT_FLASH_ROOT "/calc.txt");
+}
+
 const char *e200_hal_ssh_config_file(void)
 {
     return flash_file(PORT_FLASH_ROOT "/ssh_config");

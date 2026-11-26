@@ -494,7 +494,7 @@ static const char *const help_lines[] = {
     "Ctrl+F8    End the session",
     "Ctrl+F10   The app used last",
     "Fn+8       Applications (Tab5: Sym+&)",
-    "Fn+1, 2    Notes, Terminal",
+    "Fn+1-3     Notes, Terminal, Calc",
     "Ctrl+Alt++ Brighter (Ctrl+Alt+-: dim)",
     "Ctrl+Space Japanese input (or Kana)",
     "Ctrl+@     The NUL Ctrl+Space sends",

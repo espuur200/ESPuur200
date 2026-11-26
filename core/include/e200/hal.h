@@ -171,6 +171,11 @@ const char *e200_hal_session_file(void);
  * comes to the front, and kept beside the session file. */
 const char *e200_hal_front_file(void);
 
+/* The file that keeps the calculator's stack, registers and format (see
+ * calc.h); NULL for none. Written after a pause in its use, and kept
+ * beside the session file. */
+const char *e200_hal_calc_file(void);
+
 /* ---- Network ---------------------------------------------------------- */
 
 typedef enum {

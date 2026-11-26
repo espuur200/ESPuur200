@@ -13,16 +13,19 @@
 get_filename_component(E200_ROOT ${CMAKE_CURRENT_LIST_DIR}/.. ABSOLUTE)
 
 set(E200_CORE_FILES
+  app_calc.c
   app_editor.c
   app_run.c
   app_term.c
   host.c
   launcher.c
   buf.c
+  calc.c
   complete.c
   editor.c
   demo_render.c
   demo_run.c
+  dec.c
   dict.c
   fb.c
   font.c

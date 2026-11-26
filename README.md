@@ -40,6 +40,8 @@ exists today:
   full-screen programs use, host keys checked against the device's own
   known-hosts file, login by key file or password, scrollback, and the
   same Japanese input as the editor.
+- An RPN calculator after the HP 200LX's, in decimal arithmetic to 12
+  digits: a four-level stack, Last X and ten registers.
 - A demo screen that shows English and Japanese text on any supported panel
   size.
 
@@ -47,8 +49,9 @@ Planned next: a dependable offline Japanese writing device on the CoreS3-SE
 using ESP-IDF with its integrated FreeRTOS. Storage recovery, input latency,
 memory use and sleep/resume come first, followed by completion and a minimal
 MicroLink test under combined load (run 2026-11-20: it works, with a relay
-gap and little memory to spare). An RPN calculator and sync follow those
-hardware checks; the SSH terminal was built in the simulator ahead of them
+gap and little memory to spare). The RPN calculator (its math functions
+and Solver still to come) and sync follow those hardware checks; the SSH
+terminal was built in the simulator ahead of them
 and has since logged in from the CoreS3-SE over the tailnet (2026-11-25).
 See [docs/architecture.md](docs/architecture.md).
 
@@ -523,7 +526,7 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | Ctrl+Space or Ctrl+\ | Japanese input on or off (see below) |
 | Ctrl+F10 | The app used last (from the editor, usually the SSH terminal; see below) |
 | Fn+8 (Sym+& on the Tab5 Keyboard) | Applications, the launcher (below). Ctrl+Alt+8 in the simulator. |
-| Fn+1, Fn+2 | Notes, Terminal: the apps in the launcher's order. Ctrl+Alt+1, 2 in the simulator. |
+| Fn+1, Fn+2, Fn+3 | Notes, Terminal, Calc: the apps in the launcher's order. Ctrl+Alt+1, 2, 3 in the simulator. |
 | Ctrl+Alt++, Ctrl+Alt+- | The display brighter, dimmer (`=` and `_` work too), in every app and question, after the HP 200LX's ON with + and -. Nine levels; the board keeps the level for the next start. The simulator leaves its window as it is. |
 
 In every list and question F10 (or Enter, or Y) is OK and F9 (or Esc) is
@@ -638,7 +641,7 @@ It opens with Fn+8 on the keyboard (the 200LX's `&...` key; Sym+& on the
 Tab5 Keyboard, F20 on any other, Ctrl+Alt+8 in the simulator), from any
 app, and Fn+8 there goes back to the app used last. Fn+1 to Fn+7 (F13 to
 F19) open the apps in the launcher's order without it: Fn+1 Notes, Fn+2
-Terminal.
+Terminal, Fn+3 Calc.
 
 | Keys | Action |
 |---|---|
@@ -749,6 +752,56 @@ Trusted host keys are kept in `~/.local/share/esp200/known_hosts`, one
 file. `--known-hosts FILE` names another. To accept a changed key, take the
 host's line out of the file. A `--screenshot` run never connects.
 
+### Calculator
+
+Calc (Fn+3, or C in the launcher) follows the HP 200LX's Calculator in its
+RPN mode. Numbers are decimal, kept to 12 significant digits as on HP's
+financial calculators, with exponents to ±99 as on the 200LX, so
+0.1 + 0.2 is 0.3, 1/3 × 3 is 1, and each result is rounded once, half
+away from zero.
+
+The calc line at the bottom shows X, or the number being typed; above it
+are the stack's T, Z and Y and, where the screen has room, the registers
+R0 to R9 (on the CoreS3-SE's 320×240, F5 shows the registers in place of
+the stack). The stack lifts as on HP's RPN calculators: a number typed
+after an operation pushes the stack, one typed after Enter or a cleared X
+replaces X.
+
+| Keys | Action |
+|---|---|
+| 0-9, `.`, `e` | Type a number (up to 12 digits); `e` starts the exponent (up to 2 digits) |
+| Enter or `=` | Enter: X is copied to Y |
+| `+` `-` `*` `/` | Y with X; the stack drops, T stays |
+| `%` | X% of Y, with Y kept (so `+` then adds the percentage) |
+| Z, X, L | Square root, 1/X, change sign (of the exponent while one is typed), the functions printed under these keys on the 200LX |
+| C, V, B | X and Y swapped, the stack rolled down, Last X |
+| N, then 0-9 | STO: X into a register. `+`, `-`, `*` or `/` before the digit does that to the register with X. |
+| M, then 0-9 | RCL: a register into X |
+| Backspace | Take back the last character typed, or clear X |
+| Del | Clear X |
+| F1 | The list of keys |
+| F2 | Format: F (fixed places), S (scientific), E (engineering) then the places 0-9, or A (all digits). Two places to start, as on the 200LX. Fixed shows at most 12 digits, and a number too small for its places with as many as its first digit needs (0.001 in Fix 2), as the 200LX does. |
+| F3 | Clear: S the stack, R the registers |
+| F5 | Registers shown or not |
+| F7, F8, F9, F10 | →M, RM, M+, M-: register 0, as in the 200LX's Arithmetic app |
+| Ctrl+Q | Close |
+
+Esc, Backspace or F9 cancels a STO, RCL, format or clear that waits for
+its next key. A STO to a register the screen does not show shows it on
+the calc line (`R7 = 42.00`) until the next key. As on the 200LX,
+division by zero and the root of a negative number change nothing and
+bring up an Error Message box, which Enter, Esc or F10 (OK) closes and
+other keys leave open; a result too large keeps the largest number of its
+sign and brings up an Information Message box saying `Overflow`, which
+any key closes before doing its work. A result too small is zero,
+without a message.
+
+The stack, the registers and the format are kept after each pause of
+2 seconds, at deep standby and on closing: in `calc.txt` in the device's
+flash, and beside the session file in the simulator
+(`session-…-calc.txt`). A `--screenshot` run starts empty and keeps
+nothing.
+
 ### Japanese input
 
 Ctrl+Space or Ctrl+\ switches Japanese input on and off. The
@@ -830,6 +883,9 @@ ctest --test-dir build --output-on-failure
   of the streamed answer, the client against a stub server it starts on
   this machine, and the editor's ghost text. It uses a made-up key and never
   contacts OpenRouter.
+- `calc` checks the decimal arithmetic (results from Python's `decimal`
+  module), number formats and parsing, and the calculator's stack lift,
+  typing, registers and its file.
 - `ime` checks romaji to kana, the dictionary file, conversion, candidates,
   phrase lengths, learning and its file, the input method's keys, and the
   editor with Japanese input on. It uses a small dictionary built from
@@ -845,7 +901,7 @@ ctest --test-dir build --output-on-failure
   against a private sshd that it starts as the current user on a local
   port, with keys made for the run. It is skipped when sshd is missing or
   will not start.
-- `render` draws the demo, editor, ghost text, Japanese input, file browser, switcher and terminal screens for several panels and compares
+- `render` draws the demo, editor, ghost text, Japanese input, file browser, switcher, terminal, launcher and calculator screens for several panels and compares
   each result with a reference image in `tests/golden`.
 - `sim_smoke` and `sim_smoke_demo` start the simulator on SDL's dummy video
   driver.

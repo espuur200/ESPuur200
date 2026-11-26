@@ -7,6 +7,7 @@
 #include <time.h>
 
 #include "e200/app.h"
+#include "e200/calc_app.h"
 #include "e200/dict.h"
 #include "e200/host.h"
 #include "e200/indicator.h"
@@ -21,6 +22,7 @@
 
 static e200_app app;
 static e200_term_app term_app;
+static e200_calc_app calc_app;
 static e200_host host;
 static e200_launcher launcher;
 
@@ -99,6 +101,9 @@ int e200_app_run(const char *path)
     e200_host_init(&host);
     e200_host_add(&host, &e200_editor_host_app, &app);
     e200_host_add(&host, &e200_term_host_app, &term_app);
+    e200_calc_app_init(&calc_app, profile);
+    e200_calc_app_set_file(&calc_app, e200_hal_calc_file());
+    e200_host_add(&host, &e200_calc_host_app, &calc_app);
     e200_launcher_init(&launcher, &host, profile, e200_launcher_device_status);
     e200_host_add(&host, &e200_launcher_host_app, &launcher);
     memset(&settings, 0, sizeof settings); /* the client has its own copy */
@@ -164,6 +169,7 @@ int e200_app_run(const char *path)
             e200_hal_display_flush(&fb, e200_fb_take_dirty(&fb));
         }
     }
+    e200_calc_app_save(&calc_app);
     e200_app_close(&app);
     e200_term_app_close(&term_app);
     e200_complete_free(ai);

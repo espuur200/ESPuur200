@@ -310,6 +310,19 @@ const char *e200_hal_front_file(void)
     return path;
 }
 
+/* Beside the session file too: session-1234abcd-calc.txt. */
+const char *e200_hal_calc_file(void)
+{
+    static char path[1100];
+    if (!cfg.session) return NULL;
+    size_t n = strlen(cfg.session);
+    if (n >= 4 && strcmp(cfg.session + n - 4, ".txt") == 0)
+        snprintf(path, sizeof path, "%.*s-calc.txt", (int)(n - 4), cfg.session);
+    else
+        snprintf(path, sizeof path, "%s-calc", cfg.session);
+    return path;
+}
+
 int e200_hal_brightness(int delta)
 {
     (void)delta;
