@@ -1476,7 +1476,12 @@ idle the slow scan is slower still (passive, 120 ms in every 5.12 s,
 at 5 V (15.8 mA median, 15.2 mean, against 8.7 mA with the source `i2c`),
 and the idle pace brings it to 13.0 mA mean, with spikes to about 26 mA in
 the second that holds a window and about 10 mA between them; that 1.3 mA
-above the source `i2c` stays while BLE is on (2026-11-26). A 120 ms window
+above the source `i2c` stays while BLE is on (2026-11-26). With Wi-Fi still
+up (the first 5 minutes of short idle), the idle pace costs about 5.5 mA:
+21.4 mA mean against 15.9 mA with the source `i2c` (two runs of 90 s each;
+on 2026-11-19 the 1.28 s scan cost 11 mA there, 28.1 against 17 mA). The
+scan costs more beside Wi-Fi than without it (4.3 mA), perhaps because the
+two share the radio. A 120 ms window
 holds at least one of a ZMK keyboard's advertisements (every 100-150 ms),
 so the window after the keyboard comes back finds it: in 6 trials on the
 bench it was connecting 2.3-6.0 s after the ZMK board was switched to
