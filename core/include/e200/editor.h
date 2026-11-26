@@ -57,6 +57,7 @@ typedef struct {
     bool modified;   /* changed since the last load or save */
     bool crlf;       /* the file used CR LF line ends */
     bool markdown;   /* draw with Markdown styling; set by the owner */
+    bool show_ends;  /* draw a pilcrow at each line end (Memo's Ctrl Characters) */
     e200_undo_stack undo, redo;
     unsigned group_counter;
     bool typing_run; /* the last edit was typing that may still be merged */

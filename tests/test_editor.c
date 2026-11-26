@@ -916,9 +916,11 @@ static void test_app(void)
     CHECK(strcmp(app.msg, "No more redo") == 0);
     CHECK(press(&app, E200_KEY_CHAR, 'j', E200_MOD_ALT)); /* ignored */
     CHECK_EQ(e200_buf_len(&app.ed.buf), 18);
-    CHECK(press(&app, E200_KEY_MENU, 0, 0)); /* View, 14 dot */
+    CHECK(press(&app, E200_KEY_MENU, 0, 0)); /* View, Character Size, 14 dot */
     CHECK(press(&app, E200_KEY_CHAR, 'v', 0));
-    CHECK(press(&app, E200_KEY_CHAR, '4', 0));
+    CHECK(press(&app, E200_KEY_CHAR, 'z', 0));
+    CHECK(press(&app, E200_KEY_CHAR, '2', 0));
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
     CHECK_EQ(app.font_px, 14);
     CHECK_EQ(app.mode, E200_APP_EDIT);
     e200_app_render(&app, &fb);
@@ -1236,6 +1238,136 @@ static void test_app_typeover(void)
     remove(path);
 }
 
+
+/* View, Margins, Save As, Insert and the notes used last (step 18d). */
+static void menu_keys_press(e200_app *app, const char *keys)
+{
+    CHECK(press(app, E200_KEY_MENU, 0, 0));
+    for (; *keys; keys++) press(app, E200_KEY_CHAR, (uint32_t)*keys, 0);
+}
+
+static void test_app_view(void)
+{
+    static e200_app app;
+    static uint8_t storage[(640 / 8) * 200];
+    const e200_display_profile *profile = e200_profile_find("640x200");
+    e200_fb fb;
+    CHECK_EQ(e200_fb_init(&fb, storage, sizeof storage, 640, 200), 0);
+    remove("tv_a.md");
+    remove("tv_b.md");
+    remove("tv_c.md");
+    FILE *f = fopen("tv_b.md", "wb");
+    if (f) {
+        fputs("from b\r\nline 2", f);
+        fclose(f);
+    }
+    CHECK(e200_app_open(&app, profile, ".", "tv_a.md"));
+    type(&app, "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk");
+    e200_edit_view v;
+
+    /* The View toggles, each checked in its menu while on. */
+    menu_keys_press(&app, "vc");
+    CHECK(app.show_ends);
+    menu_keys_press(&app, "vr");
+    CHECK(app.ruler);
+    menu_keys_press(&app, "vs");
+    CHECK(app.hide_status);
+    e200_app_render(&app, &fb);
+    menu_keys_press(&app, "vs");
+    CHECK(!app.hide_status);
+    /* A right margin narrows the text; 0 is the window again; too small
+     * a margin becomes 20. */
+    menu_keys_press(&app, "om");
+    CHECK_EQ(app.mode, E200_APP_DIALOG);
+    type(&app, "30");
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    CHECK_EQ(app.wrap_cols, 30);
+    e200_app_render(&app, &fb);
+    CHECK(e200_editor_selection(&app.ed, NULL, NULL) == false);
+    {
+        e200_row r;
+        app.ed.top = 0;
+        v.font = &e200_font_shinonome16;
+        v.cols = 30;
+        v.rows = 5;
+        e200_editor_row_from(&app.ed, &v, 0, &r);
+        CHECK(r.next != E200_NO_ROW && r.next <= 30);
+    }
+    menu_keys_press(&app, "om");
+    type(&app, "5");
+    CHECK(press(&app, E200_KEY_F10, 0, 0));
+    CHECK_EQ(app.wrap_cols, 20);
+    menu_keys_press(&app, "om");
+    type(&app, "0");
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    CHECK_EQ(app.wrap_cols, 0);
+    app.show_ends = app.ruler = false;
+
+    /* Insert (Shift+F9): another note's text at the cursor, CR LF made LF,
+     * one undo step. */
+    CHECK(press(&app, E200_KEY_END, 0, E200_MOD_CTRL));
+    CHECK(press(&app, E200_KEY_F9, 0, E200_MOD_SHIFT));
+    CHECK_EQ(app.mode, E200_APP_SWITCHER);
+    CHECK(app.insert_file);
+    type(&app, "tv_b");
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    CHECK_EQ(app.mode, E200_APP_EDIT);
+    CHECK(!app.insert_file);
+    CHECK(strcmp(app.name, "tv_a.md") == 0);
+    CHECK_EQ(e200_buf_len(&app.ed.buf), 54 + 13);
+    CHECK(press(&app, E200_KEY_CHAR, 'z', E200_MOD_CTRL));
+    CHECK_EQ(e200_buf_len(&app.ed.buf), 54);
+
+    /* Save As (Shift+F10): a new name, and the note goes on there; onto
+     * another note's name only after Yes. */
+    CHECK(press(&app, E200_KEY_F10, 0, E200_MOD_SHIFT));
+    CHECK(strcmp(e200_dialog_text(&app.dlg, 0), "tv_a.md") == 0);
+    type(&app, "tv_c");
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    CHECK(strcmp(app.name, "tv_c.md") == 0);
+    CHECK(!app.ed.modified);
+    CHECK_EQ(read_file("tv_c.md", NULL, 0) == (size_t)-1, false);
+    CHECK_EQ(read_file("tv_a.md", NULL, 0), (size_t)-1); /* never saved under the old name */
+    type(&app, "!");
+    CHECK(press(&app, E200_KEY_F10, 0, E200_MOD_SHIFT));
+    type(&app, "tv_b");
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    CHECK_EQ(app.dlg_kind > 0 && app.mode == E200_APP_DIALOG, true); /* Replace it? */
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0)); /* No has the default */
+    CHECK(strcmp(app.name, "tv_c.md") == 0);
+    CHECK(press(&app, E200_KEY_F10, 0, E200_MOD_SHIFT));
+    type(&app, "tv_b");
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    CHECK(press(&app, E200_KEY_F3, 0, 0)); /* Yes */
+    CHECK(strcmp(app.name, "tv_b.md") == 0);
+    char back[80];
+    CHECK_EQ(read_file("tv_b.md", back, sizeof back), 55);
+    /* Names that are not notes in the vault are refused. */
+    CHECK(press(&app, E200_KEY_F10, 0, E200_MOD_SHIFT));
+    type(&app, "../out");
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    CHECK(strcmp(app.msg, "Bad name") == 0);
+    CHECK(press(&app, E200_KEY_F10, 0, E200_MOD_SHIFT));
+    type(&app, "nowhere/x");
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    CHECK(strcmp(app.msg, "No such folder") == 0);
+
+    /* The notes used last at the foot of the File menu. */
+    CHECK(press(&app, E200_KEY_F9, 0, 0));
+    type(&app, "tv_c");
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    CHECK(strcmp(app.name, "tv_c.md") == 0);
+    menu_keys_press(&app, "f1");
+    CHECK(strcmp(app.name, "tv_b.md") == 0);
+    menu_keys_press(&app, "f1");
+    CHECK(strcmp(app.name, "tv_c.md") == 0);
+
+    e200_app_close(&app);
+    remove("tv_a.md");
+    remove("tv_b.md");
+    remove("tv_c.md");
+}
+
 int main(void)
 {
     test_buf_basic();
@@ -1253,5 +1385,6 @@ int main(void)
     test_app_commands();
     test_app_search();
     test_app_typeover();
+    test_app_view();
     return check_report("test_editor");
 }

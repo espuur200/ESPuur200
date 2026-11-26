@@ -108,6 +108,21 @@ typedef struct {
     bool find_back; /* the last search went backward (Prev) */
     char goto_text[16];
     bool overtype; /* Ins: typing replaces the character at the cursor (Memo's REPLACE) */
+    /* View and Format, after Memo's. */
+    int wrap_cols;     /* the right margin in cells; 0 for the window's width */
+    bool ruler;        /* a ruler row above the text */
+    bool hide_status;  /* no status row: one more row of text */
+    bool show_ends;    /* a pilcrow at each line end (Memo's Ctrl Characters) */
+    bool insert_file;  /* the quick switcher inserts the note chosen (Insert) */
+    char saveas_path[E200_PATH_MAX]; /* Save As waiting for Replace? */
+    /* The File menu: its items, with the notes used last at its foot. */
+    e200_menu menus[8];
+    e200_menu_item file_menu[12];
+    char recent_label[2][48];
+    char recent_path[2][E200_PATH_MAX];
+    e200_dlg_control size_controls[8];
+    char size_label[5][32];
+    e200_dlg_spec size_spec;
     char input[E200_APP_INPUT_MAX];
     size_t input_len;
 

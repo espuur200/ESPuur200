@@ -524,8 +524,11 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | Tab | Accept the suggestion shown after the cursor (otherwise a tab) |
 | Ctrl+Right | Accept the next word of the suggestion |
 | Esc | Dismiss the suggestion. Any other key does too. |
-| View in the menus | The font size (16, 14, 12, 10, 8 dot) |
-| File, Files in the menus | File browser. Enter or F10 opens, Backspace or F7 goes up a folder, F9 or Esc closes, N or F2 makes a new note; a name like `trip/Day 1` puts it in a folder, created after a Y/N question if it is missing. File, New goes straight to the new note's name. |
+| View in the menus | Character Size (the font, 16 to 8 dot, with the columns and rows each gives), Ctrl Characters (a pilcrow at each line end), Ruler, Status (the status row on or off) |
+| Format, Margins in the menus | The right margin: lines wrap at that many cells (0, the default, is the window's width; `E200_WRAP_COLUMN` in the settings sets it at start) |
+| Shift+F9 | Insert another note's text at the cursor (the quick switcher picks it) |
+| Shift+F10 | Save As: the note under another name in the vault, then edited there; a name in use asks first |
+| File, Files in the menus | File browser. Enter or F10 opens, Backspace or F7 goes up a folder, F9 or Esc closes, N or F2 makes a new note; a name like `trip/Day 1` puts it in a folder, created after a Y/N question if it is missing. File, New goes straight to the new note's name; the last two notes visited are at the foot of File, chosen with 1 and 2. |
 | Options in the menus | Text completion on or off; Japanese input on or off |
 | Ctrl+Enter or F6 | Follow the link under the cursor (Search in the menus); in typeover Ctrl+Enter breaks the line instead, as in Memo |
 | Alt+Left, Alt+Right | Back and forward through the notes you visited (Search in the menus) |
@@ -623,6 +626,7 @@ keys that only move the cursor.
 | `E200_MODEL` | Model name, as OpenRouter lists it | `openai/gpt-6-luna` |
 | `E200_COMPLETE` | `on` or `off` | `on` |
 | `E200_COMPLETE_DELAY_MS` | Pause in typing before a suggestion is asked for | `400` |
+| `E200_WRAP_COLUMN` | The editor's right margin: lines wrap at this many cells, or at the window's width if that is less (Format, Margins in the menus changes it until the next start). 0 is the window's width | `0` |
 | `E200_REASONING` | Reasoning effort asked of the model; `off` leaves the field out of the request | `none` |
 | `E200_API_URL` | Chat completions endpoint. An `http://` URL sends the key unencrypted, so use one only on a network you trust. | OpenRouter |
 | `E200_WIFI_SSID` | Device only: the 2.4 GHz Wi-Fi network to join, 1 to 32 bytes. Without it the device stays offline. | none |

@@ -80,6 +80,12 @@ static void test_settings(void)
     CHECK(!e200_settings_set(&s, "E200_MODEL", ""));
     CHECK(!e200_settings_set(&s, "E200_COMPLETE", "maybe"));
     CHECK(!e200_settings_set(&s, "NOPE", "x"));
+    CHECK_EQ(s.wrap_column, 0); /* the window's width */
+    CHECK(e200_settings_set(&s, "E200_WRAP_COLUMN", "72"));
+    CHECK_EQ(s.wrap_column, 72);
+    CHECK(!e200_settings_set(&s, "E200_WRAP_COLUMN", "251"));
+    CHECK(!e200_settings_set(&s, "E200_WRAP_COLUMN", "wide"));
+    CHECK_EQ(s.wrap_column, 72);
     char big[E200_SETTING_MAX + 8];
     memset(big, 'k', sizeof big - 1);
     big[sizeof big - 1] = '\0';

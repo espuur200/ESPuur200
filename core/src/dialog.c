@@ -162,6 +162,12 @@ static int activate(e200_dialog *d, int i)
     d->focus = i;
     switch (ctl(d, i)->kind) {
     case E200_DLG_CHECK: d->checked[i] = !d->checked[i]; return 0;
+    case E200_DLG_RADIO:
+        /* One of the run it stands in. */
+        for (int k = i; k >= 0 && ctl(d, k)->kind == E200_DLG_RADIO; k--) d->checked[k] = false;
+        for (int k = i; k < count(d) && ctl(d, k)->kind == E200_DLG_RADIO; k++) d->checked[k] = false;
+        d->checked[i] = true;
+        return 0;
     case E200_DLG_BUTTON: return ctl(d, i)->cmd;
     default: return 0;
     }
@@ -311,6 +317,7 @@ void e200_dialog_draw(const e200_dialog *d, const e200_grid *g, const e200_layou
             lines++;
             break;
         case E200_DLG_CHECK:
+        case E200_DLG_RADIO:
             if (lw + 6 > w) w = lw + 6;
             lines++;
             break;
@@ -365,7 +372,11 @@ void e200_dialog_draw(const e200_dialog *d, const e200_grid *g, const e200_layou
             break;
         }
         case E200_DLG_CHECK:
-            e200_grid_put(g, col + 1, y, d->checked[i] ? "[x]" : "[ ]", 3, E200_ATTR_NORMAL);
+        case E200_DLG_RADIO:
+            if (k->kind == E200_DLG_CHECK)
+                e200_grid_put(g, col + 1, y, d->checked[i] ? "[x]" : "[ ]", 3, E200_ATTR_NORMAL);
+            else
+                e200_grid_put(g, col + 1, y, d->checked[i] ? "(*)" : "( )", 3, E200_ATTR_NORMAL);
             e200_label_put(g, col + 5, y, k->label, inner - 4,
                            (focus ? E200_ATTR_INVERSE : E200_ATTR_NORMAL) | dim);
             y++;

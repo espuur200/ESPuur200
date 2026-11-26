@@ -22,6 +22,9 @@ extern "C" {
 /* Wi-Fi networks a device may join, in order of preference. */
 #define E200_WIFI_MAX 4
 
+/* The widest right margin the settings and the Margins dialog take. */
+#define E200_WRAP_COLUMN_MAX 250
+
 #define E200_DEFAULT_MODEL   "openai/gpt-6-luna"
 #define E200_DEFAULT_API_URL "https://openrouter.ai/api/v1/chat/completions"
 
@@ -33,6 +36,8 @@ typedef struct {
                                         or "off" to leave the field out */
     bool complete;                   /* E200_COMPLETE=on|off */
     int complete_delay_ms;           /* E200_COMPLETE_DELAY_MS: pause before asking */
+    int wrap_column;                 /* E200_WRAP_COLUMN: the editor's right margin in
+                                        cells, 0 for the window's width */
     char ssh_host[E200_SETTING_MAX]; /* E200_SSH_HOST: user@host[:port] offered first */
     char ssh_key[E200_SETTING_MAX];  /* E200_SSH_KEY: private key file to log in with */
     char tz[64];                     /* E200_TZ: the time zone, as POSIX's TZ */

@@ -38,6 +38,7 @@ extern "C" {
 typedef enum {
     E200_DLG_FIELD,  /* a line of text to edit, after its label */
     E200_DLG_CHECK,  /* a check box with its label */
+    E200_DLG_RADIO,  /* one of a run of choices next to each other: `checked` */
     E200_DLG_TEXT,   /* a line of text, centred (a message) */
     E200_DLG_BUTTON  /* pressed by Enter, Space, its letter or its key */
 } e200_dlg_kind;

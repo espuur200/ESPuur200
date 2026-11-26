@@ -93,6 +93,7 @@ int e200_app_run(const char *path)
     }
     e200_complete *ai = settings.complete ? e200_complete_new(&settings) : NULL;
     e200_app_set_completion(&app, ai, settings.complete_delay_ms);
+    app.wrap_cols = settings.wrap_column;
 
     /* The terminal, on Ctrl+F10. */
     e200_term_app_init(&term_app, profile, e200_hal_ssh(), settings.ssh_host, settings.ssh_key,

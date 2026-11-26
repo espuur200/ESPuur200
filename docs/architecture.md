@@ -288,10 +288,10 @@ The editor's menus, with the vault's commands put where they fit Memo's:
 
 | Menu | Items |
 |---|---|
-| File | New... (the new note's name, as in the file browser), Open... F9 (the quick switcher), Files... (the file browser), Save F10, Exit Ctrl+Q |
+| File | New... (the new note's name, as in the file browser), Open... F9 (the quick switcher), Insert... Shift+F9, Files... (the file browser), Save F10, Save As... Shift+F10, Exit Ctrl+Q, then the last two notes visited (`1`, `2`) |
 | Edit | Undo, Redo, Cut, Copy, Paste, Delete, Select All, Promote F7, Demote F8 |
-| View | The font: 16, 14, 12, 10 or 8 dot, the one in use checked (Memo's Character Size) |
-| Format | Bold F2, Underline F3 |
+| View | Character Size... (a dialog), Ctrl Characters, Ruler, Status (checked while on) |
+| Format | Bold F2, Underline F3, Margins... |
 | Search | Goto Line Number..., Find... F4, Find/Replace... F5, Repeat Last Find Shift+F4, Follow link F6, Back Alt+Left, Forward Alt+Right |
 | Options | Text completion (checked when on; dimmed without a client), Japanese input Ctrl+Space (dimmed without a converter) |
 | Quit | Closes the editor, as Ctrl+Q |
@@ -399,9 +399,52 @@ against Memo in DOSBox first:
   short screen): Memo's `MODIFIED` box would take the room the title
   needs on 40 columns.
 
-Left for later steps (step 18 in the brief): View options, Save As,
-Insert File, the notes used last and a right margin (18d); help pages
-after Memo's and menus for the other apps (18e).
+### View, Margins, Save As and Insert
+
+Step 18d (built 2026-11-26 and checked on the CoreS3-SE, but for Save As
+and Insert, which would write or read notes on the owner's card), after
+Memo's View, Format and File menus:
+
+- **Character Size** is Memo's dialog: one choice for each font, 16 to 8
+  dot, each with the columns and rows it gives on this panel (`16 dot,
+  40 x 15` on the CoreS3-SE), the one in use chosen. The toolkit has radio
+  buttons for it (`E200_DLG_RADIO`: a run of them next to each other is
+  one choice).
+- **Ctrl Characters** draws a pilcrow at each line end, as Memo does. The
+  fonts' own ¶ is two cells wide and the cell after a line's end is one,
+  so it is drawn by hand into that cell (`draw_pilcrow`, flipping pixels
+  so that it shows on a selection too).
+- **Ruler** puts Memo's ruler over the text: a dot a cell, `:` every five,
+  the tens digit every ten, and `]` after the right margin. It takes a
+  row of text, so it starts off.
+- **Status** off gives the status row to the text; the info then goes to
+  the key bar's field where there is one (80 columns), as on short
+  screens.
+- **Margins** (Format) sets the right margin: lines wrap at that many
+  cells, or at the window's width if that is less; 0 is the window's
+  width, and less than 20 is taken as 20. It starts from the setting
+  `E200_WRAP_COLUMN` (0 by default), which matters on wide panels: 133
+  columns at 12 dot on 800×480 are too wide to read. Memo's left margin
+  is not taken: a Markdown note has no use for one.
+- **Save As** (Shift+F10) asks for a name in the vault, as the new-note
+  field takes it (`.md` added, folders counted from the vault root), and
+  the editor goes on with the note under the new name; the old file is
+  left as it was saved. A name already taken asks `Replace it?`, with No
+  in focus so that Enter never writes over a note. A folder that is not
+  there is refused (`No such folder`), and so is a name outside the vault.
+- **Insert** (Shift+F9) picks a note with the quick switcher, titled
+  `Insert note`, and puts its text at the cursor (in place of a
+  selection) as one undo step, CR LF made LF, up to 4 MB.
+- **The last notes** visited, two of them as in Memo, stand at the foot of
+  the File menu as `1` and `2`, from the history of Back; they are not
+  kept across a restart.
+- **Not kept:** Character Size, Ctrl Characters, Ruler and Status last
+  until the editor restarts, as the font size always did; the margin
+  comes back from the setting. New stays the new note's name rather than
+  Memo's empty untitled memo, which a vault has no place for.
+
+Left for later steps (step 18 in the brief): help pages after Memo's and
+menus for the other apps (18e).
 
 ## Editor
 

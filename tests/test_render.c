@@ -41,7 +41,7 @@ typedef enum {
     SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST, SCREEN_IME, SCREEN_OFFER,
     SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS, SCREEN_HELP, SCREEN_TERM_END, SCREEN_LAUNCHER,
     SCREEN_TERM_HELP, SCREEN_CALC, SCREEN_CALC_REGS,
-    SCREEN_CALC_ERROR, SCREEN_CALC_INFO, SCREEN_CALC_NOTE, SCREEN_CALC_TYPING, SCREEN_MENU, SCREEN_FIND, SCREEN_REPLACE, SCREEN_EXIT
+    SCREEN_CALC_ERROR, SCREEN_CALC_INFO, SCREEN_CALC_NOTE, SCREEN_CALC_TYPING, SCREEN_MENU, SCREEN_FIND, SCREEN_REPLACE, SCREEN_EXIT, SCREEN_VIEW, SCREEN_SIZE
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -121,6 +121,20 @@ static bool render_editor(e200_fb *fb, const e200_display_profile *p, int font_p
                 ev = (e200_key_event){E200_KEY_CHAR, (uint32_t)*c, 0};
                 e200_app_handle_key(&app, &ev);
             }
+        }
+    }
+    if (kind == SCREEN_VIEW) {
+        /* The ruler, the line ends and a right margin of 40. */
+        app.ruler = true;
+        app.show_ends = true;
+        app.wrap_cols = 40;
+    }
+    if (kind == SCREEN_SIZE) { /* View, Character Size */
+        static const uint32_t keys[] = {0, 'v', 'z'};
+        for (size_t i = 0; i < 3; i++) {
+            ev = i == 0 ? (e200_key_event){E200_KEY_MENU, 0, 0}
+                        : (e200_key_event){E200_KEY_CHAR, keys[i], 0};
+            e200_app_handle_key(&app, &ev);
         }
     }
     if (kind == SCREEN_EXIT) {
@@ -494,7 +508,7 @@ static size_t render(screen kind, const char *display, int font_px, int net)
     else if (kind == SCREEN_EDITOR) {
         if (!render_editor(&fb, &p, font_px, kind)) return 0;
     } else if (kind == SCREEN_MENU || kind == SCREEN_FIND || kind == SCREEN_REPLACE ||
-               kind == SCREEN_EXIT) {
+               kind == SCREEN_EXIT || kind == SCREEN_VIEW || kind == SCREEN_SIZE) {
         if (!render_editor(&fb, &p, font_px, kind)) return 0;
     } else if (kind == SCREEN_GHOST) {
         if (!render_ghost(&fb, &p, font_px)) return 0;
@@ -555,6 +569,8 @@ int main(void)
         {SCREEN_REPLACE, "640x200", 16, 0}, {SCREEN_REPLACE, "320x240", 16, 0},
         {SCREEN_REPLACE, "800x480", 12, 0},
         {SCREEN_EXIT, "640x200", 16, 0},   {SCREEN_EXIT, "320x240", 16, 0},
+        {SCREEN_VIEW, "640x200", 16, 0},   {SCREEN_VIEW, "320x240", 16, 0},
+        {SCREEN_VIEW, "800x480", 12, 0},   {SCREEN_SIZE, "320x240", 16, 0},
         {SCREEN_DEMO, "640x200", 16, 0},   {SCREEN_DEMO, "640x200", 12, 0},
         {SCREEN_DEMO, "640x480", 16, 0},   {SCREEN_DEMO, "792x272", 16, 0},
         {SCREEN_DEMO, "640x172", 14, 0},   {SCREEN_DEMO, "400x300", 16, 0},
@@ -607,7 +623,7 @@ int main(void)
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
                                            "termhelp", "calc", "calcregs", "calcerror",
-                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit"};
+                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

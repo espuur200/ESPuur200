@@ -131,6 +131,13 @@ bool e200_settings_set(e200_settings *s, const char *key, const char *value)
         s->complete_delay_ms = (int)v;
         return true;
     }
+    if (strcmp(key, "E200_WRAP_COLUMN") == 0) {
+        char *end = NULL;
+        long v = strtol(value, &end, 10);
+        if (end == value || *end != '\0' || v < 0 || v > E200_WRAP_COLUMN_MAX) return false;
+        s->wrap_column = (int)v;
+        return true;
+    }
     return false;
 }
 

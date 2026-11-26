@@ -13,6 +13,9 @@
 #include "e200/utf8.h"
 
 #define LINK_LINE_MAX 16384
+/* The largest note Insert reads: as large as a note that opens. */
+#define E200_INSERT_MAX (4u << 20)
+#define E200_RULER_MAX 256
 
 /* ---- Small helpers ------------------------------------------------------ */
 
@@ -30,21 +33,51 @@ static const e200_font *app_font(const e200_app *app)
     return f ? f : &e200_font_shinonome16;
 }
 
+/* The layout, with the status row given to the text when View, Status is
+ * off. */
+static bool app_layout(const e200_app *app, const e200_grid *g, e200_layout *l)
+{
+    if (!e200_layout_compute(g, l)) return false;
+    if (app->hide_status && l->status.rows > 0) {
+        l->content.row = l->status.row;
+        l->content.rows = (uint16_t)(l->content.rows + l->status.rows);
+        l->status.rows = 0;
+    }
+    return true;
+}
+
+/* Where the text goes: the content less a ruler row when one is shown,
+ * and no wider than the right margin. *ruler is the ruler's row, or -1. */
+static e200_region text_region(const e200_app *app, const e200_layout *l, int *ruler)
+{
+    e200_region r = l->content;
+    *ruler = -1;
+    if (app->ruler && r.rows > 3) {
+        *ruler = r.row;
+        r.row++;
+        r.rows--;
+    }
+    if (app->wrap_cols > 0 && app->wrap_cols < r.cols) r.cols = (uint16_t)app->wrap_cols;
+    return r;
+}
+
 /* Work out the text window for the current panel and font. Returns false if
  * the screen is too small for the layout. */
 static bool app_view(const e200_app *app, e200_edit_view *v)
 {
     const e200_font *font = app_font(app);
-    /* e200_layout_compute reads only the grid's size. */
+    /* The layout reads only the grid's size. */
     e200_grid g = {0};
     g.font = font;
     g.cols = (uint16_t)(app->profile.width / font->cell_w);
     g.rows = (uint16_t)(app->profile.height / font->cell_h);
     e200_layout l;
-    bool ok = e200_layout_compute(&g, &l);
+    bool ok = app_layout(app, &g, &l);
+    int ruler;
+    e200_region r = text_region(app, &l, &ruler);
     v->font = font;
-    v->cols = ok ? l.content.cols : E200_GRID_MIN_COLS;
-    v->rows = ok ? l.content.rows : 1;
+    v->cols = ok ? r.cols : E200_GRID_MIN_COLS;
+    v->rows = ok ? r.rows : 1;
     return ok;
 }
 
@@ -603,6 +636,8 @@ static void handle_new_name(e200_app *app, const e200_key_event *ev)
 
 /* ---- Quick switcher ----------------------------------------------------- */
 
+static void insert_note(e200_app *app, const char *path);
+
 static void switcher_close(e200_app *app)
 {
     e200_vault_index_free(&app->index);
@@ -610,6 +645,7 @@ static void switcher_close(e200_app *app)
     app->matches = NULL;
     app->match_count = 0;
     app->mode = E200_APP_EDIT;
+    app->insert_file = false;
 }
 
 static void switcher_filter(e200_app *app)
@@ -661,7 +697,12 @@ static void handle_switcher(e200_app *app, const e200_key_event *ev, int page)
             set_msg(app, "Bad path");
             return;
         }
-        if (go_to(app, path, false)) switcher_close(app);
+        if (app->insert_file) {
+            switcher_close(app);
+            insert_note(app, path);
+        } else if (go_to(app, path, false)) {
+            switcher_close(app);
+        }
     }
 }
 
@@ -680,9 +721,11 @@ static const char *const help_lines[] = {
     "F7, F8     Promote, demote a heading",
     "           or a list item",
     "F9         Open a note (Ctrl+O)",
+    "Shift+F9   Insert a note at the cursor",
     "F10        Save (Ctrl+S)",
+    "Shift+F10  Save as another name",
     "Alt, Menu  The menus: completion, font",
-    "           size, files, Goto line",
+    "           size, ruler, margins, files",
     "Alt+letter That menu (Alt+F: File)",
     "Ctrl+Q     Close",
     "Alt+Left   Back (Alt+Right: forward)",
@@ -1425,6 +1468,15 @@ enum {
     CMD_FONT_8,
     CMD_BOLD,
     CMD_UNDERLINE,
+    CMD_INSERT,
+    CMD_SAVE_AS,
+    CMD_RECENT_1,
+    CMD_RECENT_2,
+    CMD_SIZE,
+    CMD_SHOW_ENDS,
+    CMD_RULER,
+    CMD_STATUS,
+    CMD_MARGINS,
     CMD_FIND,
     CMD_REPLACE,
     CMD_FIND_AGAIN,
@@ -1439,14 +1491,6 @@ enum {
 
 /* Memo's menus, with the vault's commands where they belong. A menu has at
  * most nine rows, so that it fits under the bar on the smallest grid. */
-static const e200_menu_item file_items[] = {
-    {"&New...", NULL, CMD_NEW},
-    {"&Open...", "F9", CMD_OPEN},
-    {"&Files...", NULL, CMD_FILES},
-    {"&Save", "F10", CMD_SAVE},
-    {NULL, NULL, 0},
-    {"E&xit", "Ctrl+Q", CMD_EXIT},
-};
 static const e200_menu_item edit_items[] = {
     {"&Undo", "Ctrl+Z", CMD_UNDO},
     {"&Redo", "Ctrl+Y", CMD_REDO},
@@ -1461,15 +1505,17 @@ static const e200_menu_item edit_items[] = {
     {"D&emote", "F8", CMD_DEMOTE},
 };
 static const e200_menu_item view_items[] = {
-    {"&16 dot font", NULL, CMD_FONT_16},
-    {"1&4 dot font", NULL, CMD_FONT_14},
-    {"1&2 dot font", NULL, CMD_FONT_12},
-    {"1&0 dot font", NULL, CMD_FONT_10},
-    {"&8 dot font", NULL, CMD_FONT_8},
+    {"Character Si&ze...", NULL, CMD_SIZE},
+    {NULL, NULL, 0},
+    {"&Ctrl Characters", NULL, CMD_SHOW_ENDS},
+    {"&Ruler", NULL, CMD_RULER},
+    {"&Status", NULL, CMD_STATUS},
 };
 static const e200_menu_item format_items[] = {
     {"&Bold", "F2", CMD_BOLD},
     {"&Underline", "F3", CMD_UNDERLINE},
+    {NULL, NULL, 0},
+    {"&Margins...", NULL, CMD_MARGINS},
 };
 static const e200_menu_item search_items[] = {
     {"&Goto Line Number...", NULL, CMD_GOTO},
@@ -1491,7 +1537,7 @@ static const e200_menu_item help_items[] = {
 };
 #define ITEMS(a) a, (int)(sizeof a / sizeof a[0]), 0
 static const e200_menu editor_menus[] = {
-    {"&File", ITEMS(file_items)},
+    {"&File", NULL, 0, 0}, /* its items are the app's: see menu_bar */
     {"&Edit", ITEMS(edit_items)},
     {"&View", ITEMS(view_items)},
     {"F&ormat", ITEMS(format_items)},
@@ -1501,6 +1547,41 @@ static const e200_menu editor_menus[] = {
     {"&Help", ITEMS(help_items)},
 };
 #undef ITEMS
+#define MENU_COUNT ((int)(sizeof editor_menus / sizeof editor_menus[0]))
+
+/* Memo's File menu, with the notes used last at its foot, as Memo lists
+ * its last two files: the latest from the history that are not this one. */
+static void build_file_menu(e200_app *app, e200_menu *file)
+{
+    static const e200_menu_item fixed[] = {
+        {"&New...", NULL, CMD_NEW},
+        {"&Open...", "F9", CMD_OPEN},
+        {"&Insert...", "Shift+F9", CMD_INSERT},
+        {"&Files...", NULL, CMD_FILES},
+        {"&Save", "F10", CMD_SAVE},
+        {"Save &As...", "Shift+F10", CMD_SAVE_AS},
+        {NULL, NULL, 0},
+        {"E&xit", "Ctrl+Q", CMD_EXIT},
+    };
+    int n = (int)(sizeof fixed / sizeof fixed[0]);
+    memcpy(app->file_menu, fixed, sizeof fixed);
+    int recent = 0;
+    for (int i = app->back.count - 1; i >= 0 && recent < 2; i--) {
+        const char *p = app->back.items[i].path;
+        if (strcmp(p, app->path) == 0) continue;
+        if (recent == 1 && strcmp(p, app->recent_path[0]) == 0) continue;
+        strcpy(app->recent_path[recent], p);
+        char label[E200_PATH_MAX + 8];
+        snprintf(label, sizeof label, "&%d %s", recent + 1, shown_path(app, p));
+        copy_fitting(app->recent_label[recent], sizeof app->recent_label[recent], label);
+        recent++;
+    }
+    if (recent > 0) app->file_menu[n++] = (e200_menu_item){NULL, NULL, 0};
+    for (int i = 0; i < recent; i++)
+        app->file_menu[n++] = (e200_menu_item){app->recent_label[i], NULL, CMD_RECENT_1 + i};
+    file->items = app->file_menu;
+    file->count = n;
+}
 
 static int font_of(int cmd)
 {
@@ -1536,17 +1617,19 @@ static unsigned menu_flags(const void *ctx, int cmd)
         off = !app->ime.kkc;
         on = app->ime.kkc && app->ime.on;
         break;
-    default:
-        on = font_of(cmd) != 0 && font_of(cmd) == app->font_px;
-        break;
+    case CMD_SHOW_ENDS: on = app->show_ends; break;
+    case CMD_RULER: on = app->ruler; break;
+    case CMD_STATUS: on = !app->hide_status; break;
+    default: break;
     }
     return (off ? E200_MENU_DISABLED : 0u) | (on ? E200_MENU_CHECKED : 0u);
 }
 
-static e200_menu_bar menu_bar(const e200_app *app)
+static e200_menu_bar menu_bar(e200_app *app)
 {
-    e200_menu_bar bar = {editor_menus, (int)(sizeof editor_menus / sizeof editor_menus[0]),
-                         menu_flags, app};
+    memcpy(app->menus, editor_menus, sizeof editor_menus);
+    build_file_menu(app, &app->menus[0]);
+    e200_menu_bar bar = {app->menus, MENU_COUNT, menu_flags, app};
     return bar;
 }
 
@@ -1736,8 +1819,8 @@ static void open_help(e200_app *app)
 
 /* ---- Find, Replace and Goto --------------------------------------------- */
 
-enum { DLG_FIND = 1, DLG_REPLACE, DLG_GOTO, DLG_NOT_FOUND };
-enum { B_PREV = 1, B_NEXT, B_OK, B_FIND_NEXT, B_REPLACE, B_REPLACE_ALL, B_GOTO };
+enum { DLG_FIND = 1, DLG_REPLACE, DLG_GOTO, DLG_NOT_FOUND, DLG_SIZE, DLG_MARGINS, DLG_SAVE_AS, DLG_OVERWRITE };
+enum { B_PREV = 1, B_NEXT, B_OK, B_FIND_NEXT, B_REPLACE, B_REPLACE_ALL, B_GOTO, B_YES, B_NO };
 
 /* Memo's dialogs. The index of each control is used below. */
 static const e200_dlg_control find_controls[] = {
@@ -1913,6 +1996,161 @@ static void goto_line(e200_app *app, long line)
     row_to_top(app, pos);
 }
 
+/* ---- View, Margins, Save As and Insert ------------------------------------ */
+
+static const e200_dlg_control margins_controls[] = {
+    {E200_DLG_FIELD, "&Right margin", E200_KEY_NONE, 0},
+    {E200_DLG_TEXT, "0: the window's width", E200_KEY_NONE, 0},
+    {E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL},
+    {E200_DLG_BUTTON, "OK", E200_KEY_NONE, B_OK},
+};
+static const e200_dlg_spec margins_spec = {"Margins", margins_controls, 4, B_OK, false};
+
+static const e200_dlg_control save_as_controls[] = {
+    {E200_DLG_FIELD, "&Save as", E200_KEY_NONE, 0},
+    {E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL},
+    {E200_DLG_BUTTON, "OK", E200_KEY_NONE, B_OK},
+};
+static const e200_dlg_spec save_as_spec = {"Save the note as", save_as_controls, 3, B_OK, false};
+
+static const e200_dlg_control overwrite_controls[] = {
+    {E200_DLG_TEXT, "A note has that name.", E200_KEY_NONE, 0},
+    {E200_DLG_TEXT, "Replace it?", E200_KEY_NONE, 0},
+    {E200_DLG_BUTTON, "&Yes", E200_KEY_F3, B_YES},
+    {E200_DLG_BUTTON, "&No", E200_KEY_F6, B_NO},
+};
+static const e200_dlg_spec overwrite_spec = {"Save As", overwrite_controls, 4, B_NO, false};
+
+#define SIZES 5
+static const int size_px[SIZES] = {16, 14, 12, 10, 8};
+
+/* Memo's Character Size: a choice of the fonts, each with the columns and
+ * rows it gives on this panel. The labels depend on the panel, so the
+ * dialog's table is the app's. */
+static void open_size(e200_app *app)
+{
+    for (int i = 0; i < SIZES; i++) {
+        const e200_font *f = e200_font_by_px(size_px[i]);
+        int cols = f ? app->profile.width / f->cell_w : 0;
+        int rows = f ? app->profile.height / f->cell_h : 0;
+        snprintf(app->size_label[i], sizeof app->size_label[i], "&%d  %2d dot, %d x %d", i + 1,
+                 size_px[i], cols, rows);
+        app->size_controls[i] = (e200_dlg_control){E200_DLG_RADIO, app->size_label[i],
+                                                   E200_KEY_NONE, 0};
+    }
+    app->size_controls[SIZES] =
+        (e200_dlg_control){E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL};
+    app->size_controls[SIZES + 1] = (e200_dlg_control){E200_DLG_BUTTON, "OK", E200_KEY_NONE, B_OK};
+    app->size_spec = (e200_dlg_spec){"Character Size", app->size_controls, SIZES + 2, B_OK, false};
+    open_dialog(app, &app->size_spec, DLG_SIZE);
+    for (int i = 0; i < SIZES; i++) {
+        app->dlg.checked[i] = size_px[i] == app->font_px;
+        if (app->dlg.checked[i]) app->dlg.focus = i;
+    }
+}
+
+static void open_margins(e200_app *app)
+{
+    char text[16];
+    snprintf(text, sizeof text, "%d", app->wrap_cols);
+    open_dialog(app, &margins_spec, DLG_MARGINS);
+    e200_dialog_set_text(&app->dlg, 0, text);
+}
+
+static void open_save_as(e200_app *app)
+{
+    open_dialog(app, &save_as_spec, DLG_SAVE_AS);
+    e200_dialog_set_text(&app->dlg, 0, shown_path(app, app->path));
+}
+
+/* Save the note at `path` and go on editing it there. */
+static void save_as(e200_app *app, const char *path)
+{
+    if (e200_editor_save(&app->ed, path) != E200_BUF_OK) {
+        set_msg(app, "Save failed");
+        return;
+    }
+    set_document_path(app, path);
+    app->doc_serial++; /* the session follows the note under its new name */
+    set_msg(app, "Saved");
+}
+
+/* The name typed in Save As, as a path in the vault. */
+static void save_as_typed(e200_app *app, const char *typed)
+{
+    char name[E200_DLG_TEXT_MAX + 4], path[E200_PATH_MAX];
+    copy_fitting(name, E200_DLG_TEXT_MAX, typed);
+    if (!name_parts_ok(name)) {
+        set_msg(app, "Bad name");
+        return;
+    }
+    if (!strchr(base_name(name), '.')) strcat(name, ".md");
+    if (!e200_path_join(path, sizeof path, app->root, name) || !e200_path_normalize(path) ||
+        !e200_path_inside(app->root, path)) {
+        set_msg(app, "Bad name");
+        return;
+    }
+    if (needs_folder(path)) {
+        set_msg(app, "No such folder");
+        return;
+    }
+    switch (e200_path_stat(path)) {
+    case E200_PATH_MISSING: save_as(app, path); return;
+    case E200_PATH_FILE:
+        if (strcmp(path, app->path) == 0) {
+            save(app);
+            return;
+        }
+        strcpy(app->saveas_path, path);
+        open_dialog(app, &overwrite_spec, DLG_OVERWRITE);
+        app->dlg.focus = 3; /* No: Enter must not write over a note */
+        return;
+    default: set_msg(app, "Bad name"); return;
+    }
+}
+
+/* Memo's Insert: the text of another note at the cursor, as one undo
+ * step. CR LF line ends become LF, as when a note is opened. */
+static void insert_note(e200_app *app, const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        set_msg(app, "Cannot read");
+        return;
+    }
+    size_t cap = 4096, n = 0;
+    char *text = malloc(cap);
+    bool ok = text != NULL;
+    while (ok) {
+        if (n == cap) {
+            char *more = cap < E200_INSERT_MAX ? realloc(text, cap * 2) : NULL;
+            if (!more) {
+                ok = false;
+                break;
+            }
+            text = more;
+            cap *= 2;
+        }
+        size_t got = fread(text + n, 1, cap - n, f);
+        n += got;
+        if (got == 0) break;
+    }
+    fclose(f);
+    if (!ok) {
+        free(text);
+        set_msg(app, "File too large");
+        return;
+    }
+    size_t out = 0;
+    for (size_t i = 0; i < n; i++)
+        if (!(text[i] == '\r' && i + 1 < n && text[i + 1] == '\n')) text[out++] = text[i];
+    e200_editor *ed = &app->ed;
+    ed->typing_run = false;
+    check(app, e200_editor_insert(ed, text, out));
+    ed->typing_run = false;
+    free(text);
+}
+
 /* Read what the Find or Replace dialog holds into what is remembered. */
 static void take_search(e200_app *app, int case_index)
 {
@@ -1983,6 +2221,31 @@ static void handle_dialog(e200_app *app, const e200_key_event *ev)
         }
         dialog_done(app);
         return;
+    case DLG_SIZE:
+        dialog_done(app);
+        if (cmd == B_OK)
+            for (int i = 0; i < SIZES; i++)
+                if (app->dlg.checked[i]) app->font_px = size_px[i];
+        return;
+    case DLG_MARGINS:
+        dialog_done(app);
+        if (cmd == B_OK) {
+            long v = strtol(e200_dialog_text(&app->dlg, 0), NULL, 10);
+            /* Narrower than this is no use for writing. */
+            app->wrap_cols = v <= 0 ? 0 : v < 20 ? 20 : v > E200_WRAP_COLUMN_MAX ? E200_WRAP_COLUMN_MAX : (int)v;
+        }
+        return;
+    case DLG_SAVE_AS: {
+        char typed[E200_DLG_TEXT_MAX];
+        copy_fitting(typed, sizeof typed, e200_dialog_text(&app->dlg, 0));
+        dialog_done(app);
+        if (cmd == B_OK) save_as_typed(app, typed);
+        return;
+    }
+    case DLG_OVERWRITE:
+        dialog_done(app);
+        if (cmd == B_YES) save_as(app, app->saveas_path);
+        return;
     default:
         dialog_done(app);
         return;
@@ -2038,6 +2301,18 @@ static bool run_cmd(e200_app *app, int cmd)
     case CMD_DEMOTE: outline(app, false); break;
     case CMD_BOLD: toggle_style(app, "**"); break;
     case CMD_UNDERLINE: toggle_style(app, "_"); break;
+    case CMD_INSERT:
+        switcher_open(app);
+        if (app->mode == E200_APP_SWITCHER) app->insert_file = true;
+        break;
+    case CMD_SAVE_AS: open_save_as(app); break;
+    case CMD_RECENT_1:
+    case CMD_RECENT_2: go_to(app, app->recent_path[cmd - CMD_RECENT_1], false); break;
+    case CMD_SIZE: open_size(app); break;
+    case CMD_SHOW_ENDS: app->show_ends = !app->show_ends; break;
+    case CMD_RULER: app->ruler = !app->ruler; break;
+    case CMD_STATUS: app->hide_status = !app->hide_status; break;
+    case CMD_MARGINS: open_margins(app); break;
     case CMD_FIND: open_find(app); break;
     case CMD_REPLACE: open_replace(app); break;
     case CMD_FIND_AGAIN: find_again(app); break;
@@ -2083,9 +2358,11 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
     case E200_KEY_F6: return run_cmd(app, CMD_LINK);
     case E200_KEY_F7: return run_cmd(app, CMD_PROMOTE);
     case E200_KEY_F8: return run_cmd(app, CMD_DEMOTE);
-    case E200_KEY_F9: return run_cmd(app, CMD_OPEN);
+    case E200_KEY_F9: return run_cmd(app, shift ? CMD_INSERT : CMD_OPEN);
     case E200_KEY_F10:
-        if (!ctrl) save(app); /* Ctrl+F10 is the host's */
+        if (ctrl) break; /* Ctrl+F10 is the host's */
+        if (shift) return run_cmd(app, CMD_SAVE_AS);
+        save(app);
         break;
     case E200_KEY_CHAR:
         if (ctrl) {
@@ -2289,6 +2566,9 @@ static const char *const quit_keys[E200_KEYBAR_MAX_KEYS] = {
 static const char *const yes_no_keys[E200_KEYBAR_MAX_KEYS] = {
     "", "", "", "", "", "", "", "", "No", "Yes",
 };
+static const char *const overwrite_keys[E200_KEYBAR_MAX_KEYS] = {
+    "", "", "Yes", "", "", "No", "", "", "", "",
+};
 
 /* Draw n bytes of text. Returns the number of cells used. */
 static int put_span(const e200_grid *g, int col, int row, const char *text, size_t n,
@@ -2327,10 +2607,31 @@ static int cursor_row(const e200_editor *ed, const e200_edit_view *v)
     return -1;
 }
 
+/* Memo's ruler: a dot a cell, a digit every ten (1 for 10, 2 for 20...),
+ * a colon every five, and the right margin marked with ']' when the text
+ * is narrower than the window. */
+static void draw_ruler(const e200_app *app, const e200_grid *g, const e200_layout *l, int row,
+                       int text_cols)
+{
+    (void)app;
+    char line[E200_RULER_MAX + 1];
+    int n = l->content.cols < E200_RULER_MAX ? l->content.cols : E200_RULER_MAX;
+    for (int c = 1; c <= n; c++)
+        line[c - 1] = c % 10 == 0 ? (char)('0' + (c / 10) % 10) : c % 5 == 0 ? ':' : '.';
+    if (text_cols < n) line[text_cols] = ']';
+    line[n] = '\0';
+    e200_grid_put(g, l->content.col, row, line, n, E200_ATTR_NORMAL);
+    e200_rect r = e200_grid_rect(g, l->content.col, row, n, 1);
+    e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, 1);
+}
+
 static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *l)
 {
-    e200_edit_view v = {g->font, l->content.cols, l->content.rows};
+    int ruler;
+    const e200_region text = text_region(app, l, &ruler);
+    e200_edit_view v = {g->font, text.cols, text.rows};
     e200_editor *ed = &app->ed;
+    ed->show_ends = app->show_ends;
 
     /* Text being composed is put into the buffer for the length of the
      * draw, like a suggestion, so that it wraps as it will once settled.
@@ -2359,7 +2660,10 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
                  e200_buf_insert(&ed->buf, ed->cursor, app->ghost, app->ghost_len);
     ed->ghost_len = ghost ? app->ghost_len : 0;
     e200_editor_scroll_to_cursor(ed, &v);
-    e200_editor_draw(ed, g, l->content);
+    e200_grid_fill(g, l->content.col, l->content.row, l->content.cols, l->content.rows,
+                   E200_ATTR_NORMAL);
+    e200_editor_draw(ed, g, text);
+    if (ruler >= 0) draw_ruler(app, g, l, ruler, text.cols);
     if (ghost) e200_buf_delete(&ed->buf, ed->cursor, app->ghost_len);
     ed->ghost_len = 0;
 
@@ -2369,8 +2673,8 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
         int row = cursor_row(ed, &v);
         row = row + 1 < v.rows ? row + 1 : row - 1;
         if (row >= 0) {
-            e200_cand_draw(&app->ime, g, l->content.col, l->content.row + row, v.cols);
-            draw_offer(app, g, l->content.col, l->content.row + row, v.cols);
+            e200_cand_draw(&app->ime, g, text.col, text.row + row, v.cols);
+            draw_offer(app, g, text.col, text.row + row, v.cols);
         }
         e200_buf_delete(&ed->buf, cursor, pre_len);
         ed->cursor = cursor;
@@ -2418,10 +2722,11 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
     const char *const *keys = labels;
     if (app->mode == E200_APP_MENU) keys = menu_keys;
     else if (app->mode == E200_APP_DIALOG)
-        keys = app->dlg_kind == DLG_FIND      ? find_keys
-               : app->dlg_kind == DLG_REPLACE ? replace_keys
-               : app->dlg_kind == DLG_GOTO    ? menu_keys
-                                              : ok_keys;
+        keys = app->dlg_kind == DLG_FIND        ? find_keys
+               : app->dlg_kind == DLG_REPLACE   ? replace_keys
+               : app->dlg_kind == DLG_OVERWRITE ? overwrite_keys
+               : app->dlg_kind == DLG_NOT_FOUND ? ok_keys
+                                                : menu_keys;
     if (app->mode == E200_APP_CONFIRM_QUIT) keys = quit_keys;
     else if (app->mode == E200_APP_CONFIRM_CREATE) keys = yes_no_keys;
     else if (composing) keys = ime_keys;
@@ -2555,7 +2860,7 @@ void e200_app_render(e200_app *app, e200_fb *fb)
     e200_grid g;
     e200_layout l;
     if (e200_grid_init(&g, fb, font) != 0) return;
-    if (!e200_layout_compute(&g, &l)) {
+    if (!app_layout(app, &g, &l)) {
         e200_grid_put(&g, 0, 0, "Screen too small", -1, E200_ATTR_NORMAL);
         return;
     }
@@ -2589,8 +2894,12 @@ void e200_app_render(e200_app *app, e200_fb *fb)
                     new_keys);
         break;
     case E200_APP_SWITCHER:
-        render_list(app, &g, &l, "Open note", "Open: ", app->input, app->match_count,
-                    switcher_keys);
+        if (app->insert_file)
+            render_list(app, &g, &l, "Insert note", "Insert: ", app->input, app->match_count,
+                        switcher_keys);
+        else
+            render_list(app, &g, &l, "Open note", "Open: ", app->input, app->match_count,
+                        switcher_keys);
         break;
     case E200_APP_HELP:
         render_help(app, &g, &l);

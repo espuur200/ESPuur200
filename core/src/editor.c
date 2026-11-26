@@ -731,6 +731,27 @@ static void style_line(const e200_editor *e, style_state *st, size_t line_start)
     st->attrs = attrs;
 }
 
+/* A pilcrow drawn into one cell: the fonts' own is two cells wide. It
+ * flips the pixels, so it shows on a selected (inverse) cell as well. */
+static void draw_pilcrow(const e200_grid *g, int col, int row)
+{
+    e200_rect c = e200_grid_rect(g, col, row, 1, 1);
+    int16_t top = (int16_t)(c.y + c.h / 6), bottom = (int16_t)(c.y + c.h - c.h / 6);
+    int16_t stem = (int16_t)(c.x + c.w / 2), bowl_h = (int16_t)((bottom - top) / 3 + 1);
+    int16_t left = (int16_t)(c.x + 1);
+    if (stem - left < 1) stem = (int16_t)(left + 1);
+    e200_rect bowl = {left, top, (int16_t)(stem - left), bowl_h};
+    e200_rect s1 = {stem, top, 1, (int16_t)(bottom - top)};
+    e200_fb_fill_rect(g->fb, bowl, E200_FILL_INVERT);
+    e200_fb_fill_rect(g->fb, s1, E200_FILL_INVERT);
+    if (c.w >= 6) {
+        e200_rect s2 = {(int16_t)(stem + 2), top, 1, (int16_t)(bottom - top)};
+        e200_rect cap = {(int16_t)(stem + 1), top, 1, 1};
+        e200_fb_fill_rect(g->fb, s2, E200_FILL_INVERT);
+        e200_fb_fill_rect(g->fb, cap, E200_FILL_INVERT);
+    }
+}
+
 void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region region)
 {
     e200_edit_view v = {g->font, region.cols, region.rows};
@@ -804,6 +825,8 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
             /* Show a selected line end as one inverse cell. */
             if (has_sel && r.end >= sel_from && r.end < sel_to && col < region.cols)
                 e200_grid_fill(g, region.col + col, region.row + y, 1, 1, E200_ATTR_INVERSE);
+            if (e->show_ends && r.end < len && col < region.cols)
+                draw_pilcrow(g, region.col + col, region.row + y);
             if (e->cursor == r.end) {
                 cursor_seen = true;
                 cursor_col = col;
