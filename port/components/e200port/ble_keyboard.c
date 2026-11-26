@@ -148,7 +148,6 @@ static volatile uint32_t fast_until_ms = PAIR_WINDOW_MS;
 
 static void start_scan(void)
 {
-    static bool slow_told;
     uint8_t own;
     if (ble_hs_id_infer_auto(0, &own) != 0) return;
     uint32_t now = (uint32_t)e200_hal_millis();
@@ -161,21 +160,30 @@ static void start_scan(void)
      * passive, under 5 % of the time. A keyboard advertising to reconnect
      * (every 20-50 ms, or directed for 1.28 s) or in pairing mode is still
      * seen, within about 1.3 s; wanted() reads the advertisement only, so
-     * a passive scan finds what an active one does. */
+     * a passive scan finds what an active one does. In short idle, slower
+     * still: 120 ms in every 5.12 s (2.3 %), as the slow scan cost about
+     * 7 mA at 5 V there with Wi-Fi off (15.8 against 8.7 mA without BLE,
+     * 2026-11-26); a keyboard coming back is found within about 5 s. A
+     * window that long holds one or more of a keyboard's advertisements
+     * every 100-150 ms (ZMK's), so few windows miss it. The scan under way
+     * when the screen goes off or on keeps its pace until it ends (30 s). */
     bool fast = fast_left > 0;
+    bool idle = !fast && port_power_idle();
     const struct ble_gap_disc_params p = {
-        .itvl = fast ? 0xC0 : 0x800,  /* 120 ms : 1.28 s */
-        .window = fast ? 0x30 : 0x60, /* 30 ms : 60 ms */
+        .itvl = fast ? 0xC0 : idle ? 0x2000 : 0x800,  /* 120 ms : 5.12 s : 1.28 s */
+        .window = fast ? 0x30 : idle ? 0xC0 : 0x60,   /* 30 ms : 120 ms : 60 ms */
         .filter_duplicates = 0,
         .passive = fast ? 0 : 1,
     };
     int32_t ms = fast && fast_left < 30000 ? fast_left : 30000;
-    if (fast) {
-        slow_told = false;
-    } else if (!slow_told) {
-        ESP_LOGI(TAG, "scanning slowly (60 ms in every 1.28 s) until a keyboard appears");
-        slow_told = true;
+    static int told = -1; /* the pace last logged: 0 fast, 1 slow, 2 idle */
+    int pace = fast ? 0 : idle ? 2 : 1;
+    if (pace != told && pace != 0) {
+        ESP_LOGI(TAG, "%s until a keyboard appears",
+                 idle ? "scanning in short idle (120 ms in every 5.12 s)"
+                      : "scanning slowly (60 ms in every 1.28 s)");
     }
+    told = pace;
     int rc = ble_gap_disc(own, ms, &p, on_scan, NULL);
     if (rc != 0 && rc != BLE_HS_EALREADY) ESP_LOGW(TAG, "scan did not start (%d)", rc);
 }

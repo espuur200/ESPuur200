@@ -86,7 +86,8 @@ static bool busy;
 static uint64_t last_key_ms;
 static uint64_t next_key_poll;
 static uint64_t down_retry_at;
-static bool idle, wifi_off;
+static _Atomic bool idle; /* also read by the BLE keyboard's task */
+static bool wifi_off;
 static int down;
 static _Atomic int net_holds; /* open SSH sessions (port_power_net_hold) */
 
@@ -168,6 +169,11 @@ void port_power_key(void)
 {
     last_key_ms = e200_hal_millis();
     wake();
+}
+
+bool port_power_idle(void)
+{
+    return idle;
 }
 
 static void enter_idle(void)

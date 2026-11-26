@@ -1470,7 +1470,18 @@ the fast scan alone cost about 27 mA at 5 V, awake or in short idle, for as
 long as a bonded keyboard was away (measured 2026-11-19). The slow scan
 still sees a keyboard advertising to reconnect or in pairing mode within
 about 1.3 s; the choice of keyboard reads the advertisement only, never the
-scan response, so a passive scan finds what an active one does. A keyboard
+scan response, so a passive scan finds what an active one does. In short
+idle the slow scan is slower still (passive, 120 ms in every 5.12 s,
+`port_power_idle`): there, with Wi-Fi off, the 1.28 s scan cost about 7 mA
+at 5 V (15.8 mA median, 15.2 mean, against 8.7 mA with the source `i2c`),
+and the idle pace brings it to 13.0 mA mean, with spikes to about 26 mA in
+the second that holds a window and about 10 mA between them; that 1.3 mA
+above the source `i2c` stays while BLE is on (2026-11-26). A 120 ms window
+holds at least one of a ZMK keyboard's advertisements (every 100-150 ms),
+so the window after the keyboard comes back finds it: in 6 trials on the
+bench it was connecting 2.3-6.0 s after the ZMK board was switched to
+Wireless mode, its own restart included. A scan under way when the screen
+goes off or on keeps its pace until it ends (30 s). A keyboard
 to take is: one it
 is bonded to, advertising (also directed) to be connected again, or one
 advertising the HID service or a HID appearance in discoverable mode,

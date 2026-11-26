@@ -63,6 +63,8 @@ esp_err_t port_power_init(void);
 void port_power_busy(bool busy);
 /* A key went to the app: leave short idle (the screen back on). */
 void port_power_key(void);
+/* In short idle (the screen off): any task may ask. */
+bool port_power_idle(void);
 /* Called on each key wait: the idle timers and the power key. Returns the
  * longest the wait may block, at most `wait_ms`. */
 int port_power_poll(int wait_ms);
