@@ -488,78 +488,39 @@ static void key_open(e200_term_app *ta, const e200_key_event *ev)
 
 /* The keys the device keeps from the remote program, short enough for 40
  * columns. */
-static const char *const help_lines[] = {
-    "Ctrl+F1    This list (F1 unconnected)",
-    "Ctrl+F3    Font size",
-    "Ctrl+F8    End the session",
-    "Ctrl+F10   The app used last",
-    "Fn+8       Applications (Tab5: Sym+&)",
-    "Fn+1-3     Notes, Terminal, Calc",
-    "Ctrl+Alt++ Brighter (Ctrl+Alt+-: dim)",
-    "Ctrl+Space Japanese input (or Kana)",
-    "Ctrl+@     The NUL Ctrl+Space sends",
-    "Shift+PgUp Scroll back (Shift+PgDn)",
-    "",
-    "Every other key goes to the remote",
-    "program: F1-F10, Esc and Ctrl+\\ too.",
-    "",
-    "Unconnected:",
-    "F10, Enter Connect, or the list again",
-    "F9, Esc    Close (cancel connecting)",
-    "F3         Font size",
-    "",
-    "Japanese input, while composing:",
-    "Space      Convert, next candidate",
-    "Enter      Send the text",
-    "F6, F7     Hiragana, katakana",
-    "Esc        Back to the kana",
-};
-#define HELP_LINES ((int)(sizeof help_lines / sizeof help_lines[0]))
+/* ---- Menus ---------------------------------------------------------------- */
 
-static void key_help(e200_term_app *ta, const e200_key_event *ev)
+enum { TC_END = 1, TC_FONT, TC_QUIT, TC_HELP, TC_HELP_HELP };
+static const e200_menu_item session_items[] = {{"&End Session", "Ctrl+F8", TC_END}};
+static const e200_menu_item view_items[] = {{"Font &Size", "Ctrl+F3", TC_FONT}};
+static const e200_menu_item help_items[] = {
+    {"&Index...", "Ctrl+F1", TC_HELP},
+    {"How to Use &Help...", NULL, TC_HELP_HELP},
+};
+static const e200_menu term_menus[] = {
+    {"&Session", session_items, 1, 0},
+    {"&View", view_items, 1, 0},
+    {"&Quit", NULL, 0, TC_QUIT},
+    {"&Help", help_items, 2, 0},
+};
+
+static unsigned term_flags(const void *ctx, int cmd)
 {
-    int rows = ta->help_rows > 0 ? ta->help_rows : 1;
-    int last = HELP_LINES > rows ? HELP_LINES - rows : 0;
-    int step = rows > 1 ? rows - 1 : 1;
-    switch (ev->key) {
-    case E200_KEY_UP: ta->help_top--; break;
-    case E200_KEY_DOWN: ta->help_top++; break;
-    case E200_KEY_PAGE_UP: ta->help_top -= step; break;
-    case E200_KEY_PAGE_DOWN: ta->help_top += step; break;
-    case E200_KEY_HOME: ta->help_top = 0; break;
-    case E200_KEY_END: ta->help_top = last; break;
-    case E200_KEY_ESC:
-    case E200_KEY_ENTER:
-    case E200_KEY_F1:
-    case E200_KEY_F9:
-    case E200_KEY_F10: ta->help = false; break;
-    default: break; /* nothing reaches the remote program meanwhile */
-    }
-    if (ta->help_top > last) ta->help_top = last;
-    if (ta->help_top < 0) ta->help_top = 0;
+    const e200_term_app *ta = ctx;
+    return cmd == TC_END && !ta->ssh ? E200_MENU_DISABLED : 0u;
 }
 
-static void draw_help(e200_term_app *ta, const e200_grid *g)
+static e200_menu_bar term_bar(const e200_term_app *ta)
 {
-    e200_layout l;
-    if (!e200_layout_compute(g, &l)) return;
-    const e200_region c = l.content;
-    e200_grid_fill(g, c.col, c.row, c.cols, c.rows, E200_ATTR_NORMAL);
-    int rows = c.rows;
-    ta->help_rows = rows;
-    int last = HELP_LINES > rows ? HELP_LINES - rows : 0;
-    if (ta->help_top > last) ta->help_top = last; /* the font may have grown */
-    for (int i = 0; i < rows && ta->help_top + i < HELP_LINES; i++)
-        e200_grid_put(g, c.col + 1, c.row + i, help_lines[ta->help_top + i], c.cols - 2,
-                      E200_ATTR_NORMAL);
-    char info[24];
-    int shown = HELP_LINES < rows ? HELP_LINES : rows;
-    snprintf(info, sizeof info, "%d-%d/%d", ta->help_top + 1, ta->help_top + shown, HELP_LINES);
-    e200_status_draw(g, &l, "Terminal keys", info);
-    static const char *const keys[E200_KEYBAR_MAX_KEYS] = {
-        "", "", "", "", "", "", "", "", "Close", "",
-    };
-    e200_keybar_draw(g, &l, keys);
+    e200_menu_bar bar = {term_menus, (int)(sizeof term_menus / sizeof term_menus[0]), term_flags,
+                         ta};
+    return bar;
+}
+
+static void open_help(e200_term_app *ta, const char *page)
+{
+    e200_help_open(&ta->pages, &e200_term_help, page);
+    ta->help = true;
 }
 
 /* The answer to "End session?", asked when the program closes. */
@@ -597,17 +558,47 @@ e200_term_app_result e200_term_app_handle_key(e200_term_app *ta, const e200_key_
     bool ctrl = (ev->mods & E200_MOD_CTRL) != 0;
     bool open = ta->mode == E200_TERM_APP_OPEN;
 
-    /* The list of keys: Ctrl+F1 always, F1 alone while no shell runs. */
+    /* Help: Ctrl+F1 always, F1 alone while no shell runs. Nothing reaches
+     * the remote program while it shows. */
     if (ta->help) {
         if (ctrl && is_fkey(ev, E200_KEY_F1))
             ta->help = false;
         else
-            key_help(ta, ev);
+            ta->help = e200_help_key(&ta->pages, ev);
         return E200_TERM_APP_STAY;
     }
     if ((ctrl || !open) && is_fkey(ev, E200_KEY_F1)) {
-        ta->help = true;
-        ta->help_top = 0;
+        open_help(ta, open ? "session" : NULL);
+        return E200_TERM_APP_STAY;
+    }
+
+    /* The menus: Alt alone or the Menu key, even over a session, as no
+     * terminal sends either; Alt with a key still goes to the remote side. */
+    if (ta->menu.open) {
+        e200_menu_bar bar = term_bar(ta);
+        switch (e200_menu_key(&bar, &ta->menu, ev)) {
+        case TC_END:
+            if (ta->ssh) {
+                say(ta, "\r\n\033[mDisconnected.\r\n");
+                end_session(ta);
+                ta->mode = E200_TERM_APP_ENDED;
+                set_msg(ta, "Disconnected");
+            }
+            break;
+        case TC_FONT: change_font(ta); break;
+        case TC_QUIT:
+            if (!ta->ssh) return E200_TERM_APP_QUIT;
+            ta->ask_end = true;
+            set_msg(ta, END_QUESTION);
+            break;
+        case TC_HELP: open_help(ta, NULL); break;
+        case TC_HELP_HELP: open_help(ta, "help"); break;
+        default: break;
+        }
+        return E200_TERM_APP_STAY;
+    }
+    if (ev->key == E200_KEY_MENU) {
+        e200_menu_open(&ta->menu);
         return E200_TERM_APP_STAY;
     }
 
@@ -723,7 +714,7 @@ static void draw_setup(e200_term_app *ta, const e200_grid *g, const e200_region 
         "",
         "While connected, the function keys go",
         "to the remote program. Hold Ctrl for",
-        "the device's: Ctrl+F1 lists them.",
+        "the device's: Ctrl+F1 is help.",
         "Ctrl+Space switches Japanese input.",
     };
     int row = c->row + 2, last = c->row + c->rows;
@@ -812,7 +803,8 @@ void e200_term_app_render(e200_term_app *ta, e200_fb *fb)
         "", "", "", "", "", "", "", "", "Cancel", "End",
     };
     if (ta->help && !ta->ask_end) {
-        draw_help(ta, &g);
+        e200_layout hl;
+        if (e200_layout_compute(&g, &hl)) e200_help_draw(&ta->pages, &g, &hl);
         return;
     }
     e200_layout bar;
@@ -820,4 +812,8 @@ void e200_term_app_render(e200_term_app *ta, e200_fb *fb)
         e200_keybar_draw(&g, &bar, end_keys);
     else if (setup)
         e200_keybar_draw(&g, &l, setup_keys);
+    if (ta->menu.open) {
+        e200_menu_bar mb = term_bar(ta);
+        e200_menu_draw(&mb, &ta->menu, &g, 0, l.keys.rows ? l.keys.row : g.rows);
+    }
 }

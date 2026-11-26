@@ -19,7 +19,9 @@
 #include <stdint.h>
 
 #include "e200/hal.h"
+#include "e200/help.h"
 #include "e200/host.h"
+#include "e200/menu.h"
 #include "e200/profile.h"
 
 #ifdef __cplusplus
@@ -47,6 +49,9 @@ typedef struct {
     int per_row; /* icons in a row, as last drawn */
     e200_launcher_status_fn status; /* NULL: nothing shown of the device */
     int64_t slot; /* the period of the last redraw for the clock (launcher.c) */
+    e200_menu_state menu; /* the Application Manager's menu bar (Alt alone, Menu) */
+    bool helping;         /* the help pages show (F1) */
+    e200_help help;
 } e200_launcher;
 
 /* Fill `out` from the hardware layer (in app_run.c, which uses it). */

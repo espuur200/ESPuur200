@@ -12,6 +12,7 @@
 
 #include "e200/complete.h"
 #include "e200/dialog.h"
+#include "e200/help.h"
 #include "e200/editor.h"
 #include "e200/fb.h"
 #include "e200/hal.h"
@@ -38,7 +39,7 @@ typedef enum {
     E200_APP_BROWSER,        /* file browser */
     E200_APP_NEW_NAME,       /* file browser, typing the name of a new note */
     E200_APP_SWITCHER,       /* quick switcher */
-    E200_APP_HELP,           /* the list of keys (F1) */
+    E200_APP_HELP,           /* the help pages (F1) */
     E200_APP_MENU,           /* the menu bar over the note (Alt alone, Menu) */
     E200_APP_DIALOG          /* a dialog box over the note (Find, Goto, a message) */
 } e200_app_mode;
@@ -95,7 +96,7 @@ typedef struct {
 
     /* Shared by the browser and the switcher. */
     size_t sel, scroll;
-    size_t help_top; /* first line of the help screen shown */
+    e200_help help; /* the help pages (F1) */
     e200_menu_state menu;
 
     /* Dialogs: the one open, which it is, and what Find, Replace and

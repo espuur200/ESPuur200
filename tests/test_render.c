@@ -41,7 +41,8 @@ typedef enum {
     SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST, SCREEN_IME, SCREEN_OFFER,
     SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS, SCREEN_HELP, SCREEN_TERM_END, SCREEN_LAUNCHER,
     SCREEN_TERM_HELP, SCREEN_CALC, SCREEN_CALC_REGS,
-    SCREEN_CALC_ERROR, SCREEN_CALC_INFO, SCREEN_CALC_NOTE, SCREEN_CALC_TYPING, SCREEN_MENU, SCREEN_FIND, SCREEN_REPLACE, SCREEN_EXIT, SCREEN_VIEW, SCREEN_SIZE
+    SCREEN_CALC_ERROR, SCREEN_CALC_INFO, SCREEN_CALC_NOTE, SCREEN_CALC_TYPING, SCREEN_MENU, SCREEN_FIND, SCREEN_REPLACE, SCREEN_EXIT, SCREEN_VIEW, SCREEN_SIZE, SCREEN_CALC_MENU, SCREEN_CALC_FORMAT,
+    SCREEN_LAUNCHER_MENU
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -311,13 +312,14 @@ static bool render_term(e200_fb *fb, const e200_display_profile *p, int font_px,
         e200_term_feed(ta.term, bar, strlen(bar));
 
         if (help) {
-            /* The list of keys over the session, a line scrolled. */
+            /* Help over the session, at its page for a session; Down,
+             * which goes no further on so short a page. */
             e200_key_event ev = {E200_KEY_F1, 0, E200_MOD_CTRL};
             e200_term_app_handle_key(&ta, &ev);
             e200_term_app_render(&ta, fb);
             ev = (e200_key_event){E200_KEY_DOWN, 0, 0};
             e200_term_app_handle_key(&ta, &ev);
-            ok = ok && ta.help && ta.help_top == 1;
+            ok = ok && ta.help && strcmp(e200_help_page_id(&ta.pages), "session") == 0;
             e200_term_app_render(&ta, fb);
             e200_term_app_close(&ta);
             return ok;
@@ -382,7 +384,7 @@ static void fixed_status(e200_launcher_status *out)
 }
 
 /* The launcher with the editor and the terminal, the terminal chosen. */
-static bool render_launcher(e200_fb *fb, const e200_display_profile *p, int font_px)
+static bool render_launcher(e200_fb *fb, const e200_display_profile *p, int font_px, bool menu)
 {
     static e200_app app;
     static e200_term_app ta;
@@ -405,6 +407,11 @@ static bool render_launcher(e200_fb *fb, const e200_display_profile *p, int font
     ev = (e200_key_event){E200_KEY_RIGHT, 0, 0};
     e200_host_handle_key(&host, &ev);
     bool ok = host.front == host.home && launcher.sel == 1;
+    if (menu) { /* Application, dropped down */
+        ev = (e200_key_event){E200_KEY_CHAR, 'a', E200_MOD_ALT};
+        e200_host_handle_key(&host, &ev);
+        ok = ok && launcher.menu.open;
+    }
     setenv("TZ", "UTC0", 1);
     tzset();
     e200_host_render(&host, fb);
@@ -473,6 +480,7 @@ static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px,
         e200_key_event ev = {E200_KEY_CHAR, (uint32_t)(unsigned char)*k, 0};
         if (*k == 'E') ev = (e200_key_event){E200_KEY_ENTER, 0, 0};
         if (*k == 'F') ev = (e200_key_event){E200_KEY_F5, 0, 0};
+        if (*k == '!') ev = (e200_key_event){E200_KEY_MENU, 0, 0};
         if (*k == ' ') continue;
         e200_calc_host_app.key(&a, &ev);
     }
@@ -524,7 +532,13 @@ static size_t render(screen kind, const char *display, int font_px, int net)
                          kind == SCREEN_TERM_HELP))
             return 0;
     } else if (kind == SCREEN_LAUNCHER) {
-        if (!render_launcher(&fb, &p, font_px)) return 0;
+        if (!render_launcher(&fb, &p, font_px, false)) return 0;
+    } else if (kind == SCREEN_LAUNCHER_MENU) {
+        if (!render_launcher(&fb, &p, font_px, true)) return 0;
+    } else if (kind == SCREEN_CALC_MENU) {
+        render_calc(&fb, &p, font_px, CALC_KEYS " !o");
+    } else if (kind == SCREEN_CALC_FORMAT) {
+        render_calc(&fb, &p, font_px, CALC_KEYS " !on");
     } else if (kind == SCREEN_CALC) {
         render_calc(&fb, &p, font_px, CALC_KEYS);
     } else if (kind == SCREEN_CALC_REGS) {
@@ -571,6 +585,9 @@ int main(void)
         {SCREEN_EXIT, "640x200", 16, 0},   {SCREEN_EXIT, "320x240", 16, 0},
         {SCREEN_VIEW, "640x200", 16, 0},   {SCREEN_VIEW, "320x240", 16, 0},
         {SCREEN_VIEW, "800x480", 12, 0},   {SCREEN_SIZE, "320x240", 16, 0},
+        {SCREEN_CALC_MENU, "320x240", 16, 0}, {SCREEN_CALC_FORMAT, "320x240", 16, 0},
+        {SCREEN_CALC_FORMAT, "640x200", 16, 0}, {SCREEN_LAUNCHER_MENU, "320x240", 16, 0},
+        {SCREEN_HELP, "800x480", 12, 0},
         {SCREEN_DEMO, "640x200", 16, 0},   {SCREEN_DEMO, "640x200", 12, 0},
         {SCREEN_DEMO, "640x480", 16, 0},   {SCREEN_DEMO, "792x272", 16, 0},
         {SCREEN_DEMO, "640x172", 14, 0},   {SCREEN_DEMO, "400x300", 16, 0},
@@ -623,7 +640,7 @@ int main(void)
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
                                            "termhelp", "calc", "calcregs", "calcerror",
-                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size"};
+                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

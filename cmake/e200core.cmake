@@ -32,6 +32,8 @@ set(E200_CORE_FILES
   ime.c
   ime_ui.c
   grid.c
+  help.c
+  help_text.c
   hidkbd.c
   indicator.c
   keys.c

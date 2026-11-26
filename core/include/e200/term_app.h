@@ -25,6 +25,8 @@
 
 #include "e200/fb.h"
 #include "e200/hal.h"
+#include "e200/help.h"
+#include "e200/menu.h"
 #include "e200/ime.h"
 #include "e200/profile.h"
 #include "e200/ssh.h"
@@ -74,9 +76,9 @@ typedef struct {
     size_t input_len;
     char msg[E200_TERM_APP_MSG_MAX];
     bool ask_end; /* asking whether to end the session, before quitting */
-    bool help;    /* the list of the device's keys shows (Ctrl+F1) */
-    int help_top;  /* its first line shown */
-    int help_rows; /* the lines it showed when last drawn */
+    bool help;    /* the help pages show (Ctrl+F1, or F1 with no shell) */
+    e200_help pages;
+    e200_menu_state menu; /* the menu bar (Alt alone, Menu) */
 } e200_term_app;
 
 /* Set up the app. host is the user@host offered at first (may be NULL),

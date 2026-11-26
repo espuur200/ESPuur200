@@ -2,6 +2,7 @@
 #include "e200/calc_app.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "e200/font.h"
@@ -105,55 +106,110 @@ static bool is_cancel(const e200_key_event *ev)
            (ev->key == E200_KEY_F9 && is_plain(ev));
 }
 
-static const char *const help_lines[] = {
-    "0-9 . e    Type a number (e: exponent)",
-    "Enter, =   Enter: X copied to Y",
-    "+ - * /    Y with X",
-    "%          X% of Y (Y kept)",
-    "Z          Square root",
-    "X          1/X",
-    "L          Change sign",
-    "C          X and Y swapped",
-    "V          Roll the stack down",
-    "B          Last X",
-    "N, digit   STO: X to register 0-9",
-    "N + digit  STO+ (also - * /)",
-    "M, digit   RCL: register to X",
-    "Backspace  Take back, or clear X",
-    "Del        Clear X",
-    "",
-    "F2         Format: Fix, Sci, Eng, All",
-    "F3         Clear the stack or registers",
-    "F5         Registers",
-    "F7, F8     ->M, RM: register 0",
-    "F9, F10    M+, M-: register 0",
-    "Ctrl+Q     Close",
-    "Ctrl+F10   The app used last",
-    "Fn+8       Applications (Tab5: Sym+&)",
-};
-#define HELP_LINES ((int)(sizeof help_lines / sizeof help_lines[0]))
+/* ---- Menus, Number Format and help --------------------------------------------- */
 
-static void key_help(e200_calc_app *a, const e200_key_event *ev)
+enum {
+    CC_EXIT = 1,
+    CC_CLEAR_STACK,
+    CC_CLEAR_REGS,
+    CC_CLEAR_X,
+    CC_FORMAT,
+    CC_REGS,
+    CC_HELP,
+    CC_HELP_KEYS,
+    CC_HELP_HELP,
+    CC_ABOUT
+};
+
+/* HP Calc's menus, as far as this calculator has their commands. */
+static const e200_menu_item file_items[] = {{"E&xit", "Ctrl+Q", CC_EXIT}};
+static const e200_menu_item clear_items[] = {
+    {"&Stack", NULL, CC_CLEAR_STACK},
+    {"&Registers", NULL, CC_CLEAR_REGS},
+    {"Calc &Line", "Del", CC_CLEAR_X},
+};
+static const e200_menu_item options_items[] = {
+    {"&Number Format...", "F2", CC_FORMAT},
+    {"Show &Registers", "F5", CC_REGS},
+};
+static const e200_menu_item help_items[] = {
+    {"&Index...", "F1", CC_HELP},
+    {NULL, NULL, 0},
+    {"&Keys...", NULL, CC_HELP_KEYS},
+    {"How to Use &Help...", NULL, CC_HELP_HELP},
+    {NULL, NULL, 0},
+    {"&About Calc...", NULL, CC_ABOUT},
+};
+#define ITEMS(a) a, (int)(sizeof a / sizeof a[0]), 0
+static const e200_menu calc_menus[] = {
+    {"&File", ITEMS(file_items)},
+    {"&Clear", ITEMS(clear_items)},
+    {"&Options", ITEMS(options_items)},
+    {"&Quit", NULL, 0, CC_EXIT},
+    {"&Help", ITEMS(help_items)},
+};
+#undef ITEMS
+
+static unsigned calc_flags(const void *ctx, int cmd)
 {
-    int rows = a->help_rows > 0 ? a->help_rows : 1;
-    int last = HELP_LINES > rows ? HELP_LINES - rows : 0;
-    int step = rows > 1 ? rows - 1 : 1;
-    switch (ev->key) {
-    case E200_KEY_UP: a->help_top--; break;
-    case E200_KEY_DOWN: a->help_top++; break;
-    case E200_KEY_PAGE_UP: a->help_top -= step; break;
-    case E200_KEY_PAGE_DOWN: a->help_top += step; break;
-    case E200_KEY_HOME: a->help_top = 0; break;
-    case E200_KEY_END: a->help_top = last; break;
-    case E200_KEY_ESC:
-    case E200_KEY_ENTER:
-    case E200_KEY_F1:
-    case E200_KEY_F9:
-    case E200_KEY_F10: a->mode = E200_CALC_APP_MAIN; break;
-    default: break;
+    const e200_calc_app *a = ctx;
+    return cmd == CC_REGS && a->show_regs ? E200_MENU_CHECKED : 0u;
+}
+
+static e200_menu_bar calc_bar(const e200_calc_app *a)
+{
+    e200_menu_bar bar = {calc_menus, (int)(sizeof calc_menus / sizeof calc_menus[0]), calc_flags,
+                         a};
+    return bar;
+}
+
+/* HP Calc's Number Format: the style as a choice, and the places. */
+enum { FMT_OK = 1 };
+static const e200_dlg_control format_controls[] = {
+    {E200_DLG_RADIO, "&Fixed Point", E200_KEY_NONE, 0},
+    {E200_DLG_RADIO, "&Scientific", E200_KEY_NONE, 0},
+    {E200_DLG_RADIO, "&Engineering", E200_KEY_NONE, 0},
+    {E200_DLG_RADIO, "&All", E200_KEY_NONE, 0},
+    {E200_DLG_FIELD, "&Digits (0-11)", E200_KEY_NONE, 0},
+    {E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL},
+    {E200_DLG_BUTTON, "OK", E200_KEY_NONE, FMT_OK},
+};
+static const e200_dlg_spec format_spec = {"Number Format", format_controls, 7, FMT_OK, false};
+static const e200_dec_style format_styles[4] = {E200_DEC_FIX, E200_DEC_SCI, E200_DEC_ENG,
+                                                E200_DEC_ALL};
+
+static void open_format(e200_calc_app *a)
+{
+    e200_dialog_open(&a->dlg, &format_spec);
+    for (int i = 0; i < 4; i++) {
+        a->dlg.checked[i] = a->calc.style == format_styles[i];
+        if (a->dlg.checked[i]) a->dlg.focus = i;
     }
-    if (a->help_top > last) a->help_top = last;
-    if (a->help_top < 0) a->help_top = 0;
+    char places[8];
+    snprintf(places, sizeof places, "%d", a->calc.places);
+    e200_dialog_set_text(&a->dlg, 4, places);
+    a->mode = E200_CALC_APP_DIALOG;
+}
+
+static void changed(e200_calc_app *a);
+
+static void key_format(e200_calc_app *a, const e200_key_event *ev)
+{
+    int cmd = e200_dialog_key(&a->dlg, ev);
+    if (cmd == 0) return;
+    a->mode = E200_CALC_APP_MAIN;
+    if (cmd != FMT_OK) return;
+    for (int i = 0; i < 4; i++)
+        if (a->dlg.checked[i]) a->calc.style = format_styles[i];
+    long places = strtol(e200_dialog_text(&a->dlg, 4), NULL, 10);
+    a->calc.places = places < 0 ? 0 : places > 11 ? 11 : (int)places;
+    changed(a);
+}
+
+static void open_help(e200_calc_app *a, const char *page)
+{
+    e200_help_open(&a->help, &e200_calc_help, page);
+    a->mode = E200_CALC_APP_HELP;
 }
 
 /* A prompt that waits for one more key (STO, RCL, Format, Clear). */
@@ -248,6 +304,33 @@ static void key_char(e200_calc_app *a, uint32_t ch)
     changed(a);
 }
 
+/* A command from the menus. */
+static e200_host_result run_cmd(e200_calc_app *a, int cmd)
+{
+    switch (cmd) {
+    case CC_EXIT:
+        e200_calc_app_save(a);
+        a->mode = E200_CALC_APP_MAIN;
+        return E200_HOST_EXIT;
+    case CC_CLEAR_STACK:
+    case CC_CLEAR_REGS:
+    case CC_CLEAR_X:
+        e200_calc_do(&a->calc, cmd == CC_CLEAR_STACK ? E200_CALC_CLEAR_STACK
+                               : cmd == CC_CLEAR_REGS ? E200_CALC_CLEAR_REGS
+                                                      : E200_CALC_CLEAR_X);
+        changed(a);
+        break;
+    case CC_FORMAT: open_format(a); break;
+    case CC_REGS: a->show_regs = !a->show_regs; break;
+    case CC_HELP: open_help(a, NULL); break;
+    case CC_HELP_KEYS: open_help(a, "keys"); break;
+    case CC_HELP_HELP: open_help(a, "help"); break;
+    case CC_ABOUT: open_help(a, "about"); break;
+    default: break;
+    }
+    return E200_HOST_STAY;
+}
+
 static e200_host_result key(void *self, const e200_key_event *ev)
 {
     e200_calc_app *a = self;
@@ -268,8 +351,18 @@ static e200_host_result key(void *self, const e200_key_event *ev)
     a->msg[0] = '\0';
     a->note_reg = -1;
     if (a->mode == E200_CALC_APP_HELP) {
-        key_help(a, ev);
+        if (!e200_help_key(&a->help, ev)) a->mode = E200_CALC_APP_MAIN;
         return E200_HOST_STAY;
+    }
+    if (a->mode == E200_CALC_APP_DIALOG) {
+        key_format(a, ev);
+        return E200_HOST_STAY;
+    }
+    if (a->mode == E200_CALC_APP_MENU) {
+        e200_menu_bar bar = calc_bar(a);
+        int cmd = e200_menu_key(&bar, &a->menu, ev);
+        if (!a->menu.open) a->mode = E200_CALC_APP_MAIN;
+        return cmd ? run_cmd(a, cmd) : E200_HOST_STAY;
     }
     if (a->mode != E200_CALC_APP_MAIN) {
         key_prompt(a, ev);
@@ -280,16 +373,23 @@ static e200_host_result key(void *self, const e200_key_event *ev)
     e200_dec_status s = E200_DEC_OK;
     switch (ev->key) {
     case E200_KEY_CHAR:
-        if (plain) key_char(a, ev->ch);
+        if (plain) {
+            key_char(a, ev->ch);
+        } else if ((ev->mods & E200_MOD_ALT) && !(ev->mods & E200_MOD_CTRL)) {
+            /* Alt and a menu's letter open that menu. */
+            e200_menu_bar bar = calc_bar(a);
+            if (e200_menu_open_letter(&bar, &a->menu, ev->ch)) a->mode = E200_CALC_APP_MENU;
+        }
         return E200_HOST_STAY;
     case E200_KEY_ENTER: s = e200_calc_do(c, E200_CALC_ENTER); break;
     case E200_KEY_BACKSPACE: e200_calc_backspace(c); break;
     case E200_KEY_DELETE: s = e200_calc_do(c, E200_CALC_CLEAR_X); break;
     case E200_KEY_F1:
-        if (plain) {
-            a->mode = E200_CALC_APP_HELP;
-            a->help_top = 0;
-        }
+        if (plain) open_help(a, NULL);
+        return E200_HOST_STAY;
+    case E200_KEY_MENU:
+        e200_menu_open(&a->menu);
+        a->mode = E200_CALC_APP_MENU;
         return E200_HOST_STAY;
     case E200_KEY_F2:
         if (plain) a->mode = E200_CALC_APP_FORMAT;
@@ -366,26 +466,6 @@ static void put_line(const e200_grid *g, const e200_calc *c, const char *label, 
 {
     e200_grid_put(g, right - LINE_CELLS + 1, row, label, 2, E200_ATTR_NORMAL);
     put_number(g, c, v, right, row);
-}
-
-static void draw_help(e200_calc_app *a, const e200_grid *g, const e200_layout *l)
-{
-    const e200_region c = l->content;
-    int rows = c.rows;
-    a->help_rows = rows;
-    int last = HELP_LINES > rows ? HELP_LINES - rows : 0;
-    if (a->help_top > last) a->help_top = last;
-    for (int i = 0; i < rows && a->help_top + i < HELP_LINES; i++)
-        e200_grid_put(g, c.col + 1, c.row + i, help_lines[a->help_top + i], c.cols - 2,
-                      E200_ATTR_NORMAL);
-    char info[24];
-    int shown = HELP_LINES < rows ? HELP_LINES : rows;
-    snprintf(info, sizeof info, "%d-%d/%d", a->help_top + 1, a->help_top + shown, HELP_LINES);
-    e200_status_draw(g, l, "Calculator keys", info);
-    static const char *const keys[E200_KEYBAR_MAX_KEYS] = {
-        "", "", "", "", "", "", "", "", "Close", "",
-    };
-    e200_keybar_draw(g, l, keys);
 }
 
 /* Up to `max` lines of at most `width` cells from `text`, broken at
@@ -483,7 +563,7 @@ static void render(void *self, e200_fb *fb)
         return;
     }
     if (a->mode == E200_CALC_APP_HELP) {
-        draw_help(a, &g, &lay);
+        e200_help_draw(&a->help, &g, &lay);
         return;
     }
     const e200_calc *c = &a->calc;
@@ -572,9 +652,21 @@ static void render(void *self, e200_fb *fb)
     static const char *const box_keys[E200_KEYBAR_MAX_KEYS] = {
         "", "", "", "", "", "", "", "", "", "OK",
     };
+    static const char *const ok_cancel_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "Cancel", "OK",
+    };
     if (a->box != E200_CALC_BOX_NONE) draw_box(a, &g, &lay);
+    bool over = a->mode == E200_CALC_APP_MENU || a->mode == E200_CALC_APP_DIALOG;
     e200_keybar_draw(&g, &lay,
-                     a->box == E200_CALC_BOX_ERROR ? box_keys : prompt ? prompt_keys : main_keys);
+                     over                            ? ok_cancel_keys
+                     : a->box == E200_CALC_BOX_ERROR ? box_keys
+                     : prompt                        ? prompt_keys
+                                                     : main_keys);
+    if (a->mode == E200_CALC_APP_MENU) {
+        e200_menu_bar bar = calc_bar(a);
+        e200_menu_draw(&bar, &a->menu, &g, 0, lay.keys.rows ? lay.keys.row : g.rows);
+    }
+    if (a->mode == E200_CALC_APP_DIALOG) e200_dialog_draw(&a->dlg, &g, &lay, NULL, NULL);
 }
 
 /* ---- On the host ------------------------------------------------------------ */

@@ -217,8 +217,8 @@ usable cells of that field so that they fit on this panel.
 The function keys follow the HP 200LX where that makes sense (its User's
 Guide, chapters 1, 7 and 24; decided 2026-11-20):
 
-- **F1 is Help** in the editor (the list of keys). On the 200LX it is Help
-  everywhere; the other apps follow once they have a help screen.
+- **F1 is Help** in every app, as on the 200LX: the help pages ("Help
+  pages" below); the terminal takes Ctrl+F1 while a session runs.
 - **F10 is OK and F9 Cancel** in every list and question, beside Enter and
   Esc (and Y and N where the question has them). The key bar labels them
   while a question waits (`Yes`, `No`, `Cancel` and `OK` on F3, F6, F9
@@ -443,8 +443,46 @@ Memo's View, Format and File menus:
   comes back from the setting. New stays the new note's name rather than
   Memo's empty untitled memo, which a vault has no place for.
 
-Left for later steps (step 18 in the brief): help pages after Memo's and
-menus for the other apps (18e).
+### Help pages
+
+Help is after Memo's and HP Calc's in the Connectivity Pack (step 18e,
+built and checked on the CoreS3-SE 2026-11-27): a topic fills the content under its title, words in it
+are cross-references to other topics, and the keys are Memo's: Tab or
+Right chooses the next cross-reference (underlined; the chosen one
+inverse) and Shift+Tab or Left the one before, Enter follows it, F8 or
+Backspace goes back (16 deep), F1 is the index, F3 how to use help, F6
+and F7 page as PgUp and PgDn do, Esc or F9 closes. `help.c` is the
+viewer, for every app; `help_text.c` holds the books for Notes, Calc, the
+terminal and the launcher, each a static table of pages with `{label|id}`
+cross-references in their text. Text is wrapped to the screen at spaces;
+a line with a gap of two spaces after its first words (a key and what it
+does) goes on under its text when it wraps, so lists of keys keep their
+columns on 40 columns, and a run with no space in it, such as `(more)`
+around a reference, is never broken. Every app's Help menu has Index,
+How to Use Help, and in Notes and Calc Keys and About; a test checks that
+every cross-reference has its page.
+
+### Menus in the other apps
+
+The other apps have menu bars from the same toolkit (step 18e):
+
+- **Calc**, after HP Calc's: File (Exit), Clear (Stack, Registers, Calc
+  Line), Options (Number Format..., Show Registers), Quit, Help. Number
+  Format is HP Calc's dialog, Fixed Point, Scientific, Engineering or All
+  as a choice and the digits (0-11) in a field, beside the quicker F2 and
+  its letters, which stay. HP Calc's Edit (the clipboard) and its
+  Applications (TVM, Solver...) wait for the calculator's later steps.
+- **The launcher**, after the Application Manager's: Application (Open
+  F5, Close F6, Exit), Quit (back to the app used last), Help. Add, Edit,
+  Delete and Order wait for a launcher that can change its list.
+- **The terminal**: Session (End Session Ctrl+F8), View (Font Size
+  Ctrl+F3), Quit (as closing the window: a session is asked about first),
+  Help. The menu opens over a session too: no terminal program receives
+  Alt alone or the Menu key, so nothing is taken from it, while Alt with
+  a key still goes to the remote side as Meta.
+
+Each app keeps its own help pages and menu state, so that leaving one with
+its menu open and coming back finds it as it was.
 
 ## Editor
 
@@ -1059,11 +1097,12 @@ with `+ - * /` does arithmetic in a register (the 200LX's page 12-10).
 Calculator redefines the bottom row of letters (Z √x, X 1/x, C x⇄y,
 V R↓, B LAST, N STO, M RCL, L +/-), and F7-F10 are its Arithmetic app's
 M-register keys (→M, RM, M+, M-). The 200LX's Menu commands for the
-format and for clearing become F2 and F3, each asking for one more key on
-the rule above the calc line; F5 shows or hides the registers, the
-200LX's "Show Registers" option. Departures from the 200LX: RPN only
-(its algebraic mode is out of scope), no Menu bar, no ZOOM, and Ctrl+Q
-closes, as in the editor (F8 is RM here).
+format and for clearing are on F2 and F3 too, each asking for one more key
+on the rule above the calc line; F5 shows or hides the registers, the
+200LX's "Show Registers" option. Since step 18e the menu bar has them as
+well ("Menus in the other apps"). Departures from the 200LX: RPN only
+(its algebraic mode is out of scope), no ZOOM, and Ctrl+Q closes, as in
+the editor (F8 is RM here).
 
 The screen follows the 200LX's: the calc line at the bottom, a rule above
 it with the annunciators (`RPN`, and the prompt while STO, RCL, the format

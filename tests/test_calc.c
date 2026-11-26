@@ -686,6 +686,80 @@ static void test_app_boxes(void)
     CHECK_EQ(a.box, E200_CALC_BOX_ERROR);
 }
 
+
+/* HP Calc's menus, Number Format and help pages. */
+static void calc_press(e200_calc_app *a, e200_key key, uint32_t ch, uint8_t mods)
+{
+    e200_key_event ev = {key, ch, mods};
+    e200_calc_host_app.key(a, &ev);
+}
+
+static void test_app_menus(void)
+{
+    static e200_calc_app a;
+    e200_display_profile p;
+    memset(&p, 0, sizeof p);
+    p.default_font_px = 16;
+    e200_calc_app_init(&a, &p);
+    app_keys(&a, "1E2E3");
+    /* Alt alone (the menu key), then Clear, Stack. */
+    calc_press(&a, E200_KEY_MENU, 0, 0);
+    CHECK_EQ(a.mode, E200_CALC_APP_MENU);
+    calc_press(&a, E200_KEY_CHAR, 'c', 0);
+    calc_press(&a, E200_KEY_CHAR, 's', 0);
+    CHECK_EQ(a.mode, E200_CALC_APP_MAIN);
+    CHECK_STR(all(a.calc.x), "0");
+    CHECK_STR(all(a.calc.y), "0");
+    /* Letters typed while the menu shows are not digits or operations. */
+    app_keys(&a, "4");
+    calc_press(&a, E200_KEY_MENU, 0, 0);
+    app_keys(&a, "z");
+    calc_press(&a, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(a.mode, E200_CALC_APP_MAIN);
+    CHECK_STR(all(a.calc.x), "4");
+    /* Alt+O: Options; Number Format: Scientific, 3 places. */
+    calc_press(&a, E200_KEY_CHAR, 'o', E200_MOD_ALT);
+    CHECK(a.menu.open && a.menu.down);
+    calc_press(&a, E200_KEY_CHAR, 'n', 0);
+    CHECK_EQ(a.mode, E200_CALC_APP_DIALOG);
+    calc_press(&a, E200_KEY_CHAR, 's', 0); /* Scientific: not a field, so its letter */
+    calc_press(&a, E200_KEY_CHAR, 'd', E200_MOD_ALT);
+    calc_press(&a, E200_KEY_CHAR, '3', 0);
+    calc_press(&a, E200_KEY_ENTER, 0, 0);
+    CHECK_EQ(a.mode, E200_CALC_APP_MAIN);
+    CHECK_EQ(a.calc.style, E200_DEC_SCI);
+    CHECK_EQ(a.calc.places, 3);
+    /* Cancel leaves the format; places past 11 are 11. */
+    calc_press(&a, E200_KEY_CHAR, 'o', E200_MOD_ALT);
+    calc_press(&a, E200_KEY_CHAR, 'n', 0);
+    calc_press(&a, E200_KEY_CHAR, 'a', 0);
+    calc_press(&a, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(a.calc.style, E200_DEC_SCI);
+    calc_press(&a, E200_KEY_CHAR, 'o', E200_MOD_ALT);
+    calc_press(&a, E200_KEY_CHAR, 'n', 0);
+    calc_press(&a, E200_KEY_CHAR, 'f', 0);
+    calc_press(&a, E200_KEY_CHAR, 'd', E200_MOD_ALT);
+    calc_press(&a, E200_KEY_CHAR, '9', 0);
+    calc_press(&a, E200_KEY_CHAR, '9', 0);
+    calc_press(&a, E200_KEY_F10, 0, 0);
+    CHECK_EQ(a.calc.style, E200_DEC_FIX);
+    CHECK_EQ(a.calc.places, 11);
+    /* Show Registers is checked and toggles; F1 opens help, Esc closes. */
+    bool regs = a.show_regs;
+    calc_press(&a, E200_KEY_MENU, 0, 0);
+    calc_press(&a, E200_KEY_CHAR, 'o', 0);
+    calc_press(&a, E200_KEY_CHAR, 'r', 0);
+    CHECK(a.show_regs != regs);
+    calc_press(&a, E200_KEY_F1, 0, 0);
+    CHECK_EQ(a.mode, E200_CALC_APP_HELP);
+    calc_press(&a, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(a.mode, E200_CALC_APP_MAIN);
+    /* Quit on the bar closes the app. */
+    calc_press(&a, E200_KEY_MENU, 0, 0);
+    e200_key_event q = {E200_KEY_CHAR, 'q', 0};
+    CHECK_EQ(e200_calc_host_app.key(&a, &q), E200_HOST_EXIT);
+}
+
 int main(void)
 {
     test_parse();
@@ -702,5 +776,6 @@ int main(void)
     test_calc_registers();
     test_calc_file();
     test_app_boxes();
+    test_app_menus();
     return check_report("calc");
 }

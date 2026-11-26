@@ -525,7 +525,7 @@ static void test_session(e200_kkc *kkc)
     CHECK(ta.help);
     key(&ta, E200_KEY_CHAR, 'Z', 0);
     key(&ta, E200_KEY_DOWN, 0, 0);
-    CHECK_EQ(ta.help_top, 1); /* Down scrolls the list, not the remote program */
+    CHECK_EQ(ta.pages.top, 1); /* Down scrolls help, not the remote program */
     key(&ta, E200_KEY_F1, 0, E200_MOD_CTRL);
     CHECK(!ta.help);
     key(&ta, E200_KEY_F1, 0, E200_MOD_CTRL);
@@ -535,6 +535,28 @@ static void test_session(e200_kkc *kkc)
     key(&ta, E200_KEY_CHAR, 'W', 0);
     CHECK(wait_got("W"));
     CHECK(!remote_got("Z"));
+
+    /* The menu over the session: Alt alone opens it, and while it shows
+     * nothing reaches the remote side; Alt with a key still does. */
+    key(&ta, E200_KEY_MENU, 0, 0);
+    CHECK(ta.menu.open);
+    key(&ta, E200_KEY_CHAR, 'k', 0);
+    key(&ta, E200_KEY_ESC, 0, 0);
+    key(&ta, E200_KEY_ESC, 0, 0);
+    CHECK(!ta.menu.open);
+    key(&ta, E200_KEY_CHAR, 'b', E200_MOD_ALT);
+    CHECK(wait_got("\033b"));
+    CHECK(!remote_got("k"));
+    int font = ta.font_px;
+    key(&ta, E200_KEY_MENU, 0, 0);
+    key(&ta, E200_KEY_CHAR, 'v', 0);
+    key(&ta, E200_KEY_CHAR, 's', 0); /* View, Font Size */
+    CHECK(ta.font_px != font);
+    key(&ta, E200_KEY_MENU, 0, 0);
+    key(&ta, E200_KEY_CHAR, 'v', 0);
+    key(&ta, E200_KEY_CHAR, 's', 0);
+    while (ta.font_px != font) key(&ta, E200_KEY_F3, 0, E200_MOD_CTRL);
+    CHECK_EQ(ta.mode, E200_TERM_APP_OPEN);
 
     /* A smaller font makes a bigger terminal, and the remote side is told. */
     int cols = e200_term_cols(ta.term);
@@ -913,6 +935,29 @@ static void test_host_launcher(void)
     CHECK_EQ(host.front, 0);
     host_key(&host, E200_KEY_APP7, 0, 0); /* no seventh app */
     CHECK_EQ(host.front, 0);
+
+    /* The launcher's menus: Application, Open; Quit goes back; F1 help. */
+    host_key(&host, E200_KEY_APPS, 0, 0);
+    launcher.sel = 1;
+    host_key(&host, E200_KEY_MENU, 0, 0);
+    CHECK(launcher.menu.open);
+    host_key(&host, E200_KEY_CHAR, 'a', 0);
+    host_key(&host, E200_KEY_CHAR, 'o', 0);
+    CHECK_EQ(host.front, 1);
+    host_key(&host, E200_KEY_APPS, 0, 0);
+    host_key(&host, E200_KEY_CHAR, 'q', E200_MOD_ALT); /* Alt+Q: Quit */
+    CHECK_EQ(host.front, 2); /* Quit has no menu: Alt+Q does not leave */
+    host_key(&host, E200_KEY_MENU, 0, 0);
+    host_key(&host, E200_KEY_CHAR, 'q', 0);
+    CHECK_EQ(host.front, 1);
+    host_key(&host, E200_KEY_APPS, 0, 0);
+    host_key(&host, E200_KEY_F1, 0, 0);
+    CHECK(launcher.helping);
+    host_key(&host, E200_KEY_ESC, 0, 0);
+    CHECK(!launcher.helping);
+    CHECK_EQ(host.front, 2);
+    host_key(&host, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(host.front, 1);
 
     /* In the launcher: a letter opens its app, Esc goes back. */
     host_key(&host, E200_KEY_APPS, 0, 0);

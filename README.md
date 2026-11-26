@@ -508,7 +508,7 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | Arrows, PgUp, PgDn | Move. Hold Shift to select. |
 | Home, End | Start and end of the paragraph |
 | Ctrl+Home, Ctrl+End | Start and end of the document |
-| F1 | The list of keys |
+| F1 | Help, after Memo's: topics with cross-references (underlined). Tab and Shift+Tab choose one, Enter follows it, F8 or Backspace goes back, F1 is the index, F3 how to use help, Esc or F9 closes. The Help menu has Index, Keys, How to Use Help and About. |
 | Alt (pressed and let go alone) or Menu | The menus, after Memo's: File, Edit, View, Format, Search, Options, Quit, Help. Left and Right move along the bar, Down or Enter opens a menu, Up and Down move in it, Enter or F10 chooses, a menu's or an item's underlined letter goes straight to it, Esc or F9 goes back. Items that cannot be used now are dimmed; a check mark shows a setting that is on. `Alt` alone in a key script. |
 | Alt and a letter | That menu, opened (Alt+F: File) |
 | F2, F3 | Bold, underline: in Markdown `**` and `_` around the selection, removed again if they are there; with nothing selected, a pair to type between, and pressed again at its end, out of it (Memo's "starts or stops bold"). Also Format in the menus. |
@@ -667,6 +667,8 @@ Terminal, Fn+3 Calc.
 | A letter | Open the app whose name starts with it (the underlined letter) |
 | F6 | Close it: the editor asks about unsaved changes and the terminal about its session first |
 | Esc or F9 | Back to the app used last |
+| F1 | Help |
+| Alt alone or Menu | The Application Manager's menus: Application (Open, Close, Exit), Quit (back to the app used last), Help |
 
 Apps stay open while another is in front, as on the 200LX: a terminal
 session goes on behind the editor. Ctrl+Q in the editor closes it and shows the
@@ -692,7 +694,8 @@ key bar:
 
 | Keys | Action |
 |---|---|
-| Ctrl+F1 | The list of these keys (F1 alone before connecting). Up, Down, PgUp and PgDn scroll it; Esc, Enter, F9, F10 or Ctrl+F1 closes it. While it shows, no key goes to the remote program; the session goes on underneath. |
+| Ctrl+F1 | Help (F1 alone before connecting), at its page for a session; keys as in the editor's help, and Ctrl+F1 closes it too. While it shows, no key goes to the remote program; the session goes on underneath. |
+| Alt alone or Menu | The menus, over the session too: Session (End Session), View (Font Size), Quit, Help. No terminal sends Alt alone, so the remote program loses nothing; Alt with a key still goes to it, as Meta. |
 | Ctrl+F3 | Change the font size; the remote side is told the new size |
 | Ctrl+F8 | End the session |
 | Ctrl+F10 | The app used last, usually the editor. The session goes on. |
@@ -796,7 +799,8 @@ replaces X.
 | M, then 0-9 | RCL: a register into X |
 | Backspace | Take back the last character typed, or clear X |
 | Del | Clear X |
-| F1 | The list of keys |
+| F1 | Help: topics on the keys, the stack, the registers and the format |
+| Alt alone or Menu | HP Calc's menus: File (Exit), Clear (Stack, Registers, Calc Line), Options (Number Format, Show Registers), Quit, Help. Number Format is HP Calc's dialog: Fixed Point, Scientific, Engineering or All, and the digits, 0-11. |
 | F2 | Format: F (fixed places), S (scientific), E (engineering) then the places 0-9, or A (all digits). Two places to start, as on the 200LX. Fixed shows at most 12 digits, and a number too small for its places with as many as its first digit needs (0.001 in Fix 2), as the 200LX does. |
 | F3 | Clear: S the stack, R the registers |
 | F5 | Registers shown or not |

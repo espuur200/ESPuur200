@@ -6,6 +6,7 @@
 #include "e200/fb.h"
 #include "e200/font.h"
 #include "e200/grid.h"
+#include "e200/help.h"
 #include "e200/hidkbd.h"
 #include "e200/indicator.h"
 #include "e200/tab5kbd.h"
@@ -1293,6 +1294,94 @@ static void test_dialog(void)
     }
 }
 
+
+/* ---- Help ------------------------------------------------------------------ */
+
+static bool help_press(e200_help *h, e200_key key, uint8_t mods)
+{
+    e200_key_event ev = {key, 0, mods};
+    return e200_help_key(h, &ev);
+}
+
+static void test_help(void)
+{
+    static const e200_help_page pages[] = {
+        {"index", "Index", "See {two|two} and {the help|help}.\nA line."},
+        {"two", "Two", "Back to the {index|index}.\nF1          A key whose text is long enough to wrap onto the next row of a narrow screen"},
+        {"help", "Using help", "Keys."},
+    };
+    static const e200_help_book book = {"Test help", pages, 3};
+    e200_help h;
+    e200_help_open(&h, &book, NULL);
+    CHECK(strcmp(e200_help_page_id(&h), "index") == 0);
+    CHECK_EQ(h.link, 0); /* the first cross-reference chosen */
+    CHECK(help_press(&h, E200_KEY_TAB, 0));
+    CHECK_EQ(h.link, 1);
+    CHECK(help_press(&h, E200_KEY_TAB, 0)); /* round to the first */
+    CHECK_EQ(h.link, 0);
+    CHECK(help_press(&h, E200_KEY_TAB, E200_MOD_SHIFT));
+    CHECK_EQ(h.link, 1);
+    CHECK(help_press(&h, E200_KEY_LEFT, 0));
+    CHECK_EQ(h.link, 0);
+    /* Enter follows, Back returns, F1 is the index, F3 the help page. */
+    CHECK(help_press(&h, E200_KEY_ENTER, 0));
+    CHECK(strcmp(e200_help_page_id(&h), "two") == 0);
+    CHECK(help_press(&h, E200_KEY_F8, 0));
+    CHECK(strcmp(e200_help_page_id(&h), "index") == 0);
+    CHECK(help_press(&h, E200_KEY_F3, 0));
+    CHECK(strcmp(e200_help_page_id(&h), "help") == 0);
+    CHECK_EQ(h.link, -1); /* no cross-reference on it */
+    CHECK(help_press(&h, E200_KEY_ENTER, 0));
+    CHECK(strcmp(e200_help_page_id(&h), "help") == 0);
+    CHECK(help_press(&h, E200_KEY_F1, 0));
+    CHECK(strcmp(e200_help_page_id(&h), "index") == 0);
+    CHECK(help_press(&h, E200_KEY_BACKSPACE, 0));
+    CHECK(strcmp(e200_help_page_id(&h), "help") == 0);
+    /* An unknown page opens the index; Esc and F9 close. */
+    e200_help_open(&h, &book, "nothing");
+    CHECK(strcmp(e200_help_page_id(&h), "index") == 0);
+    CHECK(!help_press(&h, E200_KEY_ESC, 0));
+    CHECK(!help_press(&h, E200_KEY_F9, 0));
+
+    /* Drawn on 40 columns: the long line wraps under its text, and the
+     * page scrolls no further than its end. */
+    static uint8_t bits[(640 / 8) * 200];
+    e200_fb fb;
+    CHECK_EQ(e200_fb_init(&fb, bits, sizeof bits, 320, 240), 0);
+    e200_grid g;
+    CHECK_EQ(e200_grid_init(&g, &fb, &e200_font_shinonome16), 0);
+    e200_layout l;
+    CHECK(e200_layout_compute(&g, &l));
+    e200_help_open(&h, &book, "two");
+    e200_help_draw(&h, &g, &l);
+    CHECK_EQ(h.width, 38);
+    CHECK(help_press(&h, E200_KEY_END, 0));
+    CHECK_EQ(h.top, 0); /* it all fits */
+
+    /* Every page of the apps' books is reachable from its index, and every
+     * cross-reference has a page. */
+    const e200_help_book *books[] = {&e200_notes_help, &e200_calc_help, &e200_term_help,
+                                     &e200_launcher_help};
+    for (size_t b = 0; b < sizeof books / sizeof books[0]; b++) {
+        const e200_help_book *bk = books[b];
+        CHECK(strcmp(bk->pages[0].id, "index") == 0);
+        for (int i = 0; i < bk->count; i++) {
+            for (const char *s = bk->pages[i].text; (s = strchr(s, '{')) != NULL; s++) {
+                const char *bar = strchr(s, '|'), *end = strchr(s, '}');
+                CHECK(bar && end && bar < end);
+                if (!bar || !end) break;
+                bool found = false;
+                for (int j = 0; j < bk->count; j++)
+                    found = found || (strlen(bk->pages[j].id) == (size_t)(end - bar - 1) &&
+                                      strncmp(bk->pages[j].id, bar + 1, (size_t)(end - bar - 1)) == 0);
+                CHECK(found);
+            }
+            e200_help_open(&h, bk, bk->pages[i].id);
+            e200_help_draw(&h, &g, &l);
+        }
+    }
+}
+
 int main(void)
 {
     test_utf8();
@@ -1307,6 +1396,7 @@ int main(void)
     test_tab5kbd();
     test_menu();
     test_dialog();
+    test_help();
     test_indicator();
     return check_report("test_core");
 }

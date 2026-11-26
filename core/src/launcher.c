@@ -34,6 +34,53 @@ static int listed(const e200_launcher *l, int out[E200_HOST_MAX_APPS])
     return e200_host_listed(l->host, out);
 }
 
+/* ---- Menus ---------------------------------------------------------------- */
+
+/* The Application Manager's menus, as far as there are commands for them. */
+enum { LC_OPEN = 1, LC_CLOSE, LC_LEAVE, LC_HELP, LC_HELP_HELP };
+static const e200_menu_item app_items[] = {
+    {"&Open", "F5", LC_OPEN},
+    {"&Close", "F6", LC_CLOSE},
+    {NULL, NULL, 0},
+    {"E&xit", "Esc", LC_LEAVE},
+};
+static const e200_menu_item help_items[] = {
+    {"&Index...", "F1", LC_HELP},
+    {"How to Use &Help...", NULL, LC_HELP_HELP},
+};
+static const e200_menu launcher_menus[] = {
+    {"&Application", app_items, (int)(sizeof app_items / sizeof app_items[0]), 0},
+    {"&Quit", NULL, 0, LC_LEAVE},
+    {"&Help", help_items, (int)(sizeof help_items / sizeof help_items[0]), 0},
+};
+
+static e200_menu_bar launcher_bar(void)
+{
+    e200_menu_bar bar = {launcher_menus, (int)(sizeof launcher_menus / sizeof launcher_menus[0]),
+                         NULL, NULL};
+    return bar;
+}
+
+static e200_host_result run_cmd(e200_launcher *l, int cmd, const int *apps, int n)
+{
+    switch (cmd) {
+    case LC_OPEN:
+        if (n > 0) e200_host_open(l->host, apps[l->sel]);
+        break;
+    case LC_CLOSE:
+        if (n > 0) e200_host_close(l->host, apps[l->sel]);
+        break;
+    case LC_LEAVE: return E200_HOST_LEAVE;
+    case LC_HELP:
+    case LC_HELP_HELP:
+        e200_help_open(&l->help, &e200_launcher_help, cmd == LC_HELP ? NULL : "help");
+        l->helping = true;
+        break;
+    default: break;
+    }
+    return E200_HOST_STAY;
+}
+
 /* ---- Keys ---------------------------------------------------------------- */
 
 static e200_host_result key(void *self, const e200_key_event *ev)
@@ -44,8 +91,22 @@ static e200_host_result key(void *self, const e200_key_event *ev)
     if (l->sel >= n) l->sel = n > 0 ? n - 1 : 0;
     bool plain = !(ev->mods & (E200_MOD_CTRL | E200_MOD_ALT));
 
+    if (ev->key == E200_KEY_QUIT) return E200_HOST_EXIT; /* nothing to lose */
+    if (l->helping) {
+        l->helping = e200_help_key(&l->help, ev);
+        return E200_HOST_STAY;
+    }
+    if (l->menu.open) {
+        e200_menu_bar bar = launcher_bar();
+        int cmd = e200_menu_key(&bar, &l->menu, ev);
+        return cmd ? run_cmd(l, cmd, apps, n) : E200_HOST_STAY;
+    }
+
     switch (ev->key) {
-    case E200_KEY_QUIT: return E200_HOST_EXIT; /* nothing to lose */
+    case E200_KEY_MENU: e200_menu_open(&l->menu); break;
+    case E200_KEY_F1:
+        if (plain) return run_cmd(l, LC_HELP, apps, n);
+        break;
     case E200_KEY_LEFT:
         if (l->sel > 0) l->sel--;
         break;
@@ -73,6 +134,11 @@ static e200_host_result key(void *self, const e200_key_event *ev)
         if (plain) return E200_HOST_LEAVE;
         break;
     case E200_KEY_CHAR: {
+        if ((ev->mods & E200_MOD_ALT) && !(ev->mods & E200_MOD_CTRL)) {
+            e200_menu_bar bar = launcher_bar();
+            e200_menu_open_letter(&bar, &l->menu, ev->ch);
+            break;
+        }
         if (!plain || ev->ch > 0x7F) break;
         uint32_t c = ev->ch | 0x20;
         for (int k = 0; k < n; k++) {
@@ -148,6 +214,10 @@ static void render(void *self, e200_fb *fb)
         e200_grid_put(&g, 0, 0, "Screen too small", -1, E200_ATTR_NORMAL);
         return;
     }
+    if (l->helping) {
+        e200_help_draw(&l->help, &g, &lay);
+        return;
+    }
 
     e200_launcher_status s = {.battery = -1};
     if (l->status) l->status(&s);
@@ -220,9 +290,16 @@ static void render(void *self, e200_fb *fb)
     }
 
     static const char *const keys[E200_KEYBAR_MAX_KEYS] = {
-        "", "", "", "", "Open", "Close", "", "", "Cancel", "",
+        "Help", "", "", "", "Open", "Close", "", "", "Cancel", "",
     };
-    e200_keybar_draw(&g, &lay, keys);
+    static const char *const menu_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "Cancel", "OK",
+    };
+    e200_keybar_draw(&g, &lay, l->menu.open ? menu_keys : keys);
+    if (l->menu.open) {
+        e200_menu_bar bar = launcher_bar();
+        e200_menu_draw(&bar, &l->menu, &g, 0, lay.keys.rows ? lay.keys.row : g.rows);
+    }
 }
 
 /* ---- On the host ----------------------------------------------------------- */

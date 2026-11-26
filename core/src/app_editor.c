@@ -708,82 +708,9 @@ static void handle_switcher(e200_app *app, const e200_key_event *ev, int page)
 
 /* ---- Help --------------------------------------------------------------- */
 
-/* The editor's keys, short enough for 40 columns. */
-static const char *const help_lines[] = {
-    "F1         This list",
-    "F2, F3     Bold, underline (** and _)",
-    "F4         Find (Shift+F4: again)",
-    "F5         Find and replace",
-    "Ins        Typeover on or off (REPLACE)",
-    "Ctrl+Left  A word left (Ctrl+Right:",
-    "           right, or a suggested word)",
-    "F6         Follow the link (Ctrl+Enter)",
-    "F7, F8     Promote, demote a heading",
-    "           or a list item",
-    "F9         Open a note (Ctrl+O)",
-    "Shift+F9   Insert a note at the cursor",
-    "F10        Save (Ctrl+S)",
-    "Shift+F10  Save as another name",
-    "Alt, Menu  The menus: completion, font",
-    "           size, ruler, margins, files",
-    "Alt+letter That menu (Alt+F: File)",
-    "Ctrl+Q     Close",
-    "Alt+Left   Back (Alt+Right: forward)",
-    "Ctrl+F10   The app used last",
-    "Fn+8       Applications (Tab5: Sym+&)",
-    "Fn+1-3     Notes, Terminal, Calc",
-    "Ctrl+Alt++ Brighter (Ctrl+Alt+- dimmer)",
-    "Ctrl+Space Japanese input (Ctrl+\\)",
-    "Tab        Take the suggestion",
-    "Ctrl+Right Take its next word",
-    "Esc        Drop the suggestion",
-    "Ctrl+Z, Y  Undo, redo",
-    "Ctrl+X C V Cut, copy, paste",
-    "Ctrl+A     Select all",
-    "",
-    "In menus, dialogs and questions:",
-    "F10, Enter OK or Yes",
-    "Tab        The next field or button",
-    "F9, Esc    Cancel",
-    "",
-    "Japanese input, while composing:",
-    "Space      Convert, next candidate",
-    "Enter      Settle the text",
-    "F6, F7     Hiragana, katakana",
-    "Esc        Back to the kana",
-};
-#define HELP_LINES (sizeof help_lines / sizeof help_lines[0])
-
-static void handle_help(e200_app *app, const e200_key_event *ev, int page)
+static void handle_help(e200_app *app, const e200_key_event *ev)
 {
-    size_t rows = (size_t)page + 2; /* page is a list's rows less its header and one */
-    size_t last = HELP_LINES > rows ? HELP_LINES - rows : 0;
-    size_t step = rows > 1 ? rows - 1 : 1;
-    switch (ev->key) {
-    case E200_KEY_UP:
-        if (app->help_top > 0) app->help_top--;
-        break;
-    case E200_KEY_DOWN:
-        if (app->help_top < last) app->help_top++;
-        break;
-    case E200_KEY_PAGE_UP:
-        app->help_top = app->help_top > step ? app->help_top - step : 0;
-        break;
-    case E200_KEY_PAGE_DOWN:
-        app->help_top = app->help_top + step < last ? app->help_top + step : last;
-        break;
-    case E200_KEY_HOME: app->help_top = 0; break;
-    case E200_KEY_END: app->help_top = last; break;
-    case E200_KEY_ESC:
-    case E200_KEY_ENTER:
-    case E200_KEY_F1:
-    case E200_KEY_F9:
-    case E200_KEY_F10:
-        app->mode = E200_APP_EDIT;
-        break;
-    default:
-        break;
-    }
+    if (!e200_help_key(&app->help, ev)) app->mode = E200_APP_EDIT;
 }
 
 /* ---- Completion --------------------------------------------------------- */
@@ -1486,7 +1413,10 @@ enum {
     CMD_FORWARD,
     CMD_AI,
     CMD_JAPANESE,
-    CMD_HELP
+    CMD_HELP,
+    CMD_HELP_KEYS,
+    CMD_HELP_HELP,
+    CMD_ABOUT
 };
 
 /* Memo's menus, with the vault's commands where they belong. A menu has at
@@ -1533,7 +1463,12 @@ static const e200_menu_item options_items[] = {
     {"&Japanese input", "Ctrl+Space", CMD_JAPANESE},
 };
 static const e200_menu_item help_items[] = {
-    {"&Keys...", "F1", CMD_HELP},
+    {"&Index...", "F1", CMD_HELP},
+    {NULL, NULL, 0},
+    {"&Keys...", NULL, CMD_HELP_KEYS},
+    {"How to Use &Help...", NULL, CMD_HELP_HELP},
+    {NULL, NULL, 0},
+    {"&About Notes...", NULL, CMD_ABOUT},
 };
 #define ITEMS(a) a, (int)(sizeof a / sizeof a[0]), 0
 static const e200_menu editor_menus[] = {
@@ -1811,9 +1746,9 @@ static void toggle_japanese(e200_app *app)
     if (app->ime.on && !e200_kkc_has_dict(app->ime.kkc)) set_msg(app, "Kana only");
 }
 
-static void open_help(e200_app *app)
+static void open_help(e200_app *app, const char *page)
 {
-    app->help_top = 0;
+    e200_help_open(&app->help, &e200_notes_help, page);
     app->mode = E200_APP_HELP;
 }
 
@@ -2322,7 +2257,10 @@ static bool run_cmd(e200_app *app, int cmd)
     case CMD_FORWARD: go_history(app, &app->forward, &app->back); break;
     case CMD_AI: toggle_ai(app); break;
     case CMD_JAPANESE: toggle_japanese(app); break;
-    case CMD_HELP: open_help(app); break;
+    case CMD_HELP: open_help(app, NULL); break;
+    case CMD_HELP_KEYS: open_help(app, "keys"); break;
+    case CMD_HELP_HELP: open_help(app, "help"); break;
+    case CMD_ABOUT: open_help(app, "about"); break;
     default: break;
     }
     return true;
@@ -2484,7 +2422,7 @@ static bool handle_key(e200_app *app, const e200_key_event *ev)
         handle_switcher(app, ev, page);
         return true;
     case E200_APP_HELP:
-        handle_help(app, ev, page);
+        handle_help(app, ev);
         return true;
     case E200_APP_MENU:
         return handle_menu(app, ev);
@@ -2830,28 +2768,6 @@ static void render_list(e200_app *app, const e200_grid *g, const e200_layout *l,
     e200_keybar_draw(g, l, labels);
 }
 
-static void render_help(e200_app *app, const e200_grid *g, const e200_layout *l)
-{
-    const e200_region c = l->content;
-    e200_grid_fill(g, c.col, c.row, c.cols, c.rows, E200_ATTR_NORMAL);
-    size_t rows = (size_t)c.rows;
-    size_t last = HELP_LINES > rows ? HELP_LINES - rows : 0;
-    if (app->help_top > last) app->help_top = last; /* the font may have grown */
-    for (size_t i = 0; i < rows && app->help_top + i < HELP_LINES; i++)
-        e200_grid_put(g, c.col + 1, c.row + (int)i, help_lines[app->help_top + i], c.cols - 2,
-                      E200_ATTR_NORMAL);
-
-    char info[24];
-    size_t shown = HELP_LINES < rows ? HELP_LINES : rows;
-    snprintf(info, sizeof info, "%lu-%lu/%lu", (unsigned long)app->help_top + 1,
-             (unsigned long)(app->help_top + shown), (unsigned long)HELP_LINES);
-    e200_status_draw(g, l, "Keys", info);
-    static const char *const keys[E200_KEYBAR_MAX_KEYS] = {
-        "", "", "", "", "", "", "", "", "Close", "",
-    };
-    e200_keybar_draw(g, l, keys);
-}
-
 void e200_app_render(e200_app *app, e200_fb *fb)
 {
     const e200_font *font = app_font(app);
@@ -2902,7 +2818,7 @@ void e200_app_render(e200_app *app, e200_fb *fb)
                         switcher_keys);
         break;
     case E200_APP_HELP:
-        render_help(app, &g, &l);
+        e200_help_draw(&app->help, &g, &l);
         break;
     default:
         render_editor(app, &g, &l);

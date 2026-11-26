@@ -23,6 +23,8 @@
  *   F1 Help, F2 Format (Fix, Sci, Eng or All, then the places), F3 Clear
  *   (the stack or the registers), F5 the registers, F7-F10 the M register
  *   (register 0): ->M, RM, M+, M-. Ctrl+Q closes.
+ *   Alt alone or Menu: HP Calc's menu bar (File, Clear, Options with
+ *   Number Format, Quit, Help).
  *
  * As on the 200LX, an error (division by zero, the root of a negative
  * number) comes in a box that only Enter, Esc or F10 (OK) closes, and an
@@ -39,6 +41,9 @@
 #include <stdint.h>
 
 #include "e200/calc.h"
+#include "e200/dialog.h"
+#include "e200/help.h"
+#include "e200/menu.h"
 #include "e200/hal.h"
 #include "e200/host.h"
 #include "e200/profile.h"
@@ -54,7 +59,9 @@ typedef enum {
     E200_CALC_APP_FORMAT, /* waits for F, S, E or A */
     E200_CALC_APP_PLACES, /* waits for 0-9 */
     E200_CALC_APP_CLEAR,  /* waits for S (the stack) or R (the registers) */
-    E200_CALC_APP_HELP
+    E200_CALC_APP_HELP,
+    E200_CALC_APP_MENU,   /* the menu bar (Alt alone, Menu) */
+    E200_CALC_APP_DIALOG  /* Number Format */
 } e200_calc_app_mode;
 
 typedef enum {
@@ -79,7 +86,9 @@ typedef struct {
     bool dirty;                   /* changed since it was kept */
     bool stamp;                   /* the next tick notes when it changed */
     uint64_t changed_ms;
-    int help_top, help_rows;
+    e200_help help;
+    e200_menu_state menu;
+    e200_dialog dlg;
 } e200_calc_app;
 
 void e200_calc_app_init(e200_calc_app *a, const e200_display_profile *profile);
