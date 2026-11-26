@@ -201,6 +201,7 @@ static const char *error_text(e200_ssh_error err)
     case E200_SSH_ERR_SHELL: return "The server gave no shell.";
     case E200_SSH_ERR_BROKEN: return "The connection broke.";
     case E200_SSH_ERR_CANCELLED: return "Disconnected.";
+    case E200_SSH_ERR_SFTP: return "The server gave no SFTP.";
     default: return "Connection closed.";
     }
 }
@@ -217,6 +218,7 @@ static const char *error_msg(e200_ssh_error err)
     case E200_SSH_ERR_SHELL: return "No shell";
     case E200_SSH_ERR_BROKEN: return "Broken";
     case E200_SSH_ERR_CANCELLED: return "Disconnected";
+    case E200_SSH_ERR_SFTP: return "No SFTP";
     default: return "Closed";
     }
 }

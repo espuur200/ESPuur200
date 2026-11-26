@@ -26,10 +26,13 @@ typedef enum {
     E200_FS_DENIED,  /* not allowed (read-only, in use) */
     E200_FS_BAD_NAME,
     E200_FS_NO_MEMORY,
-    E200_FS_IO       /* anything else */
+    E200_FS_IO,      /* anything else */
+    E200_FS_LOST     /* the connection to the server broke or timed out */
 } e200_fs_err;
 
-typedef enum { E200_FS_NONE, E200_FS_FILE, E200_FS_DIR, E200_FS_OTHER } e200_fs_kind;
+/* LINK only from a back end that does not follow links when listing (the
+ * server over SFTP). */
+typedef enum { E200_FS_NONE, E200_FS_FILE, E200_FS_DIR, E200_FS_OTHER, E200_FS_LINK } e200_fs_kind;
 
 typedef struct {
     e200_fs_kind kind;

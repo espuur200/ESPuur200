@@ -39,6 +39,7 @@
 #include "sdkconfig.h"
 
 #include <libssh2.h>
+#include <libssh2_sftp.h>
 
 #include "e200/hal.h"
 #include "port.h"
@@ -47,9 +48,13 @@ static const char *TAG = "ssh";
 
 #define KEY_MAX 8192 /* larger than any key file this takes */
 
+#define SFTP_OPEN_MAX 16
+
 typedef struct {
     LIBSSH2_SESSION *s;
     LIBSSH2_CHANNEL *ch;
+    LIBSSH2_SFTP *sftp;
+    LIBSSH2_SFTP_HANDLE *handles[SFTP_OPEN_MAX];
     int fd;
     char methods[256];    /* as the server listed them */
     const char *password; /* for keyboard-interactive, while it runs */
@@ -145,16 +150,19 @@ static bool would_block(const session *ss)
     return libssh2_session_last_errno(ss->s) == LIBSSH2_ERROR_EAGAIN;
 }
 
+/* The SFTP calls are the simulator's, shared. */
+#include "../../../sim/ssh_sftp.inc"
+
 static void ssh_stop(void *ptr)
 {
     session *ss = ptr;
     if (!ss) return;
+    if (ss->s) {
+        ssh_sftp_stop(ss, 1000);
+        ssh_close_shell(ss, 1000);
+    }
     int64_t deadline = now_ms() + 1000;
     int rc;
-    if (ss->ch) {
-        AGAIN(ss, deadline, rc, libssh2_channel_close(ss->ch));
-        AGAIN(ss, deadline, rc, libssh2_channel_free(ss->ch));
-    }
     if (ss->s) {
         AGAIN(ss, deadline, rc, libssh2_session_disconnect(ss->s, "bye"));
         AGAIN(ss, deadline, rc, libssh2_session_free(ss->s));
@@ -452,6 +460,7 @@ static bool ssh_open_shell(void *ptr, const char *term, int cols, int rows, int 
 static int ssh_read(void *ptr, void *buf, size_t cap, int timeout_ms)
 {
     session *ss = ptr;
+    if (!ss->ch) return -1;
     int64_t deadline = now_ms() + timeout_ms;
     for (;;) {
         ssize_t n = libssh2_channel_read(ss->ch, buf, cap);
@@ -463,7 +472,7 @@ static int ssh_read(void *ptr, void *buf, size_t cap, int timeout_ms)
             if (now_ms() >= deadline) return 0;
             continue;
         }
-        if (n < 0) return -1;
+        if (n < 0) return libssh2_channel_eof(ss->ch) ? -1 : -2;
         return (int)n;
     }
 }
@@ -498,8 +507,32 @@ static bool ssh_resize(void *ptr, int cols, int rows, int timeout_ms)
 const e200_ssh_ops *e200_hal_ssh(void)
 {
     static const e200_ssh_ops ops = {
-        ssh_start,       ssh_host_key, ssh_auth_methods, ssh_auth_key, ssh_auth_password,
-        ssh_open_shell,  ssh_read,     ssh_write,        ssh_resize,   ssh_stop,
+        .start = ssh_start,
+        .host_key = ssh_host_key,
+        .auth_methods = ssh_auth_methods,
+        .auth_key = ssh_auth_key,
+        .auth_password = ssh_auth_password,
+        .open_shell = ssh_open_shell,
+        .read = ssh_read,
+        .write = ssh_write,
+        .resize = ssh_resize,
+        .close_shell = ssh_close_shell,
+        .stop = ssh_stop,
+        .sftp_start = ssh_sftp_start,
+        .sftp_stop = ssh_sftp_stop,
+        .sftp_stat = ssh_sftp_stat,
+        .sftp_realpath = ssh_sftp_realpath,
+        .sftp_opendir = ssh_sftp_opendir,
+        .sftp_readdir = ssh_sftp_readdir,
+        .sftp_open = ssh_sftp_open,
+        .sftp_read = ssh_sftp_read,
+        .sftp_write = ssh_sftp_write,
+        .sftp_close = ssh_sftp_close,
+        .sftp_set_mtime = ssh_sftp_set_mtime,
+        .sftp_rename = ssh_sftp_rename,
+        .sftp_remove = ssh_sftp_remove,
+        .sftp_mkdir = ssh_sftp_mkdir,
+        .sftp_rmdir = ssh_sftp_rmdir,
     };
     return &ops;
 }

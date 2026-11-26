@@ -31,6 +31,8 @@
 #define E200_SSH_STACK 0
 #endif
 #define READ_MAX 4096     /* bytes read from the shell at a time */
+#define LOST_STOP_MS 1000 /* for closing an SFTP channel that broke */
+#define SFTP_BUSY_MS 200  /* after a file request, the shell is read briefly this long */
 
 /* ---- Targets ------------------------------------------------------------- */
 
@@ -286,9 +288,43 @@ bool e200_known_hosts_add(const char *path, const char *host_port_text, const ch
     return fclose(f) == 0 && ok;
 }
 
-/* ---- Worker -------------------------------------------------------------- */
+/* ---- Connections --------------------------------------------------------- *
+ *
+ * A connection (conn) is one TCP connection and SSH session, run by one
+ * worker thread. It has a slot for a shell and one for SFTP; a handle
+ * (e200_ssh) owns one slot. Each new owner of a slot bumps its generation,
+ * and the worker, seeing a slot whose channel it opened for another
+ * generation, closes that channel (and the files open on it) before it
+ * serves the new owner, so nothing of one owner reaches the next.
+ *
+ * Locks: the list's, then a connection's. The worker alone calls the ops
+ * and touches `files`. */
 
-struct e200_ssh {
+typedef enum { SLOT_SHELL = 0, SLOT_SFTP = 1, SLOTS = 2 } slot_kind;
+typedef enum { CH_PENDING = 0, CH_OPEN, CH_CLOSED, CH_FAILED } ch_status;
+
+typedef struct {
+    bool owned;
+    unsigned gen; /* bumped for each new owner */
+    ch_status status;
+    e200_ssh_error error;
+    bool changed;
+    /* The channel the worker has open, and for which generation. */
+    bool opened;
+    unsigned opened_gen;
+} slot;
+
+typedef struct {
+    bool used, busy, done;
+    unsigned id, gen;
+    e200_sftp_req req;
+    void *data; /* WRITE's bytes or READ's room */
+} queued;
+
+typedef struct conn conn;
+
+struct conn {
+    conn *next; /* in the list of connections, under list_lock */
     const e200_ssh_ops *ops;
     e200_ssh_target target;
     char key_file[E200_SSH_PATH_MAX];
@@ -297,18 +333,20 @@ struct e200_ssh {
 
     pthread_mutex_t lock;
     pthread_cond_t wake;
-    int refs; /* the owner and the worker */
-    bool quit;
+    int refs;   /* the handles and the worker */
+    bool ended; /* the worker is finishing: no one may join */
 
+    /* The connection's: CONNECTING, ASK_*, OPEN once logged in, FAILED. */
     e200_ssh_state state;
     e200_ssh_error error;
-    bool changed;
+    slot slots[SLOTS];
 
     char host_type[E200_SSH_TYPE_MAX], host_fp[E200_SSH_FP_MAX];
     int host_answer; /* 0 waiting, 1 trusted, -1 refused */
     char secret[E200_SSH_SECRET_MAX];
     int secret_answer; /* 0 waiting, 1 given, -1 none */
 
+    /* The shell. */
     unsigned char in[IN_MAX];
     size_t in_len;
     unsigned char out[E200_SSH_OUT_MAX];
@@ -316,9 +354,23 @@ struct e200_ssh {
     int cols, rows;
     bool resize;
 
+    /* SFTP. */
+    queued q[E200_SFTP_QUEUE];
+    unsigned next_id;
+    void *files[E200_SFTP_HANDLES]; /* the worker's own */
+
     /* The worker's own, outside the lock: here rather than on its stack. */
     unsigned char send_buf[E200_SSH_OUT_MAX], read_buf[READ_MAX];
 };
+
+struct e200_ssh {
+    conn *c;
+    slot_kind kind;
+    unsigned gen;
+};
+
+static pthread_mutex_t list_lock = PTHREAD_MUTEX_INITIALIZER;
+static conn *conns;
 
 static void wipe(void *p, size_t n)
 {
@@ -326,79 +378,88 @@ static void wipe(void *p, size_t n)
     while (n--) *v++ = 0;
 }
 
-static void release(e200_ssh *s)
+static void free_queue(conn *c)
 {
-    pthread_mutex_lock(&s->lock);
-    bool last = --s->refs == 0;
-    pthread_mutex_unlock(&s->lock);
-    if (!last) return;
-    pthread_mutex_destroy(&s->lock);
-    pthread_cond_destroy(&s->wake);
-    wipe(s, sizeof *s);
-    free(s);
-}
-
-/* Set the state unless the owner has gone. Returns false if it has. */
-static bool set_state(e200_ssh *s, e200_ssh_state st, e200_ssh_error err)
-{
-    pthread_mutex_lock(&s->lock);
-    bool quit = s->quit;
-    if (!quit) {
-        s->state = st;
-        s->error = err;
-        s->changed = true;
+    for (int i = 0; i < E200_SFTP_QUEUE; i++) {
+        free(c->q[i].data);
+        c->q[i].data = NULL;
+        c->q[i].used = false;
     }
-    pthread_mutex_unlock(&s->lock);
-    return !quit;
 }
 
-static bool quitting(e200_ssh *s)
+static void release(conn *c)
 {
-    pthread_mutex_lock(&s->lock);
-    bool q = s->quit;
-    pthread_mutex_unlock(&s->lock);
+    pthread_mutex_lock(&c->lock);
+    bool last = --c->refs == 0;
+    pthread_mutex_unlock(&c->lock);
+    if (!last) return;
+    free_queue(c);
+    pthread_mutex_destroy(&c->lock);
+    pthread_cond_destroy(&c->wake);
+    wipe(c, sizeof *c);
+    free(c);
+}
+
+/* Under the lock: no handle is left, so the worker should stop. */
+static bool unowned(const conn *c)
+{
+    return !c->slots[SLOT_SHELL].owned && !c->slots[SLOT_SFTP].owned;
+}
+
+static bool quitting(conn *c)
+{
+    pthread_mutex_lock(&c->lock);
+    bool q = unowned(c);
+    pthread_mutex_unlock(&c->lock);
     return q;
 }
 
-/* Ask whether to trust the host key. Returns true if trusted. */
-static bool ask_host(e200_ssh *s, const char *type, const char *fp)
+static void mark_all(conn *c)
 {
-    pthread_mutex_lock(&s->lock);
-    snprintf(s->host_type, sizeof s->host_type, "%s", type);
-    snprintf(s->host_fp, sizeof s->host_fp, "%s", fp);
-    s->host_answer = 0;
-    if (!s->quit) {
-        s->state = E200_SSH_ASK_HOST;
-        s->changed = true;
-    }
-    while (!s->quit && s->host_answer == 0) pthread_cond_wait(&s->wake, &s->lock);
-    bool trust = !s->quit && s->host_answer > 0;
-    if (!s->quit) {
-        s->state = E200_SSH_CONNECTING;
-        s->changed = true;
-    }
-    pthread_mutex_unlock(&s->lock);
+    for (int i = 0; i < SLOTS; i++) c->slots[i].changed = true;
+}
+
+/* Set the connection's state. */
+static void set_state(conn *c, e200_ssh_state st, e200_ssh_error err)
+{
+    pthread_mutex_lock(&c->lock);
+    c->state = st;
+    c->error = err;
+    mark_all(c);
+    pthread_mutex_unlock(&c->lock);
+}
+
+/* Ask whether to trust the host key. Returns true if trusted. */
+static bool ask_host(conn *c, const char *type, const char *fp)
+{
+    pthread_mutex_lock(&c->lock);
+    snprintf(c->host_type, sizeof c->host_type, "%s", type);
+    snprintf(c->host_fp, sizeof c->host_fp, "%s", fp);
+    c->host_answer = 0;
+    c->state = E200_SSH_ASK_HOST;
+    mark_all(c);
+    while (!unowned(c) && c->host_answer == 0) pthread_cond_wait(&c->wake, &c->lock);
+    bool trust = !unowned(c) && c->host_answer > 0;
+    c->state = E200_SSH_CONNECTING;
+    mark_all(c);
+    pthread_mutex_unlock(&c->lock);
     return trust;
 }
 
 /* Ask for a password or passphrase into out. Returns false if none is given. */
-static bool ask_secret(e200_ssh *s, e200_ssh_state st, char *out, size_t cap)
+static bool ask_secret(conn *c, e200_ssh_state st, char *out, size_t cap)
 {
-    pthread_mutex_lock(&s->lock);
-    s->secret_answer = 0;
-    if (!s->quit) {
-        s->state = st;
-        s->changed = true;
-    }
-    while (!s->quit && s->secret_answer == 0) pthread_cond_wait(&s->wake, &s->lock);
-    bool given = !s->quit && s->secret_answer > 0;
-    if (given) snprintf(out, cap, "%s", s->secret);
-    wipe(s->secret, sizeof s->secret);
-    if (!s->quit) {
-        s->state = E200_SSH_CONNECTING;
-        s->changed = true;
-    }
-    pthread_mutex_unlock(&s->lock);
+    pthread_mutex_lock(&c->lock);
+    c->secret_answer = 0;
+    c->state = st;
+    mark_all(c);
+    while (!unowned(c) && c->secret_answer == 0) pthread_cond_wait(&c->wake, &c->lock);
+    bool given = !unowned(c) && c->secret_answer > 0;
+    if (given) snprintf(out, cap, "%s", c->secret);
+    wipe(c->secret, sizeof c->secret);
+    c->state = E200_SSH_CONNECTING;
+    mark_all(c);
+    pthread_mutex_unlock(&c->lock);
     return given;
 }
 
@@ -411,10 +472,10 @@ static bool has_method(const char *methods, const char *name)
 }
 
 /* Log in. Returns E200_SSH_OK, or the error to fail with. */
-static e200_ssh_error login(e200_ssh *s, void *session)
+static e200_ssh_error login(conn *c, void *session)
 {
-    const e200_ssh_ops *ops = s->ops;
-    const char *user = s->target.user;
+    const e200_ssh_ops *ops = c->ops;
+    const char *user = c->target.user;
     char methods[256] = "";
     bool done = false;
     if (!ops->auth_methods(session, user, methods, sizeof methods, &done, STEP_TIMEOUT_MS))
@@ -422,121 +483,457 @@ static e200_ssh_error login(e200_ssh *s, void *session)
     if (done) return E200_SSH_OK;
 
     char secret[E200_SSH_SECRET_MAX];
-    if (s->key_file[0] && has_method(methods, "publickey")) {
-        e200_ssh_auth r = ops->auth_key(session, user, s->key_file, "", STEP_TIMEOUT_MS);
+    if (c->key_file[0] && has_method(methods, "publickey")) {
+        e200_ssh_auth r = ops->auth_key(session, user, c->key_file, "", STEP_TIMEOUT_MS);
         for (int i = 0; r == E200_SSH_AUTH_PASSPHRASE && i < LOGIN_TRIES; i++) {
-            if (!ask_secret(s, E200_SSH_ASK_PASSPHRASE, secret, sizeof secret)) break;
-            r = ops->auth_key(session, user, s->key_file, secret, STEP_TIMEOUT_MS);
+            if (!ask_secret(c, E200_SSH_ASK_PASSPHRASE, secret, sizeof secret)) break;
+            r = ops->auth_key(session, user, c->key_file, secret, STEP_TIMEOUT_MS);
             wipe(secret, sizeof secret);
         }
         if (r == E200_SSH_AUTH_OK) return E200_SSH_OK;
-        if (quitting(s)) return E200_SSH_ERR_CANCELLED;
+        if (quitting(c)) return E200_SSH_ERR_CANCELLED;
     }
     if (has_method(methods, "password") || has_method(methods, "keyboard-interactive")) {
         for (int i = 0; i < LOGIN_TRIES; i++) {
-            if (!ask_secret(s, E200_SSH_ASK_PASSWORD, secret, sizeof secret)) break;
+            if (!ask_secret(c, E200_SSH_ASK_PASSWORD, secret, sizeof secret)) break;
             e200_ssh_auth r = ops->auth_password(session, user, secret, STEP_TIMEOUT_MS);
             wipe(secret, sizeof secret);
             if (r == E200_SSH_AUTH_OK) return E200_SSH_OK;
             if (r == E200_SSH_AUTH_ERROR) break;
         }
     }
-    return quitting(s) ? E200_SSH_ERR_CANCELLED : E200_SSH_ERR_AUTH;
+    return quitting(c) ? E200_SSH_ERR_CANCELLED : E200_SSH_ERR_AUTH;
 }
 
-static void sleep_ms(e200_ssh *s, int ms)
+/* Wait up to ms, or until a handle wakes the worker. */
+static void sleep_ms(conn *c, int ms)
 {
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     ts.tv_nsec += (long)ms * 1000000L;
     ts.tv_sec += ts.tv_nsec / 1000000000L;
     ts.tv_nsec %= 1000000000L;
-    pthread_mutex_lock(&s->lock);
-    if (!s->quit) pthread_cond_timedwait(&s->wake, &s->lock, &ts);
-    pthread_mutex_unlock(&s->lock);
+    pthread_mutex_lock(&c->lock);
+    if (!unowned(c)) pthread_cond_timedwait(&c->wake, &c->lock, &ts);
+    pthread_mutex_unlock(&c->lock);
 }
 
-/* Move bytes both ways until the shell ends or the owner goes. */
-static e200_ssh_state pump(e200_ssh *s, void *session, e200_ssh_error *err)
-{
-    const e200_ssh_ops *ops = s->ops;
-    unsigned char *out = s->send_buf, *in = s->read_buf;
-    for (;;) {
-        pthread_mutex_lock(&s->lock);
-        if (s->quit) {
-            pthread_mutex_unlock(&s->lock);
-            *err = E200_SSH_ERR_CANCELLED;
-            return E200_SSH_FAILED;
-        }
-        size_t n_out = s->out_len;
-        memcpy(out, s->out, n_out);
-        s->out_len = 0;
-        bool resize = s->resize;
-        int cols = s->cols, rows = s->rows;
-        s->resize = false;
-        size_t room = IN_MAX - s->in_len;
-        pthread_mutex_unlock(&s->lock);
+/* ---- The shell, on the worker -------------------------------------------- */
 
-        if (n_out && !ops->write(session, out, n_out, STEP_TIMEOUT_MS)) {
-            *err = E200_SSH_ERR_BROKEN;
-            return E200_SSH_FAILED;
+/* Close a shell whose owner has gone, and open one for a new owner.
+ * Returns false once no handle is left. */
+static bool keep_shell(conn *c, void *session)
+{
+    const e200_ssh_ops *ops = c->ops;
+    slot *sh = &c->slots[SLOT_SHELL];
+    pthread_mutex_lock(&c->lock);
+    if (unowned(c)) {
+        pthread_mutex_unlock(&c->lock);
+        return false;
+    }
+    bool close_it = sh->opened && (!sh->owned || sh->gen != sh->opened_gen);
+    pthread_mutex_unlock(&c->lock);
+    if (close_it) {
+        ops->close_shell(session, STEP_TIMEOUT_MS);
+        pthread_mutex_lock(&c->lock);
+        sh->opened = false;
+        pthread_mutex_unlock(&c->lock);
+    }
+
+    pthread_mutex_lock(&c->lock);
+    bool open_it = !sh->opened && sh->owned && sh->status == CH_PENDING;
+    unsigned gen = sh->gen;
+    int cols = c->cols, rows = c->rows;
+    if (open_it) c->resize = false; /* opened at this size */
+    pthread_mutex_unlock(&c->lock);
+    if (!open_it) return true;
+    bool ok = ops->open_shell(session, E200_SSH_TERM, cols, rows, STEP_TIMEOUT_MS);
+    pthread_mutex_lock(&c->lock);
+    sh->opened = ok;
+    sh->opened_gen = gen;
+    if (sh->gen == gen) {
+        sh->status = ok ? CH_OPEN : CH_FAILED;
+        sh->error = ok ? E200_SSH_OK : E200_SSH_ERR_SHELL;
+        sh->changed = true;
+    }
+    pthread_mutex_unlock(&c->lock);
+    return true;
+}
+
+/* Move the shell's bytes both ways once, waiting at most wait_ms for the
+ * server. With no shell open, wait for a handle instead. Returns false if
+ * the session broke. */
+static bool pump_shell(conn *c, void *session, int wait_ms)
+{
+    const e200_ssh_ops *ops = c->ops;
+    slot *sh = &c->slots[SLOT_SHELL];
+    pthread_mutex_lock(&c->lock);
+    bool live = sh->opened && sh->owned && sh->gen == sh->opened_gen && sh->status == CH_OPEN;
+    if (!live) {
+        pthread_mutex_unlock(&c->lock);
+        if (wait_ms > 0) sleep_ms(c, wait_ms);
+        return true;
+    }
+    unsigned gen = sh->gen;
+    size_t n_out = c->out_len;
+    memcpy(c->send_buf, c->out, n_out);
+    c->out_len = 0;
+    bool resize = c->resize;
+    int cols = c->cols, rows = c->rows;
+    c->resize = false;
+    size_t room = IN_MAX - c->in_len;
+    pthread_mutex_unlock(&c->lock);
+
+    if (n_out && !ops->write(session, c->send_buf, n_out, STEP_TIMEOUT_MS)) return false;
+    if (resize) ops->resize(session, cols, rows, STEP_TIMEOUT_MS);
+    if (room == 0) {
+        /* The owner has not taken what came: wait for it to. */
+        if (wait_ms > 0) sleep_ms(c, wait_ms);
+        return true;
+    }
+    int r = ops->read(session, c->read_buf, room < READ_MAX ? room : READ_MAX, wait_ms);
+    if (r == -2) return false;
+    if (r == -1) {
+        /* The shell ended; the connection goes on for SFTP. */
+        ops->close_shell(session, STEP_TIMEOUT_MS);
+        pthread_mutex_lock(&c->lock);
+        sh->opened = false;
+        if (sh->gen == gen) {
+            sh->status = CH_CLOSED;
+            sh->changed = true;
         }
-        if (resize) ops->resize(session, cols, rows, STEP_TIMEOUT_MS);
-        if (room == 0) {
-            /* The owner has not taken what came: wait for it to. */
-            sleep_ms(s, POLL_MS);
-            continue;
+        pthread_mutex_unlock(&c->lock);
+        return true;
+    }
+    if (r > 0) {
+        pthread_mutex_lock(&c->lock);
+        if (sh->gen == gen && sh->owned) {
+            memcpy(c->in + c->in_len, c->read_buf, (size_t)r);
+            c->in_len += (size_t)r;
+            sh->changed = true;
         }
-        int r = ops->read(session, in, room < READ_MAX ? room : READ_MAX, POLL_MS);
-        if (r < 0) {
-            *err = E200_SSH_OK;
-            return E200_SSH_CLOSED;
-        }
-        if (r > 0) {
-            pthread_mutex_lock(&s->lock);
-            memcpy(s->in + s->in_len, in, (size_t)r);
-            s->in_len += (size_t)r;
-            s->changed = true;
-            pthread_mutex_unlock(&s->lock);
+        pthread_mutex_unlock(&c->lock);
+    }
+    return true;
+}
+
+/* ---- SFTP, on the worker ------------------------------------------------- */
+
+/* Close the files a former owner left open, or (session NULL) forget
+ * them when the channel is gone. */
+static void forget_files(conn *c, void *session)
+{
+    for (int i = 0; i < E200_SFTP_HANDLES; i++) {
+        if (c->files[i] && session) c->ops->sftp_close(session, c->files[i], STEP_TIMEOUT_MS);
+        c->files[i] = NULL;
+    }
+}
+
+/* Under the lock: answer every request of the current owner still
+ * waiting with LOST, and drop those of former owners. */
+static void fail_queue(conn *c, unsigned gen)
+{
+    for (int i = 0; i < E200_SFTP_QUEUE; i++) {
+        queued *q = &c->q[i];
+        if (!q->used || q->busy) continue;
+        if (q->gen != gen) {
+            free(q->data);
+            q->data = NULL;
+            q->used = false;
+        } else if (!q->done) {
+            q->req.err = E200_FS_LOST;
+            q->done = true;
         }
     }
 }
 
-static void run(e200_ssh *s)
+/* Close SFTP for an owner that has gone, start it for a new one. */
+static void keep_sftp(conn *c, void *session)
 {
-    const e200_ssh_ops *ops = s->ops;
+    const e200_ssh_ops *ops = c->ops;
+    slot *sf = &c->slots[SLOT_SFTP];
+    pthread_mutex_lock(&c->lock);
+    bool stale = sf->opened && (!sf->owned || sf->gen != sf->opened_gen);
+    bool stop = stale && !sf->owned;
+    /* Requests of a former owner are dropped. */
+    for (int i = 0; i < E200_SFTP_QUEUE; i++) {
+        queued *q = &c->q[i];
+        if (q->used && !q->busy && (!sf->owned || q->gen != sf->gen)) {
+            free(q->data);
+            q->data = NULL;
+            q->used = false;
+        }
+    }
+    pthread_mutex_unlock(&c->lock);
+    if (stale) {
+        forget_files(c, session);
+        if (stop) ops->sftp_stop(session, STEP_TIMEOUT_MS);
+        pthread_mutex_lock(&c->lock);
+        if (stop) {
+            sf->opened = false;
+        } else {
+            /* The channel stays for the new owner. */
+            sf->opened_gen = sf->gen;
+            sf->status = CH_OPEN;
+            sf->changed = true;
+        }
+        pthread_mutex_unlock(&c->lock);
+    }
+
+    pthread_mutex_lock(&c->lock);
+    bool start = !sf->opened && sf->owned && sf->status == CH_PENDING;
+    unsigned gen = sf->gen;
+    pthread_mutex_unlock(&c->lock);
+    if (!start) return;
+    bool ok = ops->sftp_start(session, STEP_TIMEOUT_MS);
+    pthread_mutex_lock(&c->lock);
+    sf->opened = ok;
+    sf->opened_gen = gen;
+    if (sf->gen == gen) {
+        sf->status = ok ? CH_OPEN : CH_FAILED;
+        sf->error = ok ? E200_SSH_OK : E200_SSH_ERR_SFTP;
+        sf->changed = true;
+        if (!ok) fail_queue(c, gen);
+    }
+    pthread_mutex_unlock(&c->lock);
+}
+
+static bool dot_name(const char *name)
+{
+    return strcmp(name, ".") == 0 || strcmp(name, "..") == 0;
+}
+
+/* The file or directory behind a request's handle, or NULL. */
+static void *file_of(conn *c, int handle)
+{
+    return handle >= 1 && handle <= E200_SFTP_HANDLES ? c->files[handle - 1] : NULL;
+}
+
+static e200_fs_err open_handle(conn *c, void *session, e200_sftp_req *r)
+{
+    const e200_ssh_ops *ops = c->ops;
+    int free_at = -1;
+    for (int i = 0; i < E200_SFTP_HANDLES && free_at < 0; i++)
+        if (!c->files[i]) free_at = i;
+    if (free_at < 0) return E200_FS_NO_MEMORY;
+    e200_fs_err err = E200_FS_IO;
+    void *h = r->op == E200_SFTP_OPENDIR
+                  ? ops->sftp_opendir(session, r->path, &err, STEP_TIMEOUT_MS)
+                  : ops->sftp_open(session, r->path, r->op == E200_SFTP_OPEN_WRITE, &err,
+                                   STEP_TIMEOUT_MS);
+    if (!h) return err == E200_FS_OK ? E200_FS_IO : err;
+    c->files[free_at] = h;
+    r->handle = free_at + 1;
+    return E200_FS_OK;
+}
+
+/* What is at path, links not followed. */
+static e200_fs_err look(conn *c, void *session, const char *path, e200_fs_info *info)
+{
+    return c->ops->sftp_stat(session, path, false, info, STEP_TIMEOUT_MS);
+}
+
+/* Carry out one request. The answer goes into r (and data). */
+static void do_request(conn *c, void *session, e200_sftp_req *r, void *data)
+{
+    const e200_ssh_ops *ops = c->ops;
+    e200_fs_info info;
+    e200_fs_err err = E200_FS_IO;
+    r->end = false;
+    switch (r->op) {
+    case E200_SFTP_STAT:
+    case E200_SFTP_LSTAT:
+        memset(&r->info, 0, sizeof r->info);
+        err = ops->sftp_stat(session, r->path, r->op == E200_SFTP_STAT, &r->info, STEP_TIMEOUT_MS);
+        break;
+    case E200_SFTP_REALPATH:
+        r->name[0] = '\0';
+        err = ops->sftp_realpath(session, r->path, r->name, sizeof r->name, STEP_TIMEOUT_MS);
+        break;
+    case E200_SFTP_OPENDIR:
+    case E200_SFTP_OPEN_READ:
+    case E200_SFTP_OPEN_WRITE: err = open_handle(c, session, r); break;
+    case E200_SFTP_READDIR: {
+        void *dir = file_of(c, r->handle);
+        if (!dir) break;
+        do {
+            r->name[0] = '\0';
+            memset(&r->info, 0, sizeof r->info);
+            err = ops->sftp_readdir(session, dir, r->name, sizeof r->name, &r->info, &r->end,
+                                    STEP_TIMEOUT_MS);
+        } while (err == E200_FS_OK && !r->end && dot_name(r->name));
+        break;
+    }
+    case E200_SFTP_READ: {
+        void *f = file_of(c, r->handle);
+        if (!f) break;
+        size_t got = 0;
+        err = ops->sftp_read(session, f, data, r->len, &got, STEP_TIMEOUT_MS);
+        r->len = err == E200_FS_OK ? got : 0;
+        r->end = err == E200_FS_OK && got == 0;
+        break;
+    }
+    case E200_SFTP_WRITE: {
+        void *f = file_of(c, r->handle);
+        if (f) err = ops->sftp_write(session, f, data, r->len, STEP_TIMEOUT_MS);
+        break;
+    }
+    case E200_SFTP_CLOSE: {
+        void *f = file_of(c, r->handle);
+        if (!f) break;
+        c->files[r->handle - 1] = NULL;
+        err = ops->sftp_close(session, f, STEP_TIMEOUT_MS);
+        break;
+    }
+    case E200_SFTP_SET_MTIME:
+        err = ops->sftp_set_mtime(session, r->path, r->mtime, STEP_TIMEOUT_MS);
+        break;
+    case E200_SFTP_RENAME:
+    case E200_SFTP_REPLACE:
+        err = ops->sftp_rename(session, r->path, r->path2, r->op == E200_SFTP_REPLACE,
+                               STEP_TIMEOUT_MS);
+        /* OpenSSH refuses an existing target as a plain failure. */
+        if (err == E200_FS_IO && r->op == E200_SFTP_RENAME) {
+            e200_fs_err e = look(c, session, r->path2, &info);
+            if (e == E200_FS_OK) err = E200_FS_EXISTS;
+            else if (e == E200_FS_LOST) err = e;
+        }
+        break;
+    case E200_SFTP_REMOVE: err = ops->sftp_remove(session, r->path, STEP_TIMEOUT_MS); break;
+    case E200_SFTP_MKDIR:
+        err = ops->sftp_mkdir(session, r->path, STEP_TIMEOUT_MS);
+        if (err == E200_FS_IO) {
+            e200_fs_err e = look(c, session, r->path, &info);
+            if (e == E200_FS_OK) err = E200_FS_EXISTS;
+            else if (e == E200_FS_LOST) err = e;
+        }
+        break;
+    case E200_SFTP_RMDIR:
+        err = ops->sftp_rmdir(session, r->path, STEP_TIMEOUT_MS);
+        if (err == E200_FS_IO) {
+            e200_fs_err e = look(c, session, r->path, &info);
+            if (e == E200_FS_OK && info.kind == E200_FS_DIR) err = E200_FS_NOT_EMPTY;
+            else if (e == E200_FS_LOST) err = e;
+        }
+        break;
+    }
+    r->err = err;
+}
+
+/* Carry out the oldest request waiting. Returns true if one was done. */
+static bool serve_sftp(conn *c, void *session)
+{
+    slot *sf = &c->slots[SLOT_SFTP];
+    pthread_mutex_lock(&c->lock);
+    queued *job = NULL;
+    if (sf->opened && sf->owned && sf->gen == sf->opened_gen && sf->status == CH_OPEN)
+        for (int i = 0; i < E200_SFTP_QUEUE; i++) {
+            queued *q = &c->q[i];
+            if (q->used && !q->done && !q->busy && q->gen == sf->gen &&
+                (!job || q->id - job->id > (1u << 31))) /* the oldest, wrapping */
+                job = q;
+        }
+    if (job) job->busy = true;
+    pthread_mutex_unlock(&c->lock);
+    if (!job) return false;
+
+    /* Busy: no one else touches the entry until it is done. */
+    do_request(c, session, &job->req, job->data);
+    bool lost = job->req.err == E200_FS_LOST;
+    if (lost) {
+        /* The channel is in no state to be used: forget its files and stop it. */
+        forget_files(c, NULL);
+        c->ops->sftp_stop(session, LOST_STOP_MS);
+    }
+
+    pthread_mutex_lock(&c->lock);
+    job->busy = false;
+    job->done = true;
+    if (job->gen == sf->gen) sf->changed = true;
+    if (lost) {
+        sf->opened = false;
+        if (sf->gen == job->gen) {
+            sf->status = CH_FAILED;
+            sf->error = E200_SSH_ERR_BROKEN;
+        }
+        fail_queue(c, sf->gen);
+    }
+    pthread_mutex_unlock(&c->lock);
+    return true;
+}
+
+/* Under the lock: requests waiting for the worker. */
+static bool sftp_waiting(const conn *c)
+{
+    const slot *sf = &c->slots[SLOT_SFTP];
+    if (!sf->opened || sf->status != CH_OPEN) return false;
+    for (int i = 0; i < E200_SFTP_QUEUE; i++)
+        if (c->q[i].used && !c->q[i].done && c->q[i].gen == sf->gen) return true;
+    return false;
+}
+
+/* ---- The worker ---------------------------------------------------------- */
+
+/* Serve the shell and SFTP until no handle is left or the session breaks.
+ * Returns false if it broke. */
+static long long mono_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static bool serve(conn *c, void *session)
+{
+    long long last_job = 0;
+    for (;;) {
+        if (!keep_shell(c, session)) return true;
+        keep_sftp(c, session);
+        if (serve_sftp(c, session)) last_job = mono_ms();
+        pthread_mutex_lock(&c->lock);
+        bool more = sftp_waiting(c);
+        pthread_mutex_unlock(&c->lock);
+        /* While files are moving, the next request is likely on its way:
+         * look at the shell only briefly, so as not to keep it waiting. */
+        int wait = more ? 0 : mono_ms() - last_job < SFTP_BUSY_MS ? 1 : POLL_MS;
+        if (!pump_shell(c, session, wait)) return false;
+    }
+}
+
+static void run(conn *c)
+{
+    const e200_ssh_ops *ops = c->ops;
     if (!ops) {
-        set_state(s, E200_SSH_FAILED, E200_SSH_ERR_NO_SSH);
+        set_state(c, E200_SSH_FAILED, E200_SSH_ERR_NO_SSH);
         return;
     }
     struct timespec t0, t;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     int fd = -1;
     for (;;) {
-        fd = e200_net_connect_tcp(s->target.host, s->target.port, CONNECT_TIMEOUT_MS);
-        if (fd >= 0 || quitting(s)) break;
+        fd = e200_net_connect_tcp(c->target.host, c->target.port, CONNECT_TIMEOUT_MS);
+        if (fd >= 0 || quitting(c)) break;
         clock_gettime(CLOCK_MONOTONIC, &t);
         if ((t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000 >=
             E200_SSH_CONNECT_RETRY_MS)
             break;
-        sleep_ms(s, CONNECT_PAUSE_MS);
+        sleep_ms(c, CONNECT_PAUSE_MS);
     }
     if (fd < 0) {
-        set_state(s, E200_SSH_FAILED, quitting(s) ? E200_SSH_ERR_CANCELLED : E200_SSH_ERR_CONNECT);
+        set_state(c, E200_SSH_FAILED, quitting(c) ? E200_SSH_ERR_CANCELLED : E200_SSH_ERR_CONNECT);
         return;
     }
-    void *session = quitting(s) ? NULL : ops->start(fd, STEP_TIMEOUT_MS);
+    void *session = quitting(c) ? NULL : ops->start(fd, STEP_TIMEOUT_MS);
     if (!session) {
         close(fd);
-        set_state(s, E200_SSH_FAILED, quitting(s) ? E200_SSH_ERR_CANCELLED : E200_SSH_ERR_HANDSHAKE);
+        set_state(c, E200_SSH_FAILED, quitting(c) ? E200_SSH_ERR_CANCELLED : E200_SSH_ERR_HANDSHAKE);
         return;
     }
 
-    e200_ssh_state end = E200_SSH_FAILED;
     e200_ssh_error err = E200_SSH_OK;
     char type[E200_SSH_TYPE_MAX], fp[E200_SSH_FP_MAX], hp[E200_SSH_HOST_MAX + 12];
-    host_port(&s->target, hp, sizeof hp);
-    const char *known = s->has_known_hosts ? s->known_hosts : NULL;
+    host_port(&c->target, hp, sizeof hp);
+    const char *known = c->has_known_hosts ? c->known_hosts : NULL;
     if (!ops->host_key(session, type, sizeof type, fp, sizeof fp)) {
         err = E200_SSH_ERR_HANDSHAKE;
         goto done;
@@ -545,167 +942,353 @@ static void run(e200_ssh *s)
     case E200_HOST_KNOWN: break;
     case E200_HOST_CHANGED: err = E200_SSH_ERR_HOST_CHANGED; goto done;
     case E200_HOST_UNKNOWN:
-        if (!ask_host(s, type, fp)) {
-            err = quitting(s) ? E200_SSH_ERR_CANCELLED : E200_SSH_ERR_HOST_REFUSED;
+        if (!ask_host(c, type, fp)) {
+            err = quitting(c) ? E200_SSH_ERR_CANCELLED : E200_SSH_ERR_HOST_REFUSED;
             goto done;
         }
         e200_known_hosts_add(known, hp, type, fp);
         break;
     }
 
-    err = login(s, session);
+    err = login(c, session);
     if (err != E200_SSH_OK) goto done;
-
-    pthread_mutex_lock(&s->lock);
-    int cols = s->cols, rows = s->rows;
-    s->resize = false;
-    pthread_mutex_unlock(&s->lock);
-    if (!ops->open_shell(session, E200_SSH_TERM, cols, rows, STEP_TIMEOUT_MS)) {
-        err = E200_SSH_ERR_SHELL;
-        goto done;
-    }
-    if (!set_state(s, E200_SSH_OPEN, E200_SSH_OK)) goto done;
-    end = pump(s, session, &err);
+    set_state(c, E200_SSH_OPEN, E200_SSH_OK);
+    err = serve(c, session) ? E200_SSH_ERR_CANCELLED : E200_SSH_ERR_BROKEN;
 
 done:
+    forget_files(c, NULL);
     ops->stop(session);
     close(fd);
-    set_state(s, end, err);
+    set_state(c, E200_SSH_FAILED, err);
+}
+
+/* Take the connection out of the list, so that no one joins it. */
+static void unlist(conn *c)
+{
+    pthread_mutex_lock(&list_lock);
+    for (conn **p = &conns; *p; p = &(*p)->next)
+        if (*p == c) {
+            *p = c->next;
+            break;
+        }
+    pthread_mutex_lock(&c->lock);
+    c->ended = true;
+    pthread_mutex_unlock(&c->lock);
+    pthread_mutex_unlock(&list_lock);
 }
 
 static void *worker(void *arg)
 {
-    e200_ssh *s = arg;
-    run(s);
-    release(s);
+    conn *c = arg;
+    run(c);
+    unlist(c);
+    release(c);
     return NULL;
+}
+
+/* ---- Handles ------------------------------------------------------------- */
+
+static bool same_target(const e200_ssh_target *a, const e200_ssh_target *b)
+{
+    return strcmp(a->user, b->user) == 0 && strcmp(a->host, b->host) == 0 &&
+           strcmp(a->port, b->port) == 0;
+}
+
+/* Under the connection's lock: make h the owner of the slot. */
+static void take_slot(conn *c, e200_ssh *h, slot_kind kind, int cols, int rows)
+{
+    slot *sl = &c->slots[kind];
+    sl->owned = true;
+    sl->gen++;
+    sl->status = CH_PENDING;
+    sl->error = E200_SSH_OK;
+    sl->changed = true;
+    if (kind == SLOT_SHELL) {
+        c->in_len = c->out_len = 0;
+        c->cols = cols;
+        c->rows = rows;
+        c->resize = false;
+    }
+    h->c = c;
+    h->kind = kind;
+    h->gen = sl->gen;
+}
+
+static e200_ssh *attach(const e200_ssh_ops *ops, const e200_ssh_target *target,
+                        const char *key_file, const char *known_hosts, slot_kind kind, int cols,
+                        int rows)
+{
+    if (!target) return NULL;
+    e200_ssh *h = calloc(1, sizeof *h);
+    if (!h) return NULL;
+
+    pthread_mutex_lock(&list_lock);
+    for (conn *c = ops ? conns : NULL; c; c = c->next) {
+        if (c->ops != ops || !same_target(&c->target, target)) continue;
+        pthread_mutex_lock(&c->lock);
+        /* A connection with no handle left is ending; one that failed is
+         * of no use. */
+        bool can = !c->ended && !unowned(c) && c->state != E200_SSH_FAILED && !c->slots[kind].owned;
+        if (can) {
+            take_slot(c, h, kind, cols, rows);
+            c->refs++;
+            pthread_cond_broadcast(&c->wake);
+        }
+        pthread_mutex_unlock(&c->lock);
+        if (can) {
+            pthread_mutex_unlock(&list_lock);
+            return h;
+        }
+    }
+
+    conn *c = calloc(1, sizeof *c);
+    if (!c) {
+        pthread_mutex_unlock(&list_lock);
+        free(h);
+        return NULL;
+    }
+    c->ops = ops;
+    c->target = *target;
+    if (key_file) snprintf(c->key_file, sizeof c->key_file, "%s", key_file);
+    if (known_hosts) {
+        snprintf(c->known_hosts, sizeof c->known_hosts, "%s", known_hosts);
+        c->has_known_hosts = true;
+    }
+    c->state = E200_SSH_CONNECTING;
+    c->refs = 2;
+    pthread_mutex_init(&c->lock, NULL);
+    pthread_cond_init(&c->wake, NULL);
+    take_slot(c, h, kind, cols, rows);
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    if (E200_SSH_STACK > 0) pthread_attr_setstacksize(&attr, E200_SSH_STACK);
+    pthread_t thread;
+    int rc = pthread_create(&thread, &attr, worker, c);
+    pthread_attr_destroy(&attr);
+    if (rc != 0) {
+        pthread_mutex_unlock(&list_lock);
+        c->refs = 1;
+        release(c);
+        free(h);
+        return NULL;
+    }
+    pthread_detach(thread);
+    if (ops) {
+        c->next = conns;
+        conns = c;
+    }
+    pthread_mutex_unlock(&list_lock);
+    return h;
 }
 
 e200_ssh *e200_ssh_new(const e200_ssh_ops *ops, const e200_ssh_target *target,
                        const char *key_file, const char *known_hosts, int cols, int rows)
 {
-    if (!target) return NULL;
-    e200_ssh *s = calloc(1, sizeof *s);
-    if (!s) return NULL;
-    s->ops = ops;
-    s->target = *target;
-    if (key_file) snprintf(s->key_file, sizeof s->key_file, "%s", key_file);
-    if (known_hosts) {
-        snprintf(s->known_hosts, sizeof s->known_hosts, "%s", known_hosts);
-        s->has_known_hosts = true;
-    }
-    s->cols = cols;
-    s->rows = rows;
-    s->state = E200_SSH_CONNECTING;
-    s->refs = 2;
-    pthread_mutex_init(&s->lock, NULL);
-    pthread_cond_init(&s->wake, NULL);
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    if (E200_SSH_STACK > 0) pthread_attr_setstacksize(&attr, E200_SSH_STACK);
-    pthread_t thread;
-    int rc = pthread_create(&thread, &attr, worker, s);
-    pthread_attr_destroy(&attr);
-    if (rc != 0) {
-        s->refs = 1;
-        release(s);
-        return NULL;
-    }
-    pthread_detach(thread);
-    return s;
+    return attach(ops, target, key_file, known_hosts, SLOT_SHELL, cols, rows);
 }
 
-void e200_ssh_free(e200_ssh *s)
+e200_ssh *e200_ssh_new_sftp(const e200_ssh_ops *ops, const e200_ssh_target *target,
+                            const char *key_file, const char *known_hosts)
 {
-    if (!s) return;
-    pthread_mutex_lock(&s->lock);
-    s->quit = true;
-    pthread_cond_broadcast(&s->wake);
-    pthread_mutex_unlock(&s->lock);
-    release(s);
+    return attach(ops, target, key_file, known_hosts, SLOT_SFTP, 0, 0);
 }
 
-e200_ssh_state e200_ssh_poll(e200_ssh *s, e200_ssh_error *err)
+void e200_ssh_free(e200_ssh *h)
 {
-    pthread_mutex_lock(&s->lock);
-    e200_ssh_state st = s->state;
-    if (err) *err = s->error;
-    pthread_mutex_unlock(&s->lock);
+    if (!h) return;
+    conn *c = h->c;
+    pthread_mutex_lock(&c->lock);
+    slot *sl = &c->slots[h->kind];
+    if (sl->gen == h->gen) {
+        sl->owned = false;
+        if (h->kind == SLOT_SHELL) c->in_len = c->out_len = 0;
+    }
+    pthread_cond_broadcast(&c->wake);
+    pthread_mutex_unlock(&c->lock);
+    release(c);
+    free(h);
+}
+
+bool e200_ssh_same_connection(const e200_ssh *a, const e200_ssh *b)
+{
+    return a && b && a->c == b->c;
+}
+
+e200_ssh_state e200_ssh_poll(e200_ssh *h, e200_ssh_error *err)
+{
+    conn *c = h->c;
+    pthread_mutex_lock(&c->lock);
+    e200_ssh_state st = c->state;
+    e200_ssh_error e = c->error;
+    if (st == E200_SSH_OPEN) {
+        const slot *sl = &c->slots[h->kind];
+        switch (sl->status) {
+        case CH_PENDING: st = E200_SSH_CONNECTING; break;
+        case CH_OPEN: st = E200_SSH_OPEN; break;
+        case CH_CLOSED: st = E200_SSH_CLOSED; break;
+        case CH_FAILED: st = E200_SSH_FAILED; break;
+        }
+        e = sl->error;
+    }
+    if (err) *err = e;
+    pthread_mutex_unlock(&c->lock);
     return st;
 }
 
-bool e200_ssh_take_change(e200_ssh *s)
+bool e200_ssh_take_change(e200_ssh *h)
 {
-    pthread_mutex_lock(&s->lock);
-    bool c = s->changed;
-    s->changed = false;
-    pthread_mutex_unlock(&s->lock);
-    return c;
+    conn *c = h->c;
+    pthread_mutex_lock(&c->lock);
+    slot *sl = &c->slots[h->kind];
+    bool changed = sl->changed;
+    sl->changed = false;
+    pthread_mutex_unlock(&c->lock);
+    return changed;
 }
 
-void e200_ssh_host_key(e200_ssh *s, char type[E200_SSH_TYPE_MAX], char fp[E200_SSH_FP_MAX])
+void e200_ssh_host_key(e200_ssh *h, char type[E200_SSH_TYPE_MAX], char fp[E200_SSH_FP_MAX])
 {
-    pthread_mutex_lock(&s->lock);
-    memcpy(type, s->host_type, E200_SSH_TYPE_MAX);
-    memcpy(fp, s->host_fp, E200_SSH_FP_MAX);
-    pthread_mutex_unlock(&s->lock);
+    conn *c = h->c;
+    pthread_mutex_lock(&c->lock);
+    memcpy(type, c->host_type, E200_SSH_TYPE_MAX);
+    memcpy(fp, c->host_fp, E200_SSH_FP_MAX);
+    pthread_mutex_unlock(&c->lock);
 }
 
-void e200_ssh_answer_host(e200_ssh *s, bool trust)
+void e200_ssh_answer_host(e200_ssh *h, bool trust)
 {
-    pthread_mutex_lock(&s->lock);
-    if (s->state == E200_SSH_ASK_HOST) {
-        s->host_answer = trust ? 1 : -1;
-        pthread_cond_broadcast(&s->wake);
+    conn *c = h->c;
+    pthread_mutex_lock(&c->lock);
+    if (c->state == E200_SSH_ASK_HOST) {
+        c->host_answer = trust ? 1 : -1;
+        pthread_cond_broadcast(&c->wake);
     }
-    pthread_mutex_unlock(&s->lock);
+    pthread_mutex_unlock(&c->lock);
 }
 
-void e200_ssh_answer_secret(e200_ssh *s, const char *secret)
+void e200_ssh_answer_secret(e200_ssh *h, const char *secret)
 {
-    pthread_mutex_lock(&s->lock);
-    if (s->state == E200_SSH_ASK_PASSWORD || s->state == E200_SSH_ASK_PASSPHRASE) {
+    conn *c = h->c;
+    pthread_mutex_lock(&c->lock);
+    if (c->state == E200_SSH_ASK_PASSWORD || c->state == E200_SSH_ASK_PASSPHRASE) {
         if (secret) {
-            snprintf(s->secret, sizeof s->secret, "%s", secret);
-            s->secret_answer = 1;
+            snprintf(c->secret, sizeof c->secret, "%s", secret);
+            c->secret_answer = 1;
         } else {
-            s->secret_answer = -1;
+            c->secret_answer = -1;
         }
-        pthread_cond_broadcast(&s->wake);
+        pthread_cond_broadcast(&c->wake);
     }
-    pthread_mutex_unlock(&s->lock);
+    pthread_mutex_unlock(&c->lock);
 }
 
-size_t e200_ssh_read(e200_ssh *s, void *buf, size_t cap)
+size_t e200_ssh_read(e200_ssh *h, void *buf, size_t cap)
 {
-    pthread_mutex_lock(&s->lock);
-    size_t n = s->in_len < cap ? s->in_len : cap;
-    memcpy(buf, s->in, n);
-    memmove(s->in, s->in + n, s->in_len - n);
-    s->in_len -= n;
-    pthread_mutex_unlock(&s->lock);
+    if (h->kind != SLOT_SHELL) return 0;
+    conn *c = h->c;
+    pthread_mutex_lock(&c->lock);
+    size_t n = c->in_len < cap ? c->in_len : cap;
+    memcpy(buf, c->in, n);
+    memmove(c->in, c->in + n, c->in_len - n);
+    c->in_len -= n;
+    pthread_mutex_unlock(&c->lock);
     return n;
 }
 
-bool e200_ssh_write(e200_ssh *s, const void *data, size_t n)
+bool e200_ssh_write(e200_ssh *h, const void *data, size_t n)
 {
-    pthread_mutex_lock(&s->lock);
-    bool ok = s->out_len + n <= sizeof s->out;
+    if (h->kind != SLOT_SHELL) return false;
+    conn *c = h->c;
+    pthread_mutex_lock(&c->lock);
+    bool ok = c->out_len + n <= sizeof c->out;
     if (ok) {
-        memcpy(s->out + s->out_len, data, n);
-        s->out_len += n;
+        memcpy(c->out + c->out_len, data, n);
+        c->out_len += n;
     }
-    pthread_mutex_unlock(&s->lock);
+    pthread_mutex_unlock(&c->lock);
     return ok;
 }
 
-void e200_ssh_resize(e200_ssh *s, int cols, int rows)
+void e200_ssh_resize(e200_ssh *h, int cols, int rows)
 {
-    pthread_mutex_lock(&s->lock);
-    if (cols != s->cols || rows != s->rows) {
-        s->cols = cols;
-        s->rows = rows;
-        s->resize = true;
+    if (h->kind != SLOT_SHELL) return;
+    conn *c = h->c;
+    pthread_mutex_lock(&c->lock);
+    if (cols != c->cols || rows != c->rows) {
+        c->cols = cols;
+        c->rows = rows;
+        c->resize = true;
     }
-    pthread_mutex_unlock(&s->lock);
+    pthread_mutex_unlock(&c->lock);
+}
+
+/* ---- File requests ------------------------------------------------------- */
+
+static bool fits(const char *s)
+{
+    return memchr(s, '\0', E200_SFTP_PATH_MAX) != NULL;
+}
+
+unsigned e200_ssh_sftp_send(e200_ssh *h, const e200_sftp_req *req, const void *data)
+{
+    if (h->kind != SLOT_SFTP || !req || !fits(req->path) || !fits(req->path2)) return 0;
+    bool moves = req->op == E200_SFTP_READ || req->op == E200_SFTP_WRITE;
+    if (moves && req->len > E200_SFTP_DATA_MAX) return 0;
+    if (req->op == E200_SFTP_WRITE && req->len > 0 && !data) return 0;
+    conn *c = h->c;
+    pthread_mutex_lock(&c->lock);
+    const slot *sl = &c->slots[SLOT_SFTP];
+    unsigned id = 0;
+    queued *q = NULL;
+    if (c->state == E200_SSH_OPEN && sl->status == CH_OPEN && sl->gen == h->gen)
+        for (int i = 0; i < E200_SFTP_QUEUE && !q; i++)
+            if (!c->q[i].used) q = &c->q[i];
+    if (q) {
+        void *buf = NULL;
+        if (moves && req->len > 0) {
+            buf = malloc(req->len);
+            if (buf && req->op == E200_SFTP_WRITE) memcpy(buf, data, req->len);
+        }
+        if (buf || !moves || req->len == 0) {
+            if (++c->next_id == 0) c->next_id = 1;
+            id = c->next_id;
+            *q = (queued){.used = true, .id = id, .gen = h->gen, .req = *req, .data = buf};
+            pthread_cond_broadcast(&c->wake);
+        }
+    }
+    pthread_mutex_unlock(&c->lock);
+    return id;
+}
+
+bool e200_ssh_sftp_take(e200_ssh *h, unsigned id, e200_sftp_req *out, void *data)
+{
+    if (h->kind != SLOT_SFTP || id == 0) return false;
+    conn *c = h->c;
+    pthread_mutex_lock(&c->lock);
+    bool got = false;
+    for (int i = 0; i < E200_SFTP_QUEUE && !got; i++) {
+        queued *q = &c->q[i];
+        if (!q->used || q->id != id || q->gen != h->gen || !q->done) continue;
+        if (out) *out = q->req;
+        if (q->req.op == E200_SFTP_READ && data && q->data && q->req.err == E200_FS_OK)
+            memcpy(data, q->data, q->req.len);
+        free(q->data);
+        q->data = NULL;
+        q->used = false;
+        got = true;
+    }
+    pthread_mutex_unlock(&c->lock);
+    return got;
+}
+
+int e200_ssh_sftp_pending(e200_ssh *h)
+{
+    if (h->kind != SLOT_SFTP) return 0;
+    conn *c = h->c;
+    pthread_mutex_lock(&c->lock);
+    int n = 0;
+    for (int i = 0; i < E200_SFTP_QUEUE; i++)
+        if (c->q[i].used && c->q[i].gen == h->gen) n++;
+    pthread_mutex_unlock(&c->lock);
+    return n;
 }

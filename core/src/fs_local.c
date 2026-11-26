@@ -28,6 +28,7 @@ const char *e200_fs_err_text(e200_fs_err err)
     case E200_FS_DENIED: return "Not allowed";
     case E200_FS_BAD_NAME: return "Bad name";
     case E200_FS_NO_MEMORY: return "Out of memory";
+    case E200_FS_LOST: return "Connection lost";
     default: return "Cannot read or write";
     }
 }

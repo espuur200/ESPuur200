@@ -1150,7 +1150,8 @@ brief; the pieces below are cut so that it plugs in without changing them.
   `.e200old` back. The room left comes through a hook the main loop sets
   to `e200_hal_storage_free` (`statvfs` in the simulator,
   `esp_vfs_fat_info` on the device), so the core and its tests need no
-  hardware layer for it. An SFTP table will be the second one.
+  hardware layer for it. An SFTP table (19d) will be the second one, on
+  the SSH client's file requests (step 19c, "SSH client").
 - **Windows** (`filer.c`): a directory kept relative to the root (the
   storage root; the card on the device) and shown as `/notes`, never left
   above it: typed places are normalised and refused if they climb out.
@@ -1350,9 +1351,10 @@ press sends. It does no I/O, so tests drive it with byte strings.
 
 ### SSH client
 
-`e200_ssh` runs one shell session on a worker thread, in the manner of the
-completion client; the app polls it and is never kept waiting by the
-network.
+`e200_ssh` runs each connection on a worker thread, in the manner of the
+completion client; the apps poll it and are never kept waiting by the
+network. A connection carries a shell for the terminal and SFTP for Filer
+(step 19c).
 
 - **Protocol from the target.** The core makes the TCP connection and
   hands the socket to `e200_ssh_ops` (hal.h). The simulator's ops are
@@ -1397,6 +1399,53 @@ network.
 - **Stack.** The worker gets `E200_SSH_STACK` bytes when it is set (the
   device: 16 KB), and its send and read buffers live in the session, not on
   the stack.
+- **One connection per host** (step 19c; open question 17 in the project
+  brief, planned as shared until 19f's measurements). A handle is a shell
+  or SFTP; a second handle for the same user, host and port joins the
+  connection the first one opened (or is opening) instead of logging in
+  again, and either may answer its questions (host key, passphrase,
+  password), so the terminal and Filer ask once between them. A
+  connection has one shell slot and one SFTP slot; a slot already taken,
+  a failed connection, or one whose last handle has just gone is not
+  joined. The worker owns the libssh2 session, which allows one thread
+  only, and serves both in turn: it closes a channel whose owner left
+  (the files open on it too), opens one for a new owner, does one file
+  request, then reads the shell for up to 15 ms (1 ms for 200 ms after a
+  file request, so that a request sent after an answer is not kept
+  waiting: 5 MB down in 0.2 s on the local machine rather than 2.7 s).
+  Each new owner of a slot bumps its generation, and bytes, answers and
+  handles of an older one are dropped, so nothing of one owner reaches
+  the next. The connection ends when its last handle is freed. A shell
+  that ends leaves the connection to SFTP; a shell read that finds the
+  session broken (the ops' read returns -2) fails every handle with
+  "broken" (the terminal used to say "Closed" for it).
+- **File requests** (`e200_sftp_req`). Stat and lstat, real path, open
+  and read a directory (`.` and `..` skipped), open for reading or for
+  writing (an existing file emptied), read and write up to 32 KB, close,
+  set the time, rename (refusing an existing target), replace (over one),
+  remove, make and remove a directory. A request is copied into a queue
+  of four with its data, and its answer, an `e200_fs_err` with the info,
+  name or bytes, waits until taken by its id, so the caller can send
+  writes or reads ahead. Files and directories are small handles (eight
+  open), valid until closed or the SFTP handle is freed. OpenSSH answers
+  most refusals as a plain failure, so after one the worker looks again:
+  an existing target is EXISTS (rename, make directory), a directory
+  still there is NOT_EMPTY (remove directory). A call that times out (15
+  s) or finds the session broken answers LOST: the SFTP channel is then
+  in no state to be used, so it is stopped, the queue behind it answers
+  LOST and the SFTP handle fails ("broken"), while the shell goes on; a
+  new SFTP handle opens SFTP again on the same connection.
+- **SFTP on libssh2** (`sim/ssh_sftp.inc`, included by `sim_ssh.c` and the
+  device's `hal_ssh.c`). The ops keep their own list of open handles, so
+  that stopping SFTP closes what was left. Links are listed as links
+  (`E200_FS_LINK`), as the server's directory listing gives them; stat
+  follows them. Replace uses OpenSSH's `posix-rename@openssh.com`
+  (rename(2) on the server, atomic) where libssh2 has it (1.11.1, the
+  device's copy). The simulator's libssh2 1.11.0 lacks it, so there the
+  old file is renamed aside to `.NAME.e200old` first and removed after,
+  and a cut between the two renames leaves the old file under that name.
+  Times go as SFTP version 3's 32 bits. Files are made 0644 and
+  directories 0755, less the server's umask.
 
 ### SSH on the device
 
@@ -1486,8 +1535,13 @@ OpenSSH asks them, and answered there; typed secrets are not echoed.
 ### Known limits
 
 - Host patterns (`*.example.org`) other than `Host *` are not matched.
-- One session at a time. No port forwarding, agent forwarding, X11, SFTP
-  or file transfer, and no ssh-agent on the simulator.
+- One shell and one SFTP channel per host, on one connection. No port
+  forwarding, agent forwarding or X11, and no ssh-agent on the simulator.
+- No keepalive: a connection carrying only SFTP and left idle does not
+  notice a dead network until its next request, which then waits the full
+  15 s before answering LOST.
+- SFTP on the device builds but has not been run on the board yet (19f);
+  libssh2's SFTP over the PSA-based mbedTLS copy is untried there.
 - On the device: no Ed25519 keys or curve25519 key exchange (mbedTLS), one
   key on the board, and libssh2 from an unmerged pull request with local
   fixes. Only ECDSA P-256 login has been tried there; RSA keys and
@@ -1602,10 +1656,18 @@ also accepts any `WIDTHxHEIGHT`.
   on screen and wide characters stay in whole pairs.
 - SSH tests run the client and the terminal app over a real TCP connection
   to a local listener, with a stand-in for the target's SSH that echoes
-  like a tty. A live test runs the simulator's libssh2 code against a
-  private sshd started as the current user, with keys made for the run:
-  host-key trust, key login, a wrong and a right passphrase, output with
-  wide characters and a window title, and a resize seen by `stty size`.
+  like a tty, and whose SFTP is a folder on the local disk refusing as
+  OpenSSH does; they cover a shared connection (joining, questions
+  answered from either handle, each side leaving and coming back), the
+  file requests, a full queue, a broken SFTP channel and a broken
+  session. A live test runs the simulator's libssh2 code against a
+  private sshd started as the current user, with keys made for the run
+  and `internal-sftp`: host-key trust, key login, a wrong and a right
+  passphrase, output with wide characters and a window title, a resize
+  seen by `stty size`, and SFTP joining the terminal's connection without
+  a question to list, upload (under a temporary name, then replacing),
+  download, rename and remove, with Japanese names, a link, and 5 MB both
+  ways beside the open shell.
 - The simulator has a smoke test that runs without a display.
 - Save tests replace a file with a rename that refuses to overwrite, as
   FAT's does, stop a save at each rename, and recover each state a stopped

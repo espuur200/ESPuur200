@@ -986,11 +986,12 @@ ctest --test-dir build --output-on-failure
 - `ssh` runs the SSH client and the terminal app over a real local TCP
   connection against a stand-in for the SSH library: host-key questions,
   passwords and passphrases, the session's bytes, resizing, Japanese input,
-  and switching between the editor and the terminal.
-- `ssh_live` runs the terminal over the simulator's real SSH (libssh2)
-  against a private sshd that it starts as the current user on a local
-  port, with keys made for the run. It is skipped when sshd is missing or
-  will not start.
+  switching between the editor and the terminal, and SFTP file requests
+  on a connection shared with the shell.
+- `ssh_live` runs the terminal and SFTP over the simulator's real SSH
+  (libssh2) against a private sshd that it starts as the current user on
+  a local port, with keys made for the run and its SFTP in the run's
+  temporary folder. It is skipped when sshd is missing or will not start.
 - `filer` checks the local file system layer, Filer's windows (sorting,
   the filter, tags, hidden names and leftovers of interrupted saves and
   copies), its copy, move and delete jobs (trees, the question about a

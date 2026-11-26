@@ -13,6 +13,7 @@
 #include <stdint.h>
 
 #include "e200/fb.h"
+#include "e200/fs.h"
 #include "e200/profile.h"
 
 #ifdef __cplusplus
@@ -276,14 +277,60 @@ typedef struct {
     /* Open a channel with a terminal of the given type and size, and start
      * the user's shell in it. */
     bool (*open_shell)(void *session, const char *term, int cols, int rows, int timeout_ms);
-    /* Returns the number of bytes read, 0 if nothing arrived in time, or
-     * -1 if the shell has ended or the session broke. */
+    /* Returns the number of bytes read, 0 if nothing arrived in time, -1
+     * if the shell has ended, or -2 if the session broke. */
     int (*read)(void *session, void *buf, size_t cap, int timeout_ms);
     /* Write all n bytes. Returns false if the session broke. */
     bool (*write)(void *session, const void *buf, size_t n, int timeout_ms);
     /* Tell the remote side the terminal's new size. */
     bool (*resize)(void *session, int cols, int rows, int timeout_ms);
+    /* Close the shell's channel, leaving the session (and SFTP) open. */
+    void (*close_shell)(void *session, int timeout_ms);
+    /* Close everything still open and end the session. */
     void (*stop)(void *session);
+
+    /* ---- SFTP, on a channel of its own beside the shell's ----
+     *
+     * Paths are the server's. Each call returns E200_FS_LOST when the
+     * session broke or the call did not finish in time (the SFTP channel
+     * is then unusable and is stopped), and otherwise the server's answer
+     * as an e200_fs_err. A handle is a directory or a file. */
+    /* Open the SFTP subsystem. */
+    bool (*sftp_start)(void *session, int timeout_ms);
+    /* Close the SFTP channel; handles still open are closed by then. */
+    void (*sftp_stop)(void *session, int timeout_ms);
+    /* follow: stat, or lstat for the link itself. */
+    e200_fs_err (*sftp_stat)(void *session, const char *path, bool follow, e200_fs_info *out,
+                             int timeout_ms);
+    /* The canonical absolute path ("." is the user's home directory). */
+    e200_fs_err (*sftp_realpath)(void *session, const char *path, char *out, size_t cap,
+                                 int timeout_ms);
+    void *(*sftp_opendir)(void *session, const char *path, e200_fs_err *err, int timeout_ms);
+    /* The next entry, as the server lists it (links not followed, "." and
+     * ".." included); *end when there are no more. */
+    e200_fs_err (*sftp_readdir)(void *session, void *dir, char *name, size_t cap,
+                                e200_fs_info *info, bool *end, int timeout_ms);
+    /* For reading, or for writing a new file (an existing one is emptied). */
+    void *(*sftp_open)(void *session, const char *path, bool write, e200_fs_err *err,
+                       int timeout_ms);
+    /* Up to cap bytes into buf; *got is 0 at the end of the file. */
+    e200_fs_err (*sftp_read)(void *session, void *file, void *buf, size_t cap, size_t *got,
+                             int timeout_ms);
+    /* All n bytes, acknowledged by the server. */
+    e200_fs_err (*sftp_write)(void *session, void *file, const void *buf, size_t n,
+                              int timeout_ms);
+    e200_fs_err (*sftp_close)(void *session, void *handle, int timeout_ms);
+    /* Set the modification time (and the access time with it). */
+    e200_fs_err (*sftp_set_mtime)(void *session, const char *path, int64_t mtime,
+                                  int timeout_ms);
+    /* Rename. With overwrite, an existing `to` is replaced, atomically
+     * where the server offers posix-rename@openssh.com; without, a
+     * server refuses an existing `to` (OpenSSH as a plain failure). */
+    e200_fs_err (*sftp_rename)(void *session, const char *from, const char *to, bool overwrite,
+                               int timeout_ms);
+    e200_fs_err (*sftp_remove)(void *session, const char *path, int timeout_ms);
+    e200_fs_err (*sftp_mkdir)(void *session, const char *path, int timeout_ms);
+    e200_fs_err (*sftp_rmdir)(void *session, const char *path, int timeout_ms);
 } e200_ssh_ops;
 
 /* The target's SSH implementation, or NULL if it has none. */

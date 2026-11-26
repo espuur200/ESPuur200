@@ -4,12 +4,16 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <arpa/inet.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -24,7 +28,10 @@
 #include "e200/term_app.h"
 #include "e200/utf8.h"
 
-/* ---- The stand-in remote side ------------------------------------------- */
+/* ---- The stand-in remote side -------------------------------------------
+ *
+ * Its SFTP is a folder on the local disk, refusing as OpenSSH does: a
+ * plain failure for an existing target or a full directory. */
 
 static struct {
     pthread_mutex_t lock;
@@ -36,7 +43,12 @@ static struct {
     bool closed;
     int cols, rows, resizes;
     int password_tries;
-    int stops;
+    int stops, starts, shell_closes;
+    bool broken; /* the next shell read says the session broke */
+    /* SFTP */
+    char root[256];
+    bool no_sftp, hold; /* hold: requests wait until it is cleared */
+    int sftp_starts, sftp_stops, sftp_opens, sftp_closes;
 } R = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
 static void remote_reset(void)
@@ -47,6 +59,7 @@ static void remote_reset(void)
     R.closed = false;
     R.cols = R.rows = R.resizes = 0;
     R.password_tries = 0;
+    R.broken = R.no_sftp = R.hold = false;
     pthread_mutex_unlock(&R.lock);
 }
 
@@ -82,6 +95,9 @@ static int remote_int(const int *field)
 static void *f_start(int fd, int timeout_ms)
 {
     (void)timeout_ms;
+    pthread_mutex_lock(&R.lock);
+    R.starts++;
+    pthread_mutex_unlock(&R.lock);
     return fd >= 0 ? &R : NULL;
 }
 
@@ -146,8 +162,9 @@ static int f_read(void *s, void *buf, size_t cap, int timeout_ms)
     memcpy(buf, R.to_client, n);
     memmove(R.to_client, R.to_client + n, R.to_n - n);
     R.to_n -= n;
-    bool closed = R.closed;
+    bool closed = R.closed, broken = R.broken;
     pthread_mutex_unlock(&R.lock);
+    if (broken) return -2;
     if (n > 0) return (int)n;
     if (closed) return -1;
     struct timespec ts = {0, (long)timeout_ms * 1000000L};
@@ -197,8 +214,277 @@ static void f_stop(void *s)
     pthread_mutex_unlock(&R.lock);
 }
 
-static const e200_ssh_ops fake = {f_start, f_host_key, f_methods, f_key,    f_password,
-                                  f_shell, f_read,     f_write,   f_resize, f_stop};
+static void f_close_shell(void *s, int t)
+{
+    (void)s;
+    (void)t;
+    pthread_mutex_lock(&R.lock);
+    R.shell_closes++;
+    pthread_mutex_unlock(&R.lock);
+}
+
+static void bump(int *field)
+{
+    pthread_mutex_lock(&R.lock);
+    (*field)++;
+    pthread_mutex_unlock(&R.lock);
+}
+
+/* Wait while the test holds requests back. */
+static void held(void)
+{
+    for (;;) {
+        pthread_mutex_lock(&R.lock);
+        bool h = R.hold;
+        pthread_mutex_unlock(&R.lock);
+        if (!h) return;
+        struct timespec ts = {0, 2000000L};
+        nanosleep(&ts, NULL);
+    }
+}
+
+static void local_path(const char *path, char *out, size_t cap)
+{
+    pthread_mutex_lock(&R.lock);
+    snprintf(out, cap, "%s%s%s", R.root, path[0] == '/' ? "" : "/", path);
+    pthread_mutex_unlock(&R.lock);
+}
+
+static e200_fs_err from_errno(int e)
+{
+    switch (e) {
+    case ENOENT:
+    case ENOTDIR: return E200_FS_MISSING;
+    case EACCES:
+    case EPERM: return E200_FS_DENIED;
+    default: return E200_FS_IO; /* as OpenSSH answers */
+    }
+}
+
+static bool f_sftp_start(void *s, int t)
+{
+    (void)s;
+    (void)t;
+    bump(&R.sftp_starts);
+    pthread_mutex_lock(&R.lock);
+    bool no = R.no_sftp;
+    pthread_mutex_unlock(&R.lock);
+    return !no;
+}
+
+static void f_sftp_stop(void *s, int t)
+{
+    (void)s;
+    (void)t;
+    bump(&R.sftp_stops);
+}
+
+static void fill_info(const struct stat *st, e200_fs_info *out)
+{
+    out->kind = S_ISDIR(st->st_mode)   ? E200_FS_DIR
+                : S_ISREG(st->st_mode) ? E200_FS_FILE
+                : S_ISLNK(st->st_mode) ? E200_FS_LINK
+                                       : E200_FS_OTHER;
+    out->size = (uint64_t)st->st_size;
+    out->mtime = (int64_t)st->st_mtime;
+}
+
+static e200_fs_err f_sftp_stat(void *s, const char *path, bool follow, e200_fs_info *out, int t)
+{
+    (void)s;
+    (void)t;
+    held();
+    if (strcmp(path, "/lost") == 0) return E200_FS_LOST;
+    char p[512];
+    local_path(path, p, sizeof p);
+    struct stat st;
+    if ((follow ? stat(p, &st) : lstat(p, &st)) != 0) return from_errno(errno);
+    fill_info(&st, out);
+    return E200_FS_OK;
+}
+
+static e200_fs_err f_sftp_realpath(void *s, const char *path, char *out, size_t cap, int t)
+{
+    (void)s;
+    (void)t;
+    held();
+    snprintf(out, cap, "%s", strcmp(path, ".") == 0 ? "/home/me" : path);
+    return E200_FS_OK;
+}
+
+typedef struct {
+    DIR *dir;
+    FILE *file;
+    char path[512];
+} f_handle;
+
+static void *f_sftp_opendir(void *s, const char *path, e200_fs_err *err, int t)
+{
+    (void)s;
+    (void)t;
+    held();
+    f_handle *h = calloc(1, sizeof *h);
+    local_path(path, h->path, sizeof h->path);
+    h->dir = opendir(h->path);
+    if (!h->dir) {
+        *err = from_errno(errno);
+        free(h);
+        return NULL;
+    }
+    bump(&R.sftp_opens);
+    *err = E200_FS_OK;
+    return h;
+}
+
+static e200_fs_err f_sftp_readdir(void *s, void *dir, char *name, size_t cap, e200_fs_info *info,
+                                  bool *end, int t)
+{
+    (void)s;
+    (void)t;
+    held();
+    f_handle *h = dir;
+    struct dirent *d = readdir(h->dir);
+    *end = d == NULL;
+    if (!d) return E200_FS_OK;
+    snprintf(name, cap, "%s", d->d_name);
+    char p[1024];
+    snprintf(p, sizeof p, "%s/%s", h->path, d->d_name);
+    struct stat st;
+    if (lstat(p, &st) == 0) fill_info(&st, info);
+    return E200_FS_OK;
+}
+
+static void *f_sftp_open(void *s, const char *path, bool write, e200_fs_err *err, int t)
+{
+    (void)s;
+    (void)t;
+    held();
+    f_handle *h = calloc(1, sizeof *h);
+    local_path(path, h->path, sizeof h->path);
+    h->file = fopen(h->path, write ? "wb" : "rb");
+    if (!h->file) {
+        *err = from_errno(errno);
+        free(h);
+        return NULL;
+    }
+    bump(&R.sftp_opens);
+    *err = E200_FS_OK;
+    return h;
+}
+
+static e200_fs_err f_sftp_read(void *s, void *file, void *buf, size_t cap, size_t *got, int t)
+{
+    (void)s;
+    (void)t;
+    held();
+    f_handle *h = file;
+    *got = fread(buf, 1, cap, h->file);
+    return ferror(h->file) ? E200_FS_IO : E200_FS_OK;
+}
+
+static e200_fs_err f_sftp_write(void *s, void *file, const void *buf, size_t n, int t)
+{
+    (void)s;
+    (void)t;
+    held();
+    f_handle *h = file;
+    return fwrite(buf, 1, n, h->file) == n ? E200_FS_OK : E200_FS_IO;
+}
+
+static e200_fs_err f_sftp_close(void *s, void *handle, int t)
+{
+    (void)s;
+    (void)t;
+    f_handle *h = handle;
+    if (h->dir) closedir(h->dir);
+    if (h->file) fclose(h->file);
+    free(h);
+    bump(&R.sftp_closes);
+    return E200_FS_OK;
+}
+
+static e200_fs_err f_sftp_set_mtime(void *s, const char *path, int64_t mtime, int t)
+{
+    (void)s;
+    (void)t;
+    held();
+    char p[512];
+    local_path(path, p, sizeof p);
+    struct timespec times[2] = {{(time_t)mtime, 0}, {(time_t)mtime, 0}};
+    return utimensat(AT_FDCWD, p, times, 0) == 0 ? E200_FS_OK : from_errno(errno);
+}
+
+static e200_fs_err f_sftp_rename(void *s, const char *from, const char *to, bool overwrite, int t)
+{
+    (void)s;
+    (void)t;
+    held();
+    char a[512], b[512];
+    local_path(from, a, sizeof a);
+    local_path(to, b, sizeof b);
+    struct stat st;
+    if (!overwrite && lstat(b, &st) == 0) return E200_FS_IO;
+    return rename(a, b) == 0 ? E200_FS_OK : from_errno(errno);
+}
+
+static e200_fs_err f_sftp_remove(void *s, const char *path, int t)
+{
+    (void)s;
+    (void)t;
+    held();
+    char p[512];
+    local_path(path, p, sizeof p);
+    return unlink(p) == 0 ? E200_FS_OK : from_errno(errno);
+}
+
+static e200_fs_err f_sftp_mkdir(void *s, const char *path, int t)
+{
+    (void)s;
+    (void)t;
+    held();
+    char p[512];
+    local_path(path, p, sizeof p);
+    return mkdir(p, 0755) == 0 ? E200_FS_OK : from_errno(errno);
+}
+
+static e200_fs_err f_sftp_rmdir(void *s, const char *path, int t)
+{
+    (void)s;
+    (void)t;
+    held();
+    char p[512];
+    local_path(path, p, sizeof p);
+    return rmdir(p) == 0 ? E200_FS_OK : from_errno(errno);
+}
+
+static const e200_ssh_ops fake = {
+    .start = f_start,
+    .host_key = f_host_key,
+    .auth_methods = f_methods,
+    .auth_key = f_key,
+    .auth_password = f_password,
+    .open_shell = f_shell,
+    .read = f_read,
+    .write = f_write,
+    .resize = f_resize,
+    .close_shell = f_close_shell,
+    .stop = f_stop,
+    .sftp_start = f_sftp_start,
+    .sftp_stop = f_sftp_stop,
+    .sftp_stat = f_sftp_stat,
+    .sftp_realpath = f_sftp_realpath,
+    .sftp_opendir = f_sftp_opendir,
+    .sftp_readdir = f_sftp_readdir,
+    .sftp_open = f_sftp_open,
+    .sftp_read = f_sftp_read,
+    .sftp_write = f_sftp_write,
+    .sftp_close = f_sftp_close,
+    .sftp_set_mtime = f_sftp_set_mtime,
+    .sftp_rename = f_sftp_rename,
+    .sftp_remove = f_sftp_remove,
+    .sftp_mkdir = f_sftp_mkdir,
+    .sftp_rmdir = f_sftp_rmdir,
+};
 
 /* A listener that accepts connections and holds them open. */
 static int listen_port(int *fd_out)
@@ -562,7 +848,7 @@ static void test_session(e200_kkc *kkc)
     int cols = e200_term_cols(ta.term);
     key(&ta, E200_KEY_F3, 0, E200_MOD_CTRL);
     CHECK(e200_term_cols(ta.term) > cols);
-    for (int i = 0; i < 100 && remote_int(&R.resizes) == 0; i++) sleep_ms(5);
+    for (int i = 0; i < 100 && remote_int(&R.cols) != e200_term_cols(ta.term); i++) sleep_ms(5);
     CHECK_EQ(remote_int(&R.cols), e200_term_cols(ta.term));
 
     /* Japanese input: settled text goes out as typed. */
@@ -1020,6 +1306,326 @@ static void test_host_launcher(void)
     remove(known);
 }
 
+/* ---- One connection for the shell and SFTP ------------------------------- */
+
+static e200_ssh_state wait_state(e200_ssh *h, e200_ssh_state want)
+{
+    e200_ssh_state st = e200_ssh_poll(h, NULL);
+    for (int i = 0; i < 400 && st != want; i++) {
+        sleep_ms(5);
+        st = e200_ssh_poll(h, NULL);
+    }
+    return st;
+}
+
+static bool wait_count(int *field, int want)
+{
+    for (int i = 0; i < 400; i++) {
+        if (remote_int(field) == want) return true;
+        sleep_ms(5);
+    }
+    return false;
+}
+
+/* Send a request and wait for its answer. */
+static e200_sftp_req ask(e200_ssh *h, e200_sftp_op op, const char *path, const char *path2,
+                         int handle, const void *data, size_t len, void *out)
+{
+    e200_sftp_req r;
+    memset(&r, 0, sizeof r);
+    r.op = op;
+    snprintf(r.path, sizeof r.path, "%s", path ? path : "");
+    snprintf(r.path2, sizeof r.path2, "%s", path2 ? path2 : "");
+    r.handle = handle;
+    r.len = len;
+    unsigned id = e200_ssh_sftp_send(h, &r, data);
+    CHECK(id != 0);
+    r.err = E200_FS_IO;
+    if (!id) return r;
+    for (int i = 0; i < 400; i++) {
+        if (e200_ssh_sftp_take(h, id, &r, out)) return r;
+        sleep_ms(5);
+    }
+    CHECK(!"no answer");
+    return r;
+}
+
+/* Trust the host and log in with the password. */
+static void log_in(e200_ssh *h)
+{
+    CHECK_EQ(wait_state(h, E200_SSH_ASK_HOST), E200_SSH_ASK_HOST);
+    e200_ssh_answer_host(h, true);
+    CHECK_EQ(wait_state(h, E200_SSH_ASK_PASSWORD), E200_SSH_ASK_PASSWORD);
+    e200_ssh_answer_secret(h, "secret");
+}
+
+static void make_root(void)
+{
+    pthread_mutex_lock(&R.lock);
+    snprintf(R.root, sizeof R.root, "test_ssh_sftp_%d", (int)getpid());
+    mkdir(R.root, 0755);
+    pthread_mutex_unlock(&R.lock);
+}
+
+static void test_shared_connection(void)
+{
+    remote_reset();
+    remove(known);
+    make_root();
+    e200_ssh_target t;
+    CHECK(e200_ssh_parse_target(target, &t));
+    int starts = remote_int(&R.starts), tries = remote_int(&R.password_tries);
+    int sftp_starts = remote_int(&R.sftp_starts), sftp_stops = remote_int(&R.sftp_stops);
+    int shell_closes = remote_int(&R.shell_closes), stops = remote_int(&R.stops);
+
+    /* Filer connects first; the terminal joins while it is asked for the
+     * password, sees the same question and answers it. */
+    e200_ssh *f = e200_ssh_new_sftp(&fake, &t, NULL, known);
+    CHECK_EQ(wait_state(f, E200_SSH_ASK_HOST), E200_SSH_ASK_HOST);
+    e200_ssh_answer_host(f, true);
+    CHECK_EQ(wait_state(f, E200_SSH_ASK_PASSWORD), E200_SSH_ASK_PASSWORD);
+    e200_ssh *sh = e200_ssh_new(&fake, &t, NULL, known, 80, 24);
+    CHECK(e200_ssh_same_connection(f, sh));
+    CHECK_EQ(e200_ssh_poll(sh, NULL), E200_SSH_ASK_PASSWORD);
+    e200_ssh_answer_secret(sh, "secret");
+    CHECK_EQ(wait_state(f, E200_SSH_OPEN), E200_SSH_OPEN);
+    CHECK_EQ(wait_state(sh, E200_SSH_OPEN), E200_SSH_OPEN);
+    CHECK_EQ(remote_int(&R.starts), starts + 1);
+    CHECK_EQ(remote_int(&R.password_tries), tries + 1);
+    CHECK_EQ(remote_int(&R.sftp_starts), sftp_starts + 1);
+    CHECK_EQ(remote_int(&R.cols), 80);
+    CHECK(e200_ssh_take_change(f));
+
+    /* Files. */
+    char buf[64] = "";
+    CHECK_EQ(ask(f, E200_SFTP_MKDIR, "/d", NULL, 0, NULL, 0, NULL).err, E200_FS_OK);
+    CHECK_EQ(ask(f, E200_SFTP_MKDIR, "/d", NULL, 0, NULL, 0, NULL).err, E200_FS_EXISTS);
+    e200_sftp_req r = ask(f, E200_SFTP_OPEN_WRITE, "/d/a.txt", NULL, 0, NULL, 0, NULL);
+    CHECK_EQ(r.err, E200_FS_OK);
+    int fh = r.handle;
+    CHECK(fh > 0);
+    CHECK_EQ(ask(f, E200_SFTP_WRITE, NULL, NULL, fh, "hello", 5, NULL).err, E200_FS_OK);
+    CHECK_EQ(ask(f, E200_SFTP_CLOSE, NULL, NULL, fh, NULL, 0, NULL).err, E200_FS_OK);
+    CHECK_EQ(ask(f, E200_SFTP_CLOSE, NULL, NULL, fh, NULL, 0, NULL).err, E200_FS_IO);
+    e200_sftp_req m;
+    memset(&m, 0, sizeof m);
+    m.op = E200_SFTP_SET_MTIME;
+    strcpy(m.path, "/d/a.txt");
+    m.mtime = 1000000000;
+    unsigned id = e200_ssh_sftp_send(f, &m, NULL);
+    for (int i = 0; i < 400 && !e200_ssh_sftp_take(f, id, &m, NULL); i++) sleep_ms(5);
+    CHECK_EQ(m.err, E200_FS_OK);
+    r = ask(f, E200_SFTP_STAT, "/d/a.txt", NULL, 0, NULL, 0, NULL);
+    CHECK(r.err == E200_FS_OK && r.info.kind == E200_FS_FILE && r.info.size == 5);
+    CHECK(r.info.mtime == 1000000000);
+    CHECK_EQ(ask(f, E200_SFTP_RENAME, "/d/a.txt", "/d/b.txt", 0, NULL, 0, NULL).err, E200_FS_OK);
+    r = ask(f, E200_SFTP_OPEN_WRITE, "/d/c.txt", NULL, 0, NULL, 0, NULL);
+    CHECK_EQ(ask(f, E200_SFTP_CLOSE, NULL, NULL, r.handle, NULL, 0, NULL).err, E200_FS_OK);
+    CHECK_EQ(ask(f, E200_SFTP_RENAME, "/d/b.txt", "/d/c.txt", 0, NULL, 0, NULL).err,
+             E200_FS_EXISTS);
+    CHECK_EQ(ask(f, E200_SFTP_REPLACE, "/d/b.txt", "/d/c.txt", 0, NULL, 0, NULL).err, E200_FS_OK);
+    CHECK_EQ(ask(f, E200_SFTP_STAT, "/d/b.txt", NULL, 0, NULL, 0, NULL).err, E200_FS_MISSING);
+    r = ask(f, E200_SFTP_OPENDIR, "/d", NULL, 0, NULL, 0, NULL);
+    int dh = r.handle;
+    r = ask(f, E200_SFTP_READDIR, NULL, NULL, dh, NULL, 0, NULL);
+    CHECK(r.err == E200_FS_OK && !r.end && strcmp(r.name, "c.txt") == 0);
+    CHECK(r.info.kind == E200_FS_FILE && r.info.size == 5);
+    r = ask(f, E200_SFTP_READDIR, NULL, NULL, dh, NULL, 0, NULL);
+    CHECK(r.err == E200_FS_OK && r.end);
+    CHECK_EQ(ask(f, E200_SFTP_CLOSE, NULL, NULL, dh, NULL, 0, NULL).err, E200_FS_OK);
+    r = ask(f, E200_SFTP_OPEN_READ, "/d/c.txt", NULL, 0, NULL, 0, NULL);
+    fh = r.handle;
+    r = ask(f, E200_SFTP_READ, NULL, NULL, fh, NULL, sizeof buf, buf);
+    CHECK(r.err == E200_FS_OK && r.len == 5 && memcmp(buf, "hello", 5) == 0 && !r.end);
+    r = ask(f, E200_SFTP_READ, NULL, NULL, fh, NULL, sizeof buf, buf);
+    CHECK(r.err == E200_FS_OK && r.len == 0 && r.end);
+    CHECK_EQ(ask(f, E200_SFTP_CLOSE, NULL, NULL, fh, NULL, 0, NULL).err, E200_FS_OK);
+    CHECK_EQ(ask(f, E200_SFTP_OPEN_READ, "/none", NULL, 0, NULL, 0, NULL).err, E200_FS_MISSING);
+    CHECK_EQ(ask(f, E200_SFTP_RMDIR, "/d", NULL, 0, NULL, 0, NULL).err, E200_FS_NOT_EMPTY);
+    CHECK_EQ(ask(f, E200_SFTP_REMOVE, "/d/c.txt", NULL, 0, NULL, 0, NULL).err, E200_FS_OK);
+    CHECK_EQ(ask(f, E200_SFTP_RMDIR, "/d", NULL, 0, NULL, 0, NULL).err, E200_FS_OK);
+    CHECK_EQ(ask(f, E200_SFTP_RMDIR, "/d", NULL, 0, NULL, 0, NULL).err, E200_FS_MISSING);
+    r = ask(f, E200_SFTP_REALPATH, ".", NULL, 0, NULL, 0, NULL);
+    CHECK(r.err == E200_FS_OK && strcmp(r.name, "/home/me") == 0);
+    CHECK_EQ(ask(f, E200_SFTP_READ, NULL, NULL, 99, NULL, 4, buf).err, E200_FS_IO);
+    CHECK_EQ(e200_ssh_sftp_pending(f), 0);
+
+    /* Each handle does its own: no shell bytes for Filer, no requests from
+     * the terminal, and a READ or WRITE too long is refused. */
+    CHECK_EQ(e200_ssh_sftp_send(sh, &r, NULL), 0u);
+    CHECK(!e200_ssh_write(f, "x", 1));
+    r.op = E200_SFTP_READ;
+    r.len = E200_SFTP_DATA_MAX + 1;
+    CHECK_EQ(e200_ssh_sftp_send(f, &r, NULL), 0u);
+
+    /* The shell goes on beside it. */
+    CHECK(e200_ssh_write(sh, "ls\r", 3));
+    CHECK(wait_got("ls\r"));
+
+    /* Filer leaves with a file open: it is closed for it and SFTP stops,
+     * while the shell stays. */
+    int closes = remote_int(&R.sftp_closes);
+    r = ask(f, E200_SFTP_OPEN_WRITE, "/left-open", NULL, 0, NULL, 0, NULL);
+    CHECK_EQ(r.err, E200_FS_OK);
+    e200_ssh_free(f);
+    CHECK(wait_count(&R.sftp_stops, sftp_stops + 1));
+    CHECK_EQ(remote_int(&R.sftp_closes), closes + 1);
+    CHECK_EQ(e200_ssh_poll(sh, NULL), E200_SSH_OPEN);
+
+    /* Back again, on the same connection, without logging in. Handles of
+     * before mean nothing now. */
+    f = e200_ssh_new_sftp(&fake, &t, NULL, known);
+    CHECK(e200_ssh_same_connection(f, sh));
+    CHECK_EQ(wait_state(f, E200_SSH_OPEN), E200_SSH_OPEN);
+    CHECK_EQ(remote_int(&R.sftp_starts), sftp_starts + 2);
+    CHECK_EQ(ask(f, E200_SFTP_WRITE, NULL, NULL, r.handle, "x", 1, NULL).err, E200_FS_IO);
+    CHECK_EQ(ask(f, E200_SFTP_REMOVE, "/left-open", NULL, 0, NULL, 0, NULL).err, E200_FS_OK);
+
+    /* The terminal leaves and comes back the same way. */
+    e200_ssh_free(sh);
+    CHECK(wait_count(&R.shell_closes, shell_closes + 1));
+    CHECK_EQ(ask(f, E200_SFTP_REALPATH, ".", NULL, 0, NULL, 0, NULL).err, E200_FS_OK);
+    remote_reset();
+    sh = e200_ssh_new(&fake, &t, NULL, known, 100, 30);
+    CHECK(e200_ssh_same_connection(f, sh));
+    CHECK_EQ(wait_state(sh, E200_SSH_OPEN), E200_SSH_OPEN);
+    CHECK_EQ(remote_int(&R.cols), 100);
+    CHECK_EQ(remote_int(&R.starts), starts + 1);
+    char got[64];
+    size_t n = 0;
+    for (int i = 0; i < 400 && n < 9; i++) {
+        n += e200_ssh_read(sh, got + n, sizeof got - 1 - n);
+        sleep_ms(5);
+    }
+    got[n] = '\0';
+    CHECK(strncmp(got, "Welcome", 7) == 0); /* this shell's greeting, nothing older */
+
+    /* The shell ends; SFTP goes on. */
+    CHECK(e200_ssh_write(sh, "exit\r", 5));
+    CHECK_EQ(wait_state(sh, E200_SSH_CLOSED), E200_SSH_CLOSED);
+    CHECK_EQ(e200_ssh_poll(f, NULL), E200_SSH_OPEN);
+    CHECK_EQ(ask(f, E200_SFTP_STAT, "/", NULL, 0, NULL, 0, NULL).info.kind, E200_FS_DIR);
+    e200_ssh_free(sh);
+    CHECK_EQ(remote_int(&R.stops), stops);
+    e200_ssh_free(f);
+    CHECK(wait_count(&R.stops, stops + 1));
+    rmdir(R.root);
+    remove(known);
+}
+
+static void test_sftp_failures(void)
+{
+    remote_reset();
+    remove(known);
+    make_root();
+    e200_ssh_target t, other;
+    CHECK(e200_ssh_parse_target(target, &t));
+    other = t;
+    strcpy(other.user, "other");
+
+    /* No SFTP on the server. */
+    pthread_mutex_lock(&R.lock);
+    R.no_sftp = true;
+    pthread_mutex_unlock(&R.lock);
+    e200_ssh *f = e200_ssh_new_sftp(&fake, &t, NULL, known);
+    log_in(f);
+    e200_ssh_error err = E200_SSH_OK;
+    CHECK_EQ(wait_state(f, E200_SSH_FAILED), E200_SSH_FAILED);
+    e200_ssh_poll(f, &err);
+    CHECK_EQ(err, E200_SSH_ERR_SFTP);
+    e200_sftp_req r;
+    memset(&r, 0, sizeof r);
+    CHECK_EQ(e200_ssh_sftp_send(f, &r, NULL), 0u);
+    e200_ssh_free(f);
+
+    /* Another user is another connection. */
+    remote_reset();
+    f = e200_ssh_new_sftp(&fake, &t, NULL, known);
+    e200_ssh *o = e200_ssh_new_sftp(&fake, &other, NULL, known);
+    CHECK(!e200_ssh_same_connection(f, o));
+    e200_ssh_free(o);
+
+    /* The queue holds E200_SFTP_QUEUE requests; answers wait to be taken. */
+    CHECK_EQ(wait_state(f, E200_SSH_ASK_PASSWORD), E200_SSH_ASK_PASSWORD); /* the host is known */
+    e200_ssh_answer_secret(f, "secret");
+    CHECK_EQ(wait_state(f, E200_SSH_OPEN), E200_SSH_OPEN);
+    e200_ssh *sh = e200_ssh_new(&fake, &t, NULL, known, 80, 24);
+    CHECK_EQ(wait_state(sh, E200_SSH_OPEN), E200_SSH_OPEN);
+    pthread_mutex_lock(&R.lock);
+    R.hold = true;
+    pthread_mutex_unlock(&R.lock);
+    unsigned ids[E200_SFTP_QUEUE];
+    r.op = E200_SFTP_STAT;
+    strcpy(r.path, "/");
+    for (int i = 0; i < E200_SFTP_QUEUE; i++) {
+        ids[i] = e200_ssh_sftp_send(f, &r, NULL);
+        CHECK(ids[i] != 0);
+    }
+    CHECK_EQ(e200_ssh_sftp_send(f, &r, NULL), 0u);
+    CHECK_EQ(e200_ssh_sftp_pending(f), E200_SFTP_QUEUE);
+    CHECK(!e200_ssh_sftp_take(f, ids[0], &r, NULL));
+    pthread_mutex_lock(&R.lock);
+    R.hold = false;
+    pthread_mutex_unlock(&R.lock);
+    for (int i = E200_SFTP_QUEUE - 1; i >= 0; i--) {
+        bool took = false;
+        for (int k = 0; k < 400 && !(took = e200_ssh_sftp_take(f, ids[i], &r, NULL)); k++)
+            sleep_ms(5);
+        CHECK(took && r.err == E200_FS_OK && r.info.kind == E200_FS_DIR);
+    }
+    CHECK_EQ(e200_ssh_sftp_pending(f), 0);
+    CHECK(!e200_ssh_sftp_take(f, ids[0], &r, NULL)); /* taken once */
+
+    /* SFTP breaks: the request and the ones behind it answer LOST, the
+     * handle fails, the shell goes on. */
+    int sftp_stops = remote_int(&R.sftp_stops);
+    pthread_mutex_lock(&R.lock);
+    R.hold = true;
+    pthread_mutex_unlock(&R.lock);
+    strcpy(r.path, "/lost");
+    unsigned lost = e200_ssh_sftp_send(f, &r, NULL);
+    strcpy(r.path, "/");
+    unsigned behind = e200_ssh_sftp_send(f, &r, NULL);
+    pthread_mutex_lock(&R.lock);
+    R.hold = false;
+    pthread_mutex_unlock(&R.lock);
+    CHECK_EQ(wait_state(f, E200_SSH_FAILED), E200_SSH_FAILED);
+    e200_ssh_poll(f, &err);
+    CHECK_EQ(err, E200_SSH_ERR_BROKEN);
+    CHECK(e200_ssh_sftp_take(f, lost, &r, NULL) && r.err == E200_FS_LOST);
+    CHECK(e200_ssh_sftp_take(f, behind, &r, NULL) && r.err == E200_FS_LOST);
+    CHECK_EQ(remote_int(&R.sftp_stops), sftp_stops + 1);
+    CHECK_EQ(e200_ssh_sftp_send(f, &r, NULL), 0u);
+    CHECK_EQ(e200_ssh_poll(sh, NULL), E200_SSH_OPEN);
+    e200_ssh_free(f);
+
+    /* A new SFTP handle opens SFTP again on the same connection. */
+    f = e200_ssh_new_sftp(&fake, &t, NULL, known);
+    CHECK(e200_ssh_same_connection(f, sh));
+    CHECK_EQ(wait_state(f, E200_SSH_OPEN), E200_SSH_OPEN);
+
+    /* The session breaks: both handles fail, and a new handle does not
+     * join the broken connection. */
+    pthread_mutex_lock(&R.lock);
+    R.broken = true;
+    pthread_mutex_unlock(&R.lock);
+    CHECK_EQ(wait_state(sh, E200_SSH_FAILED), E200_SSH_FAILED);
+    e200_ssh_poll(sh, &err);
+    CHECK_EQ(err, E200_SSH_ERR_BROKEN);
+    CHECK_EQ(e200_ssh_poll(f, &err), E200_SSH_FAILED);
+    CHECK_EQ(err, E200_SSH_ERR_BROKEN);
+    pthread_mutex_lock(&R.lock);
+    R.broken = false;
+    pthread_mutex_unlock(&R.lock);
+    o = e200_ssh_new(&fake, &t, NULL, known, 80, 24);
+    CHECK(!e200_ssh_same_connection(o, f));
+    e200_ssh_free(o);
+    e200_ssh_free(sh);
+    e200_ssh_free(f);
+    rmdir(R.root);
+    remove(known);
+}
+
 int main(void)
 {
     int listener = -1;
@@ -1048,6 +1654,8 @@ int main(void)
     test_host_closing();
     test_host_front_file();
     test_host_launcher();
+    test_shared_connection();
+    test_sftp_failures();
 
     e200_kkc_free(kkc);
     e200_dict_close(d);
