@@ -733,6 +733,62 @@ static e200_fs_err look(conn *c, void *session, const char *path, e200_fs_info *
     return c->ops->sftp_stat(session, path, false, info, STEP_TIMEOUT_MS);
 }
 
+/* READDIR_MANY: entries packed into data until it might not hold one
+ * more, links followed. */
+static e200_fs_err read_many(conn *c, void *session, e200_sftp_req *r, void *data)
+{
+    const e200_ssh_ops *ops = c->ops;
+    void *dir = file_of(c, r->handle);
+    if (!dir) return E200_FS_IO;
+    unsigned char *out = data;
+    size_t used = 0;
+    e200_fs_err err = E200_FS_OK;
+    char name[E200_SFTP_PATH_MAX], full[2 * E200_SFTP_PATH_MAX];
+    while (err == E200_FS_OK && used + sizeof(e200_sftp_dirent) + sizeof name <= r->len) {
+        e200_sftp_dirent d;
+        memset(&d, 0, sizeof d);
+        name[0] = '\0';
+        bool end = false;
+        err = ops->sftp_readdir(session, dir, name, sizeof name, &d.info, &end, STEP_TIMEOUT_MS);
+        if (err != E200_FS_OK) break;
+        if (end) {
+            r->end = true;
+            break;
+        }
+        if (dot_name(name)) continue;
+        if (d.info.kind == E200_FS_LINK) {
+            size_t dl = strlen(r->path);
+            snprintf(full, sizeof full, "%s%s%s", r->path, dl && r->path[dl - 1] == '/' ? "" : "/",
+                     name);
+            e200_fs_info to;
+            memset(&to, 0, sizeof to);
+            e200_fs_err e = ops->sftp_stat(session, full, true, &to, STEP_TIMEOUT_MS);
+            if (e == E200_FS_LOST) return e;
+            if (e == E200_FS_OK) d.info = to;
+            d.info.link = true;
+        }
+        size_t n = strlen(name);
+        d.name_len = (uint16_t)n;
+        memcpy(out + used, &d, sizeof d);
+        memcpy(out + used + sizeof d, name, n);
+        used += sizeof d + n;
+    }
+    r->len = err == E200_FS_OK ? used : 0;
+    return err;
+}
+
+const char *e200_sftp_dirent_next(const void *data, size_t len, size_t *pos,
+                                  e200_sftp_dirent *out)
+{
+    const unsigned char *b = data;
+    if (!b || *pos + sizeof *out > len) return NULL;
+    memcpy(out, b + *pos, sizeof *out);
+    if (*pos + sizeof *out + out->name_len > len) return NULL;
+    const char *name = (const char *)b + *pos + sizeof *out;
+    *pos += sizeof *out + out->name_len;
+    return name;
+}
+
 /* Carry out one request. The answer goes into r (and data). */
 static void do_request(conn *c, void *session, e200_sftp_req *r, void *data)
 {
@@ -764,6 +820,7 @@ static void do_request(conn *c, void *session, e200_sftp_req *r, void *data)
         } while (err == E200_FS_OK && !r->end && dot_name(r->name));
         break;
     }
+    case E200_SFTP_READDIR_MANY: err = read_many(c, session, r, data); break;
     case E200_SFTP_READ: {
         void *f = file_of(c, r->handle);
         if (!f) break;
@@ -1232,7 +1289,8 @@ static bool fits(const char *s)
 unsigned e200_ssh_sftp_send(e200_ssh *h, const e200_sftp_req *req, const void *data)
 {
     if (h->kind != SLOT_SFTP || !req || !fits(req->path) || !fits(req->path2)) return 0;
-    bool moves = req->op == E200_SFTP_READ || req->op == E200_SFTP_WRITE;
+    bool moves = req->op == E200_SFTP_READ || req->op == E200_SFTP_WRITE ||
+                 req->op == E200_SFTP_READDIR_MANY;
     if (moves && req->len > E200_SFTP_DATA_MAX) return 0;
     if (req->op == E200_SFTP_WRITE && req->len > 0 && !data) return 0;
     conn *c = h->c;
@@ -1270,7 +1328,8 @@ bool e200_ssh_sftp_take(e200_ssh *h, unsigned id, e200_sftp_req *out, void *data
         queued *q = &c->q[i];
         if (!q->used || q->id != id || q->gen != h->gen || !q->done) continue;
         if (out) *out = q->req;
-        if (q->req.op == E200_SFTP_READ && data && q->data && q->req.err == E200_FS_OK)
+        if ((q->req.op == E200_SFTP_READ || q->req.op == E200_SFTP_READDIR_MANY) && data &&
+            q->data && q->req.err == E200_FS_OK)
             memcpy(data, q->data, q->req.len);
         free(q->data);
         q->data = NULL;

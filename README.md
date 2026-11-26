@@ -44,7 +44,8 @@ exists today:
   digits: a four-level stack, Last X and ten registers.
 - Filer, a file manager after the HP 200LX's: two windows on the card,
   copy, move, delete, rename and new directories, with files never left
-  half written; a window on a server over SSH is planned.
+  half written; one window can show a server over SSH (listing and moving
+  about for now; copying to and from it is planned).
 - A demo screen that shows English and Japanese text on any supported panel
   size.
 
@@ -832,8 +833,8 @@ Filer (Fn+4, or F in the launcher) is the file manager, after the HP
 200LX's Filer and the Connectivity Pack's. It works on the files of the
 card (the folder given with `--root` in the simulator), never above it;
 the device's settings and keys, kept in its flash, are not on the card
-and never shown. A window on a server over SSH is planned (step 19 of the
-plan).
+and never shown. One window at a time can show a server over SSH (F10
+Connect, below).
 
 It has two windows, each on a directory of its own. Where the screen has
 76 columns or more they are side by side and F7 shows one alone; on a
@@ -857,10 +858,12 @@ Hidden Files is ticked.
 | F2, F3 | Copy, Move: to the other window's directory, or a place (`/notes`, `../old`) or, for one entry, a new name typed in the box |
 | F4 | Filter: the files shown, as `*.md` or `*.md;*.txt` |
 | F5 | Goto: a directory, or a file's directory with the file chosen |
+| F6 | Remote: this window to the server (connecting first if need be); Local in the window on the server, back to the card |
 | F7 | Two windows or one; on a narrow screen, the other window |
 | F8 | File View: the file as text, wrapped to the screen (Up, Down, PgUp, PgDn, Home, End; F8 or Esc back), the first megabyte. In the Directory Tree: Sync, and Unsync |
 | F9 | Directory Tree, and File List again |
-| Alt alone or Menu | Filer's menus: File (Copy, Move, Delete, Rename, Backup, Create Dir, Exit), View (Full Screen, Split Screen, File List, Directory Tree, Sync, Unsync, File View, Hidden Files), Options (Filter, Sort, Goto, Text Search, Tag All, Untag All), Quit, Help |
+| F10 | Connect to a server, and Disconnect |
+| Alt alone or Menu | Filer's menus: File (Copy, Move, Delete, Rename, Backup, Create Dir, Exit), View (Full Screen, Split Screen, File List, Directory Tree, Sync, Unsync, File View, Hidden Files, Local, Remote), Options (Filter, Sort, Goto, Text Search, Tag All, Untag All), Comms (Connect, Disconnect), Quit, Help |
 | Ctrl+Q | Close |
 
 Copy and Move show how far they have got in a box; Esc stops them. A
@@ -889,8 +892,25 @@ directory that have a text, letter case aside (In Files narrows them, as
 `*.md`); F8 views one, and Enter closes the list with it chosen.
 Directories below are not searched, as in the 200LX's Filer.
 
-F6 (Remote) and F10 (Connect), Filer's on the 200LX, are not there yet,
-nor is Japanese input in Filer's boxes.
+Connect (F10) lists the hosts of the SSH alias file, as the terminal's
+connect screen does; Up and Down choose one, or type `user@host[:port]`,
+and Enter connects. A new host's key is shown in a box to be trusted,
+and a password or the key's passphrase is asked for in another (typed as
+stars). When the terminal is already connected to the same user, host
+and port, Filer joins that connection and nothing is asked. The window
+then shows your home directory on the server: the host's name before the
+path (`box:/home/me`), `Remote` at the right, `<LINK>` for a link to a
+directory, and the status row says Connecting, Reading or Connected.
+Enter, Esc and Goto move about the server as on the card; each directory
+is read in the background and shown once it has come. F6 takes the
+window back to the card and, again, to where it was on the server; only
+one window shows the server. F10 Disconnect, or a connection that
+breaks, brings the window back to the card with a message.
+
+On the server, Filer lists and moves about only: Copy, Move, Delete,
+Rename, Create Dir, Backup, Text Search, File View and opening a note
+say "Not on the server yet" (they come in step 19e of the plan). There
+is no Japanese input in Filer's boxes yet.
 
 ### Japanese input
 
@@ -986,12 +1006,12 @@ ctest --test-dir build --output-on-failure
 - `ssh` runs the SSH client and the terminal app over a real local TCP
   connection against a stand-in for the SSH library: host-key questions,
   passwords and passphrases, the session's bytes, resizing, Japanese input,
-  switching between the editor and the terminal, and SFTP file requests
-  on a connection shared with the shell.
-- `ssh_live` runs the terminal and SFTP over the simulator's real SSH
-  (libssh2) against a private sshd that it starts as the current user on
-  a local port, with keys made for the run and its SFTP in the run's
-  temporary folder. It is skipped when sshd is missing or will not start.
+  switching between the editor and the terminal, SFTP file requests on a
+  connection shared with the shell, and Filer's window on the server.
+- `ssh_live` runs the terminal, SFTP and Filer's window on the server
+  over the simulator's real SSH (libssh2) against a private sshd that it
+  starts as the current user on a local port, with keys made for the run
+  and its SFTP in the run's temporary folder. It is skipped when sshd is missing or will not start.
 - `filer` checks the local file system layer, Filer's windows (sorting,
   the filter, tags, hidden names and leftovers of interrupted saves and
   copies), its copy, move and delete jobs (trees, the question about a

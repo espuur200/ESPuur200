@@ -110,6 +110,8 @@ int e200_app_run(const char *path)
     e200_host_add(&host, &e200_calc_host_app, &calc_app);
     e200_fs_local_free = e200_hal_storage_free;
     e200_filer_app_init(&filer_app, profile, &host, root);
+    e200_filer_app_set_ssh(&filer_app, e200_hal_ssh(), settings.ssh_key,
+                           e200_hal_known_hosts_file(), e200_hal_ssh_config_file());
     e200_host_add(&host, &e200_filer_host_app, &filer_app);
     e200_launcher_init(&launcher, &host, profile, e200_launcher_device_status);
     e200_host_add(&host, &e200_launcher_host_app, &launcher);

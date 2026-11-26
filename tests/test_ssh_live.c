@@ -7,14 +7,19 @@
  * for SFTP to work in (the server runs as the same user, so its paths are
  * local ones). */
 #define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700 /* realpath */
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "check.h"
+#include "e200/fb.h"
+#include "e200/filer_app.h"
 #include "e200/ssh.h"
 #include "e200/term_app.h"
 #include "e200/utf8.h"
@@ -320,6 +325,149 @@ static void test_sftp(const char *target_text, const char *plain_key, const char
     e200_ssh_free(f);
 }
 
+/* ---- Filer's window on the server ---------------------------------------- */
+
+static uint64_t filer_now;
+
+static void fkey(e200_filer_app *fa, e200_key k, uint32_t ch, uint8_t mods)
+{
+    e200_key_event ev = {k, ch, mods};
+    e200_filer_host_app.key(fa, &ev);
+}
+
+static bool filer_wait(e200_filer_app *fa, bool (*cond)(e200_filer_app *))
+{
+    for (int i = 0; i < 1000; i++) {
+        filer_now += 20;
+        e200_filer_host_app.tick(fa, filer_now, true);
+        if (cond(fa)) return true;
+        sleep_ms(10);
+    }
+    fprintf(stderr, "Filer: mode %d, msg %s, line %s\n", (int)fa->mode, fa->msg, fa->line[0]);
+    return false;
+}
+
+static bool f_on_server(e200_filer_app *fa)
+{
+    return fa->remote_pane >= 0 && !fa->rgo;
+}
+
+static bool f_settled(e200_filer_app *fa)
+{
+    return !fa->rgo;
+}
+
+static bool f_has(const e200_filer_pane *p, const char *name)
+{
+    for (size_t i = 0; i < p->count; i++)
+        if (strcmp(e200_filer_name(p, i), name) == 0) return true;
+    return false;
+}
+
+static void f_choose(e200_filer_pane *p, const char *name)
+{
+    for (size_t i = 0; i < p->count; i++)
+        if (strcmp(e200_filer_name(p, i), name) == 0) p->sel = i;
+}
+
+/* The screen as a PBM in E200_SCREEN_DIR, when that is set, to look at. */
+static void f_shot(e200_filer_app *fa, const e200_display_profile *profile, const char *name)
+{
+    const char *dir = getenv("E200_SCREEN_DIR");
+    if (!dir) return;
+    static uint8_t px[800 * 480 / 8];
+    e200_fb fb;
+    if (e200_fb_init(&fb, px, sizeof px, profile->width, profile->height) != 0) return;
+    e200_filer_host_app.render(fa, &fb);
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s.pbm", dir, name);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fprintf(f, "P4\n%d %d\n", fb.width, fb.height);
+    for (int y = 0; y < fb.height; y++) fwrite(fb.bits + (size_t)y * fb.stride, 1, (size_t)(fb.width + 7) / 8, f);
+    fclose(f);
+}
+
+/* Filer on the private sshd: Connect from the alias file, the window on
+ * the server (its SFTP starts in FILES), moving about, F6, Disconnect. */
+static void test_filer_live(const char *port, const char *user, const char *key_file,
+                            const char *known, const char *files,
+                            const e200_display_profile *profile)
+{
+    char path[1100];
+    snprintf(path, sizeof path, "%s/sub", files);
+    CHECK(mkdir(path, 0755) == 0);
+    snprintf(path, sizeof path, "%s/sub/日本語メモ.md", files);
+    FILE *f = fopen(path, "w");
+    if (f) {
+        fputs("# メモ\n", f);
+        fclose(f);
+    }
+    snprintf(path, sizeof path, "%s/notes.txt", files);
+    f = fopen(path, "w");
+    if (f) {
+        fputs("hello\n", f);
+        fclose(f);
+    }
+    char aliases[1100], card[1100];
+    snprintf(aliases, sizeof aliases, "%s.ssh_config", files);
+    f = fopen(aliases, "w");
+    if (!f) return;
+    fprintf(f, "Host sshd\n  HostName 127.0.0.1\n  User %s\n  Port %s\n  IdentityFile %s\n", user,
+            port, key_file);
+    fclose(f);
+    snprintf(card, sizeof card, "%s.card", files);
+    mkdir(card, 0755);
+
+    static e200_filer_app fa;
+    e200_filer_app_init(&fa, profile, NULL, card);
+    e200_filer_app_set_ssh(&fa, sim_ssh(), NULL, known, aliases);
+    e200_filer_host_app.shown(&fa);
+    fkey(&fa, E200_KEY_F10, 0, 0);
+    CHECK_EQ(fa.mode, E200_FILER_CONNECT);
+    fkey(&fa, E200_KEY_DOWN, 0, 0);
+    f_shot(&fa, profile, "filer_connect");
+    fkey(&fa, E200_KEY_ENTER, 0, 0);
+    /* The host is known from the tests before, the key needs nothing
+     * typed: straight in. */
+    CHECK(filer_wait(&fa, f_on_server));
+    e200_filer_pane *w = &fa.pane[0];
+    char want[1100];
+    e200_filer_shown_path(w, want, sizeof want);
+    char real[4096];
+    CHECK(realpath(files, real) != NULL && strcmp(want, real) == 0);
+    CHECK(f_has(w, "sub") && f_has(w, "notes.txt"));
+    f_shot(&fa, profile, "filer_remote");
+
+    f_choose(w, "sub");
+    fkey(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(filer_wait(&fa, f_settled));
+    CHECK(f_has(w, "日本語メモ.md"));
+    f_shot(&fa, profile, "filer_remote_sub");
+    fkey(&fa, E200_KEY_ESC, 0, 0);
+    CHECK(filer_wait(&fa, f_settled));
+    CHECK(strcmp(e200_filer_name(w, w->sel), "sub") == 0);
+
+    /* F6 to the card and back. */
+    fkey(&fa, E200_KEY_F6, 0, 0);
+    CHECK(w->fs == &e200_fs_local);
+    fkey(&fa, E200_KEY_F6, 0, 0);
+    CHECK(filer_wait(&fa, f_on_server));
+    CHECK(f_has(w, "sub"));
+
+    fkey(&fa, E200_KEY_F10, 0, 0);
+    CHECK(fa.remote == NULL && w->fs == &e200_fs_local);
+    e200_filer_app_close(&fa);
+    remove(aliases);
+    rmdir(card);
+    snprintf(path, sizeof path, "%s/sub/日本語メモ.md", files);
+    remove(path);
+    snprintf(path, sizeof path, "%s/sub", files);
+    rmdir(path);
+    snprintf(path, sizeof path, "%s/notes.txt", files);
+    remove(path);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 7) {
@@ -392,6 +540,7 @@ int main(int argc, char **argv)
     e200_term_app_close(&ta);
 
     test_sftp(target, argv[3], argv[4], known, argv[6], &profile);
+    test_filer_live(argv[1], argv[2], argv[3], known, argv[6], &profile);
 
     sleep_ms(100);
     return check_report("test_ssh_live");

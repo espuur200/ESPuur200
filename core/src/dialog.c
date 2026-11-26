@@ -35,6 +35,14 @@ void e200_dialog_open(e200_dialog *d, const e200_dlg_spec *spec)
         if (can_focus(d, i)) d->focus = i;
 }
 
+void e200_dialog_wipe(e200_dialog *d)
+{
+    volatile char *v = (volatile char *)d->text;
+    for (size_t k = 0; k < sizeof d->text; k++) v[k] = 0;
+    memset(d->len, 0, sizeof d->len);
+    memset(d->cur, 0, sizeof d->cur);
+}
+
 void e200_dialog_set_text(e200_dialog *d, int i, const char *utf8)
 {
     if (i < 0 || i >= count(d)) return;
@@ -266,6 +274,17 @@ static void draw_field(const e200_dialog *d, int i, const e200_grid *g, int col,
     bool focus = d->focus == i;
     bool composing = pre && *pre;
     e200_grid_fill(g, col, row, w, 1, E200_ATTR_NORMAL);
+    if (d->secret[i]) {
+        /* A star a character, never the text, and the cursor after them. */
+        int n = 0;
+        for (size_t k = 0; k < d->len[i]; k++) n += (t[k] & 0xC0) != 0x80;
+        int shown = n < w - 1 ? n : w - 1;
+        for (int k = 0; k < shown; k++) e200_grid_put(g, col + k, row, "*", 1, E200_ATTR_NORMAL);
+        if (focus && shown < w) e200_grid_put(g, col + shown, row, " ", 1, E200_ATTR_INVERSE);
+        e200_rect r = e200_grid_rect(g, col, row, w, 1);
+        e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, 1);
+        return;
+    }
     if (!focus || (d->whole[i] && !composing)) {
         e200_grid_put(g, col, row, t, w, focus ? E200_ATTR_INVERSE : E200_ATTR_NORMAL);
     } else {

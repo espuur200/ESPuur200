@@ -38,6 +38,7 @@ typedef struct {
     e200_fs_kind kind;
     uint64_t size;
     int64_t mtime; /* seconds since 1970 */
+    bool link;     /* a link, the rest being of what it points to (SFTP listing) */
 } e200_fs_info;
 
 /* Called for each entry of a directory but "." and ".."; return false to

@@ -23,6 +23,8 @@
 #include "e200/launcher.h"
 #include "e200/term_app.h"
 #include "e200/dict.h"
+#include "e200/fb.h"
+#include "e200/filer_app.h"
 #include "e200/kkc.h"
 #include "e200/ssh.h"
 #include "e200/term_app.h"
@@ -48,6 +50,7 @@ static struct {
     /* SFTP */
     char root[256];
     bool no_sftp, hold; /* hold: requests wait until it is cleared */
+    bool sftp_lost;     /* directory calls answer LOST */
     int sftp_starts, sftp_stops, sftp_opens, sftp_closes;
 } R = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
@@ -59,7 +62,7 @@ static void remote_reset(void)
     R.closed = false;
     R.cols = R.rows = R.resizes = 0;
     R.password_tries = 0;
-    R.broken = R.no_sftp = R.hold = false;
+    R.broken = R.no_sftp = R.hold = R.sftp_lost = false;
     pthread_mutex_unlock(&R.lock);
 }
 
@@ -318,11 +321,23 @@ typedef struct {
     char path[512];
 } f_handle;
 
+static bool lost_now(void)
+{
+    pthread_mutex_lock(&R.lock);
+    bool l = R.sftp_lost;
+    pthread_mutex_unlock(&R.lock);
+    return l;
+}
+
 static void *f_sftp_opendir(void *s, const char *path, e200_fs_err *err, int t)
 {
     (void)s;
     (void)t;
     held();
+    if (lost_now()) {
+        *err = E200_FS_LOST;
+        return NULL;
+    }
     f_handle *h = calloc(1, sizeof *h);
     local_path(path, h->path, sizeof h->path);
     h->dir = opendir(h->path);
@@ -1626,6 +1641,293 @@ static void test_sftp_failures(void)
     remove(known);
 }
 
+/* ---- Filer's window on the server (step 19d) ------------------------------ */
+
+static uint64_t fake_now;
+
+static bool filer_tick(e200_filer_app *fa)
+{
+    fake_now += 20;
+    return e200_filer_host_app.tick(fa, fake_now, true);
+}
+
+static void filer_key(e200_filer_app *fa, e200_key k, uint32_t ch, uint8_t mods)
+{
+    e200_key_event ev = {k, ch, mods};
+    e200_filer_host_app.key(fa, &ev);
+}
+
+static void filer_type(e200_filer_app *fa, const char *s)
+{
+    for (; *s; s++) filer_key(fa, E200_KEY_CHAR, (uint32_t)(unsigned char)*s, 0);
+}
+
+/* Tick until cond() holds, up to two seconds. */
+static bool filer_until(e200_filer_app *fa, bool (*cond)(e200_filer_app *))
+{
+    for (int i = 0; i < 400; i++) {
+        filer_tick(fa);
+        if (cond(fa)) return true;
+        sleep_ms(5);
+    }
+    return false;
+}
+
+static bool asking_host(e200_filer_app *fa)
+{
+    return fa->mode == E200_FILER_DIALOG && fa->spec.title && strcmp(fa->spec.title, "Host Key") == 0;
+}
+
+static bool asking_password(e200_filer_app *fa)
+{
+    return fa->mode == E200_FILER_DIALOG && fa->spec.title && strcmp(fa->spec.title, "Password") == 0;
+}
+
+static bool on_server_now(e200_filer_app *fa)
+{
+    return fa->remote_pane >= 0 && !fa->rgo;
+}
+
+static bool settled(e200_filer_app *fa)
+{
+    return !fa->rgo;
+}
+
+static bool error_shown(e200_filer_app *fa)
+{
+    return fa->mode == E200_FILER_DIALOG && fa->spec.title && strcmp(fa->spec.title, "Error") == 0;
+}
+
+static bool has_name(const e200_filer_pane *p, const char *name, e200_fs_kind kind)
+{
+    for (size_t i = 0; i < p->count; i++)
+        if (strcmp(e200_filer_name(p, i), name) == 0) return p->items[i].info.kind == kind;
+    return false;
+}
+
+static void choose(e200_filer_pane *p, const char *name)
+{
+    for (size_t i = 0; i < p->count; i++)
+        if (strcmp(e200_filer_name(p, i), name) == 0) p->sel = i;
+}
+
+static void make_file(const char *path, const char *text)
+{
+    FILE *f = fopen(path, "w");
+    if (f) {
+        fputs(text, f);
+        fclose(f);
+    }
+}
+
+/* Every line of the rendered screen's status row is drawn without a
+ * crash; the text itself is checked through the app's state. */
+static void filer_render(e200_filer_app *fa)
+{
+    static uint8_t pixels[640 * 200 / 8];
+    e200_fb fb;
+    e200_fb_init(&fb, pixels, sizeof pixels, 640, 200);
+    e200_filer_host_app.render(fa, &fb);
+}
+
+static void test_filer_remote(int port)
+{
+    remote_reset();
+    remove(known);
+    make_root();
+    char p[512], local[256];
+    snprintf(local, sizeof local, "test_ssh_card_%d", (int)getpid());
+    mkdir(local, 0755);
+    snprintf(p, sizeof p, "%s/notes", local);
+    mkdir(p, 0755);
+    snprintf(p, sizeof p, "%s/home", R.root);
+    mkdir(p, 0755);
+    snprintf(p, sizeof p, "%s/home/me", R.root);
+    mkdir(p, 0755);
+    snprintf(p, sizeof p, "%s/home/me/sub", R.root);
+    mkdir(p, 0755);
+    snprintf(p, sizeof p, "%s/home/me/a.txt", R.root);
+    make_file(p, "hello");
+    snprintf(p, sizeof p, "%s/home/me/sub/日本語.md", R.root);
+    make_file(p, "# メモ\n");
+    char link[512];
+    snprintf(link, sizeof link, "%s/home/me/ln", R.root);
+    CHECK(symlink("sub", link) == 0);
+
+    const char *aliases = "test_ssh_filer_aliases";
+    char text[256];
+    snprintf(text, sizeof text, "Host box\n  HostName 127.0.0.1\n  User me\n  Port %d\n", port);
+    write_text(aliases, text);
+
+    static e200_filer_app fa;
+    e200_filer_app_init(&fa, profile(), NULL, local);
+    e200_filer_app_set_ssh(&fa, &fake, NULL, known, aliases);
+    e200_filer_host_app.shown(&fa);
+    CHECK(has_name(&fa.pane[0], "notes", E200_FS_DIR));
+    filer_render(&fa);
+
+    /* F10: the hosts of the alias file; Down picks one, Enter connects. */
+    filer_key(&fa, E200_KEY_F10, 0, 0);
+    CHECK_EQ(fa.mode, E200_FILER_CONNECT);
+    CHECK_EQ(fa.aliases->count, 1);
+    filer_render(&fa);
+    filer_key(&fa, E200_KEY_DOWN, 0, 0);
+    CHECK(strcmp(fa.conn_text, "box") == 0);
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK_EQ(fa.mode, E200_FILER_MAIN);
+    CHECK(fa.remote != NULL);
+
+    /* The questions, as boxes. */
+    CHECK(filer_until(&fa, asking_host));
+    CHECK(strstr(fa.line[1], "SHA256:fakefingerprint") != NULL);
+    filer_render(&fa);
+    filer_key(&fa, E200_KEY_ENTER, 0, 0); /* Yes has the focus */
+    CHECK(filer_until(&fa, asking_password));
+    CHECK(fa.dlg.secret[0]);
+    filer_type(&fa, "wrong");
+    filer_render(&fa);
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(fa.dlg.text[0][0] == '\0'); /* wiped */
+    CHECK(filer_until(&fa, asking_password)); /* asked again */
+    filer_type(&fa, "secret");
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+
+    /* In: the window shows the home directory, links followed. */
+    CHECK(filer_until(&fa, on_server_now));
+    e200_filer_pane *w = &fa.pane[0];
+    CHECK_EQ(fa.remote_pane, 0);
+    CHECK(strcmp(w->rel, "home/me") == 0);
+    CHECK(has_name(w, "sub", E200_FS_DIR));
+    CHECK(has_name(w, "a.txt", E200_FS_FILE));
+    CHECK(has_name(w, "ln", E200_FS_DIR));
+    choose(w, "ln");
+    CHECK(w->items[w->sel].info.link);
+    CHECK(w->items[0].up);
+    CHECK(strcmp(w->fs->label, "Remote") == 0);
+    filer_render(&fa);
+
+    /* Moving about: Enter, Esc (the directory left is chosen), Goto. */
+    choose(w, "sub");
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(filer_until(&fa, settled));
+    CHECK(strcmp(w->rel, "home/me/sub") == 0);
+    CHECK(has_name(w, "日本語.md", E200_FS_FILE));
+    /* Not on the server yet: opening a note, copying, deleting. */
+    choose(w, "日本語.md");
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(strcmp(fa.msg, "Not on the server yet") == 0);
+    filer_key(&fa, E200_KEY_F2, 0, 0);
+    CHECK(strcmp(fa.msg, "Not on the server yet") == 0);
+    CHECK_EQ(fa.mode, E200_FILER_MAIN);
+    filer_key(&fa, E200_KEY_DELETE, 0, 0);
+    CHECK_EQ(fa.mode, E200_FILER_MAIN);
+    filer_key(&fa, E200_KEY_ESC, 0, 0);
+    CHECK(filer_until(&fa, settled));
+    CHECK(strcmp(w->rel, "home/me") == 0);
+    CHECK(strcmp(e200_filer_name(w, w->sel), "sub") == 0);
+    filer_key(&fa, E200_KEY_F5, 0, 0);
+    filer_key(&fa, E200_KEY_CHAR, 'u', E200_MOD_CTRL);
+    filer_type(&fa, "/home");
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(filer_until(&fa, settled));
+    CHECK(strcmp(w->rel, "home") == 0);
+    /* A place that is not there: the window stays. */
+    filer_key(&fa, E200_KEY_F5, 0, 0);
+    filer_type(&fa, "/nowhere");
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(filer_until(&fa, error_shown));
+    CHECK(strcmp(w->rel, "home") == 0);
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+
+    /* The other window stays on the card; Copy into the server is refused. */
+    filer_key(&fa, E200_KEY_TAB, 0, 0);
+    CHECK(fa.pane[1].fs == &e200_fs_local);
+    filer_key(&fa, E200_KEY_F2, 0, 0);
+    CHECK(strcmp(fa.msg, "Not on the server yet") == 0);
+    /* F6 there: that window goes to the server, this one back to the card. */
+    filer_key(&fa, E200_KEY_F6, 0, 0);
+    CHECK(filer_until(&fa, on_server_now));
+    CHECK_EQ(fa.remote_pane, 1);
+    CHECK(fa.pane[0].fs == &e200_fs_local);
+    CHECK(strcmp(fa.pane[1].rel, "home") == 0);
+    /* F6 again: back to the card where it was. */
+    filer_key(&fa, E200_KEY_F6, 0, 0);
+    CHECK_EQ(fa.remote_pane, -1);
+    CHECK(fa.pane[1].fs == &e200_fs_local);
+    CHECK(fa.pane[1].rel[0] == '\0');
+    filer_key(&fa, E200_KEY_F6, 0, 0);
+    CHECK(filer_until(&fa, on_server_now));
+
+    /* F10: Disconnect. */
+    filer_key(&fa, E200_KEY_F10, 0, 0);
+    CHECK(fa.remote == NULL);
+    CHECK(fa.pane[1].fs == &e200_fs_local);
+    CHECK(strcmp(fa.msg, "Disconnected") == 0);
+
+    /* With the terminal on the host, Filer joins it: no question at all. */
+    remote_reset();
+    e200_ssh_target t;
+    snprintf(text, sizeof text, "me@127.0.0.1:%d", port);
+    CHECK(e200_ssh_parse_target(text, &t));
+    e200_ssh *sh = e200_ssh_new(&fake, &t, NULL, known, 80, 24);
+    CHECK_EQ(wait_state(sh, E200_SSH_ASK_PASSWORD), E200_SSH_ASK_PASSWORD);
+    e200_ssh_answer_secret(sh, "secret");
+    CHECK_EQ(wait_state(sh, E200_SSH_OPEN), E200_SSH_OPEN);
+    int starts = remote_int(&R.starts);
+    filer_key(&fa, E200_KEY_F10, 0, 0);
+    CHECK(strcmp(fa.conn_text, "box") == 0); /* offered again */
+    filer_key(&fa, E200_KEY_CHAR, 'u', E200_MOD_CTRL);
+    filer_type(&fa, text);
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(filer_until(&fa, on_server_now));
+    CHECK_EQ(remote_int(&R.starts), starts);
+    CHECK(strcmp(e200_remote_name(fa.remote), text) == 0);
+
+    /* The connection breaks under a reading: the window is back on the
+     * card and the box says so. */
+    pthread_mutex_lock(&R.lock);
+    R.sftp_lost = true;
+    pthread_mutex_unlock(&R.lock);
+    choose(&fa.pane[1], "sub");
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(filer_until(&fa, error_shown));
+    CHECK(strcmp(fa.line[0], "Connection lost") == 0);
+    CHECK(fa.remote == NULL);
+    CHECK(fa.pane[1].fs == &e200_fs_local);
+    CHECK_EQ(e200_ssh_poll(sh, NULL), E200_SSH_OPEN); /* the shell goes on */
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    e200_ssh_free(sh);
+
+    /* A host that is not there, and one typed badly. */
+    filer_key(&fa, E200_KEY_F10, 0, 0);
+    filer_key(&fa, E200_KEY_CHAR, 'u', E200_MOD_CTRL);
+    filer_type(&fa, "nouser");
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK_EQ(fa.mode, E200_FILER_CONNECT);
+    CHECK(strcmp(fa.conn_msg, "Need user@host") == 0);
+    filer_key(&fa, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(fa.mode, E200_FILER_MAIN);
+
+    e200_filer_app_close(&fa);
+    remove(aliases);
+    remove(link);
+    snprintf(p, sizeof p, "%s/home/me/sub/日本語.md", R.root);
+    remove(p);
+    snprintf(p, sizeof p, "%s/home/me/a.txt", R.root);
+    remove(p);
+    snprintf(p, sizeof p, "%s/home/me/sub", R.root);
+    rmdir(p);
+    snprintf(p, sizeof p, "%s/home/me", R.root);
+    rmdir(p);
+    snprintf(p, sizeof p, "%s/home", R.root);
+    rmdir(p);
+    rmdir(R.root);
+    snprintf(p, sizeof p, "%s/notes", local);
+    rmdir(p);
+    rmdir(local);
+    remove(known);
+}
+
 int main(void)
 {
     int listener = -1;
@@ -1656,6 +1958,7 @@ int main(void)
     test_host_launcher();
     test_shared_connection();
     test_sftp_failures();
+    test_filer_remote(port);
 
     e200_kkc_free(kkc);
     e200_dict_close(d);

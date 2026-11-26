@@ -33,7 +33,7 @@ StrictModes no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
-Subsystem sftp internal-sftp
+Subsystem sftp internal-sftp -d $dir/files
 EOF
 mkdir "$dir/files" || exit 77
 

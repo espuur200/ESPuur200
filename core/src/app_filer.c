@@ -56,6 +56,8 @@ void e200_filer_app_init(e200_filer_app *a, const e200_display_profile *profile,
     for (int i = 0; i < 2; i++) e200_filer_pane_init(&a->pane[i], &e200_fs_local, a->root);
     a->split = true;
     a->narrow = profile->width / (unsigned)(a->font_px / 2) < SPLIT_COLS;
+    a->remote_pane = a->connect_pane = -1;
+    a->conn_sel = -1;
     /* Nothing is read until Filer first comes to the front (shown), so
      * that it costs nothing at start-up. */
 }
@@ -85,6 +87,10 @@ static void search_end(e200_filer_app *a)
 
 void e200_filer_app_close(e200_filer_app *a)
 {
+    e200_remote_free(a->remote);
+    a->remote = NULL;
+    free(a->aliases);
+    a->aliases = NULL;
     job_end(a);
     search_end(a);
     view_close(a);
@@ -112,6 +118,11 @@ static void refresh(e200_filer_app *a)
     long long t0 = mono_ms();
     for (int i = 0; i < 2; i++) {
         e200_filer_pane *p = &a->pane[i];
+        if (p->fs != &e200_fs_local) {
+            /* On the server: made again from what was last read there. */
+            e200_filer_read(p, &a->opts, NULL);
+            continue;
+        }
         if (e200_filer_read(p, &a->opts, NULL) != E200_FS_OK && p->rel[0]) {
             /* Its directory went away: back to the root. */
             p->rel[0] = '\0';
@@ -119,7 +130,7 @@ static void refresh(e200_filer_app *a)
         }
     }
     long long t1 = mono_ms();
-    const e200_fs *fs = a->pane[0].fs;
+    const e200_fs *fs = &e200_fs_local;
     a->free_known = fs->free_space && fs->free_space(fs->ctx, a->root, &a->free_bytes);
     /* One line to the log, counts and times only (no names). */
     TRACE( "[e200-filer] read %zu+%zu entries %lld ms, room %s %lld ms\n",
@@ -179,7 +190,9 @@ enum {
     D_REPLACE, /* a job asks about a file at the target */
     D_BACKUP,
     D_SEARCH,
-    D_INFO /* a message, as Filer's Information box */
+    D_INFO,    /* a message, as Filer's Information box */
+    D_HOSTKEY, /* a new host key: trust it? */
+    D_SECRET   /* a password or passphrase for the connection */
 };
 enum { B_OK = 1, B_YES, B_NO, B_ALL };
 
@@ -547,9 +560,22 @@ static void do_create(e200_filer_app *a, const char *typed)
     e200_filer_read(other(a), &a->opts, NULL);
 }
 
+static e200_fs_err pane_go(e200_filer_app *a, e200_filer_pane *p, const char *rel,
+                           const char *select);
+static bool on_server(const e200_filer_app *a, const e200_filer_pane *p);
+
 static void do_goto(e200_filer_app *a, const char *typed)
 {
     char rel[E200_PATH_MAX], full[E200_PATH_MAX];
+    if (on_server(a, cur(a))) {
+        /* A directory on the server, read before the window moves. */
+        if (!e200_filer_resolve(cur(a)->rel, typed, rel, sizeof rel)) {
+            error_box(a, "Not a place on the server", typed);
+            return;
+        }
+        pane_go(a, cur(a), rel, NULL);
+        return;
+    }
     if (!e200_filer_resolve(cur(a)->rel, typed, rel, sizeof rel) ||
         !(rel[0] ? e200_path_join(full, sizeof full, a->root, rel)
                  : (snprintf(full, sizeof full, "%s", a->root) > 0))) {
@@ -762,7 +788,11 @@ enum {
     FC_HELP,
     FC_HELP_KEYS,
     FC_HELP_HELP,
-    FC_ABOUT
+    FC_ABOUT,
+    FC_LOCAL,
+    FC_REMOTE,
+    FC_CONNECT,
+    FC_DISCONNECT
 };
 
 static const e200_menu_item file_items[] = {
@@ -784,6 +814,13 @@ static const e200_menu_item view_items[] = {
     {"File &View", "F8", FC_VIEW},
     {NULL, NULL, 0},
     {"&Hidden Files", NULL, FC_HIDDEN},
+    {NULL, NULL, 0},
+    {"L&ocal", "F6", FC_LOCAL},
+    {"&Remote", "F6", FC_REMOTE},
+};
+static const e200_menu_item comms_items[] = {
+    {"&Connect...", "F10", FC_CONNECT},
+    {"&Disconnect", "F10", FC_DISCONNECT},
 };
 static const e200_menu_item options_items[] = {
     {"&Filter...", "F4", FC_FILTER}, {"&Sort...", NULL, FC_SORT},
@@ -804,6 +841,7 @@ static const e200_menu filer_menus[] = {
     {"&File", ITEMS(file_items)},
     {"&View", ITEMS(view_items)},
     {"&Options", ITEMS(options_items)},
+    {"&Comms", ITEMS(comms_items)},
     {"&Quit", NULL, 0, FC_EXIT},
     {"&Help", ITEMS(help_items)},
 };
@@ -822,6 +860,12 @@ static unsigned filer_flags(const void *ctx, int cmd)
     case FC_UNSYNC: return a->sync ? 0u : E200_MENU_DISABLED;
     case FC_VIEW: return p->tree ? E200_MENU_DISABLED : 0u;
     case FC_HIDDEN: return a->opts.hidden ? E200_MENU_CHECKED : 0u;
+    case FC_LOCAL:
+        return a->remote && a->remote_pane == a->active ? 0u : E200_MENU_CHECKED;
+    case FC_REMOTE:
+        return a->remote && a->remote_pane == a->active ? E200_MENU_CHECKED : 0u;
+    case FC_CONNECT: return a->remote ? E200_MENU_DISABLED : 0u;
+    case FC_DISCONNECT: return a->remote ? 0u : E200_MENU_DISABLED;
     default: return 0;
     }
 }
@@ -838,6 +882,436 @@ static void open_help(e200_filer_app *a, const char *page)
     e200_help_open(&a->help, &e200_filer_help, page);
     a->mode = E200_FILER_HELP;
 }
+
+/* ---- The server (step 19d) -------------------------------------------------- */
+
+void e200_filer_app_set_ssh(e200_filer_app *a, const e200_ssh_ops *ops, const char *key_file,
+                            const char *known_hosts, const char *ssh_config)
+{
+    a->ssh_ops = ops;
+    snprintf(a->ssh_key, sizeof a->ssh_key, "%s", key_file ? key_file : "");
+    a->known_hosts = known_hosts;
+    a->ssh_config = ssh_config;
+}
+
+static bool on_server(const e200_filer_app *a, const e200_filer_pane *p)
+{
+    return a->remote && a->remote_pane >= 0 && p == &a->pane[a->remote_pane];
+}
+
+/* What is not done on the server yet (19e): true, with a message, if
+ * `cmd` would need it. */
+static bool refused(e200_filer_app *a, int cmd)
+{
+    bool here = on_server(a, cur(a)), there = on_server(a, other(a));
+    bool no;
+    switch (cmd) {
+    case FC_COPY:
+    case FC_MOVE: no = here || there; break;
+    case FC_DELETE:
+    case FC_RENAME:
+    case FC_CREATE:
+    case FC_BACKUP:
+    case FC_SEARCH:
+    case FC_VIEW:
+    case FC_TREE: no = here; break;
+    case FC_SYNC: no = here || there; break;
+    default: no = false; break;
+    }
+    if (no) set_msg(a, "Not on the server yet");
+    return no;
+}
+
+static const char *ssh_error_text(e200_ssh_error err)
+{
+    switch (err) {
+    case E200_SSH_ERR_NO_SSH: return "This device has no SSH";
+    case E200_SSH_ERR_CONNECT: return "Could not connect";
+    case E200_SSH_ERR_HANDSHAKE: return "The SSH handshake failed";
+    case E200_SSH_ERR_HOST_CHANGED: return "THE HOST KEY HAS CHANGED";
+    case E200_SSH_ERR_HOST_REFUSED: return "Host key not trusted";
+    case E200_SSH_ERR_AUTH: return "Login failed";
+    case E200_SSH_ERR_SFTP: return "The server gave no SFTP";
+    case E200_SSH_ERR_CANCELLED: return "Disconnected";
+    default: return "Connection lost";
+    }
+}
+
+/* The directory `rel` (from "/") as the server's path. */
+static void server_path(const char *rel, char *out, size_t cap)
+{
+    snprintf(out, cap, "/%s", rel);
+}
+
+/* Read `rel` on the server for window i, choosing `select`; the window
+ * moves there once it has come. `to_server`: the window comes over from
+ * the card with it. */
+static void server_go(e200_filer_app *a, int i, const char *rel, const char *select,
+                      bool to_server)
+{
+    char dir[E200_PATH_MAX];
+    server_path(rel, dir, sizeof dir);
+    if (!e200_remote_read(a->remote, dir)) {
+        error_box(a, "Not on the server", dir);
+        return;
+    }
+    a->rgo = true;
+    a->rgo_pane = i;
+    a->rgo_switch = to_server;
+    snprintf(a->rgo_rel, sizeof a->rgo_rel, "%s", rel);
+    snprintf(a->rgo_select, sizeof a->rgo_select, "%s", select ? select : "");
+}
+
+/* Window i back to the card, where it was. */
+static void to_card(e200_filer_app *a, int i)
+{
+    e200_filer_pane *p = &a->pane[i];
+    if (a->remote_pane == i) {
+        if (on_server(a, p)) {
+            snprintf(a->remote_rel, sizeof a->remote_rel, "%s", p->rel);
+            a->remote_rel_known = true;
+        }
+        a->remote_pane = -1;
+    }
+    if (a->rgo && a->rgo_pane == i) a->rgo = false;
+    p->fs = &e200_fs_local;
+    p->root = a->root;
+    p->tree = false;
+    e200_filer_tag_all(p, false);
+    if (e200_filer_go(p, &a->opts, a->local_rel[i], NULL) != E200_FS_OK) {
+        p->rel[0] = '\0';
+        e200_filer_read(p, &a->opts, NULL);
+    }
+}
+
+/* Window i to the server: where it was there, else the home directory. */
+static void to_server(e200_filer_app *a, int i)
+{
+    if (a->remote_pane >= 0 && a->remote_pane != i) to_card(a, a->remote_pane);
+    if (a->sync) a->sync = false;
+    const char *home = e200_remote_home(a->remote);
+    server_go(a, i, a->remote_rel_known ? a->remote_rel : home[0] == '/' ? home + 1 : home, NULL,
+              true);
+}
+
+/* A reading on the server has come: the window moves there. */
+static void server_arrived(e200_filer_app *a, e200_fs_err err, const char *dir)
+{
+    if (!a->rgo) return;
+    a->rgo = false;
+    int i = a->rgo_pane;
+    e200_filer_pane *p = &a->pane[i];
+    if (err != E200_FS_OK) {
+        fs_error(a, err, dir);
+        return;
+    }
+    if (a->rgo_switch && !on_server(a, p)) {
+        memcpy(a->local_rel[i], p->rel, sizeof a->local_rel[i]); /* the same size */
+        p->fs = e200_remote_fs(a->remote);
+        p->root = "/";
+        p->tree = false;
+        p->rel[0] = '\0';
+        a->remote_pane = i;
+    }
+    err = e200_filer_go(p, &a->opts, a->rgo_rel, a->rgo_select[0] ? a->rgo_select : NULL);
+    if (err != E200_FS_OK) fs_error(a, err, dir);
+    snprintf(a->remote_rel, sizeof a->remote_rel, "%s", p->rel);
+    a->remote_rel_known = true;
+}
+
+static void disconnect(e200_filer_app *a)
+{
+    if (a->remote_pane >= 0) to_card(a, a->remote_pane);
+    e200_remote_free(a->remote);
+    a->remote = NULL;
+    a->remote_pane = a->connect_pane = -1;
+    a->remote_rel_known = false;
+    a->rgo = false;
+    a->answered = false;
+    if (a->mode == E200_FILER_DIALOG && (a->dlg_kind == D_HOSTKEY || a->dlg_kind == D_SECRET)) {
+        e200_dialog_wipe(&a->dlg);
+        a->dlg_kind = D_NONE;
+        a->mode = E200_FILER_MAIN;
+    }
+}
+
+/* Go to `rel` in window p, on the card at once or on the server once read. */
+static e200_fs_err pane_go(e200_filer_app *a, e200_filer_pane *p, const char *rel,
+                           const char *select)
+{
+    if (on_server(a, p)) {
+        server_go(a, (int)(p - a->pane), rel, select, false);
+        return E200_FS_OK;
+    }
+    return e200_filer_go(p, &a->opts, rel, select);
+}
+
+/* Up one directory in window p, the one left chosen. */
+static void pane_up(e200_filer_app *a, e200_filer_pane *p)
+{
+    if (!on_server(a, p)) {
+        e200_filer_up(p, &a->opts);
+        return;
+    }
+    if (!p->rel[0]) return;
+    char parent[E200_PATH_MAX];
+    const char *slash = strrchr(p->rel, '/');
+    size_t n = slash ? (size_t)(slash - p->rel) : 0;
+    memcpy(parent, p->rel, n);
+    parent[n] = '\0';
+    server_go(a, (int)(p - a->pane), parent, slash ? slash + 1 : p->rel, false);
+}
+
+/* ---- Connect ---- */
+
+static void open_connect(e200_filer_app *a)
+{
+    if (!a->aliases) a->aliases = calloc(1, sizeof *a->aliases);
+    if (!a->aliases) {
+        fs_error(a, E200_FS_NO_MEMORY, NULL);
+        return;
+    }
+    /* Read again each time, as the terminal does. */
+    if (!e200_ssh_aliases_load(a->aliases, a->ssh_config))
+        a->aliases->count = 0;
+    a->conn_sel = -1;
+    a->conn_top = 0;
+    a->conn_msg[0] = '\0';
+    for (int i = 0; i < a->aliases->count; i++)
+        if (strcmp(a->aliases->items[i].alias, a->conn_text) == 0) a->conn_sel = i;
+    a->connect_pane = a->active;
+    a->mode = E200_FILER_CONNECT;
+}
+
+static void do_connect(e200_filer_app *a)
+{
+    const char *text = a->conn_text;
+    while (*text == ' ') text++;
+    if (!*text) {
+        snprintf(a->conn_msg, sizeof a->conn_msg, "Type or choose a host");
+        return;
+    }
+    e200_ssh_target t;
+    char key[E200_PATH_MAX];
+    switch (e200_ssh_resolve(a->aliases, text, a->ssh_key[0] ? a->ssh_key : NULL, &t, key,
+                             sizeof key)) {
+    case E200_SSH_RESOLVED: break;
+    case E200_SSH_PROXY: snprintf(a->conn_msg, sizeof a->conn_msg, "Needs a proxy"); return;
+    default: snprintf(a->conn_msg, sizeof a->conn_msg, "Need user@host"); return;
+    }
+    char name[E200_REMOTE_NAME_MAX];
+    bool alias = false;
+    for (int i = 0; i < a->aliases->count && !alias; i++)
+        alias = strcmp(a->aliases->items[i].alias, t.host) == 0 ||
+                strcmp(a->aliases->items[i].alias, text) == 0;
+    if (alias)
+        snprintf(name, sizeof name, "%.*s", (int)sizeof name - 1, text);
+    else
+        e200_ssh_target_text(&t, name, sizeof name);
+    a->remote = e200_remote_new(a->ssh_ops, &t, key, a->known_hosts, name);
+    if (!a->remote) {
+        snprintf(a->conn_msg, sizeof a->conn_msg, "Out of memory");
+        return;
+    }
+    a->remote_pane = -1;
+    a->remote_rel_known = false;
+    a->answered = false;
+    a->mode = E200_FILER_MAIN;
+}
+
+static void connect_key(e200_filer_app *a, const e200_key_event *ev)
+{
+    int n = a->aliases ? a->aliases->count : 0;
+    bool plain = is_plain(ev);
+    a->conn_msg[0] = '\0';
+    switch (ev->key) {
+    case E200_KEY_ESC: a->mode = E200_FILER_MAIN; return;
+    case E200_KEY_F9:
+        if (plain) a->mode = E200_FILER_MAIN;
+        return;
+    case E200_KEY_ENTER: do_connect(a); return;
+    case E200_KEY_F10:
+        if (plain) do_connect(a);
+        return;
+    case E200_KEY_F1:
+        if (plain) open_help(a, "connect");
+        return;
+    case E200_KEY_UP:
+    case E200_KEY_DOWN:
+        if (n == 0) return;
+        if (ev->key == E200_KEY_DOWN)
+            a->conn_sel = a->conn_sel < 0 ? 0 : a->conn_sel + 1 < n ? a->conn_sel + 1 : n - 1;
+        else
+            a->conn_sel = a->conn_sel <= 0 ? 0 : a->conn_sel - 1;
+        snprintf(a->conn_text, sizeof a->conn_text, "%s", a->aliases->items[a->conn_sel].alias);
+        return;
+    case E200_KEY_BACKSPACE: {
+        size_t len = strlen(a->conn_text);
+        while (len && (a->conn_text[len - 1] & 0xC0) == 0x80) len--;
+        if (len) len--;
+        a->conn_text[len] = '\0';
+        a->conn_sel = -1;
+        return;
+    }
+    case E200_KEY_CHAR:
+        if ((ev->mods & E200_MOD_CTRL) && (ev->ch == 'u' || ev->ch == 'U')) {
+            a->conn_text[0] = '\0';
+            a->conn_sel = -1;
+        } else if (plain && ev->ch > ' ' && ev->ch < 0x7F) {
+            size_t len = strlen(a->conn_text);
+            if (len + 1 < sizeof a->conn_text) {
+                a->conn_text[len] = (char)ev->ch;
+                a->conn_text[len + 1] = '\0';
+            }
+            a->conn_sel = -1;
+        }
+        return;
+    default: return;
+    }
+}
+
+/* ---- The connection's questions ---- */
+
+static void ask_host_key(e200_filer_app *a)
+{
+    char type[E200_SSH_TYPE_MAX], fp[E200_SSH_FP_MAX];
+    e200_ssh_host_key(e200_remote_ssh(a->remote), type, fp);
+    snprintf(a->line[0], sizeof a->line[0], "%.40s has a new %.31s key:",
+             e200_remote_name(a->remote), type);
+    snprintf(a->line[1], sizeof a->line[1], "%s", fp);
+    dlg_begin(a, "Host Key", D_HOSTKEY, B_YES);
+    dlg_add(a, E200_DLG_TEXT, a->line[0], E200_KEY_NONE, 0);
+    dlg_add(a, E200_DLG_TEXT, a->line[1], E200_KEY_NONE, 0);
+    dlg_add(a, E200_DLG_TEXT, "Trust it and connect?", E200_KEY_NONE, 0);
+    dlg_add(a, E200_DLG_BUTTON, "&No", E200_KEY_NONE, B_NO);
+    dlg_add(a, E200_DLG_BUTTON, "&Yes", E200_KEY_NONE, B_YES);
+    dlg_open(a);
+    a->dlg.focus = 4;
+}
+
+static void ask_secret(e200_filer_app *a, bool passphrase)
+{
+    snprintf(a->line[0], sizeof a->line[0], "%.60s", e200_remote_name(a->remote));
+    dlg_begin(a, passphrase ? "Key Passphrase" : "Password", D_SECRET, B_OK);
+    dlg_add(a, E200_DLG_FIELD, passphrase ? "&Passphrase" : "&Password", E200_KEY_NONE, 0);
+    dlg_add(a, E200_DLG_TEXT, a->line[0], E200_KEY_NONE, 0);
+    ok_cancel(a);
+    dlg_open(a);
+    a->dlg.secret[0] = true;
+}
+
+/* The answer to a question; the dialog has closed. */
+static void answer(e200_filer_app *a, int kind, int cmd)
+{
+    e200_ssh *ssh = e200_remote_ssh(a->remote);
+    /* What changes after this is the connection moving on. */
+    e200_ssh_take_change(ssh);
+    a->answered = true;
+    if (kind == D_HOSTKEY) {
+        e200_ssh_answer_host(ssh, cmd == B_YES);
+    } else {
+        e200_ssh_answer_secret(ssh, cmd == B_OK ? e200_dialog_text(&a->dlg, 0) : NULL);
+        e200_dialog_wipe(&a->dlg);
+    }
+}
+
+/* Follow the connection: its questions, its readings, its end. True if
+ * the screen changed. */
+static bool remote_tick(e200_filer_app *a)
+{
+    if (!a->remote) return false;
+    bool changed = e200_remote_tick(a->remote);
+    e200_ssh_error err;
+    e200_remote_state st = e200_remote_state_of(a->remote, &err);
+    bool asking = st == E200_REMOTE_ASK_HOST || st == E200_REMOTE_ASK_PASSWORD ||
+                  st == E200_REMOTE_ASK_PASSPHRASE;
+    bool question_shown = a->mode == E200_FILER_DIALOG &&
+                          (a->dlg_kind == D_HOSTKEY || a->dlg_kind == D_SECRET);
+    if (!asking) {
+        a->answered = false;
+        if (question_shown) {
+            /* Answered elsewhere (the terminal on the same connection). */
+            e200_dialog_wipe(&a->dlg);
+            a->dlg_kind = D_NONE;
+            a->mode = E200_FILER_MAIN;
+            changed = true;
+        }
+    } else if (!question_shown && a->mode == E200_FILER_MAIN &&
+               (!a->answered || e200_ssh_take_change(e200_remote_ssh(a->remote)))) {
+        a->answered = false;
+        if (st == E200_REMOTE_ASK_HOST)
+            ask_host_key(a);
+        else
+            ask_secret(a, st == E200_REMOTE_ASK_PASSPHRASE);
+        changed = true;
+    }
+    if (st == E200_REMOTE_FAILED) {
+        bool was_in = a->remote_pane >= 0 || e200_remote_home(a->remote)[0];
+        char name[E200_REMOTE_NAME_MAX];
+        snprintf(name, sizeof name, "%s", e200_remote_name(a->remote));
+        disconnect(a);
+        if (a->mode == E200_FILER_MAIN || a->mode == E200_FILER_DIALOG) {
+            if (err == E200_SSH_ERR_HOST_CHANGED)
+                error_box(a, "THE HOST KEY HAS CHANGED: not connecting", name);
+            else if (err != E200_SSH_ERR_CANCELLED)
+                error_box(a, was_in && err == E200_SSH_ERR_BROKEN ? "Connection lost"
+                                                                   : ssh_error_text(err),
+                          name);
+        } else {
+            set_msg(a, ssh_error_text(err));
+        }
+        return true;
+    }
+    if (st == E200_REMOTE_READY && a->connect_pane >= 0) {
+        int i = a->connect_pane;
+        a->connect_pane = -1;
+        to_server(a, i);
+        changed = true;
+    }
+    e200_fs_err rerr;
+    const char *dir;
+    if (e200_remote_read_done(a->remote, &rerr, &dir)) {
+        server_arrived(a, rerr, dir);
+        changed = true;
+    }
+    return changed;
+}
+
+/* The status row's word on the connection, or NULL. */
+static const char *remote_status(const e200_filer_app *a, char *buf, size_t cap)
+{
+    if (!a->remote) return NULL;
+    const char *name = e200_remote_name(a->remote);
+    switch (e200_remote_state_of(a->remote, NULL)) {
+    case E200_REMOTE_READY:
+        /* The host's name is in the window's title. */
+        snprintf(buf, cap, "%s", e200_remote_reading(a->remote) ? "Reading..." : "Connected");
+        break;
+    case E200_REMOTE_FAILED: return NULL;
+    default: snprintf(buf, cap, "Connecting: %s", name); break;
+    }
+    return buf;
+}
+
+/* F6: this window between the card and the server. */
+static void local_remote_key(e200_filer_app *a)
+{
+    if (!a->remote) {
+        open_connect(a);
+        return;
+    }
+    if (on_server(a, cur(a))) {
+        to_card(a, a->active);
+        return;
+    }
+    if (e200_remote_state_of(a->remote, NULL) != E200_REMOTE_READY) {
+        set_msg(a, "Not connected yet");
+        a->connect_pane = a->active;
+        return;
+    }
+    to_server(a, a->active);
+}
+
 
 /* F7: two windows and one; on a narrow screen, the other window. */
 static void split_key(e200_filer_app *a)
@@ -859,6 +1333,10 @@ static void sync_follow(e200_filer_app *a)
     }
     char rel[E200_PATH_MAX];
     if (!e200_filer_entry_rel(t, t->sel, rel, sizeof rel)) return;
+    if (on_server(a, l) || on_server(a, t)) {
+        a->sync = false;
+        return;
+    }
     if (l->tree) l->tree = false;
     else if (strcmp(l->rel, rel) == 0) return;
     e200_filer_go(l, &a->opts, rel, NULL);
@@ -1121,7 +1599,23 @@ static void results_key(e200_filer_app *a, const e200_key_event *ev)
 
 static e200_host_result run_cmd(e200_filer_app *a, int cmd)
 {
+    if (refused(a, cmd)) return E200_HOST_STAY;
     switch (cmd) {
+    case FC_LOCAL:
+        if (on_server(a, cur(a))) local_remote_key(a);
+        break;
+    case FC_REMOTE:
+        if (!on_server(a, cur(a))) local_remote_key(a);
+        break;
+    case FC_CONNECT:
+        if (!a->remote) open_connect(a);
+        break;
+    case FC_DISCONNECT:
+        if (a->remote) {
+            disconnect(a);
+            set_msg(a, "Disconnected");
+        }
+        break;
     case FC_COPY: open_copy(a, E200_FSJOB_COPY); break;
     case FC_MOVE: open_copy(a, E200_FSJOB_MOVE); break;
     case FC_DELETE: open_delete(a); break;
@@ -1173,6 +1667,13 @@ static void dialog_key(e200_filer_app *a, const e200_key_event *ev)
     int cmd = e200_dialog_key(&a->dlg, ev);
     if (cmd == 0) return;
     int kind = a->dlg_kind;
+    if (kind == D_HOSTKEY || kind == D_SECRET) {
+        a->mode = E200_FILER_MAIN;
+        a->dlg_kind = D_NONE;
+        if (a->remote) answer(a, kind, cmd);
+        e200_dialog_wipe(&a->dlg);
+        return;
+    }
     char text[E200_DLG_TEXT_MAX];
     snprintf(text, sizeof text, "%s", a->spec.count && a->ctl[0].kind == E200_DLG_FIELD
                                           ? e200_dialog_text(&a->dlg, 0)
@@ -1242,16 +1743,20 @@ static void enter(e200_filer_app *a)
     if (p->sel >= p->count) return;
     const e200_filer_entry *e = &p->items[p->sel];
     if (e->up) {
-        e200_filer_up(p, &a->opts);
+        pane_up(a, p);
         return;
     }
     const char *name = e200_filer_name(p, p->sel);
     if (e->info.kind == E200_FS_DIR) {
         char rel[E200_PATH_MAX];
         e200_fs_err err = e200_filer_entry_rel(p, p->sel, rel, sizeof rel)
-                              ? e200_filer_go(p, &a->opts, rel, NULL)
+                              ? pane_go(a, p, rel, NULL)
                               : E200_FS_BAD_NAME;
         if (err != E200_FS_OK) fs_error(a, err, name);
+        return;
+    }
+    if (on_server(a, p)) {
+        set_msg(a, "Not on the server yet");
         return;
     }
     if (a->host && e200_path_is_note(name)) {
@@ -1315,7 +1820,7 @@ static e200_host_result main_key(e200_filer_app *a, const e200_key_event *ev)
     case E200_KEY_HOME: p->sel = 0; break;
     case E200_KEY_END: move_sel(p, (long)p->count); break;
     case E200_KEY_ENTER: enter(a); break;
-    case E200_KEY_ESC: e200_filer_up(p, &a->opts); break;
+    case E200_KEY_ESC: pane_up(a, p); break;
     case E200_KEY_BACKSPACE:
         if (a->typed_len) {
             /* Take back the last character typed. */
@@ -1324,13 +1829,15 @@ static e200_host_result main_key(e200_filer_app *a, const e200_key_event *ev)
             a->typed[a->typed_len] = '\0';
             keep_typed = true;
         } else {
-            e200_filer_up(p, &a->opts);
+            pane_up(a, p);
         }
         break;
     case E200_KEY_LEFT:
     case E200_KEY_RIGHT:
     case E200_KEY_TAB: a->active = 1 - a->active; break;
-    case E200_KEY_DELETE: open_delete(a); break;
+    case E200_KEY_DELETE:
+        if (!refused(a, FC_DELETE)) open_delete(a);
+        break;
     case E200_KEY_MENU:
         e200_menu_open(&a->menu);
         a->mode = E200_FILER_MENU;
@@ -1339,16 +1846,19 @@ static e200_host_result main_key(e200_filer_app *a, const e200_key_event *ev)
         if (plain) open_help(a, NULL);
         break;
     case E200_KEY_F2:
-        if (plain) open_copy(a, E200_FSJOB_COPY);
+        if (plain) run_cmd(a, FC_COPY);
         break;
     case E200_KEY_F3:
-        if (plain) open_copy(a, E200_FSJOB_MOVE);
+        if (plain) run_cmd(a, FC_MOVE);
         break;
     case E200_KEY_F4:
         if (plain) run_cmd(a, FC_FILTER);
         break;
     case E200_KEY_F5:
         if (plain) run_cmd(a, FC_GOTO);
+        break;
+    case E200_KEY_F6:
+        if (plain) local_remote_key(a);
         break;
     case E200_KEY_F7:
         if (plain) split_key(a);
@@ -1358,12 +1868,15 @@ static e200_host_result main_key(e200_filer_app *a, const e200_key_event *ev)
         if (a->sync)
             a->sync = false;
         else if (p->tree)
-            set_sync(a, true);
+            run_cmd(a, FC_SYNC);
         else
-            open_view(a);
+            run_cmd(a, FC_VIEW);
         break;
     case E200_KEY_F9:
-        if (plain && !a->sync) set_tree(a, !p->tree);
+        if (plain && !a->sync) run_cmd(a, p->tree ? FC_LIST : FC_TREE);
+        break;
+    case E200_KEY_F10:
+        if (plain) run_cmd(a, a->remote ? FC_DISCONNECT : FC_CONNECT);
         break;
     default: break;
     }
@@ -1408,6 +1921,7 @@ static e200_host_result key(void *self, const e200_key_event *ev)
         if (ev->key == E200_KEY_ESC || (ev->key == E200_KEY_F9 && is_plain(ev))) search_finish(a);
         return E200_HOST_STAY;
     case E200_FILER_RESULTS: results_key(a, ev); return E200_HOST_STAY;
+    case E200_FILER_CONNECT: connect_key(a, ev); return E200_HOST_STAY;
     case E200_FILER_JOB:
         if (ev->key == E200_KEY_ESC || (ev->key == E200_KEY_F9 && is_plain(ev))) {
             e200_fsjob_cancel(a->job);
@@ -1455,8 +1969,16 @@ static void draw_pane(e200_filer_app *a, const e200_grid *g, int idx, int col, i
     const e200_font *font = g->font;
 
     /* Title: the directory and filter, and the file system. */
-    char title[E200_PATH_MAX + E200_FILER_FILTER_MAX + 4], shown[E200_PATH_MAX];
-    e200_filer_shown_path(p, shown, sizeof shown);
+    char title[E200_PATH_MAX + E200_FILER_FILTER_MAX + E200_REMOTE_NAME_MAX + 8];
+    char shown[E200_PATH_MAX + E200_REMOTE_NAME_MAX + 2];
+    if (on_server(a, p)) {
+        /* The host before the path, as scp writes it: box:/home/me */
+        char path[E200_PATH_MAX];
+        e200_filer_shown_path(p, path, sizeof path);
+        snprintf(shown, sizeof shown, "%s:%s", e200_remote_name(a->remote), path);
+    } else {
+        e200_filer_shown_path(p, shown, sizeof shown);
+    }
     if (strcmp(a->opts.filter, "*") != 0)
         snprintf(title, sizeof title, " %s  %s", shown, a->opts.filter);
     else
@@ -1467,6 +1989,25 @@ static void draw_pane(e200_filer_app *a, const e200_grid *g, int idx, int col, i
     else
         snprintf(label, sizeof label, "%s ", p->fs->label);
     int lw = e200_text_cells(font, label);
+    /* A path too long for the row keeps its end, the directory itself:
+     * " box:.../notes/old", the host's name kept. */
+    int room = cols - lw - 1;
+    if (room > 8 && e200_text_cells(font, title) > room) {
+        char *path = strchr(title, '/');
+        char *colon = strchr(title, ':');
+        if (colon && colon < path) path = colon + 1;
+        if (path) {
+            size_t head = (size_t)(path - title);
+            const char *tail = path;
+            char cut[sizeof title];
+            do {
+                tail++;
+                while ((*tail & 0xC0) == 0x80) tail++;
+                snprintf(cut, sizeof cut, "%.*s...%s", (int)head, title, tail);
+            } while (*tail && e200_text_cells(font, cut) > room);
+            memcpy(title, cut, sizeof title);
+        }
+    }
     e200_grid_fill(g, col, row, cols, 1, E200_ATTR_INVERSE);
     if (cols - lw - 1 > 0) e200_grid_put(g, col, row, title, cols - lw - 1, E200_ATTR_INVERSE);
     e200_grid_put(g, col + cols - lw, row, label, lw, E200_ATTR_INVERSE);
@@ -1519,7 +2060,7 @@ static void draw_pane(e200_filer_app *a, const e200_grid *g, int idx, int col, i
         }
         char size[24];
         if (e->info.kind == E200_FS_DIR)
-            snprintf(size, sizeof size, "<DIR>");
+            snprintf(size, sizeof size, e->info.link ? "<LINK>" : "<DIR>");
         else
             e200_filer_thousands(e->info.size, size, sizeof size);
         put_right(g, x + size_w - 1, y, size, attrs);
@@ -1544,7 +2085,7 @@ static void draw_foot(e200_filer_app *a, const e200_grid *g, int col, int row, i
     bool tree = p->tree;
     char bytes[32], room[48] = "";
     e200_filer_thousands(c.bytes, bytes, sizeof bytes);
-    if (a->free_known) {
+    if (a->free_known && !on_server(a, p)) {
         char n[32];
         e200_filer_thousands(a->free_bytes, n, sizeof n);
         snprintf(room, sizeof room, "Free: %s", n);
@@ -1717,6 +2258,54 @@ static void draw_job(e200_filer_app *a, const e200_grid *g, const e200_layout *l
     for (int i = 0; i < n; i++) e200_grid_put(g, col + 2, row + 2 + i, lines[i], bw - 4, E200_ATTR_NORMAL);
 }
 
+/* Connect: the field, and the hosts of the alias file below it. */
+static void draw_connect(e200_filer_app *a, const e200_grid *g, const e200_layout *l)
+{
+    const e200_region r = l->content;
+    int n = a->aliases ? a->aliases->count : 0;
+    int bw = r.cols - 2 < 56 ? r.cols - 2 : 56;
+    int bh = r.rows - 1 < 4 + n ? r.rows - 1 : 4 + n;
+    if (bh < 5) bh = r.rows < 5 ? r.rows : 5;
+    int col = r.col + (r.cols - bw) / 2, row = r.row + (r.rows - bh) / 2;
+    box_frame(g, col, row, bw, bh, "Connect");
+    const char *label = "Host: ";
+    int lw = e200_text_cells(g->font, label);
+    e200_grid_put(g, col + 1, row + 1, label, bw - 2, E200_ATTR_NORMAL);
+    int fx = col + 1 + lw, fw = bw - 2 - lw;
+    if (fw > 1) {
+        /* The end of what is typed, and the cursor after it. */
+        const char *t = a->conn_text;
+        while (*t && e200_text_cells(g->font, t) > fw - 1) t++;
+        int x = e200_grid_put(g, fx, row + 1, t, fw - 1, E200_ATTR_NORMAL);
+        e200_grid_put(g, fx + x, row + 1, " ", 1, E200_ATTR_INVERSE);
+        e200_rect u = e200_grid_rect(g, fx, row + 1, fw, 1);
+        e200_fb_hline(g->fb, u.x, u.y + u.h - 1, u.w, 1);
+    }
+    const char *hint = a->conn_msg[0] ? a->conn_msg
+                       : n ? "Up, Down: a host; or type user@host"
+                           : "Type user@host[:port]";
+    e200_grid_put(g, col + 1, row + 2, hint, bw - 2, a->conn_msg[0] ? E200_ATTR_BOLD : E200_ATTR_DIM);
+    int list_row = row + 3, list_rows = bh - 4;
+    if (list_rows < 1 || n == 0) return;
+    if (a->conn_sel >= 0 && a->conn_sel < a->conn_top) a->conn_top = a->conn_sel;
+    if (a->conn_sel >= a->conn_top + list_rows) a->conn_top = a->conn_sel - list_rows + 1;
+    for (int k = 0; k < list_rows; k++) {
+        int i = a->conn_top + k;
+        if (i >= n) break;
+        const e200_ssh_alias *e = &a->aliases->items[i];
+        char line[E200_SSH_ALIAS_MAX + E200_SSH_HOST_MAX + E200_SSH_USER_MAX + 16];
+        const char *host = e->host[0] ? e->host : e->alias;
+        const char *port = e->port[0] && strcmp(e->port, "22") != 0 ? e->port : NULL;
+        snprintf(line, sizeof line, "%-12s %s%s%s%s%s", e->alias, e->user, e->user[0] ? "@" : "",
+                 host, port ? ":" : "", port ? port : "");
+        unsigned attrs = i == a->conn_sel ? E200_ATTR_INVERSE : E200_ATTR_NORMAL;
+        e200_grid_fill(g, col + 2, list_row + k, bw - 4, 1, attrs);
+        e200_grid_put(g, col + 3, list_row + k, line, bw - 6, attrs);
+    }
+    e200_rect frame = e200_grid_rect(g, col + 2, list_row, bw - 4, list_rows);
+    e200_fb_frame_rect(g->fb, frame);
+}
+
 static void render(void *self, e200_fb *fb)
 {
     e200_filer_app *a = self;
@@ -1740,9 +2329,13 @@ static void render(void *self, e200_fb *fb)
     }
     const e200_region r = lay.content;
     a->narrow = r.cols < SPLIT_COLS;
-    char info[72];
+    char info[96], conn[96];
+    const char *rs = remote_status(a, conn, sizeof conn);
     if (a->msg[0])
         snprintf(info, sizeof info, "%s", a->msg);
+    else if (rs && (a->rgo || e200_remote_state_of(a->remote, NULL) != E200_REMOTE_READY ||
+                    on_server(a, cur(a))))
+        snprintf(info, sizeof info, "%s", rs);
     else if (a->typed_len)
         snprintf(info, sizeof info, "Find: %s", a->typed);
     else
@@ -1770,18 +2363,19 @@ static void render(void *self, e200_fb *fb)
     draw_foot(a, &g, r.col, r.row + r.rows - 1, r.cols);
 
     static const char *const split_keys[E200_KEYBAR_MAX_KEYS] = {
-        "Help", "Copy", "Move", "Filtr", "Goto", "", "Full", "View", "", ""};
+        "Help", "Copy", "Move", "Filtr", "Goto", "Remot", "Full", "View", "", "Conn"};
     static const char *const full_keys[E200_KEYBAR_MAX_KEYS] = {
-        "Help", "Copy", "Move", "Filtr", "Goto", "", "Split", "View", "", ""};
+        "Help", "Copy", "Move", "Filtr", "Goto", "Remot", "Split", "View", "", "Conn"};
     static const char *const narrow_keys[E200_KEYBAR_MAX_KEYS] = {
-        "Help", "Copy", "Move", "Filtr", "Goto", "", "Other", "View", "", ""};
+        "Help", "Copy", "Move", "Filtr", "Goto", "Remot", "Other", "View", "", "Conn"};
     static const char *const ok_cancel_keys[E200_KEYBAR_MAX_KEYS] = {
         "", "", "", "", "", "", "", "", "Cancel", "OK"};
     static const char *const job_keys[E200_KEYBAR_MAX_KEYS] = {
         "", "", "", "", "", "", "", "", "Cancel", ""};
     static const char *const results_keys[E200_KEYBAR_MAX_KEYS] = {
         "", "", "", "", "", "", "", "View", "", "OK"};
-    bool over = a->mode == E200_FILER_MENU || a->mode == E200_FILER_DIALOG;
+    bool over = a->mode == E200_FILER_MENU || a->mode == E200_FILER_DIALOG ||
+                a->mode == E200_FILER_CONNECT;
     const char *const *base = a->narrow ? narrow_keys : a->split ? split_keys : full_keys;
     const char *keys[E200_KEYBAR_MAX_KEYS];
     for (int i = 0; i < E200_KEYBAR_MAX_KEYS; i++) keys[i] = base[i];
@@ -1789,6 +2383,8 @@ static void render(void *self, e200_fb *fb)
      * and List in a tree; nothing on F9 while synced. */
     if (cur(a)->tree) keys[7] = a->sync ? "Unsync" : "Sync";
     keys[8] = a->sync ? "" : cur(a)->tree ? "List" : "Tree";
+    if (on_server(a, cur(a))) keys[5] = "Local";
+    if (a->remote) keys[9] = "Disc";
     e200_keybar_draw(&g, &lay,
                      over                              ? ok_cancel_keys
                      : a->mode == E200_FILER_JOB ||
@@ -1802,6 +2398,7 @@ static void render(void *self, e200_fb *fb)
         e200_menu_bar bar = filer_bar(a);
         e200_menu_draw(&bar, &a->menu, &g, 0, lay.keys.rows ? lay.keys.row : g.rows);
     }
+    if (a->mode == E200_FILER_CONNECT) draw_connect(a, &g, &lay);
     if (a->mode == E200_FILER_DIALOG) e200_dialog_draw(&a->dlg, &g, &lay, NULL, NULL);
 }
 
@@ -1811,6 +2408,7 @@ static bool tick(void *self, uint64_t now_ms, bool online)
 {
     e200_filer_app *a = self;
     (void)online;
+    if (a->remote && remote_tick(a)) return true;
     if (a->search && a->mode == E200_FILER_SEARCH) {
         long long start = mono_ms();
         bool more = true;
@@ -1850,6 +2448,10 @@ static bool tick(void *self, uint64_t now_ms, bool online)
 static bool wants_tick(const void *self)
 {
     const e200_filer_app *a = self;
+    if (a->remote) {
+        e200_remote_state st = e200_remote_state_of(a->remote, NULL);
+        if (st == E200_REMOTE_CONNECTING || a->rgo || e200_remote_reading(a->remote)) return true;
+    }
     return (a->job && !a->job_asked) || (a->search && a->mode == E200_FILER_SEARCH);
 }
 

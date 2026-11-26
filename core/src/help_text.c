@@ -66,6 +66,21 @@ static const e200_help_page notes_pages[] = {
      "Ctrl+Home, Ctrl+End  Start, end of the note\n"
      "Ctrl+Space  Japanese input ({more|japanese})\n"
      "Tab         Take the suggestion ({more|completion})\n" SHARED_KEYS},
+    {"connect", "A Server over SSH",
+     "F10 Connect lists the hosts of the SSH alias file. Up and Down choose one, or type "
+     "user@host (with :port if it is not 22); Enter connects, Esc does not.\n"
+     "\n"
+     "A new host's key is shown to be trusted, and a password or the key's passphrase asked "
+     "for, in boxes. If the terminal is connected to the same host, Filer joins it and nothing "
+     "is asked.\n"
+     "\n"
+     "The window then shows your home directory on the server, with Remote at its right and "
+     "the host before the path; the status row says Connected. Enter, Esc and Goto move about "
+     "as on the card. F6 takes the window back to the card, and F6 again to where it was on "
+     "the server. Only one window shows the server.\n"
+     "\n"
+     "F10 Disconnect, or a connection that breaks, brings the window back to the card. "
+     "Copying to and from the server is to come."},
     {"menus", "Menus",
      "Alt pressed and let go alone, or the Menu key, opens the menu bar. "
      "Alt and a menu's letter opens that menu (Alt+F: File).\n"
@@ -258,6 +273,21 @@ static const e200_help_page calc_pages[] = {
      "All         Every digit\n"
      "\n"
      "The format changes only how numbers show; they are kept to 12 digits."},
+    {"connect", "A Server over SSH",
+     "F10 Connect lists the hosts of the SSH alias file. Up and Down choose one, or type "
+     "user@host (with :port if it is not 22); Enter connects, Esc does not.\n"
+     "\n"
+     "A new host's key is shown to be trusted, and a password or the key's passphrase asked "
+     "for, in boxes. If the terminal is connected to the same host, Filer joins it and nothing "
+     "is asked.\n"
+     "\n"
+     "The window then shows your home directory on the server, with Remote at its right and "
+     "the host before the path; the status row says Connected. Enter, Esc and Goto move about "
+     "as on the card. F6 takes the window back to the card, and F6 again to where it was on "
+     "the server. Only one window shows the server.\n"
+     "\n"
+     "F10 Disconnect, or a connection that breaks, brings the window back to the card. "
+     "Copying to and from the server is to come."},
     {"menus", "Menus",
      "Alt alone or the Menu key opens the bar.\n"
      "\n"
@@ -310,6 +340,21 @@ static const e200_help_page term_pages[] = {
      "Enter       Send the text\n"
      "F6, F7      Hiragana, katakana\n"
      "Esc         Back to the kana"},
+    {"connect", "A Server over SSH",
+     "F10 Connect lists the hosts of the SSH alias file. Up and Down choose one, or type "
+     "user@host (with :port if it is not 22); Enter connects, Esc does not.\n"
+     "\n"
+     "A new host's key is shown to be trusted, and a password or the key's passphrase asked "
+     "for, in boxes. If the terminal is connected to the same host, Filer joins it and nothing "
+     "is asked.\n"
+     "\n"
+     "The window then shows your home directory on the server, with Remote at its right and "
+     "the host before the path; the status row says Connected. Enter, Esc and Goto move about "
+     "as on the card. F6 takes the window back to the card, and F6 again to where it was on "
+     "the server. Only one window shows the server.\n"
+     "\n"
+     "F10 Disconnect, or a connection that breaks, brings the window back to the card. "
+     "Copying to and from the server is to come."},
     {"menus", "Menus",
      "Alt alone or the Menu key opens the bar.\n"
      "\n"
@@ -354,6 +399,7 @@ static const e200_help_page filer_pages[] = {
      "{Directory Tree and Sync|tree}.\n"
      "{Copy and Move|copy}, {Delete, Rename, Create Dir|files}, {Backup|backup}.\n"
      "{Filter, Sort, Goto|options}, {Text Search|search}, {File View|view}.\n"
+     "{A server over SSH|connect}.\n"
      "\n"
      "{Menus|menus}. {How to use help|help}. {About Filer|about}."},
     {"keys", "Keys",
@@ -368,9 +414,11 @@ static const e200_help_page filer_pages[] = {
      "F2, F3      Copy, Move ({more|copy})\n"
      "F4          Filter ({more|options})\n"
      "F5          Goto\n"
+     "F6          The window on the server, or back on the card ({more|connect})\n"
      "F7          Split screen, Full screen, or the other window\n"
      "F8          File View ({more|view}); in the tree, Sync and Unsync\n"
      "F9          Directory Tree and File List ({more|tree})\n"
+     "F10         Connect to a server, Disconnect\n"
      "Alt, Menu   The {menus|menus}\n"
      "Ctrl+Q      Close\n" SHARED_KEYS},
     {"list", "The File List",
@@ -459,18 +507,34 @@ static const e200_help_page filer_pages[] = {
      "F8, Esc     Back to the list\n"
      "\n"
      "Only the first megabyte is read."},
+    {"connect", "A Server over SSH",
+     "F10 Connect lists the hosts of the SSH alias file. Up and Down choose one, or type "
+     "user@host (with :port if it is not 22); Enter connects, Esc does not.\n"
+     "\n"
+     "A new host's key is shown to be trusted, and a password or the key's passphrase asked "
+     "for, in boxes. If the terminal is connected to the same host, Filer joins it and nothing "
+     "is asked.\n"
+     "\n"
+     "The window then shows your home directory on the server, with Remote at its right and "
+     "the host before the path; the status row says Connected. Enter, Esc and Goto move about "
+     "as on the card. F6 takes the window back to the card, and F6 again to where it was on "
+     "the server. Only one window shows the server.\n"
+     "\n"
+     "F10 Disconnect, or a connection that breaks, brings the window back to the card. "
+     "Copying to and from the server is to come."},
     {"menus", "Menus",
      "Alt alone or the Menu key opens the bar.\n"
      "\n"
      "File: Copy, Move, Delete, Rename, Backup, Create Dir, Exit.\n"
      "View: Full Screen, Split Screen, File List, Directory Tree, Sync, Unsync, File View, "
-     "Hidden Files.\n"
+     "Hidden Files, Local, Remote.\n"
      "Options: Filter, Sort, Goto, Text Search, Tag All, Untag All.\n"
+     "Comms: Connect, Disconnect.\n"
      "Quit closes Filer; Help is this."},
     {"help", "How to Use Help", USING_HELP},
     {"about", "About Filer",
      "Filer is the ESP200's file manager, after the HP 200LX's Filer and the Connectivity "
-     "Pack's. It works on the card; a window on a server over SSH is to come."},
+     "Pack's. It works on the card, and on a server over SSH in one window."},
 };
 
 const e200_help_book e200_filer_help = {"Filer help", filer_pages,

@@ -218,6 +218,9 @@ typedef enum {
     E200_SFTP_REALPATH,   /* path: the absolute path in name; "." is home */
     E200_SFTP_OPENDIR,    /* path: handle */
     E200_SFTP_READDIR,    /* handle: name and info ("." and ".." skipped), or end */
+    E200_SFTP_READDIR_MANY, /* handle, path (the directory's), len: as many entries as
+                             * fit in len bytes of data (see e200_sftp_dirent), links
+                             * followed; end when the directory has no more */
     E200_SFTP_OPEN_READ,  /* path: handle */
     E200_SFTP_OPEN_WRITE, /* path: handle; a new file, or an existing one emptied */
     E200_SFTP_READ,       /* handle, len: len and the bytes read, 0 and end at the end */
@@ -245,13 +248,27 @@ typedef struct {
     bool end;          /* READDIR: no more entries; READ: the end of the file */
 } e200_sftp_req;
 
+/* READDIR_MANY's data: entries one after another, each this header and
+ * the name's bytes (no NUL). A link's info is of what it points to, with
+ * `link` set; one that points nowhere stays LINK. */
+typedef struct {
+    e200_fs_info info;
+    uint16_t name_len;
+} e200_sftp_dirent;
+
+/* The entry at *pos of READDIR_MANY's data (len bytes long): its header
+ * into *out and its name (name_len bytes, not NUL-ended) returned, *pos
+ * moved past it. NULL at the end. */
+const char *e200_sftp_dirent_next(const void *data, size_t len, size_t *pos,
+                                  e200_sftp_dirent *out);
+
 /* Queue a request, with WRITE's bytes in data. Returns its id (never 0),
  * or 0 if the handle is not an OPEN SFTP one, the queue is full, a path or
  * the length is too long, or memory ran out. */
 unsigned e200_ssh_sftp_send(e200_ssh *s, const e200_sftp_req *req, const void *data);
 
-/* If request `id` is answered: copy the answer into *out, READ's bytes
- * into data (room for the len asked; may be NULL otherwise), forget the
+/* If request `id` is answered: copy the answer into *out, READ's and
+ * READDIR_MANY's bytes into data (room for the len asked; may be NULL otherwise), forget the
  * request, and return true. */
 bool e200_ssh_sftp_take(e200_ssh *s, unsigned id, e200_sftp_req *out, void *data);
 

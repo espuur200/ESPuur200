@@ -1,6 +1,6 @@
 /* Filer, the file manager, after the HP 200LX Filer (User's Guide,
- * chapter 22) and the Connectivity Pack's (step 19). This is 19a: the
- * card only; the remote window over SSH comes in 19c-19e.
+ * chapter 22) and the Connectivity Pack's (step 19): the card, and a
+ * server over SSH in one window (19d; copying to and from it is 19e).
  *
  * The screen is one window, or two side by side (F7) where the screen
  * has 76 columns or more; on a narrower one F7 shows the other window in
@@ -20,10 +20,25 @@
  *   Del            Delete
  *   F1 Help, F2 Copy, F3 Move, F4 Filter, F5 Goto, F7 Split (Full, or
  *   Other on a narrow screen), F8 File View (Sync and Unsync in the
- *   tree), F9 Directory Tree and File List; F6 Remote and F10 Connect are
- *   Filer's and come later. Ctrl+Q closes.
- *   Alt alone or Menu: File (with Backup), View, Options (with Text
- *   Search), Quit, Help.
+ *   tree), F9 Directory Tree and File List, F6 Remote (Local in the
+ *   window on the server), F10 Connect (Disconnect when connected).
+ *   Ctrl+Q closes.
+ *   Alt alone or Menu: File (with Backup), View (with Local and Remote),
+ *   Options (with Text Search), Comms (Connect, Disconnect), Quit, Help.
+ *
+ * Connect (F10) offers the hosts of the SSH alias file, as the terminal's
+ * connect screen does, and a place to type user@host[:port]; Up and Down
+ * pick one, Enter connects. The host key and the password or passphrase
+ * are asked in boxes; a connection the terminal has open to the same
+ * host is joined without asking again. Once in, the window shows the
+ * user's home directory on the server, "Remote" at its right and the
+ * host's name before the path, and the status row says the connection's
+ * state. F6 takes the window back to the card and returns it to where it
+ * was on the server; only one window shows the server. A directory on the
+ * server is read in the background, its listing shown once it has come.
+ * Disconnect, or a connection that breaks, takes the window back to the
+ * card. On the server, Filer lists and moves about only for now: the
+ * other commands say so.
  *
  * The Directory Tree (F9) shows three levels of directories below the
  * window's; Enter goes into one and the tree stays. Sync (F8 in the tree)
@@ -51,6 +66,8 @@
 #include "e200/host.h"
 #include "e200/menu.h"
 #include "e200/profile.h"
+#include "e200/remote.h"
+#include "e200/ssh.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -67,7 +84,8 @@ typedef enum {
     E200_FILER_VIEW,    /* File View */
     E200_FILER_JOB,     /* a job runs; its box is shown */
     E200_FILER_SEARCH,  /* Text Search reads the files; its box is shown */
-    E200_FILER_RESULTS  /* Text Search Results */
+    E200_FILER_RESULTS, /* Text Search Results */
+    E200_FILER_CONNECT  /* Connect: the hosts to choose from */
 } e200_filer_mode;
 
 typedef struct {
@@ -133,6 +151,31 @@ typedef struct {
     size_t view_nlines, view_top;
     int view_width; /* the width the lines were made for */
     const void *view_font;
+
+    /* The server (step 19d). */
+    const e200_ssh_ops *ssh_ops;
+    char ssh_key[E200_PATH_MAX];
+    const char *known_hosts; /* not owned; NULL: asked every time */
+    const char *ssh_config;  /* not owned; NULL: no aliases */
+    e200_remote *remote;
+    int remote_pane;  /* the window on the server, or -1 */
+    int connect_pane; /* the window to show the server in once connected, or -1 */
+    char local_rel[2][E200_PATH_MAX]; /* a window's place on the card while on the server */
+    char remote_rel[E200_PATH_MAX];   /* the place on the server, kept across F6 */
+    bool remote_rel_known;
+    bool answered; /* a question was answered: wait for the connection to move */
+    /* A move on the server, waiting for its directory to be read. */
+    bool rgo;
+    int rgo_pane;
+    bool rgo_switch; /* the window comes to the server with it */
+    char rgo_rel[E200_PATH_MAX];
+    char rgo_select[E200_PATH_MAX];
+    /* Connect's box. */
+    e200_ssh_aliases *aliases;
+    char conn_text[E200_DLG_TEXT_MAX];
+    int conn_sel; /* the host chosen in the list, or -1 */
+    int conn_top;
+    char conn_msg[48];
 } e200_filer_app;
 
 /* Filer on the files under `root` (the card on the device); `host` is
@@ -141,6 +184,13 @@ typedef struct {
 void e200_filer_app_init(e200_filer_app *a, const e200_display_profile *profile, e200_host *host,
                          const char *root);
 void e200_filer_app_close(e200_filer_app *a);
+
+/* SSH for the remote window: the target's ops (NULL for none), the key
+ * file to try (may be NULL; copied), the known-hosts file (NULL: asked
+ * every time) and the alias file (NULL for none), as the terminal has
+ * them; those two must outlive the app. */
+void e200_filer_app_set_ssh(e200_filer_app *a, const e200_ssh_ops *ops, const char *key_file,
+                            const char *known_hosts, const char *ssh_config);
 
 /* Filer on the host: self is an e200_filer_app. */
 extern const e200_host_app e200_filer_host_app;

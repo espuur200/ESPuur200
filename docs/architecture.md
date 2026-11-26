@@ -1137,8 +1137,8 @@ free (minimum 72,864, largest block 31,744).
 
 Step 19a: the file manager on the card, after the HP 200LX's Filer (User's
 Guide, chapter 22) and the Connectivity Pack's, compared in DOSBox on
-2026-11-27. The remote window over SSH (19c-19e) is planned in the project
-brief; the pieces below are cut so that it plugs in without changing them.
+2026-11-27. One window can show a server over SSH (19d, below); copying
+to and from it (19e) is planned in the project brief.
 
 - **A file system as a table** (`fs.h`): stat, list, mkdir, rmdir,
   remove, rename (which refuses an existing target), replace (a complete
@@ -1225,7 +1225,43 @@ brief; the pieces below are cut so that it plugs in without changing them.
   out: Print, Undelete, running programs, formatting a card, Hangup and
   the serial settings. Backup's Modified files only compares size and
   time, not an archive bit; Text Search's results close with the file
-  chosen in the window. F6 Remote and F10 Connect come with 19d.
+  chosen in the window. Connect has no Remote Settings: the SSH alias
+  file stands in for Filer's `.FCF` files.
+- **The window on the server** (step 19d; `remote.c`, `remote.h`). F10
+  Connect opens a box of its own (the dialog toolkit has no list): a
+  field for `user@host[:port]` and the hosts of the alias file, picked
+  with Up and Down, resolved as the terminal does (`e200_ssh_resolve`).
+  `e200_remote` opens an SFTP handle on the SSH client, which joins a
+  connection the terminal has to the same user, host and port (19c), so
+  nothing is asked twice; its questions become boxes (the host key with
+  No and Yes; a password or passphrase in a field shown as stars, the
+  dialog's `secret`, wiped once sent). After an answer Filer waits for
+  the connection to move (`e200_ssh_take_change`) before asking again,
+  so a wrong passphrase is asked for once more, not twice. A question
+  answered in the terminal closes Filer's box. Once in, `REALPATH .`
+  gives the home directory, and the window that pressed F10 goes there.
+  A directory is read in the background: `OPENDIR`, then
+  `READDIR_MANY` requests (as many entries as fit in 32 KB, links
+  followed on the worker, so a listing is a few round trips, not one an
+  entry), then `CLOSE`, a step a tick (20 ms while anything is under
+  way). Once read, it is what the remote `e200_fs` lists and stats, so
+  `filer.c` makes the window's list, sort and filter from it in one step
+  as on the card; the other calls are refused until 19e. A reading that
+  fails leaves the window where it was, with the error; a newer one
+  replaces one under way. The window's root is the server's `/`, its
+  title `host:/path` (the end kept when it is too long) with `Remote` at
+  the right, a link to a directory `<LINK>`; the status row says
+  Connecting, Reading... or Connected. F6 moves the window between the
+  card and the server, each keeping its place; making one window remote
+  takes the other back to the card, as the two are never both remote.
+  Copy, Move, Delete, Rename, Create Dir, Backup, Text Search, File View,
+  the tree, Sync and Enter on a file say "Not on the server yet" where
+  the server is either side of them. Disconnect frees the handle (the
+  connection ends if the terminal is not on it); a connection that fails
+  (the SFTP channel lost, the session broken) takes the window back to
+  the card with an Error box ("Connection lost", or why it could not
+  connect); the terminal on the same connection goes on when only SFTP
+  broke.
 
 Checked on the CoreS3-SE 2026-11-27 (PPK2 bench, the bench UART build),
 all in `/e200test` on the card. The device build logs one `[e200-filer]`
@@ -1274,9 +1310,17 @@ Found and fixed on the way:
 - Copying runs at about 500 KB/s from the card to the card (a 31 MB file
   in 61-62 s), whatever the pacing: the card and its SPI bus are the
   limit, read and write sharing them.
-- The app's state is 4.6 KB of static internal RAM (the dialog's fields,
-  the help state and the paths); moving it to PSRAM is for 19f if
-  internal RAM gets short.
+- The app's state is about 9 KB of static internal RAM (the dialog's
+  fields, the help state and the paths, 3.3 KB more for the server's
+  places and the key file in 19d); moving it to PSRAM is for 19f if
+  internal RAM gets short. The alias list for Connect (about 19 KB) is
+  allocated when Connect first opens.
+- On the server: listing and moving about only (19e brings the rest). A
+  directory of more than 5,000 entries is cut, as on the card. Goto there
+  takes directories only. Filer's leftover `.NAME.e200part` files on the
+  server are hidden but not removed yet. The connection is not kept
+  alive: a dead network shows when the next directory is read, up to 15
+  s later.
 - A name of full-width characters is cut to the window's width with its
   extension, as `日本語メモ.m` on the CoreS3-SE.
 
@@ -1420,7 +1464,10 @@ network. A connection carries a shell for the terminal and SFTP for Filer
   session broken (the ops' read returns -2) fails every handle with
   "broken" (the terminal used to say "Closed" for it).
 - **File requests** (`e200_sftp_req`). Stat and lstat, real path, open
-  and read a directory (`.` and `..` skipped), open for reading or for
+  and read a directory (`.` and `..` skipped; or, for Filer's listings,
+  `READDIR_MANY`: as many entries as fit in 32 KB packed as
+  `e200_sftp_dirent`, a link's info that of what it points to, with
+  `link` set), open for reading or for
   writing (an existing file emptied), read and write up to 32 KB, close,
   set the time, rename (refusing an existing target), replace (over one),
   remove, make and remove a directory. A request is copied into a queue
@@ -1667,7 +1714,15 @@ also accepts any `WIDTHxHEIGHT`.
   seen by `stty size`, and SFTP joining the terminal's connection without
   a question to list, upload (under a temporary name, then replacing),
   download, rename and remove, with Japanese names, a link, and 5 MB both
-  ways beside the open shell.
+  ways beside the open shell. Filer's window on the server is tested
+  both ways too: over the stand-in (Connect from the alias file, the
+  host-key and password boxes, a wrong password asked again, links,
+  moving about, F6 both ways, the commands refused, joining the
+  terminal's connection with nothing asked, a connection lost under a
+  reading, a host typed badly), and live, with the sshd's SFTP started in
+  the run's folder (`internal-sftp -d`) so that the home directory Filer
+  opens on is that folder and nothing else is read; with
+  `E200_SCREEN_DIR` set it writes its screens there as PBM.
 - The simulator has a smoke test that runs without a display.
 - Save tests replace a file with a rename that refuses to overwrite, as
   FAT's does, stop a save at each rename, and recover each state a stopped

@@ -67,7 +67,11 @@ typedef struct {
     bool whole[E200_DLG_MAX_CONTROLS];   /* the field's text is selected */
     bool checked[E200_DLG_MAX_CONTROLS];
     bool disabled[E200_DLG_MAX_CONTROLS];
+    bool secret[E200_DLG_MAX_CONTROLS]; /* a field shown as stars (a password) */
 } e200_dialog;
+
+/* Wipe the text of every field, for one that held a secret. */
+void e200_dialog_wipe(e200_dialog *d);
 
 /* Start a dialog: no text, nothing ticked, the focus on the first field
  * (or the first button). The caller then sets what it shows. */

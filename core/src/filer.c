@@ -318,7 +318,7 @@ static e200_fs_err read_tree(e200_filer_pane *p, const e200_filer_opts *o, const
                           : snprintf(rel, sizeof rel, "%s", c.names[i]);
         if (n < 0 || (size_t)n >= sizeof rel || !e200_path_join(full, sizeof full, abs, c.names[i]))
             continue;
-        e200_fs_info info = {E200_FS_DIR, 0, 0};
+        e200_fs_info info = {.kind = E200_FS_DIR};
         if (!add(p, rel, &info, false)) {
             err = E200_FS_NO_MEMORY;
             break;
@@ -389,7 +389,7 @@ e200_fs_err e200_filer_read(e200_filer_pane *p, const e200_filer_opts *o, const 
     e200_fs_err err = E200_FS_OK;
     if (!e200_filer_path(p, -1, c.dir, sizeof c.dir)) err = E200_FS_BAD_NAME;
     if (p->rel[0]) {
-        e200_fs_info up = {E200_FS_DIR, 0, 0};
+        e200_fs_info up = {.kind = E200_FS_DIR};
         if (!add(p, "..", &up, true)) err = E200_FS_NO_MEMORY;
     }
     size_t base = p->count;
