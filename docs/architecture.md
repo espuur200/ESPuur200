@@ -2615,7 +2615,9 @@ gauge, charger and ADCs off. Driving every expander output low raised it
 (4.6 mA), and making them all inputs switched something on (66 mA). The
 rest is not found from the firmware; it misses the provisional 3 mA target
 by 1.1 mA. A measurement on the battery's side would tell whether the 1.1
-mA on VUSB applies on battery at all. Left 15 minutes without a key on the
+mA on VUSB applies on battery at all. Accepted as it is for the CoreS3-SE on 2026-11-26:
+the only CoreS3 figure found published is about 12 mA at 4.2 V at the
+battery with M5Stack's own touch-to-wake sleep, and nobody reports lower. Left 15 minutes without a key on the
 same day (Wi-Fi up, the source `any` with a bond): backlight on 60-70 mA,
 short idle 40-45 mA, Wi-Fi off 12-18 mA (the slow BLE scan), then deep
 standby.
