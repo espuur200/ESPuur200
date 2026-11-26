@@ -427,6 +427,27 @@ bool e200_editor_insert(e200_editor *e, const char *utf8, size_t n)
     return true;
 }
 
+unsigned e200_editor_begin_step(e200_editor *e)
+{
+    e->typing_run = false;
+    return ++e->group_counter;
+}
+
+bool e200_editor_insert_at(e200_editor *e, unsigned step, size_t pos, const char *utf8,
+                           size_t n)
+{
+    if (pos > e200_buf_len(&e->buf) || !do_insert(e, pos, utf8, n, step)) return false;
+    after_edit(e);
+    return true;
+}
+
+bool e200_editor_delete_at(e200_editor *e, unsigned step, size_t pos, size_t n)
+{
+    if (pos + n > e200_buf_len(&e->buf) || !do_delete(e, pos, n, step)) return false;
+    after_edit(e);
+    return true;
+}
+
 static bool delete_range_or_char(e200_editor *e, bool forward)
 {
     size_t from, to;

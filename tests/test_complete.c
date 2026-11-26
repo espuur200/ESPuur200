@@ -785,6 +785,22 @@ static bool press(e200_key key, uint32_t ch, uint8_t mods)
     return e200_app_handle_key(&app, &ev);
 }
 
+/* Text completion on or off, from the menus: Options, Text completion. */
+static void toggle_ai(void)
+{
+    press(E200_KEY_MENU, 0, 0);
+    press(E200_KEY_CHAR, 'p', 0);
+    press(E200_KEY_CHAR, 'c', 0);
+}
+
+/* The file browser, from the menus: File, Files. */
+static void open_files(void)
+{
+    press(E200_KEY_MENU, 0, 0);
+    press(E200_KEY_CHAR, 'f', 0);
+    press(E200_KEY_CHAR, 'f', 0);
+}
+
 static void type(const char *text)
 {
     for (; *text; text++) press(E200_KEY_CHAR, (uint32_t)(unsigned char)*text, 0);
@@ -833,10 +849,15 @@ static void test_app(void)
     CHECK(c != NULL);
     if (!c) return;
 
-    /* Without a client the switch says so and nothing is ever asked. */
+    /* Without a client the switch cannot be chosen (the menu stays open
+     * until Esc) and nothing is ever asked. */
     CHECK(e200_app_open(&app, profile, V, V "/Note.md"));
-    press(E200_KEY_F2, 0, 0);
-    CHECK(strcmp(app.msg, "AI not set up") == 0);
+    toggle_ai();
+    CHECK_EQ(app.mode, E200_APP_MENU);
+    CHECK(!app.ai_on);
+    press(E200_KEY_ESC, 0, 0);
+    press(E200_KEY_ESC, 0, 0);
+    CHECK_EQ(app.mode, E200_APP_EDIT);
     type("x");
     CHECK(!e200_app_wants_tick(&app));
     CHECK(!e200_app_tick(&app, now_ms, true));
@@ -943,12 +964,12 @@ static void test_app(void)
     CHECK(app.ghost_len == 0);
     CHECK_EQ(srv_get(&srv_requests), requests);
     press(E200_KEY_END, 0, 0);
-    press(E200_KEY_F2, 0, 0);
+    toggle_ai();
     CHECK(strcmp(app.msg, "AI off") == 0);
     type("y");
     settle();
     CHECK_EQ(srv_get(&srv_requests), requests);
-    press(E200_KEY_F2, 0, 0);
+    toggle_ai();
     CHECK(strcmp(app.msg, "AI on") == 0);
 
     /* After a blank, the suggestion's own leading space is dropped. */
@@ -1050,7 +1071,7 @@ static void test_app(void)
     type("w");
     settle();
     CHECK(app.ghost_len > 0);
-    press(E200_KEY_F4, 0, 0);
+    open_files();
     CHECK_EQ(app.mode, E200_APP_BROWSER);
     CHECK(app.ghost_len == 0);
     press(E200_KEY_ESC, 0, 0);
@@ -1136,14 +1157,14 @@ static void test_app_convert(void)
     /* Nothing is asked with AI switched off, or offline. */
     srv_set(SRV_OK, pieces_conv, 0);
     before = srv_get(&srv_requests);
-    press(E200_KEY_F2, 0, 0);
+    toggle_ai();
     CHECK(!app.ai_on);
     type("kishagakishade ");
     settle();
     CHECK(!e200_app_wants_tick(&app));
     press(E200_KEY_ESC, 0, 0);
     press(E200_KEY_ESC, 0, 0);
-    press(E200_KEY_F2, 0, 0);
+    toggle_ai();
     type("kishagakishade ");
     e200_app_tick(&app, now_ms, false);
     CHECK(!app.conv_busy);

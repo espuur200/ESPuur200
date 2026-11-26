@@ -16,7 +16,8 @@
  *   CSI code ; mod u               any key by its code point (the "CSI u"
  *                                  form of fixterms and kitty), for chords
  *                                  that have no byte of their own, such as
- *                                  Ctrl+Alt+= (CSI 61;7u) or Ctrl+Enter
+ *                                  Ctrl+Alt+= (CSI 61;7u) or Ctrl+Enter;
+ *                                  57363 is the Menu key, as kitty sends it
  * and xterm's modifier parameter (CSI 1;5A is Ctrl+Up). */
 #include <stddef.h>
 
@@ -26,6 +27,7 @@
 #define ESC 0x1Bu
 #define LF  0x0Au
 #define CR  0x0Du
+#define KITTY_MENU 57363u /* the Menu key's code in kitty's keyboard protocol */
 
 void e200_keyseq_init(e200_keyseq *ks)
 {
@@ -176,6 +178,7 @@ static bool csi_u(unsigned code, uint8_t mods, e200_key_event *ev)
     case '\t': return emit(ev, E200_KEY_TAB, 0, mods);
     case 0x08: case 0x7F: return emit(ev, E200_KEY_BACKSPACE, 0, mods);
     case ESC: return emit(ev, E200_KEY_ESC, 0, mods);
+    case KITTY_MENU: return emit(ev, E200_KEY_MENU, 0, mods);
     default: break;
     }
     if (code < 0x20 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) return false;

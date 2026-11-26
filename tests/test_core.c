@@ -9,6 +9,7 @@
 #include "e200/indicator.h"
 #include "e200/tab5kbd.h"
 #include "e200/keyseq.h"
+#include "e200/menu.h"
 #include "e200/layout.h"
 #include "e200/profile.h"
 #include "e200/term.h"
@@ -557,6 +558,7 @@ static void test_keyseq(void)
     CHECK(gives("\x1b[5;2~", E200_KEY_PAGE_UP, 0, S));
     CHECK(gives("\x1b[1;5R", E200_KEY_F3, 0, C));
     CHECK(gives("\x1bO2P", E200_KEY_F1, 0, S));
+    CHECK(gives("\x1b[57363u", E200_KEY_MENU, 0, 0)); /* kitty's Menu key */
 
     /* CSI u: chords that have no byte of their own. */
     CHECK(gives("\x1b[61;7u", E200_KEY_CHAR, '=', C | A)); /* brighter */
@@ -790,6 +792,38 @@ static void test_hidkbd(void)
     report(&k, 0, "", 80);
     uint8_t short_report[4] = {0};
     CHECK(!e200_hidkbd_report(&k, short_report, sizeof short_report, 80));
+
+    /* Alt alone, pressed and let go, is the menu key; Alt with anything
+     * else between is not. */
+    report(&k, 0x04, "", 90);
+    CHECK(!e200_hidkbd_next(&k, &ev, 90));
+    report(&k, 0, "", 91);
+    CHECK(next_is(&k, 91, E200_KEY_MENU, 0, 0));
+    report(&k, 0x40, "", 92); /* right Alt */
+    report(&k, 0, "", 93);
+    CHECK(next_is(&k, 93, E200_KEY_MENU, 0, 0));
+    report(&k, 0x04, "", 94);
+    report(&k, 0x04, "\x09", 95); /* Alt+F */
+    CHECK(next_is(&k, 95, E200_KEY_CHAR, 'f', E200_MOD_ALT));
+    report(&k, 0x04, "", 96);
+    report(&k, 0, "", 97);
+    CHECK(!e200_hidkbd_next(&k, &ev, 97));
+    report(&k, 0x04, "", 98);
+    report(&k, 0x05, "", 99); /* Ctrl joins: Ctrl+Alt, not the menu */
+    report(&k, 0x04, "", 100);
+    report(&k, 0, "", 101);
+    CHECK(!e200_hidkbd_next(&k, &ev, 101));
+    report(&k, 0x01, "", 102); /* Ctrl first, then Alt */
+    report(&k, 0x05, "", 103);
+    report(&k, 0x01, "", 104);
+    report(&k, 0, "", 105);
+    CHECK(!e200_hidkbd_next(&k, &ev, 105));
+    report(&k, 0, "\x04", 106); /* a held when Alt goes down */
+    report(&k, 0x04, "\x04", 107);
+    report(&k, 0x04, "", 108);
+    report(&k, 0, "", 109);
+    CHECK(next_is(&k, 106, E200_KEY_CHAR, 'a', 0));
+    CHECK(!e200_hidkbd_next(&k, &ev, 109));
 
     /* Caps Lock: letters only, and Shift undoes it. */
     report(&k, 0, "\x39", 100);
@@ -1062,6 +1096,108 @@ static void test_indicator(void)
     e200_indicator_update(NULL, 0);
 }
 
+
+/* ---- Menus ----------------------------------------------------------------- */
+
+static unsigned menu_test_flags(const void *ctx, int cmd)
+{
+    (void)ctx;
+    return cmd == 3 ? E200_MENU_DISABLED : cmd == 2 ? E200_MENU_CHECKED : 0u;
+}
+
+static int menu_press(const e200_menu_bar *bar, e200_menu_state *s, e200_key key, uint32_t ch)
+{
+    e200_key_event ev = {key, ch, 0};
+    return e200_menu_key(bar, s, &ev);
+}
+
+static void test_menu(void)
+{
+    static const e200_menu_item a_items[] = {
+        {"&One", "F2", 1}, {NULL, NULL, 0}, {"&Two", NULL, 2}, {"T&hree", NULL, 3}, {"&Four", NULL, 4},
+    };
+    static const e200_menu_item b_items[] = {{"&Five", NULL, 5}};
+    static const e200_menu menus[] = {
+        {"&Alpha", a_items, 5, 0}, {"&Beta", b_items, 1, 0}, {"&Quit", NULL, 0, 9},
+    };
+    e200_menu_bar bar = {menus, 3, menu_test_flags, NULL};
+    e200_menu_state s;
+
+    /* The bar first, then Down drops the menu on its first item. */
+    e200_menu_open(&s);
+    CHECK(s.open && !s.down && s.menu == 0);
+    CHECK_EQ(menu_press(&bar, &s, E200_KEY_DOWN, 0), 0);
+    CHECK(s.down);
+    CHECK_EQ(s.item, 0);
+    /* Down skips the separator, Up wraps past the disabled item. */
+    menu_press(&bar, &s, E200_KEY_DOWN, 0);
+    CHECK_EQ(s.item, 2);
+    menu_press(&bar, &s, E200_KEY_DOWN, 0);
+    CHECK_EQ(s.item, 4);
+    menu_press(&bar, &s, E200_KEY_DOWN, 0);
+    CHECK_EQ(s.item, 0);
+    menu_press(&bar, &s, E200_KEY_UP, 0);
+    CHECK_EQ(s.item, 4);
+    /* A disabled item's letter does nothing; another letter chooses. */
+    CHECK_EQ(menu_press(&bar, &s, E200_KEY_CHAR, 'h'), 0);
+    CHECK(s.open);
+    CHECK_EQ(menu_press(&bar, &s, E200_KEY_CHAR, 'T'), 2);
+    CHECK(!s.open);
+
+    /* Right moves along the bar and keeps the menu down; Esc closes the
+     * menu, then the bar. */
+    e200_menu_open(&s);
+    menu_press(&bar, &s, E200_KEY_ENTER, 0);
+    CHECK(s.down);
+    menu_press(&bar, &s, E200_KEY_RIGHT, 0);
+    CHECK(s.menu == 1 && s.down && s.item == 0);
+    menu_press(&bar, &s, E200_KEY_LEFT, 0);
+    menu_press(&bar, &s, E200_KEY_LEFT, 0);
+    CHECK_EQ(s.menu, 2);
+    menu_press(&bar, &s, E200_KEY_ESC, 0);
+    CHECK(s.open && !s.down);
+    menu_press(&bar, &s, E200_KEY_ESC, 0);
+    CHECK(!s.open);
+
+    /* A title with no menu is a command; Menu closes everything. */
+    e200_menu_open(&s);
+    CHECK_EQ(menu_press(&bar, &s, E200_KEY_CHAR, 'q'), 9);
+    e200_menu_open(&s);
+    menu_press(&bar, &s, E200_KEY_CHAR, 'b');
+    CHECK(s.down && s.menu == 1);
+    menu_press(&bar, &s, E200_KEY_MENU, 0);
+    CHECK(!s.open);
+    e200_menu_open(&s);
+    CHECK_EQ(menu_press(&bar, &s, E200_KEY_CHAR, 'b'), 0);
+    CHECK_EQ(menu_press(&bar, &s, E200_KEY_F10, 0), 5);
+
+    /* Alt and a letter open that menu, dropped; not the Quit title. */
+    CHECK(e200_menu_open_letter(&bar, &s, 'A'));
+    CHECK(s.open && s.down && s.menu == 0 && s.item == 0);
+    s.open = false;
+    CHECK(!e200_menu_open_letter(&bar, &s, 'q'));
+    CHECK(!e200_menu_open_letter(&bar, &s, 'z'));
+    CHECK(!s.open);
+
+    /* Drawn on the smallest grid and on a wide one without going outside
+     * the framebuffer: the menus are wider than 40 cells together. */
+    static uint8_t bits[(640 / 8) * 200];
+    e200_fb fb;
+    CHECK_EQ(e200_fb_init(&fb, bits, sizeof bits, 320, 160), 0);
+    e200_grid g;
+    CHECK_EQ(e200_grid_init(&g, &fb, &e200_font_shinonome16), 0);
+    e200_menu_open(&s);
+    for (int m = 0; m < 3; m++) {
+        s.menu = m;
+        s.down = true;
+        s.item = 0;
+        e200_menu_draw(&bar, &s, &g, 0, g.rows - 1);
+    }
+    size_t ink = 0;
+    for (size_t i = 0; i < sizeof bits; i++) ink += bits[i] != 0;
+    CHECK(ink > 0);
+}
+
 int main(void)
 {
     test_utf8();
@@ -1074,6 +1210,7 @@ int main(void)
     test_keyseq();
     test_hidkbd();
     test_tab5kbd();
+    test_menu();
     test_indicator();
     return check_report("test_core");
 }

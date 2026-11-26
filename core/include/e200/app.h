@@ -15,6 +15,7 @@
 #include "e200/fb.h"
 #include "e200/hal.h"
 #include "e200/ime.h"
+#include "e200/menu.h"
 #include "e200/profile.h"
 #include "e200/vault.h"
 
@@ -36,7 +37,8 @@ typedef enum {
     E200_APP_BROWSER,        /* file browser */
     E200_APP_NEW_NAME,       /* file browser, typing the name of a new note */
     E200_APP_SWITCHER,       /* quick switcher */
-    E200_APP_HELP            /* the list of keys (F1) */
+    E200_APP_HELP,           /* the list of keys (F1) */
+    E200_APP_MENU            /* the menu bar over the note (Alt alone, Menu) */
 } e200_app_mode;
 
 typedef struct {
@@ -92,6 +94,7 @@ typedef struct {
     /* Shared by the browser and the switcher. */
     size_t sel, scroll;
     size_t help_top; /* first line of the help screen shown */
+    e200_menu_state menu;
     char input[E200_APP_INPUT_MAX];
     size_t input_len;
 

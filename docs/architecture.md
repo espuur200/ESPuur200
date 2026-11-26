@@ -223,10 +223,14 @@ Guide, chapters 1, 7 and 24; decided 2026-11-20):
   Esc (and Y and N where the question has them). The key bar labels them
   while a question waits (`Cancel`/`Save` for quitting with unsaved
   changes, `No`/`Yes` for creating a note or folder).
-- **The editor follows Memo** for F9 (Open, the quick switcher) and F10
-  (Save). F2 is text completion on or off, F3 the font size, F4 the file
-  browser, F6 follow the link, F7 back, F8 close (back to the launcher, as
-  quitting a 200LX app does); F5 is kept for Find.
+- **The editor's keys are Memo's** (since 2026-11-26, step 18): F2 Bold,
+  F3 Underline, F4 Find and F5 Find and Replace (both kept free until 18b
+  builds them), F7 Promote, F8 Demote, F9 Open (the quick switcher) and
+  F10 Save. F6 is Memo's print field, which a Markdown note has no use
+  for, so it follows the link under the cursor. The commands that had
+  function keys before (completion on F2, the font size on F3, the file
+  browser on F4, back on F7, close on F8) are in the menus ("Menus"
+  below); close is also Ctrl+Q, as before.
 - **Japanese input is off the function keys:** Ctrl+Space, Ctrl+\\ and the
   Kana key in the editor, Ctrl+Space and Kana in the terminal (where
   Ctrl+\\ is the remote program's). F6 and F7 stay hiragana and katakana
@@ -241,6 +245,83 @@ Guide, chapters 1, 7 and 24; decided 2026-11-20):
   sequences alike (`E200_KEY_APPS`, `E200_KEY_APP1`...; decided
   2026-11-20). **Ctrl+F10 is the app used last**, the launcher apart. The
   app host keeps these keys (below).
+
+### Menus
+
+The editor has the menu bar of the 200LX's Memo (step 18a, built and
+checked on the CoreS3-SE 2026-11-26, a lone Alt arriving as I2C keyboard
+reports; Memo of the Connectivity Pack in DOSBox was the reference).
+`menu.c` is the toolkit, for every app: the app keeps its menus as static
+tables (a title and items, each with `&` before the letter that chooses
+it, the shortcut shown at the right, a command number) and a small state,
+and a callback says which commands cannot be chosen now (dimmed) and
+which settings are on (a check mark, √, as the fonts have no ✓).
+
+- **Opening.** `E200_KEY_MENU` opens the bar with the first title chosen.
+  Every keyboard gives it two ways: the Menu (Application) key, and Alt
+  pressed and let go with no other key or modifier in between, as on a PC
+  and in the Connectivity Pack, where `Menu=<Alt>`. `hidkbd.c` finds the
+  lone Alt in the boot reports, so BLE, the I2C keyboard, ZMK and the Tab5
+  Keyboard all have it; the simulator finds it in SDL's key events; the
+  console has no lone Alt, so it takes kitty's code for Menu,
+  `ESC [ 57363 u`. Alt and a menu's letter open that menu, dropped down.
+- **Keys.** Left and Right move along the bar (keeping a menu down if one
+  is), Down or Enter drops a menu, Up and Down move in it past separators
+  and dimmed items, Home and End go to its ends, Enter or F10 chooses, a
+  letter chooses the title or item that has it, Esc or F9 closes the menu
+  and then the bar, Menu closes both. Every key is used while the bar is
+  open, so nothing is typed into the note. A title with no menu is a
+  command (Memo's Quit).
+- **Drawing.** The bar takes the top row (the status row, or the first
+  text row where there is none) with a rule under it; the chosen title is
+  inverse. Titles are padded with a cell each side when they fit, else set
+  one cell apart, and on 40 columns, where they do not fit at all, the bar
+  starts at a later title so that the chosen one shows. A menu drops in a
+  framed box with the shadow of the calculator's message boxes, under its
+  title, kept above the key bar: separators take a row while there is
+  room, become a line between items when there is not (the Edit menu on
+  640×200), and past that the menu scrolls. The key bar shows Cancel and
+  OK while the bar is open.
+
+The editor's menus, with the vault's commands put where they fit Memo's:
+
+| Menu | Items |
+|---|---|
+| File | New... (the new note's name, as in the file browser), Open... F9 (the quick switcher), Files... (the file browser), Save F10, Exit Ctrl+Q |
+| Edit | Undo, Redo, Cut, Copy, Paste, Delete, Select All, Promote F7, Demote F8 |
+| View | The font: 16, 14, 12, 10 or 8 dot, the one in use checked (Memo's Character Size) |
+| Format | Bold F2, Underline F3 |
+| Search | Follow link F6, Back Alt+Left, Forward Alt+Right (Find, Replace and Goto Line come in 18b) |
+| Options | Text completion (checked when on; dimmed without a client), Japanese input Ctrl+Space (dimmed without a converter) |
+| Quit | Closes the editor, as Ctrl+Q |
+| Help | Keys... F1 |
+
+A menu has at most nine rows besides its separators, so that it fits
+under the bar on the smallest grid without scrolling.
+
+**Bold and Underline** are Memo's text styles written as Markdown, `**`
+and `_` (`_` rather than `*`, so that the two never share a character):
+around a selection the markers are added, or taken away when the
+selection is already between them, and the selection stays on the same
+text; with nothing selected a pair is put in and the cursor between, and
+pressing the key again with the cursor at the closing marker steps over
+it, which is how Memo starts and stops a style while typing. Each is one
+undo step.
+
+**Promote and Demote** are Memo's outline levels on Markdown's own
+outline: a heading loses or gains one `#` (levels 1-6), a list item (`-`,
+`*`, `+` or `1.` after any indent) loses or gains one level of indent, a
+tab (Promote also takes up to four spaces). Other lines are left alone;
+when nothing changed the info field says `Not an outline`, `Top level` or
+`Lowest level`. Every line the selection touches is done, as one undo
+step, through `e200_editor_begin_step` and the editor's insert and delete
+at a position, which record the edits under one group.
+
+Left for later steps (step 18 in the brief): Find, Replace, Repeat Last
+Find and Goto Line in boxed dialogs (18b); typeover, word movement,
+Memo's exit box and status indicators (18c); View options, Save As,
+Insert File, the notes used last and a right margin (18d); help pages
+after Memo's and menus for the other apps (18e).
 
 ## Editor
 
@@ -438,7 +519,7 @@ come next and shows them after the cursor as ghost text.
   Moving the cursor, undo and redo ask for nothing.
 - Only with the cursor at the end of a line and nothing selected. The model
   is shown the text before the cursor, not what follows it.
-- Not while completion is switched off (F2; `E200_COMPLETE=off` starts
+- Not while completion is switched off (Options in the menus; `E200_COMPLETE=off` starts
   with it off), there is no API key, the network is down, or for
   30 seconds after a request failed. A failure shows once in the info
   field (`AI offline`, `AI key refused`, `AI no credit` and so on).
@@ -679,7 +760,7 @@ Enter meant for the other.
   and the kept connection. It carries the kana and the last 1,000 bytes of
   the note before the cursor, which lets the model choose between words
   that sound alike. 400 tokens at most, reasoning effort as for completion.
-  It is not made for the name fields, while completion is off (F2),
+  It is not made for the name fields, while completion is off,
   offline, or in the 30 seconds after a failure; a conversion that could
   not be asked about when it started is not asked about later.
 - Candidate keys and phrase resizing send nothing more. Going back to the
@@ -1263,6 +1344,18 @@ Planned, in execution order (hardware behavior is not yet validated):
    do.
 6. **File sync** through a server-side file interface, after specifying and
    testing conflict handling and interrupted-transfer recovery.
+7. **Memo's menus and keys in the editor** (step 18, planned 2026-11-26
+   after comparing the editor with Memo of the Connectivity Pack). In
+   order: (a) Alt alone and the Menu key open a menu bar on every
+   keyboard, a menu toolkit in the core, every editor command in Memo's
+   menus, Memo's function keys (F2 Bold, F3 Underline, F4 Find, F5 Find and
+   Replace, F7 Promote, F8 Demote), with completion, the font size, the
+   file browser, Back and Close moved into the menus; (b) Find, Repeat
+   Last Find, Find and Replace and Goto Line in boxed dialogs, as a dialog
+   toolkit; (c) typeover, word movement, Memo's exit box and status
+   indicators; (d) View options, Save As, Insert File, New, the notes used
+   last, a right margin on wide screens; (e) help pages after Memo's, then
+   menus for the other apps. See "Menus" for what is built.
 
 ### Device platform and acceptance gates
 

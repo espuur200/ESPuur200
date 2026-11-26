@@ -1039,6 +1039,14 @@ static void press(e200_key key, uint32_t ch, uint8_t mods)
     e200_app_handle_key(&app, &ev);
 }
 
+/* The file browser, from the menus: File, Files. */
+static void open_files(void)
+{
+    press(E200_KEY_MENU, 0, 0);
+    press(E200_KEY_CHAR, 'f', 0);
+    press(E200_KEY_CHAR, 'f', 0);
+}
+
 static void type(const char *text)
 {
     for (const char *c = text; *c; c++) press(E200_KEY_CHAR, (uint32_t)*c, 0);
@@ -1162,7 +1170,7 @@ static void test_app(void)
 
     /* Keys the input method swallows do not reach the editor. */
     type("ha");
-    press(E200_KEY_F4, 0, 0);
+    open_files();
     press(E200_KEY_LEFT, 0, 0);
     CHECK(app.mode == E200_APP_EDIT);
     press(E200_KEY_ESC, 0, 0);
@@ -1170,7 +1178,7 @@ static void test_app(void)
     CHECK(!e200_ime_active(&app.ime));
 
     /* The mode stays on in the name fields: a note named in Japanese. */
-    press(E200_KEY_F4, 0, 0);
+    open_files();
     CHECK(app.mode == E200_APP_BROWSER);
     type("n"); /* the browser's own key, not kana */
     CHECK(app.mode == E200_APP_NEW_NAME);

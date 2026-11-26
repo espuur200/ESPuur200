@@ -347,6 +347,14 @@ static bool press(e200_key k, uint32_t ch, uint8_t mods)
     return keep;
 }
 
+/* The file browser, from the menus: File, Files. */
+static void open_files(void)
+{
+    press(E200_KEY_MENU, 0, 0);
+    press(E200_KEY_CHAR, 'f', 0);
+    press(E200_KEY_CHAR, 'f', 0);
+}
+
 static void type(const char *ascii)
 {
     for (; *ascii; ascii++) press(E200_KEY_CHAR, (uint32_t)(unsigned char)*ascii, 0);
@@ -382,7 +390,7 @@ static void test_app_links(void)
     CHECK(strcmp(app.name, "Home.md") == 0);
     CHECK(app.ed.markdown);
 
-    press(E200_KEY_F7, 0, 0);
+    press(E200_KEY_LEFT, 0, E200_MOD_ALT);
     CHECK(strcmp(app.msg, "No history") == 0);
     press(E200_KEY_F6, 0, 0); /* the cursor is on the heading */
     CHECK(strcmp(app.msg, "No link here") == 0);
@@ -404,7 +412,7 @@ static void test_app_links(void)
     press(E200_KEY_LEFT, 0, E200_MOD_ALT);
     CHECK(at_note(V "/Projects.md"));
     CHECK_EQ(app.ed.cursor, projects_cursor);
-    press(E200_KEY_F7, 0, 0);
+    press(E200_KEY_LEFT, 0, E200_MOD_ALT);
     CHECK(at_note(V "/Home.md"));
     CHECK_EQ(app.ed.cursor, home_cursor);
     CHECK_EQ(app.back.count, 0);
@@ -420,11 +428,11 @@ static void test_app_links(void)
     CHECK(at_note(V "/sub/Deep Note.md"));
     CHECK(strcmp(app.name, "sub/Deep Note.md") == 0);
     CHECK_EQ(app.forward.count, 0); /* a new move drops the forward history */
-    press(E200_KEY_F7, 0, 0);
+    press(E200_KEY_LEFT, 0, E200_MOD_ALT);
     cursor_in("[file link]");
     press(E200_KEY_F6, 0, 0);
     CHECK(at_note(V "/sub/Deep Note.md"));
-    press(E200_KEY_F7, 0, 0);
+    press(E200_KEY_LEFT, 0, E200_MOD_ALT);
 
     /* Links that cannot be followed say why and change nothing. */
     cursor_in("[web link]");
@@ -453,7 +461,7 @@ static void test_app_links(void)
     CHECK(at_note(V "/Missing.md"));
     CHECK(strcmp(app.msg, "Created") == 0);
     CHECK_EQ(e200_path_stat(V "/Missing.md"), E200_PATH_FILE);
-    press(E200_KEY_F7, 0, 0);
+    press(E200_KEY_LEFT, 0, E200_MOD_ALT);
     CHECK(at_note(V "/Home.md"));
 
     /* A link into a folder that does not exist says so, and Y makes the
@@ -473,7 +481,7 @@ static void test_app_links(void)
     CHECK(strcmp(app.msg, "Created") == 0);
     CHECK_EQ(e200_path_stat(V "/new/deep"), E200_PATH_DIR);
     CHECK_EQ(e200_path_stat(V "/new/deep/Note.md"), E200_PATH_FILE);
-    press(E200_KEY_F7, 0, 0);
+    press(E200_KEY_LEFT, 0, E200_MOD_ALT);
     CHECK(at_note(V "/Home.md"));
 
     /* The same for a path link, below a folder that is already there. */
@@ -483,7 +491,7 @@ static void test_app_links(void)
     press(E200_KEY_CHAR, 'y', 0);
     CHECK(at_note(V "/sub/more/Leaf.md"));
     CHECK_EQ(e200_path_stat(V "/sub/more/Leaf.md"), E200_PATH_FILE);
-    press(E200_KEY_F7, 0, 0);
+    press(E200_KEY_LEFT, 0, E200_MOD_ALT);
     CHECK(at_note(V "/Home.md"));
 
     /* A file where the folder should be: nothing is created. */
@@ -520,7 +528,7 @@ static void test_app_browser_and_switcher(void)
     CHECK(e200_app_open(&app, profile, V, V "/Home.md"));
 
     /* The browser opens beside the current note, with it selected. */
-    press(E200_KEY_F4, 0, 0);
+    open_files();
     CHECK_EQ(app.mode, E200_APP_BROWSER);
     CHECK(strcmp(app.dir, V) == 0);
     CHECK_EQ(app.list.count, 5);
@@ -547,13 +555,13 @@ static void test_app_browser_and_switcher(void)
     CHECK_EQ(app.back.count, 1);
 
     /* Esc closes the browser and changes nothing. */
-    press(E200_KEY_F4, 0, 0);
+    open_files();
     CHECK(strcmp(app.dir, V "/sub") == 0);
     press(E200_KEY_ESC, 0, 0);
     CHECK(at_note(V "/sub/Deep Note.md"));
 
     /* A plain text file opens too, without Markdown styling. */
-    press(E200_KEY_F4, 0, 0);
+    open_files();
     press(E200_KEY_HOME, 0, 0);
     press(E200_KEY_ENTER, 0, 0);
     CHECK(at_note(V "/sub/data.txt"));
@@ -561,7 +569,7 @@ static void test_app_browser_and_switcher(void)
 
     /* New note from the browser: bad names are refused, a good one is
      * created in the folder being shown, with .md added. */
-    press(E200_KEY_F4, 0, 0);
+    open_files();
     press(E200_KEY_BACKSPACE, 0, 0);
     press(E200_KEY_CHAR, 'n', 0);
     CHECK_EQ(app.mode, E200_APP_NEW_NAME);
@@ -599,7 +607,7 @@ static void test_app_browser_and_switcher(void)
     CHECK_EQ(e200_path_stat(V "/a/b.md"), E200_PATH_FILE);
 
     /* A file in the way: back to the name field with the reason. */
-    press(E200_KEY_F4, 0, 0);
+    open_files();
     press(E200_KEY_BACKSPACE, 0, 0);
     press(E200_KEY_F2, 0, 0);
     type("Zeta.md/x");
@@ -614,7 +622,7 @@ static void test_app_browser_and_switcher(void)
     press(E200_KEY_ENTER, 0, 0);
     CHECK(at_note(V "/sub/in.md"));
     CHECK_EQ(e200_path_stat(V "/sub/in.md"), E200_PATH_FILE);
-    press(E200_KEY_F4, 0, 0);
+    open_files();
     press(E200_KEY_BACKSPACE, 0, 0);
     press(E200_KEY_F2, 0, 0);
     press(E200_KEY_ESC, 0, 0);
@@ -628,7 +636,7 @@ static void test_app_browser_and_switcher(void)
     CHECK(app.ed.markdown);
 
     /* Naming a note that exists opens it. */
-    press(E200_KEY_F4, 0, 0);
+    open_files();
     press(E200_KEY_CHAR, 'N', 0);
     type("Zeta.md");
     press(E200_KEY_ENTER, 0, 0);
@@ -664,7 +672,7 @@ static void test_app_browser_and_switcher(void)
 
     /* Closing the window from a list leaves at once when nothing is unsaved,
      * and asks first when something is. */
-    press(E200_KEY_F4, 0, 0);
+    open_files();
     CHECK(!press(E200_KEY_QUIT, 0, 0));
     type("!");
     press(E200_KEY_F9, 0, 0);
@@ -680,7 +688,7 @@ static void test_app_browser_and_switcher(void)
     press(E200_KEY_F9, 0, 0);
     CHECK(strcmp(app.msg, "Cannot read") == 0);
     CHECK_EQ(app.mode, E200_APP_EDIT);
-    press(E200_KEY_F4, 0, 0);
+    open_files();
     CHECK(strcmp(app.msg, "Cannot read") == 0);
     CHECK_EQ(app.mode, E200_APP_EDIT);
     e200_app_close(&app);

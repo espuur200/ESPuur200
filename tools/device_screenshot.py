@@ -15,7 +15,8 @@ syntax (see the README): key names, modifiers such as Ctrl+S, single
 characters, "quoted text" and *N to repeat. They go over the console as a
 terminal would send them, and a chord that has no byte of its own (such
 as Ctrl+Alt+= for a brighter display, Ctrl+Enter or Ctrl+]) in the
-"CSI u" form, ESC [ code ; modifier u, which the board also reads. Menu,
+"CSI u" form, ESC [ code ; modifier u, which the board also reads. Menu
+(and Alt alone, which is the same key) is sent as kitty's CSI 57363 u;
 Quit and Fn cannot be sent. Kana is sent as Ctrl+\\, which does the same.
 Wait pauses for --wait seconds, for a suggestion or conversion that is
 due. The keys act for real on the board.
@@ -43,8 +44,11 @@ TILDE = {"insert": 2, "delete": 3, "pgup": 5, "pgdn": 6, "f5": 15, "f6": 17, "f7
          # The app keys and the launcher, as xterm's F13-F20.
          "app1": 25, "app2": 26, "app3": 28, "app4": 29, "app5": 31, "app6": 32,
          "app7": 33, "apps": 34}
+MENU_CODE = 57363
+# The editor's Options menu, Text completion: completion on or off.
+AI_TOGGLE = ("menu", "p", "c")
 ALIASES = {"return": "enter", "escape": "esc", "del": "delete", "ins": "insert",
-           "pageup": "pgup", "pagedown": "pgdn"}
+           "pageup": "pgup", "pagedown": "pgdn", "alt": "menu"}
 OTHER = {"enter", "esc", "backspace", "tab", "kana", "menu", "quit"}
 
 
@@ -109,6 +113,8 @@ def encode_key(name, mods, ch=None):
         return ESC
     if name == "kana" and mods == 0:
         return "\x1c"
+    if name == "menu":
+        return csi_u(MENU_CODE, mods)  # kitty's code for the Menu key (keyseq.c)
     code = {"enter": 13, "tab": 9, "backspace": 127, "esc": 27}.get(name)
     if code is not None:
         return csi_u(code, mods)

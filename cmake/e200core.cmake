@@ -40,6 +40,7 @@ set(E200_CORE_FILES
   llmconv.c
   layout.c
   markdown.c
+  menu.c
   net.c
   profile.c
   romaji.c

@@ -41,7 +41,7 @@ typedef enum {
     SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST, SCREEN_IME, SCREEN_OFFER,
     SCREEN_TERM_SETUP, SCREEN_TERM, SCREEN_TERM_HOSTS, SCREEN_HELP, SCREEN_TERM_END, SCREEN_LAUNCHER,
     SCREEN_TERM_HELP, SCREEN_CALC, SCREEN_CALC_REGS,
-    SCREEN_CALC_ERROR, SCREEN_CALC_INFO, SCREEN_CALC_NOTE, SCREEN_CALC_TYPING
+    SCREEN_CALC_ERROR, SCREEN_CALC_INFO, SCREEN_CALC_NOTE, SCREEN_CALC_TYPING, SCREEN_MENU
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -80,7 +80,7 @@ static const char editor_text[] =
     "A very long word: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa end.\n";
 
-static bool render_editor(e200_fb *fb, const e200_display_profile *p, int font_px)
+static bool render_editor(e200_fb *fb, const e200_display_profile *p, int font_px, bool menu)
 {
     static e200_app app;
     e200_display_profile profile = *p;
@@ -102,6 +102,16 @@ static bool render_editor(e200_fb *fb, const e200_display_profile *p, int font_p
     e200_app_handle_key(&app, &ev);
     ev = (e200_key_event){E200_KEY_RIGHT, 0, E200_MOD_SHIFT};
     for (int i = 0; i < 6; i++) e200_app_handle_key(&app, &ev);
+
+    if (menu) {
+        /* The Edit menu, down past Redo (which cannot be chosen) to Cut. */
+        static const e200_key keys[] = {E200_KEY_MENU, E200_KEY_RIGHT, E200_KEY_DOWN,
+                                        E200_KEY_DOWN};
+        for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+            ev = (e200_key_event){keys[i], 0, 0};
+            e200_app_handle_key(&app, &ev);
+        }
+    }
 
     e200_app_render(&app, fb);
     e200_app_close(&app);
@@ -379,11 +389,17 @@ static bool render_lists(e200_fb *fb, const e200_display_profile *p, int font_px
     }
 
     if (!e200_app_open(&app, &profile, RV, RV "/Home.md")) return false;
-    e200_key_event ev = {kind == SCREEN_BROWSER ? E200_KEY_F4
+    e200_key_event ev = {kind == SCREEN_BROWSER ? E200_KEY_MENU
                          : kind == SCREEN_HELP  ? E200_KEY_F1
                                                 : E200_KEY_F9,
                          0, 0};
     e200_app_handle_key(&app, &ev);
+    if (kind == SCREEN_BROWSER) { /* File, Files */
+        for (const char *c = "ff"; *c; c++) {
+            ev = (e200_key_event){E200_KEY_CHAR, (uint32_t)*c, 0};
+            e200_app_handle_key(&app, &ev);
+        }
+    }
     if (kind == SCREEN_SWITCHER) {
         for (const char *c = "no"; *c; c++) {
             ev = (e200_key_event){E200_KEY_CHAR, (uint32_t)*c, 0};
@@ -448,7 +464,9 @@ static size_t render(screen kind, const char *display, int font_px, int net)
     if (kind == SCREEN_DEMO)
         render_demo(&fb, &p, font_px);
     else if (kind == SCREEN_EDITOR) {
-        if (!render_editor(&fb, &p, font_px)) return 0;
+        if (!render_editor(&fb, &p, font_px, false)) return 0;
+    } else if (kind == SCREEN_MENU) {
+        if (!render_editor(&fb, &p, font_px, true)) return 0;
     } else if (kind == SCREEN_GHOST) {
         if (!render_ghost(&fb, &p, font_px)) return 0;
     } else if (kind == SCREEN_IME) {
@@ -502,6 +520,8 @@ int main(void)
         int font_px;
         int net; /* the network icons: an index into nets, 0 for none */
     } cases[] = {
+        {SCREEN_MENU, "640x200", 16, 0},   {SCREEN_MENU, "320x240", 16, 0},
+        {SCREEN_MENU, "640x200", 8, 0},    {SCREEN_MENU, "800x480", 16, 0},
         {SCREEN_DEMO, "640x200", 16, 0},   {SCREEN_DEMO, "640x200", 12, 0},
         {SCREEN_DEMO, "640x480", 16, 0},   {SCREEN_DEMO, "792x272", 16, 0},
         {SCREEN_DEMO, "640x172", 14, 0},   {SCREEN_DEMO, "400x300", 16, 0},
@@ -554,7 +574,7 @@ int main(void)
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
                                            "termhelp", "calc", "calcregs", "calcerror",
-                                           "calcinfo", "calcnote", "calctyping"};
+                                           "calcinfo", "calcnote", "calctyping", "menu"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

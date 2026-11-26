@@ -87,17 +87,19 @@ static void usage(const char *argv0)
            "  Home, End            start and end of the paragraph\n"
            "  Ctrl+Home, Ctrl+End  start and end of the document\n"
            "  F1                   list of keys\n"
-           "  F2                   text completion on or off\n"
+           "  Alt (alone) or Menu  the menus (Alt and a letter: that menu);\n"
+           "                       text completion, the font size, the file\n"
+           "                       browser and Japanese input are there\n"
+           "  F2, F3               bold, underline (** and _ in Markdown)\n"
+           "  F7, F8               promote, demote a heading or list item\n"
            "  Ctrl+Z, Ctrl+Y       undo, redo\n"
            "  Ctrl+X, C, V, A      cut, copy, paste, select all\n"
            "  Tab                  accept the suggestion shown after the cursor\n"
            "  Ctrl+Right           accept its next word\n"
            "  Esc                  dismiss it (so does any other key)\n"
-           "  F3                   change the font size\n"
-           "  F4                   file browser (N or F2 there makes a new note)\n"
            "  Ctrl+Enter or F6     follow the link under the cursor\n"
-           "  Alt+Left or F7       back; Alt+Right goes forward again\n"
-           "  Ctrl+Q or F8         close: to Applications (the launcher)\n"
+           "  Alt+Left, Alt+Right  back, forward\n"
+           "  Ctrl+Q               close: to Applications (the launcher)\n"
            "  Ctrl+O or F9         quick switcher: type part of a note's name\n"
            "  Ctrl+S or F10        save\n"
            "  Ctrl+F10             the app used last (the SSH terminal, below)\n"
@@ -106,7 +108,8 @@ static void usage(const char *argv0)
            "  Ctrl+Alt+1, 2, 3     Notes, Terminal, Calc (F13-F15; Fn+1-3)\n"
            "  Ctrl+\\ or Ctrl+Space Japanese input on or off (also the Hankaku/\n"
            "                       Zenkaku key; \"Kana\" in a key script)\n"
-           "In lists and questions F10 (or Enter) is OK and F9 (or Esc) Cancel.\n"
+           "In menus, lists and questions F10 (or Enter) is OK and F9 (or Esc)\n"
+           "Cancel. \"Alt\" alone in a key script is Alt pressed and let go.\n"
            "\n");
     printf("Japanese input: type romaji; Space converts and steps through the\n"
            "candidates (1-9 pick one, PgUp and PgDn show more), Left and Right\n"
@@ -192,6 +195,7 @@ static e200_key key_by_name(const char *s, size_t n)
         {"Return", E200_KEY_ENTER},      {"Escape", E200_KEY_ESC},
         {"Del", E200_KEY_DELETE},        {"Ins", E200_KEY_INSERT},
         {"PageUp", E200_KEY_PAGE_UP},    {"PageDown", E200_KEY_PAGE_DOWN},
+        {"Alt", E200_KEY_MENU}, /* Alt alone, pressed and let go */
     };
     for (int k = E200_KEY_ENTER; k <= E200_KEY_KANA; k++)
         if (word_is(s, n, e200_key_name((e200_key)k))) return (e200_key)k;

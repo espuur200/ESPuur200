@@ -163,6 +163,9 @@ static e200_key special_from_sdl(SDL_Keycode sym)
     }
 }
 
+/* Alt is down, and no other key has been since it went down. */
+static bool alt_alone;
+
 static void handle_event(const SDL_Event *e)
 {
     switch (e->type) {
@@ -181,9 +184,18 @@ static void handle_event(const SDL_Event *e)
         }
         break;
     }
+    case SDL_KEYUP:
+        /* Alt pressed and let go with nothing else: the menu key. */
+        if ((e->key.keysym.sym == SDLK_LALT || e->key.keysym.sym == SDLK_RALT) && alt_alone)
+            push(E200_KEY_MENU, 0, 0);
+        alt_alone = false;
+        break;
     case SDL_KEYDOWN: {
         uint8_t mods = mods_from_sdl(e->key.keysym.mod);
         SDL_Keycode sym = e->key.keysym.sym;
+        if (!e->key.repeat)
+            alt_alone = (sym == SDLK_LALT || sym == SDLK_RALT) &&
+                        !(e->key.keysym.mod & (KMOD_SHIFT | KMOD_CTRL | KMOD_GUI));
         e200_key special = special_from_sdl(sym);
         /* The keys a Japanese keyboard has for switching input: Hankaku/
          * Zenkaku, Katakana/Hiragana, and Kana on a Mac. */

@@ -769,7 +769,7 @@ static void test_host_closing(void)
     e200_app_close(&app);
     e200_term_app_close(&ta);
 
-    /* The editor's F8 with nothing unsaved: the terminal's session is
+    /* The editor's Ctrl+Q with nothing unsaved: the terminal's session is
      * asked about, and Cancel keeps the program with the terminal shown. */
     CHECK(e200_app_open(&app, profile(), ".", "./test_ssh_note.md"));
     e200_term_app_init(&ta, profile(), &fake, target, NULL, known);
@@ -778,7 +778,7 @@ static void test_host_closing(void)
     e200_host_add(&host, &e200_term_host_app, &ta);
     host_session(&host, &ta);
     e200_host_show(&host, 0);
-    CHECK(host_key(&host, E200_KEY_F8, 0, 0));
+    CHECK(host_key(&host, E200_KEY_CHAR, 'q', E200_MOD_CTRL));
     CHECK_EQ(host.front, 1);
     CHECK(ta.ask_end);
     CHECK(strcmp(ta.msg, "End session?") == 0);
@@ -922,11 +922,11 @@ static void test_host_launcher(void)
     host_key(&host, E200_KEY_ESC, 0, 0);
     CHECK_EQ(host.front, 1);
 
-    /* F8 with unsaved text: the question, then N closes the editor and
+    /* Ctrl+Q with unsaved text: the question, then N closes the editor and
      * shows the launcher; opening it again reads the note as saved. */
     host_key(&host, E200_KEY_APP1, 0, 0);
     host_key(&host, E200_KEY_CHAR, 'x', 0);
-    CHECK(host_key(&host, E200_KEY_F8, 0, 0));
+    CHECK(host_key(&host, E200_KEY_CHAR, 'q', E200_MOD_CTRL));
     CHECK_EQ(app.mode, E200_APP_CONFIRM_QUIT);
     host_key(&host, E200_KEY_APPS, 0, 0); /* not while it asks */
     CHECK_EQ(host.front, 0);

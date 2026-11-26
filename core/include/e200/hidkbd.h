@@ -7,7 +7,11 @@
  * newly pressed, applies the layout (US or JIS) and Caps Lock, and repeats
  * the last key held, as a PC does. Feed each report with the time it came,
  * then take events with e200_hidkbd_next until it returns false; while a key
- * is held, call it again after e200_hidkbd_wait_ms. */
+ * is held, call it again after e200_hidkbd_wait_ms.
+ *
+ * Alt pressed and let go with no other key or modifier in between gives
+ * E200_KEY_MENU, as Alt alone opens the menus on a PC and in the HP 200LX
+ * Connectivity Pack. */
 #ifndef E200_HIDKBD_H
 #define E200_HIDKBD_H
 
@@ -45,6 +49,7 @@ typedef struct {
     uint8_t repeat_usage;
     e200_key_event repeat_ev;
     uint64_t repeat_at;
+    bool alt_alone; /* Alt went down with nothing else held, and nothing since */
     e200_key_event queue[E200_HIDKBD_QUEUE];
     uint8_t queue_len;
 } e200_hidkbd;

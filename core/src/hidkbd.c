@@ -183,6 +183,7 @@ void e200_hidkbd_release(e200_hidkbd *k)
     k->mods = 0;
     memset(k->keys, 0, sizeof k->keys);
     k->repeat_usage = 0;
+    k->alt_alone = false;
 }
 
 static bool held(const uint8_t *keys, uint8_t u)
@@ -218,6 +219,20 @@ bool e200_hidkbd_report(e200_hidkbd *k, const uint8_t *report, size_t len, uint6
         }
     }
     if (k->repeat_usage && !held(keys, k->repeat_usage)) k->repeat_usage = 0;
+
+    /* Alt alone, pressed and let go: the menu key. */
+    const uint8_t alt = HID_LALT | HID_RALT;
+    bool any_key = false;
+    for (int i = 0; i < E200_HIDKBD_KEYS; i++) any_key = any_key || keys[i] != 0;
+    if ((mods & alt) && !(k->mods & alt))
+        k->alt_alone = !any_key && !(mods & ~alt);
+    else if (any_key || (mods & ~alt))
+        k->alt_alone = false;
+    if (!(mods & alt) && (k->mods & alt)) {
+        if (k->alt_alone && !any_key && mods == 0 && k->queue_len < E200_HIDKBD_QUEUE)
+            k->queue[k->queue_len++] = (e200_key_event){E200_KEY_MENU, 0, 0};
+        k->alt_alone = false;
+    }
     k->mods = mods;
     memcpy(k->keys, keys, sizeof k->keys);
     return true;

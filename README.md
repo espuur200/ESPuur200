@@ -103,7 +103,7 @@ sends them, Enter, and UTF-8 text). The monitor keeps Ctrl+] (exit) and
 Ctrl+T (its menu) for itself; press Ctrl+T twice to send one. Notes are
 on the SD card (FAT, long and Japanese names), whose top folder is the
 vault; without a card the editor runs but cannot save, and a card put in
-later is found when the editor next starts (F8). A card pulled out and put
+later is found when the editor next starts (Ctrl+Q, then the editor again). A card pulled out and put
 back while the editor runs is picked up again by itself. The settings
 (`settings.env`) and learned conversions live in a small FAT partition in
 the board's flash, apart from the notes. Japanese input converts with the
@@ -461,7 +461,7 @@ To capture a screen without opening a window, use `--screenshot`. Add
 
 ```sh
 ./build/esp200-sim --screenshot shot.pbm notes.md
-./build/esp200-sim --screenshot shot.pbm --keys 'F4 Down Enter' --root vault vault/Home.md
+./build/esp200-sim --screenshot shot.pbm --keys 'Alt f f Down Enter' --root vault vault/Home.md
 ./build/esp200-sim --screenshot shot.pbm --keys 'Ctrl+End "some text" Enter Shift+Left*4' notes.md
 ./build/esp200-sim --screenshot shot.pbm --net lost,joining notes.md
 ```
@@ -509,18 +509,22 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | Home, End | Start and end of the paragraph |
 | Ctrl+Home, Ctrl+End | Start and end of the document |
 | F1 | The list of keys |
-| F2 | Text completion on or off |
+| Alt (pressed and let go alone) or Menu | The menus, after Memo's: File, Edit, View, Format, Search, Options, Quit, Help. Left and Right move along the bar, Down or Enter opens a menu, Up and Down move in it, Enter or F10 chooses, a menu's or an item's underlined letter goes straight to it, Esc or F9 goes back. Items that cannot be used now are dimmed; a check mark shows a setting that is on. `Alt` alone in a key script. |
+| Alt and a letter | That menu, opened (Alt+F: File) |
+| F2, F3 | Bold, underline: in Markdown `**` and `_` around the selection, removed again if they are there; with nothing selected, a pair to type between, and pressed again at its end, out of it (Memo's "starts or stops bold"). Also Format in the menus. |
+| F7, F8 | Promote, demote: a heading gets one `#` fewer or more (levels 1-6), a list item one level of indent (a tab) less or more; every line of a selection, as one undo step. Also Edit in the menus. |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Ctrl+X, Ctrl+C, Ctrl+V | Cut, copy, paste |
 | Ctrl+A | Select all |
 | Tab | Accept the suggestion shown after the cursor (otherwise a tab) |
 | Ctrl+Right | Accept the next word of the suggestion |
 | Esc | Dismiss the suggestion. Any other key does too. |
-| F3 | Change the font size (16, 14, 12, 10, 8 dot) |
-| F4 | File browser. Enter or F10 opens, Backspace or F7 goes up a folder, F9 or Esc closes, N or F2 makes a new note; a name like `trip/Day 1` puts it in a folder, created after a Y/N question if it is missing. |
-| Ctrl+Enter or F6 | Follow the link under the cursor |
-| Alt+Left or F7, Alt+Right | Back and forward through the notes you visited |
-| Ctrl+Q or F8 | Close: back to Applications (the launcher, below). Asks first if there are unsaved changes; changes you choose not to save are dropped, and the note opens as last saved next time. |
+| View in the menus | The font size (16, 14, 12, 10, 8 dot) |
+| File, Files in the menus | File browser. Enter or F10 opens, Backspace or F7 goes up a folder, F9 or Esc closes, N or F2 makes a new note; a name like `trip/Day 1` puts it in a folder, created after a Y/N question if it is missing. File, New goes straight to the new note's name. |
+| Options in the menus | Text completion on or off; Japanese input on or off |
+| Ctrl+Enter or F6 | Follow the link under the cursor (Search in the menus) |
+| Alt+Left, Alt+Right | Back and forward through the notes you visited (Search in the menus) |
+| Ctrl+Q | Close: back to Applications (the launcher, below); also Quit on the menu bar and File, Exit. Asks first if there are unsaved changes; changes you choose not to save are dropped, and the note opens as last saved next time. |
 | Ctrl+O or F9 | Quick switcher: type part of a note's name, Enter or F10 opens it |
 | Ctrl+S or F10 | Save |
 | Ctrl+Space or Ctrl+\ | Japanese input on or off (see below) |
@@ -529,8 +533,11 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | Fn+1, Fn+2, Fn+3 | Notes, Terminal, Calc: the apps in the launcher's order. Ctrl+Alt+1, 2, 3 in the simulator. |
 | Ctrl+Alt++, Ctrl+Alt+- | The display brighter, dimmer (`=` and `_` work too), in every app and question, after the HP 200LX's ON with + and -. Nine levels; the board keeps the level for the next start. The simulator leaves its window as it is. |
 
-In every list and question F10 (or Enter, or Y) is OK and F9 (or Esc) is
-Cancel, as in the HP 200LX's dialog boxes. F5 is kept free for Find.
+In every menu, list and question F10 (or Enter, or Y) is OK and F9 (or
+Esc) is Cancel, as in the HP 200LX's dialog boxes. The function keys are
+Memo's (HP 200LX Memo, compared in its Connectivity Pack); F4 and F5 are
+kept for Find and Replace, which come next (step 18b), and F6, Memo's
+print field, follows a link.
 
 Links are `[[Note]]`, `[[folder/Note|shown text]]` and `[text](path.md)`.
 A `[[Note]]` link finds the note by name anywhere in the vault; following a
@@ -600,8 +607,8 @@ text before the cursor (the last 3,000 bytes at most) is sent to OpenRouter
 and the suggested continuation appears after the cursor, dimmed (underlined
 with the 12-dot font). It is not part of the note until you accept it. Tab
 accepts all of it, Ctrl+Right the next word, and typing the same characters
-keeps the rest; Esc or any other key dismisses it. F2 turns completion off
-and on. Nothing is sent while it is off, while there is no key, or for
+keeps the rest; Esc or any other key dismisses it. Options, Text
+completion in the menus turns it off and on. Nothing is sent while it is off, while there is no key, or for
 keys that only move the cursor.
 
 | Setting | Meaning | Default |
@@ -652,7 +659,7 @@ Terminal, Fn+3 Calc.
 | Esc or F9 | Back to the app used last |
 
 Apps stay open while another is in front, as on the 200LX: a terminal
-session goes on behind the editor. F8 in the editor closes it and shows the
+session goes on behind the editor. Ctrl+Q in the editor closes it and shows the
 launcher; opening a closed app starts it afresh (the editor at its note,
 the terminal at its connect screen). The app in front when the device
 stops, restarts or goes to deep standby is the one it comes back to.
@@ -843,7 +850,7 @@ the note until you accept it.
 - The same input works in the new-note and quick-switcher fields.
 - No completion is asked for while kana is waiting to be converted.
 
-When completion is set up and on (F2), Space also sends the kana, with the
+When completion is set up and on (Options in the menus), Space also sends the kana, with the
 last 1,000 bytes of the note before the cursor, to the same model. About a
 second later its version of the whole sentence appears on the row below,
 after `Tab`, if it differs from what is showing. Tab puts it in place of

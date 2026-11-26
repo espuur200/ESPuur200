@@ -42,7 +42,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from device_screenshot import Board, encode_key  # noqa: E402
+from device_screenshot import AI_TOGGLE, Board, encode_key  # noqa: E402
 from ime_bench import SENTENCES, Bench, stats  # noqa: E402
 
 # Acceptance limits (milliseconds and bytes), against 13g/13h/13i figures:
@@ -139,12 +139,17 @@ def main():
 
     load = Load(Board(args.port, args.verbose))
     load.drain(0.5)
-    f2, kana, enter, esc = (encode_key("f2", 0), encode_key("kana", 0), encode_key("enter", 0),
-                            encode_key("esc", 0))
+    kana, enter, esc = encode_key("kana", 0), encode_key("enter", 0), encode_key("esc", 0)
+
+    def toggle_ai(case):
+        """Completion on or off, through the editor's menus."""
+        for k in AI_TOGGLE:
+            load.press(encode_key(k, 0) if k == "menu" else encode_key(None, 0, k), "setup",
+                       case, None)
     load.memory("start")
 
     # base: completion off, Japanese on.
-    load.press(f2, "setup", "base", None)
+    toggle_ai("base")
     load.press(kana, "setup", "base", None)
     for i, romaji in enumerate(SENTENCES):
         load.sentence("base", i, romaji)
@@ -153,7 +158,7 @@ def main():
 
     # complete: completion on.
     load.press(kana, "setup", "complete", None)  # English
-    load.press(f2, "setup", "complete", None)    # completion on
+    toggle_ai("complete")  # completion on
     before = load.completions
     for n in range(args.completions):
         for ch in "Thank you for the notes from":
@@ -169,7 +174,7 @@ def main():
     load.memory("complete")
 
     # netdrop: completion off, Wi-Fi off and on while typing.
-    load.press(f2, "setup", "netdrop", None)
+    toggle_ai("netdrop")
     t_off = None
     for i, romaji in enumerate(SENTENCES):
         if i == 3:

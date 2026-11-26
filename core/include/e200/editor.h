@@ -99,6 +99,15 @@ bool e200_editor_insert(e200_editor *e, const char *utf8, size_t n);
 bool e200_editor_backspace(e200_editor *e);
 bool e200_editor_delete(e200_editor *e);
 
+/* Edits anywhere in the text that undo as one step: take a step number,
+ * then insert or delete at byte positions (on character boundaries) with
+ * it. Each drops the selection and leaves the cursor at the edit; the
+ * caller puts the cursor and selection where it wants them afterwards. */
+unsigned e200_editor_begin_step(e200_editor *e);
+bool e200_editor_insert_at(e200_editor *e, unsigned step, size_t pos, const char *utf8,
+                           size_t n);
+bool e200_editor_delete_at(e200_editor *e, unsigned step, size_t pos, size_t n);
+
 bool e200_editor_undo(e200_editor *e); /* false if there is nothing to undo */
 bool e200_editor_redo(e200_editor *e);
 

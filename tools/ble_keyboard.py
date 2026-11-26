@@ -30,7 +30,7 @@ act for real on the board.
 "latency" and "reconnect" read the board's log on its console as well, and
 restart the board first (an unsaved note on it is lost); "latency" needs
 firmware built with CONFIG_ESP200_LATENCY_TRACE and switches completion off
-with F2 so that nothing is sent to the network. Close idf.py monitor first.
+(Menu, then Options, Text completion) so that nothing is sent to the network. Close idf.py monitor first.
 
 Needs pyserial.
 """
@@ -64,6 +64,9 @@ NAMED.update({f"app{i}": 0x68 + i - 1 for i in range(1, 8)})
 
 # Characters on a US layout: usage, and whether Shift is needed.
 US = {" ": (0x2C, False)}
+# The editor's menus: Options, Text completion, which switches completion
+# on or off (F2 until 2026-11-26).
+AI_TOGGLE_KEYS = ((0, NAMED["menu"]), (0, 0x13), (0, 0x06))  # Menu, p, c
 for i, c in enumerate("abcdefghijklmnopqrstuvwxyz"):
     US[c] = (0x04 + i, False)
     US[c.upper()] = (0x04 + i, True)
@@ -366,7 +369,7 @@ def press_measured(board, kbd, mods, usage):
 def cmd_latency(args, board, kbd):
     start_with_keyboard(board, kbd)
     time.sleep(2)  # let Wi-Fi and the rest of start-up settle
-    for k in ((0, NAMED["f2"]),):  # completion off
+    for k in AI_TOGGLE_KEYS:  # completion off
         press_measured(board, kbd, *k)
     total, on_board, ack = [], [], []
     text = "the quick brown fox jumps over the lazy dog "
@@ -391,7 +394,8 @@ def cmd_latency(args, board, kbd):
 def cmd_reconnect(args, board, kbd):
     up, conn = start_with_keyboard(board, kbd)
     time.sleep(2)
-    press_measured(board, kbd, 0, NAMED["f2"])  # completion off, if latency trace is on
+    for k in AI_TOGGLE_KEYS:  # completion off, if latency trace is on
+        press_measured(board, kbd, *k)
     sleeps = args.sleep
     if kbd.zmk and sleeps:
         # ZMK cannot be told to stay quiet for a while.

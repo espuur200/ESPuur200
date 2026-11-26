@@ -670,14 +670,17 @@ static void handle_switcher(e200_app *app, const e200_key_event *ev, int page)
 /* The editor's keys, short enough for 40 columns. */
 static const char *const help_lines[] = {
     "F1         This list",
-    "F2         Text completion on or off",
-    "F3         Font size",
-    "F4         Files (N: a new note)",
-    "F6         Follow the link",
-    "F7         Back (Alt+Left, Alt+Right)",
-    "F8         Close (Ctrl+Q)",
+    "F2, F3     Bold, underline (** and _)",
+    "F6         Follow the link (Ctrl+Enter)",
+    "F7, F8     Promote, demote a heading",
+    "           or a list item",
     "F9         Open a note (Ctrl+O)",
     "F10        Save (Ctrl+S)",
+    "Alt, Menu  The menus: completion, font",
+    "           size, files, Japanese input",
+    "Alt+letter That menu (Alt+F: File)",
+    "Ctrl+Q     Close",
+    "Alt+Left   Back (Alt+Right: forward)",
     "Ctrl+F10   The app used last",
     "Fn+8       Applications (Tab5: Sym+&)",
     "Fn+1-3     Notes, Terminal, Calc",
@@ -689,9 +692,8 @@ static const char *const help_lines[] = {
     "Ctrl+Z, Y  Undo, redo",
     "Ctrl+X C V Cut, copy, paste",
     "Ctrl+A     Select all",
-    "Ctrl+Enter Follow the link",
     "",
-    "In lists and questions:",
+    "In menus, lists and questions:",
     "F10, Enter OK or Yes",
     "F9, Esc    Cancel",
     "",
@@ -1381,6 +1383,387 @@ static void handle_confirm_create(e200_app *app, const e200_key_event *ev)
     }
 }
 
+/* ---- Menus and commands ------------------------------------------------- */
+
+/* Every command the editor has, as the menus and keys name them. */
+enum {
+    CMD_NEW = 1,
+    CMD_OPEN,
+    CMD_FILES,
+    CMD_SAVE,
+    CMD_EXIT,
+    CMD_UNDO,
+    CMD_REDO,
+    CMD_CUT,
+    CMD_COPY,
+    CMD_PASTE,
+    CMD_DELETE,
+    CMD_SELECT_ALL,
+    CMD_PROMOTE,
+    CMD_DEMOTE,
+    CMD_FONT_16,
+    CMD_FONT_14,
+    CMD_FONT_12,
+    CMD_FONT_10,
+    CMD_FONT_8,
+    CMD_BOLD,
+    CMD_UNDERLINE,
+    CMD_LINK,
+    CMD_BACK,
+    CMD_FORWARD,
+    CMD_AI,
+    CMD_JAPANESE,
+    CMD_HELP
+};
+
+/* Memo's menus, with the vault's commands where they belong. A menu has at
+ * most nine rows, so that it fits under the bar on the smallest grid. */
+static const e200_menu_item file_items[] = {
+    {"&New...", NULL, CMD_NEW},
+    {"&Open...", "F9", CMD_OPEN},
+    {"&Files...", NULL, CMD_FILES},
+    {"&Save", "F10", CMD_SAVE},
+    {NULL, NULL, 0},
+    {"E&xit", "Ctrl+Q", CMD_EXIT},
+};
+static const e200_menu_item edit_items[] = {
+    {"&Undo", "Ctrl+Z", CMD_UNDO},
+    {"&Redo", "Ctrl+Y", CMD_REDO},
+    {NULL, NULL, 0},
+    {"Cu&t", "Ctrl+X", CMD_CUT},
+    {"&Copy", "Ctrl+C", CMD_COPY},
+    {"&Paste", "Ctrl+V", CMD_PASTE},
+    {"&Delete", "Del", CMD_DELETE},
+    {"Select &All", "Ctrl+A", CMD_SELECT_ALL},
+    {NULL, NULL, 0},
+    {"Pro&mote", "F7", CMD_PROMOTE},
+    {"D&emote", "F8", CMD_DEMOTE},
+};
+static const e200_menu_item view_items[] = {
+    {"&16 dot font", NULL, CMD_FONT_16},
+    {"1&4 dot font", NULL, CMD_FONT_14},
+    {"1&2 dot font", NULL, CMD_FONT_12},
+    {"1&0 dot font", NULL, CMD_FONT_10},
+    {"&8 dot font", NULL, CMD_FONT_8},
+};
+static const e200_menu_item format_items[] = {
+    {"&Bold", "F2", CMD_BOLD},
+    {"&Underline", "F3", CMD_UNDERLINE},
+};
+static const e200_menu_item search_items[] = {
+    {"Follow &link", "F6", CMD_LINK},
+    {"&Back", "Alt+Left", CMD_BACK},
+    {"&Forward", "Alt+Right", CMD_FORWARD},
+};
+static const e200_menu_item options_items[] = {
+    {"Text &completion", NULL, CMD_AI},
+    {"&Japanese input", "Ctrl+Space", CMD_JAPANESE},
+};
+static const e200_menu_item help_items[] = {
+    {"&Keys...", "F1", CMD_HELP},
+};
+#define ITEMS(a) a, (int)(sizeof a / sizeof a[0]), 0
+static const e200_menu editor_menus[] = {
+    {"&File", ITEMS(file_items)},
+    {"&Edit", ITEMS(edit_items)},
+    {"&View", ITEMS(view_items)},
+    {"F&ormat", ITEMS(format_items)},
+    {"&Search", ITEMS(search_items)},
+    {"O&ptions", ITEMS(options_items)},
+    {"&Quit", NULL, 0, CMD_EXIT},
+    {"&Help", ITEMS(help_items)},
+};
+#undef ITEMS
+
+static int font_of(int cmd)
+{
+    switch (cmd) {
+    case CMD_FONT_16: return 16;
+    case CMD_FONT_14: return 14;
+    case CMD_FONT_12: return 12;
+    case CMD_FONT_10: return 10;
+    case CMD_FONT_8: return 8;
+    default: return 0;
+    }
+}
+
+static unsigned menu_flags(const void *ctx, int cmd)
+{
+    const e200_app *app = ctx;
+    const e200_editor *ed = &app->ed;
+    bool selected = e200_editor_selection(ed, NULL, NULL);
+    bool off = false, on = false;
+    switch (cmd) {
+    case CMD_UNDO: off = ed->undo.count == 0; break;
+    case CMD_REDO: off = ed->redo.count == 0; break;
+    case CMD_CUT:
+    case CMD_COPY: off = !selected; break;
+    case CMD_PASTE: off = ed->clip_len == 0; break;
+    case CMD_BACK: off = app->back.count == 0; break;
+    case CMD_FORWARD: off = app->forward.count == 0; break;
+    case CMD_AI:
+        off = !app->ai;
+        on = app->ai && app->ai_on;
+        break;
+    case CMD_JAPANESE:
+        off = !app->ime.kkc;
+        on = app->ime.kkc && app->ime.on;
+        break;
+    default:
+        on = font_of(cmd) != 0 && font_of(cmd) == app->font_px;
+        break;
+    }
+    return (off ? E200_MENU_DISABLED : 0u) | (on ? E200_MENU_CHECKED : 0u);
+}
+
+static e200_menu_bar menu_bar(const e200_app *app)
+{
+    e200_menu_bar bar = {editor_menus, (int)(sizeof editor_menus / sizeof editor_menus[0]),
+                         menu_flags, app};
+    return bar;
+}
+
+/* Where a position goes when n bytes are inserted at p (n > 0) or removed
+ * from p (n < 0). A position at p stays after inserted text. */
+static size_t shifted(size_t pos, size_t p, long n)
+{
+    if (n >= 0) return pos >= p ? pos + (size_t)n : pos;
+    size_t gone = (size_t)-n;
+    if (pos <= p) return pos;
+    return pos - p >= gone ? pos - gone : p;
+}
+
+static bool text_at(const e200_buf *b, size_t pos, const char *s, size_t n)
+{
+    if (pos + n > e200_buf_len(b)) return false;
+    for (size_t i = 0; i < n; i++)
+        if (e200_buf_at(b, pos + i) != s[i]) return false;
+    return true;
+}
+
+/* Memo's Bold and Underline as Markdown: around a selection the markers
+ * are added, or taken away if they are there; at the cursor a pair is
+ * put in to type between ("starts the mode"), or the cursor steps over a
+ * closing marker ("stops it"). */
+static void toggle_style(e200_app *app, const char *mark)
+{
+    e200_editor *ed = &app->ed;
+    const e200_buf *b = &ed->buf;
+    size_t k = strlen(mark), from, to;
+    if (!e200_editor_selection(ed, &from, &to)) {
+        size_t c = ed->cursor;
+        if (text_at(b, c, mark, k)) {
+            ed->cursor = c + k;
+            ed->typing_run = false;
+            return;
+        }
+        char pair[8];
+        memcpy(pair, mark, k);
+        memcpy(pair + k, mark, k);
+        unsigned step = e200_editor_begin_step(ed);
+        check(app, e200_editor_insert_at(ed, step, c, pair, 2 * k));
+        ed->cursor = c + k;
+        return;
+    }
+    bool cursor_at_end = ed->cursor == to;
+    unsigned step = e200_editor_begin_step(ed);
+    bool ok;
+    if (from >= k && text_at(b, from - k, mark, k) && text_at(b, to, mark, k)) {
+        ok = e200_editor_delete_at(ed, step, to, k) && e200_editor_delete_at(ed, step, from - k, k);
+        from -= k;
+        to -= k;
+    } else {
+        ok = e200_editor_insert_at(ed, step, to, mark, k) &&
+             e200_editor_insert_at(ed, step, from, mark, k);
+        from += k;
+        to += k;
+    }
+    if (!ok) {
+        set_msg(app, "Out of memory");
+        return;
+    }
+    ed->anchor = cursor_at_end ? from : to;
+    ed->cursor = cursor_at_end ? to : from;
+    ed->selecting = true;
+}
+
+/* What a line is to Promote and Demote: a heading (its '#'s counted), a
+ * list item, or neither. */
+typedef enum { LINE_OTHER, LINE_HEADING, LINE_ITEM } line_kind;
+
+static line_kind outline_kind(const e200_buf *b, size_t ls, int *hashes)
+{
+    size_t end = e200_buf_line_end(b, ls), p = ls;
+    int n = 0;
+    while (p < end && e200_buf_at(b, p) == '#') p++, n++;
+    if (n >= 1 && n <= 6 && (p == end || e200_buf_at(b, p) == ' ')) {
+        *hashes = n;
+        return LINE_HEADING;
+    }
+    p = ls;
+    while (p < end && (e200_buf_at(b, p) == ' ' || e200_buf_at(b, p) == '\t')) p++;
+    char c = p < end ? e200_buf_at(b, p) : '\0';
+    if ((c == '-' || c == '*' || c == '+') && p + 1 < end && e200_buf_at(b, p + 1) == ' ')
+        return LINE_ITEM;
+    size_t d = p;
+    while (d < end && e200_buf_at(b, d) >= '0' && e200_buf_at(b, d) <= '9') d++;
+    if (d > p && d + 1 < end && (e200_buf_at(b, d) == '.' || e200_buf_at(b, d) == ')') &&
+        e200_buf_at(b, d + 1) == ' ')
+        return LINE_ITEM;
+    return LINE_OTHER;
+}
+
+/* Memo's Promote and Demote on Markdown's outline: a heading loses or
+ * gains a '#' (levels 1-6), a list item loses or gains a level of indent
+ * (a tab; Promote also takes up to four spaces). Every line the selection
+ * touches is done, as one undo step. */
+static void outline(e200_app *app, bool promote)
+{
+    e200_editor *ed = &app->ed;
+    const e200_buf *b = &ed->buf;
+    size_t from, to;
+    bool selected = e200_editor_selection(ed, &from, &to);
+    if (!selected) from = to = ed->cursor;
+    else if (to > from && e200_buf_line_start(b, to) == to) to--; /* a line selected whole */
+    size_t cursor = ed->cursor, anchor = ed->anchor;
+
+    unsigned step = e200_editor_begin_step(ed);
+    int changed = 0, outlines = 0;
+    bool ok = true;
+    /* From the last line up, so that the earlier lines do not move. */
+    size_t ls = e200_buf_line_start(b, to);
+    for (;;) {
+        int hashes = 0;
+        line_kind kind = outline_kind(b, ls, &hashes);
+        long delta = 0;
+        if (kind == LINE_HEADING) {
+            outlines++;
+            if (!promote && hashes < 6) {
+                ok = e200_editor_insert_at(ed, step, ls, "#", 1);
+                delta = 1;
+            } else if (promote && hashes > 1) {
+                ok = e200_editor_delete_at(ed, step, ls, 1);
+                delta = -1;
+            }
+        } else if (kind == LINE_ITEM) {
+            outlines++;
+            if (!promote) {
+                ok = e200_editor_insert_at(ed, step, ls, "\t", 1);
+                delta = 1;
+            } else {
+                size_t n = 0;
+                if (e200_buf_at(b, ls) == '\t') n = 1;
+                else
+                    while (n < 4 && e200_buf_at(b, ls + n) == ' ') n++;
+                if (n > 0) {
+                    ok = e200_editor_delete_at(ed, step, ls, n);
+                    delta = -(long)n;
+                }
+            }
+        }
+        if (!ok) break;
+        if (delta != 0) {
+            changed++;
+            cursor = shifted(cursor, ls, delta);
+            anchor = shifted(anchor, ls, delta);
+        }
+        if (ls == 0 || ls <= from) break;
+        ls = e200_buf_line_start(b, ls - 1);
+        if (ls < e200_buf_line_start(b, from)) break;
+    }
+    ed->cursor = cursor;
+    ed->anchor = anchor;
+    ed->selecting = selected;
+    if (!ok) set_msg(app, "Out of memory");
+    else if (changed == 0)
+        set_msg(app, outlines == 0 ? "Not an outline" : promote ? "Top level" : "Lowest level");
+}
+
+static void toggle_ai(e200_app *app)
+{
+    if (!app->ai) {
+        set_msg(app, "AI not set up");
+        return;
+    }
+    app->ai_on = !app->ai_on;
+    app->ai_retry_at = 0;
+    set_msg(app, app->ai_on ? "AI on" : "AI off");
+}
+
+static void toggle_japanese(e200_app *app)
+{
+    if (!app->ime.kkc) {
+        set_msg(app, "No kana input");
+        return;
+    }
+    e200_ime_reset(&app->ime);
+    app->ime.on = !app->ime.on;
+    if (app->ime.on && !e200_kkc_has_dict(app->ime.kkc)) set_msg(app, "Kana only");
+}
+
+static void open_help(e200_app *app)
+{
+    app->help_top = 0;
+    app->mode = E200_APP_HELP;
+}
+
+/* Carry out a command. Returns false when the app should exit. */
+static bool run_cmd(e200_app *app, int cmd)
+{
+    e200_editor *ed = &app->ed;
+    int px = font_of(cmd);
+    if (px) {
+        app->font_px = px;
+        return true;
+    }
+    switch (cmd) {
+    case CMD_NEW:
+        browser_open(app);
+        if (app->mode == E200_APP_BROWSER) {
+            input_clear(app);
+            app->mode = E200_APP_NEW_NAME;
+        }
+        break;
+    case CMD_OPEN: switcher_open(app); break;
+    case CMD_FILES: browser_open(app); break;
+    case CMD_SAVE: save(app); break;
+    case CMD_EXIT: return request_quit(app);
+    case CMD_UNDO:
+        if (!e200_editor_undo(ed)) set_msg(app, "No more undo");
+        break;
+    case CMD_REDO:
+        if (!e200_editor_redo(ed)) set_msg(app, "No more redo");
+        break;
+    case CMD_CUT: e200_editor_cut(ed); break;
+    case CMD_COPY:
+        if (e200_editor_copy(ed)) set_msg(app, "Copied");
+        break;
+    case CMD_PASTE: check(app, e200_editor_paste(ed)); break;
+    case CMD_DELETE: check(app, e200_editor_delete(ed)); break;
+    case CMD_SELECT_ALL: e200_editor_select_all(ed); break;
+    case CMD_PROMOTE: outline(app, true); break;
+    case CMD_DEMOTE: outline(app, false); break;
+    case CMD_BOLD: toggle_style(app, "**"); break;
+    case CMD_UNDERLINE: toggle_style(app, "_"); break;
+    case CMD_LINK: follow_link(app); break;
+    case CMD_BACK: go_history(app, &app->back, &app->forward); break;
+    case CMD_FORWARD: go_history(app, &app->forward, &app->back); break;
+    case CMD_AI: toggle_ai(app); break;
+    case CMD_JAPANESE: toggle_japanese(app); break;
+    case CMD_HELP: open_help(app); break;
+    default: break;
+    }
+    return true;
+}
+
+static bool handle_menu(e200_app *app, const e200_key_event *ev)
+{
+    e200_menu_bar bar = menu_bar(app);
+    int cmd = e200_menu_key(&bar, &app->menu, ev);
+    if (!app->menu.open) app->mode = E200_APP_EDIT;
+    return cmd ? run_cmd(app, cmd) : true;
+}
+
 static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit_view *v)
 {
     e200_editor *ed = &app->ed;
@@ -1390,36 +1773,18 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
 
     switch (ev->key) {
     case E200_KEY_QUIT:
-    case E200_KEY_F8:
         return request_quit(app);
-    case E200_KEY_F1:
-        app->help_top = 0;
-        app->mode = E200_APP_HELP;
+    case E200_KEY_MENU:
+        e200_menu_open(&app->menu);
+        app->mode = E200_APP_MENU;
         break;
-    case E200_KEY_F2:
-        if (!app->ai) {
-            set_msg(app, "AI not set up");
-        } else {
-            app->ai_on = !app->ai_on;
-            app->ai_retry_at = 0;
-            set_msg(app, app->ai_on ? "AI on" : "AI off");
-        }
-        break;
-    case E200_KEY_F3:
-        app->font_px = e200_font_next_px(app->font_px);
-        break;
-    case E200_KEY_F4:
-        browser_open(app);
-        break;
-    case E200_KEY_F9:
-        switcher_open(app);
-        break;
-    case E200_KEY_F6:
-        follow_link(app);
-        break;
-    case E200_KEY_F7:
-        go_history(app, &app->back, &app->forward);
-        break;
+    case E200_KEY_F1: return run_cmd(app, CMD_HELP);
+    case E200_KEY_F2: return run_cmd(app, CMD_BOLD);
+    case E200_KEY_F3: return run_cmd(app, CMD_UNDERLINE);
+    case E200_KEY_F6: return run_cmd(app, CMD_LINK);
+    case E200_KEY_F7: return run_cmd(app, CMD_PROMOTE);
+    case E200_KEY_F8: return run_cmd(app, CMD_DEMOTE);
+    case E200_KEY_F9: return run_cmd(app, CMD_OPEN);
     case E200_KEY_F10:
         if (!ctrl) save(app); /* Ctrl+F10 is the host's */
         break;
@@ -1443,7 +1808,11 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
             case 'v': case 'V': check(app, e200_editor_paste(ed)); break;
             default: break;
             }
-        } else if (!alt && ev->ch >= 0x20) {
+        } else if (alt) {
+            /* Alt and a menu's letter open that menu, as on a PC. */
+            e200_menu_bar bar = menu_bar(app);
+            if (e200_menu_open_letter(&bar, &app->menu, ev->ch)) app->mode = E200_APP_MENU;
+        } else if (ev->ch >= 0x20) {
             char enc[4];
             int n = e200_utf8_encode(ev->ch, enc);
             if (n > 0) check(app, e200_editor_insert(ed, enc, (size_t)n));
@@ -1497,6 +1866,7 @@ static bool handle_key(e200_app *app, const e200_key_event *ev)
     /* Closing the window always goes through the editor's quit handling. */
     if (ev->key == E200_KEY_QUIT && app->mode != E200_APP_EDIT) {
         if (app->mode == E200_APP_SWITCHER) switcher_close(app);
+        app->menu.open = false;
         app->mode = E200_APP_EDIT;
     }
 
@@ -1517,6 +1887,8 @@ static bool handle_key(e200_app *app, const e200_key_event *ev)
     case E200_APP_HELP:
         handle_help(app, ev, page);
         return true;
+    case E200_APP_MENU:
+        return handle_menu(app, ev);
     default:
         return handle_edit(app, ev, &v);
     }
@@ -1697,13 +2069,21 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
     e200_status_draw(g, l, title, info);
 
     static const char *const labels[E200_KEYBAR_MAX_KEYS] = {
-        "Help", "AI", "Font", "Files", "", "Link", "Back", "Quit", "Open", "Save",
+        "Help", "Bold", "Underln", "", "", "Link", "Promote", "Demote", "Open", "Save",
+    };
+    static const char *const menu_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "Cancel", "OK",
     };
     const char *const *keys = labels;
+    if (app->mode == E200_APP_MENU) keys = menu_keys;
     if (app->mode == E200_APP_CONFIRM_QUIT) keys = quit_keys;
     else if (app->mode == E200_APP_CONFIRM_CREATE) keys = yes_no_keys;
     else if (composing) keys = ime_keys;
     e200_keybar_draw(g, l, keys);
+    if (app->mode == E200_APP_MENU) {
+        e200_menu_bar bar = menu_bar(app);
+        e200_menu_draw(&bar, &app->menu, g, 0, l->keys.rows ? l->keys.row : g->rows);
+    }
 }
 
 /* A header row with an optional text field, then a scrolling list. */

@@ -863,7 +863,7 @@ static void test_app(void)
     CHECK_EQ(read_file(path, back, sizeof back), (size_t)-1); /* not saved yet */
 
     /* Quitting with unsaved changes asks first. Esc cancels. */
-    CHECK(press(&app, E200_KEY_F8, 0, 0));
+    CHECK(press(&app, E200_KEY_CHAR, 'q', E200_MOD_CTRL));
     CHECK_EQ(app.mode, E200_APP_CONFIRM_QUIT);
     CHECK(press(&app, E200_KEY_CHAR, 'z', 0)); /* not an answer: keeps asking */
     CHECK_EQ(app.mode, E200_APP_CONFIRM_QUIT);
@@ -894,7 +894,8 @@ static void test_app(void)
     CHECK(text_is(&app.ed, "Hi" KANJI_NI "\n\tx"));
     CHECK(press(&app, E200_KEY_END, 0, E200_MOD_CTRL));
     type(&app, "!");
-    CHECK(press(&app, E200_KEY_F8, 0, 0));
+    CHECK(press(&app, E200_KEY_MENU, 0, 0)); /* Quit on the menu bar */
+    CHECK(press(&app, E200_KEY_CHAR, 'q', 0));
     CHECK(!press(&app, E200_KEY_CHAR, 'Y', 0));
     CHECK_EQ(read_file(path, back, sizeof back), 9);
     e200_app_close(&app);
@@ -915,8 +916,11 @@ static void test_app(void)
     CHECK(strcmp(app.msg, "No more redo") == 0);
     CHECK(press(&app, E200_KEY_CHAR, 'j', E200_MOD_ALT)); /* ignored */
     CHECK_EQ(e200_buf_len(&app.ed.buf), 18);
-    CHECK(press(&app, E200_KEY_F3, 0, 0));
+    CHECK(press(&app, E200_KEY_MENU, 0, 0)); /* View, 14 dot */
+    CHECK(press(&app, E200_KEY_CHAR, 'v', 0));
+    CHECK(press(&app, E200_KEY_CHAR, '4', 0));
     CHECK_EQ(app.font_px, 14);
+    CHECK_EQ(app.mode, E200_APP_EDIT);
     e200_app_render(&app, &fb);
 
     /* Every message fits the info field. */
@@ -928,6 +932,102 @@ static void test_app(void)
      * later save cannot overwrite something that was never loaded. */
     CHECK(!e200_app_open(&app, profile, ".", "."));
     CHECK(app.msg[0] != '\0');
+}
+
+
+/* Memo's keys and menus: Bold and Underline as Markdown, Promote and
+ * Demote, and the menus reaching the commands that left the F-keys. */
+static void test_app_commands(void)
+{
+    static e200_app app;
+    const char *path = "test_app_cmd_tmp.md";
+    const e200_display_profile *profile = e200_profile_find("640x200");
+    remove(path);
+    CHECK(e200_app_open(&app, profile, ".", path));
+
+    /* Bold at the cursor puts in a pair to type between; Bold again steps
+     * out of it. One undo takes the pair away. */
+    CHECK(press(&app, E200_KEY_F2, 0, 0));
+    CHECK(text_is(&app.ed, "****"));
+    CHECK_EQ(app.ed.cursor, 2);
+    type(&app, "hi");
+    CHECK(press(&app, E200_KEY_F2, 0, 0));
+    CHECK_EQ(app.ed.cursor, 6);
+    type(&app, " x");
+    CHECK(text_is(&app.ed, "**hi** x"));
+
+    /* Around a selection the markers are added, and taken off again. */
+    CHECK(press(&app, E200_KEY_LEFT, 0, E200_MOD_SHIFT)); /* "x" */
+    CHECK(press(&app, E200_KEY_F3, 0, 0));
+    CHECK(text_is(&app.ed, "**hi** _x_"));
+    size_t from, to;
+    CHECK(e200_editor_selection(&app.ed, &from, &to));
+    CHECK(from == 8 && to == 9);
+    CHECK(press(&app, E200_KEY_F3, 0, 0));
+    CHECK(text_is(&app.ed, "**hi** x"));
+    CHECK(press(&app, E200_KEY_F3, 0, 0));
+    CHECK(press(&app, E200_KEY_CHAR, 'z', E200_MOD_CTRL)); /* one step */
+    CHECK(text_is(&app.ed, "**hi** x"));
+
+    /* Promote and Demote: headings, list items, other lines. */
+    CHECK(press(&app, E200_KEY_CHAR, 'a', E200_MOD_CTRL));
+    type(&app, "## Head");
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    type(&app, "- item");
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0));
+    type(&app, "plain");
+    CHECK(press(&app, E200_KEY_F8, 0, 0));
+    CHECK(strcmp(app.msg, "Not an outline") == 0);
+    CHECK(press(&app, E200_KEY_UP, 0, 0));
+    CHECK(press(&app, E200_KEY_F8, 0, 0));
+    CHECK(text_is(&app.ed, "## Head\n\t- item\nplain"));
+    CHECK(press(&app, E200_KEY_F7, 0, 0));
+    CHECK(press(&app, E200_KEY_F7, 0, 0));
+    CHECK(strcmp(app.msg, "Top level") == 0);
+    CHECK(text_is(&app.ed, "## Head\n- item\nplain"));
+    CHECK(press(&app, E200_KEY_UP, 0, 0));
+    CHECK(press(&app, E200_KEY_F7, 0, 0));
+    CHECK(press(&app, E200_KEY_F7, 0, 0));
+    CHECK(text_is(&app.ed, "# Head\n- item\nplain"));
+    CHECK(strcmp(app.msg, "Top level") == 0);
+    /* A selection over both lines demotes both as one step. */
+    CHECK(press(&app, E200_KEY_DOWN, 0, E200_MOD_SHIFT));
+    CHECK(press(&app, E200_KEY_F8, 0, 0));
+    CHECK(text_is(&app.ed, "## Head\n\t- item\nplain"));
+    CHECK(e200_editor_selection(&app.ed, NULL, NULL));
+    CHECK(press(&app, E200_KEY_CHAR, 'z', E200_MOD_CTRL));
+    CHECK(text_is(&app.ed, "# Head\n- item\nplain"));
+
+    /* The menus: Alt and a letter, Esc, and commands off the F-keys. */
+    CHECK(press(&app, E200_KEY_CHAR, 'e', E200_MOD_ALT));
+    CHECK_EQ(app.mode, E200_APP_MENU);
+    CHECK(app.menu.down);
+    CHECK(press(&app, E200_KEY_ESC, 0, 0));
+    CHECK(press(&app, E200_KEY_ESC, 0, 0));
+    CHECK_EQ(app.mode, E200_APP_EDIT);
+    CHECK(press(&app, E200_KEY_MENU, 0, 0));
+    CHECK(press(&app, E200_KEY_CHAR, 'f', 0));
+    CHECK(press(&app, E200_KEY_CHAR, 'f', 0)); /* Files */
+    CHECK_EQ(app.mode, E200_APP_BROWSER);
+    CHECK(press(&app, E200_KEY_ESC, 0, 0));
+    CHECK(press(&app, E200_KEY_MENU, 0, 0));
+    CHECK(press(&app, E200_KEY_CHAR, 'h', 0));
+    CHECK(press(&app, E200_KEY_ENTER, 0, 0)); /* Help, Keys */
+    CHECK_EQ(app.mode, E200_APP_HELP);
+    CHECK(press(&app, E200_KEY_ESC, 0, 0));
+    /* Typing while the menu is open types nothing. */
+    CHECK(press(&app, E200_KEY_MENU, 0, 0));
+    CHECK(press(&app, E200_KEY_CHAR, 'z', 0));
+    CHECK(press(&app, E200_KEY_MENU, 0, 0));
+    CHECK_EQ(app.mode, E200_APP_EDIT);
+    CHECK(text_is(&app.ed, "# Head\n- item\nplain"));
+    /* Quit from the bar asks about the unsaved note. */
+    CHECK(press(&app, E200_KEY_MENU, 0, 0));
+    CHECK(press(&app, E200_KEY_CHAR, 'q', 0));
+    CHECK_EQ(app.mode, E200_APP_CONFIRM_QUIT);
+    CHECK(!press(&app, E200_KEY_CHAR, 'n', 0));
+    e200_app_close(&app);
+    remove(path);
 }
 
 int main(void)
@@ -944,5 +1044,6 @@ int main(void)
     test_editing_and_undo();
     test_random_sessions();
     test_app();
+    test_app_commands();
     return check_report("test_editor");
 }

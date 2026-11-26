@@ -34,7 +34,7 @@ password prompt for either to work unattended.
 "keys", "latency" and the key script are as in tools/ble_keyboard.py.
 "latency", "gone" and "burst" restart the board and read its log (close
 idf.py monitor first); "latency" needs CONFIG_ESP200_LATENCY_TRACE,
-switches completion off with F2 and empties the note (drawing slows as the
+switches completion off (Menu, Options, Text completion) and empties the note (drawing slows as the
 note grows), and prints how long reports waited on the XIAO until the
 board asked for them ("i2c wait", in both firmwares).
 
@@ -85,7 +85,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import board_port  # noqa: E402
 from board_port import bridge_paths, bridge_running  # noqa: E402
-from ble_keyboard import (NAMED, US, R_ALT, R_CTRL, R_SHIFT, Board, Keyboard,  # noqa: E402
+from ble_keyboard import (AI_TOGGLE_KEYS, NAMED, US, R_ALT, R_CTRL, R_SHIFT, Board, Keyboard,  # noqa: E402
                           ScriptError, parse_script, press_measured, stats, type_keys)
 from device_screenshot import fnv1a, is_hex  # noqa: E402
 
@@ -569,7 +569,8 @@ def start_with_keyboard(board, kbd):
 def cmd_latency(args, board, kbd):
     start_with_keyboard(board, kbd)
     time.sleep(2)
-    press_measured(board, kbd, 0, NAMED["f2"])  # completion off
+    for k in AI_TOGGLE_KEYS:  # completion off
+        press_measured(board, kbd, *k)
     # The note emptied: drawing takes longer the more text the note holds,
     # and each run would add to what the last left.
     for mods, usage in ((R_CTRL, US["a"][0]), (0, NAMED["backspace"])):
@@ -698,7 +699,7 @@ def cmd_burst(args, board, kbd):
     start_with_keyboard(board, kbd)
     time.sleep(2)
     # Completion off, and the note emptied.
-    for mods, usage in ((0, NAMED["f2"]), (R_CTRL, US["a"][0]), (0, NAMED["backspace"])):
+    for mods, usage in AI_TOGGLE_KEYS + ((R_CTRL, US["a"][0]), (0, NAMED["backspace"])):
         kbd.send(mods, usage)
         kbd.release()
     time.sleep(0.5)
@@ -756,7 +757,8 @@ def cmd_burst(args, board, kbd):
                     print(f"screen dump: {e}; asking again", file=sys.stderr)
             else:
                 raise SystemExit("no good screen dump in three tries")
-            want = sim_screen(f"F2 {text} {nav}", tmp)
+            # The simulator has no completion to switch off.
+            want = sim_screen(f"{text} {nav}", tmp)
             # The title bar says "Recovered" and the like on the board; the
             # rows below it are the text.
             differ = [y for y in range(args.skip_top, h) if rows[y] != want[y]]
