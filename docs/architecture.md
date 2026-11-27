@@ -1369,6 +1369,17 @@ was in `/e200test`.
   directory entry, which points to the chain, only at sync or close, so
   removing the temporary file after the cut cannot free the clusters
   (a PC's disk check does).
+- Against the owner's server the same day (OpenSSH 9.6's
+  `sftp-server`, its key unlocked by passphrase on the board; the board
+  on USB with the Tab5 Keyboard and the keyboard source `i2c`): the
+  same tree down in 54.6 s (119 KB/s) and up in 45.1 s (144 KB/s), the
+  same bytes; times came back a second early where the source's was
+  odd, as FAT keeps two-second times, which Backup's comparison allows
+  for: Backup from the server to the card copied 42 files in 54.8 s and,
+  run again with Modified files only, "Backed up 0, 42 unchanged" in
+  1.9 s. Create Dir, Rename and Delete of a 42-file tree (1.4 s) on the
+  server worked. The 640 KB lost in the power cut above was still gone
+  after restarts.
 
 Found and fixed on the way:
 
