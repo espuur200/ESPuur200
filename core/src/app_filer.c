@@ -24,6 +24,18 @@
 #define JOB_DRAW_MS 200
 
 static void refresh(e200_filer_app *a);
+static void refresh_server(e200_filer_app *a);
+static bool on_server(const e200_filer_app *a, const e200_filer_pane *p);
+
+/* "/" and a path relative to the server's root. False if too long. */
+static bool slash_path(const char *rel, char *out, size_t cap)
+{
+    size_t n = strlen(rel);
+    if (n + 2 > cap) return false;
+    out[0] = '/';
+    memcpy(out + 1, rel, n + 1);
+    return true;
+}
 
 /* With E200_FILER_TRACE (the device build), a line to stderr for each
  * reading of the windows and each job: counts and times, never names. */
@@ -359,7 +371,9 @@ static void start_job_on(e200_filer_app *a, e200_fsjob_kind kind, char *b, size_
         return;
     }
     for (size_t i = 0; i < n; i++) list[i] = b + i * E200_PATH_MAX;
-    a->job = e200_fsjob_new(kind, &e200_fs_local, &e200_fs_local, list, n, target, as_name);
+    const e200_fs *dst = a->job_dst ? a->job_dst : cur(a)->fs;
+    a->job_dst = NULL;
+    a->job = e200_fsjob_new(kind, cur(a)->fs, dst, list, n, target, as_name);
     free(list);
     free(b);
     if (!a->job) {
@@ -407,6 +421,7 @@ static void job_finish(e200_filer_app *a)
     a->mode = E200_FILER_MAIN;
     if (st == E200_FSJOB_DONE) e200_filer_tag_all(cur(a), false);
     refresh(a);
+    refresh_server(a);
     if (st == E200_FSJOB_FAILED) {
         error_box(a, err_text, err_name[0] ? err_name : NULL);
         return;
@@ -434,24 +449,40 @@ static void job_finish(e200_filer_app *a)
         snprintf(a->msg, sizeof a->msg, "%s %zu file%s", verb, done, done == 1 ? "" : "s");
 }
 
-/* Copy or Move with the place typed. */
+/* Copy or Move with the place typed. With the server on either side,
+ * the place is on the other window's side, from its directory. */
 static void copy_to(e200_filer_app *a, const char *typed)
 {
     char rel[E200_PATH_MAX], full[E200_PATH_MAX];
-    if (!e200_filer_resolve(cur(a)->rel, typed, rel, sizeof rel) ||
-        !(rel[0] ? e200_path_join(full, sizeof full, a->root, rel)
+    bool server = on_server(a, cur(a)) || on_server(a, other(a));
+    const e200_filer_pane *base = server ? other(a) : cur(a);
+    if (!e200_filer_resolve(base->rel, typed, rel, sizeof rel)) {
+        error_box(a, server && on_server(a, other(a)) ? "Not a place on the server" : "Not on the card",
+                  typed);
+        return;
+    }
+    if (on_server(a, other(a))) {
+        /* Into a directory on the server; the job finds whether it is there. */
+        if (!slash_path(rel, full, sizeof full)) {
+            error_box(a, "Bad name", typed);
+            return;
+        }
+        a->job_dst = other(a)->fs;
+        start_job(a, a->job_kind, full, false);
+        return;
+    }
+    if (!(rel[0] ? e200_path_join(full, sizeof full, a->root, rel)
                  : (snprintf(full, sizeof full, "%s", a->root) > 0))) {
         error_box(a, "Not on the card", typed);
         return;
     }
-    char *b;
-    size_t n = sources(a, &b);
-    if (n == 0) return;
-    e200_fs_info src;
-    bool one_file = n == 1 && e200_fs_local.stat(NULL, b, &src) == E200_FS_OK &&
-                    src.kind == E200_FS_FILE;
-    bool one = n == 1;
-    free(b);
+    a->job_dst = &e200_fs_local;
+    e200_filer_pane *p = cur(a);
+    size_t n = e200_filer_tagged(p);
+    bool one = n == 1 || (n == 0 && p->sel < p->count && !p->items[p->sel].up);
+    bool one_file = false;
+    for (size_t i = 0; one && i < p->count; i++)
+        if (n ? p->items[i].tagged : i == p->sel) one_file = p->items[i].info.kind == E200_FS_FILE;
     e200_fs_info info;
     e200_fs_err err = e200_fs_local.stat(NULL, full, &info);
     size_t tl = strlen(typed);
@@ -513,6 +544,15 @@ static void do_rename(e200_filer_app *a, const char *typed)
         return;
     }
     if (strcmp(from, to) == 0) return;
+    if (on_server(a, p)) {
+        /* Answered later: the tick follows it. */
+        a->pend = 1;
+        snprintf(a->pend_a, sizeof a->pend_a, "%s", from);
+        snprintf(a->pend_b, sizeof a->pend_b, "%s", to);
+        snprintf(a->pend_select, sizeof a->pend_select, "%s", name);
+        p->fs->rename(p->fs->ctx, from, to);
+        return;
+    }
     e200_fs_err err = e200_fs_local.rename(NULL, from, to);
     if (err != E200_FS_OK) {
         fs_error(a, err, name);
@@ -533,6 +573,23 @@ static void do_rename(e200_filer_app *a, const char *typed)
 static void do_create(e200_filer_app *a, const char *typed)
 {
     char rel[E200_PATH_MAX], full[E200_PATH_MAX];
+    if (on_server(a, cur(a))) {
+        /* One directory, in a directory that is there. */
+        if (!e200_filer_resolve(cur(a)->rel, typed, rel, sizeof rel) || !rel[0]) {
+            error_box(a, "Bad name", typed);
+            return;
+        }
+        a->pend = 2;
+        if (!slash_path(rel, a->pend_a, sizeof a->pend_a)) {
+            a->pend = 0;
+            error_box(a, "Bad name", typed);
+            return;
+        }
+        const char *in = cur(a)->rel[0] ? e200_path_inside(cur(a)->rel, rel) : rel;
+        snprintf(a->pend_select, sizeof a->pend_select, "%s", in && !strchr(in, '/') ? in : "");
+        cur(a)->fs->mkdir(cur(a)->fs->ctx, a->pend_a);
+        return;
+    }
     if (!e200_filer_resolve(cur(a)->rel, typed, rel, sizeof rel) || !rel[0] ||
         !e200_path_join(full, sizeof full, a->root, rel)) {
         error_box(a, "Bad name", typed);
@@ -907,11 +964,17 @@ static bool refused(e200_filer_app *a, int cmd)
     bool no;
     switch (cmd) {
     case FC_COPY:
-    case FC_MOVE: no = here || there; break;
+    case FC_MOVE:
     case FC_DELETE:
     case FC_RENAME:
     case FC_CREATE:
     case FC_BACKUP:
+        if ((here || there) && a->pend) {
+            set_msg(a, "Busy");
+            return true;
+        }
+        no = false;
+        break;
     case FC_SEARCH:
     case FC_VIEW:
     case FC_TREE: no = here; break;
@@ -1021,6 +1084,13 @@ static void server_arrived(e200_filer_app *a, e200_fs_err err, const char *dir)
 
 static void disconnect(e200_filer_app *a)
 {
+    if (a->job && a->remote) {
+        /* A job on the server stops with it; the card's side is put right. */
+        e200_fsjob_cancel(a->job);
+        job_end(a);
+        a->mode = E200_FILER_MAIN;
+    }
+    a->pend = 0;
     if (a->remote_pane >= 0) to_card(a, a->remote_pane);
     e200_remote_free(a->remote);
     a->remote = NULL;
@@ -1060,6 +1130,47 @@ static void pane_up(e200_filer_app *a, e200_filer_pane *p)
     memcpy(parent, p->rel, n);
     parent[n] = '\0';
     server_go(a, (int)(p - a->pane), parent, slash ? slash + 1 : p->rel, false);
+}
+
+/* The window on the server read again (after a job or a change), keeping
+ * the entry chosen. */
+static void refresh_server(e200_filer_app *a)
+{
+    if (!a->remote || a->remote_pane < 0) return;
+    e200_filer_pane *p = &a->pane[a->remote_pane];
+    if (!on_server(a, p)) return;
+    const char *sel = p->sel < p->count && !p->items[p->sel].up ? e200_filer_name(p, p->sel) : "";
+    char keep[E200_PATH_MAX];
+    snprintf(keep, sizeof keep, "%s", sel);
+    server_go(a, a->remote_pane, p->rel, keep[0] ? keep : NULL, false);
+}
+
+/* Rename or Create Dir on the server: its answer, once it has come. True
+ * if it ended. */
+static bool pend_tick(e200_filer_app *a)
+{
+    if (!a->pend) return false;
+    if (!a->remote || a->remote_pane < 0) {
+        a->pend = 0;
+        return true;
+    }
+    const e200_fs *fs = a->pane[a->remote_pane].fs;
+    e200_fs_err err = a->pend == 1 ? fs->rename(fs->ctx, a->pend_a, a->pend_b)
+                                   : fs->mkdir(fs->ctx, a->pend_a);
+    if (err == E200_FS_AGAIN) return false;
+    int kind = a->pend;
+    a->pend = 0;
+    if (err != E200_FS_OK) {
+        if (a->mode == E200_FILER_MAIN)
+            fs_error(a, kind == 2 && err == E200_FS_EXISTS ? E200_FS_EXISTS : err,
+                     base_of(kind == 1 ? a->pend_b : a->pend_a));
+        else
+            set_msg(a, e200_fs_err_text(err));
+        return true;
+    }
+    e200_filer_pane *p = &a->pane[a->remote_pane];
+    server_go(a, a->remote_pane, p->rel, a->pend_select[0] ? a->pend_select : NULL, false);
+    return true;
 }
 
 /* ---- Connect ---- */
@@ -1426,7 +1537,8 @@ static void start_backup(e200_filer_app *a, const char *target)
     char from[E200_PATH_MAX];
     if (!e200_filer_path(cur(a), -1, from, sizeof from)) return;
     backup_list l = {NULL, 0, 0, from, a->backup_files_only, false};
-    e200_fs_err err = e200_fs_local.list(NULL, from, on_backup_entry, &l);
+    const e200_fs *fs = cur(a)->fs;
+    e200_fs_err err = fs->list(fs->ctx, from, on_backup_entry, &l);
     if (l.failed) err = E200_FS_NO_MEMORY;
     if (err != E200_FS_OK) {
         free(l.b);
@@ -1434,9 +1546,13 @@ static void start_backup(e200_filer_app *a, const char *target)
         return;
     }
     char *b = l.b ? l.b : malloc(1);
+    bool to_server = on_server(a, other(a));
+    a->job_dst = to_server ? other(a)->fs : &e200_fs_local;
     start_job_on(a, E200_FSJOB_COPY, b, l.n, target, false);
     if (!a->job) return;
     e200_fsjob_options(a->job, a->backup_unchanged, a->backup_overwrite);
+    /* On the server the target is made by the job, if it is not there. */
+    if (to_server) e200_fsjob_make_target(a->job);
     a->job_backup = true;
 }
 
@@ -1448,7 +1564,21 @@ static void backup_to(e200_filer_app *a, const char *typed)
         error_box(a, "Type where to back up to", NULL);
         return;
     }
-    if (!e200_filer_resolve(cur(a)->rel, typed, rel, sizeof rel) ||
+    bool server = on_server(a, cur(a)) || on_server(a, other(a));
+    const e200_filer_pane *base = server ? other(a) : cur(a);
+    if (on_server(a, other(a))) {
+        if (!e200_filer_resolve(base->rel, typed, rel, sizeof rel)) {
+            error_box(a, "Not a place on the server", typed);
+            return;
+        }
+        if (!slash_path(rel, full, sizeof full)) {
+            error_box(a, "Bad name", typed);
+            return;
+        }
+        start_backup(a, full);
+        return;
+    }
+    if (!e200_filer_resolve(base->rel, typed, rel, sizeof rel) ||
         !(rel[0] ? e200_path_join(full, sizeof full, a->root, rel)
                  : (snprintf(full, sizeof full, "%s", a->root) > 0)) ||
         !e200_filer_path(cur(a), -1, from, sizeof from)) {
@@ -1456,8 +1586,8 @@ static void backup_to(e200_filer_app *a, const char *typed)
         return;
     }
     size_t fl = strlen(from);
-    if (strcmp(full, from) == 0 || (strncmp(full, from, fl) == 0 && full[fl] == '/') ||
-        (fl == 1 && from[0] == '/')) {
+    if (!server && (strcmp(full, from) == 0 || (strncmp(full, from, fl) == 0 && full[fl] == '/') ||
+        (fl == 1 && from[0] == '/'))) {
         error_box(a, "Cannot back up into itself", typed);
         return;
     }
@@ -2408,7 +2538,11 @@ static bool tick(void *self, uint64_t now_ms, bool online)
 {
     e200_filer_app *a = self;
     (void)online;
-    if (a->remote && remote_tick(a)) return true;
+    bool remote_changed = false;
+    if (a->remote) {
+        remote_changed = remote_tick(a);
+        if (pend_tick(a)) remote_changed = true;
+    }
     if (a->search && a->mode == E200_FILER_SEARCH) {
         long long start = mono_ms();
         bool more = true;
@@ -2424,12 +2558,15 @@ static bool tick(void *self, uint64_t now_ms, bool online)
         }
         return false;
     }
-    if (!a->job || a->job_asked) return false;
+    if (!a->job || a->job_asked) return remote_changed;
     e200_fsjob_state st = e200_fsjob_state_of(a->job);
     long long start = mono_ms();
+    /* A call to the server not answered yet: the next tick goes on. */
     while ((st == E200_FSJOB_SCANNING || st == E200_FSJOB_RUNNING) &&
-           mono_ms() - start < JOB_TICK_MS)
+           mono_ms() - start < JOB_TICK_MS) {
         st = e200_fsjob_step(a->job, JOB_BUDGET);
+        if (e200_fsjob_waiting(a->job)) break;
+    }
     if (st == E200_FSJOB_ASK_REPLACE) {
         open_replace(a);
         return true;
@@ -2442,7 +2579,7 @@ static bool tick(void *self, uint64_t now_ms, bool online)
         a->job_drawn_ms = now_ms;
         return true;
     }
-    return false;
+    return remote_changed;
 }
 
 static bool wants_tick(const void *self)
@@ -2450,7 +2587,9 @@ static bool wants_tick(const void *self)
     const e200_filer_app *a = self;
     if (a->remote) {
         e200_remote_state st = e200_remote_state_of(a->remote, NULL);
-        if (st == E200_REMOTE_CONNECTING || a->rgo || e200_remote_reading(a->remote)) return true;
+        if (st == E200_REMOTE_CONNECTING || a->rgo || a->pend || e200_remote_reading(a->remote) ||
+            e200_remote_busy(a->remote))
+            return true;
     }
     return (a->job && !a->job_asked) || (a->search && a->mode == E200_FILER_SEARCH);
 }

@@ -9,8 +9,15 @@
  * lists, so that Filer's windows (filer.h) work on it as on the card: a
  * window's listing, sort and filter are made from it in one step.
  *
- * The remote file system only lists and stats what was last read; the
- * other calls are refused (DENIED) until copying comes (step 19e).
+ * The remote file system (step 19e) does every call of fs.h without
+ * waiting: a call answers AGAIN until the server's answer has come, and
+ * is made again to take it. The window's own directory is listed (and
+ * stat'ed) from its last reading; other directories are read for the
+ * caller and handed over once. Writes are sent ahead (four at a time)
+ * and acknowledged later, an error showing at a later write or at close;
+ * reads are asked for ahead. A file whose close is called is closed in
+ * the background if the caller does not come back. Links are listed and
+ * stat'ed as what they point to, with `link` set.
  *
  * The caller ticks it; nothing here blocks. */
 #ifndef E200_REMOTE_H
@@ -73,12 +80,16 @@ bool e200_remote_reading(const e200_remote *r);
  * one before. */
 bool e200_remote_read_done(e200_remote *r, e200_fs_err *err, const char **dir);
 
+/* True while the remote file system still has work of its own: a call
+ * or a close finishing in the background (fs.h), answers to drop. Tick it
+ * meanwhile. */
+bool e200_remote_busy(const e200_remote *r);
+
 /* The most entries a directory read keeps; more are dropped and Filer's
  * window marks the list cut. */
 #define E200_REMOTE_MAX_ENTRIES 5001
 
-/* The server as a file system: lists and stats the directory last read,
- * refuses the rest. Valid while the remote is. */
+/* The server as a file system (see above). Valid while the remote is. */
 const e200_fs *e200_remote_fs(e200_remote *r);
 
 #ifdef __cplusplus

@@ -79,8 +79,13 @@ static const e200_help_page notes_pages[] = {
      "as on the card. F6 takes the window back to the card, and F6 again to where it was on "
      "the server. Only one window shows the server.\n"
      "\n"
-     "F10 Disconnect, or a connection that breaks, brings the window back to the card. "
-     "Copying to and from the server is to come."},
+     "F10 Disconnect, or a connection that breaks, brings the window back to the card.\n"
+     "\n"
+     "Copy, Move, Delete, Rename, Create Dir and Backup work on the server as on the card, "
+     "and Copy and Move go between the two. A place typed for them is on the other window's "
+     "side. Backup makes its target on the server if it is not there. Links on the server are "
+     "never copied; Delete removes the link itself. Text Search, File View and opening a note "
+     "are on the card only."},
     {"menus", "Menus",
      "Alt pressed and let go alone, or the Menu key, opens the menu bar. "
      "Alt and a menu's letter opens that menu (Alt+F: File).\n"
@@ -463,7 +468,10 @@ static const e200_help_page filer_pages[] = {
      "A box shows how far it has got; Esc stops it. A file is written under a temporary name "
      "and takes its place only when complete, so a file is never left half copied.\n"
      "\n"
-     "Move renames when it can, and otherwise copies, then removes what was copied."},
+     "Move renames when it can, and otherwise copies, then removes what was copied.\n"
+     "\n"
+     "With a window on the server, the place typed is on the other window's side, from its "
+     "directory; on the server it must be there already (Backup makes it)."},
     {"files", "Delete, Rename, Create Dir",
      "Del, or File, Delete: the tagged entries or the chosen one, after a question. A directory "
      "goes with everything in it.\n"

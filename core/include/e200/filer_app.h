@@ -37,8 +37,11 @@
  * was on the server; only one window shows the server. A directory on the
  * server is read in the background, its listing shown once it has come.
  * Disconnect, or a connection that breaks, takes the window back to the
- * card. On the server, Filer lists and moves about only for now: the
- * other commands say so.
+ * card. Copy and Move go between the card and the server both ways, and
+ * Delete, Rename, Create Dir and Backup work on the server (19e); a place
+ * typed for Copy, Move or Backup is then on the other window's side, from
+ * its directory. Text Search, File View, the tree and opening a note are
+ * on the card only for now.
  *
  * The Directory Tree (F9) shows three levels of directories below the
  * window's; Enter goes into one and the tree stays. Sync (F8 in the tree)
@@ -170,6 +173,12 @@ typedef struct {
     bool rgo_switch; /* the window comes to the server with it */
     char rgo_rel[E200_PATH_MAX];
     char rgo_select[E200_PATH_MAX];
+    /* Rename or Create Dir on the server, waiting for its answer. */
+    int pend;    /* 0 none, 1 rename, 2 create */
+    char pend_a[E200_PATH_MAX], pend_b[E200_PATH_MAX];
+    char pend_select[E200_PATH_MAX]; /* chosen in the window once done */
+    /* The file system a job writes to. */
+    const e200_fs *job_dst;
     /* Connect's box. */
     e200_ssh_aliases *aliases;
     char conn_text[E200_DLG_TEXT_MAX];

@@ -264,6 +264,26 @@ static e200_fs_err from_errno(int e)
     }
 }
 
+typedef struct {
+    DIR *dir;
+    FILE *file;
+    char path[512];
+} f_handle;
+
+/* Open handles, closed when SFTP stops, as the real ops do. */
+static f_handle *f_open_list[64];
+
+static void f_track(f_handle *h, bool on)
+{
+    pthread_mutex_lock(&R.lock);
+    for (int i = 0; i < 64; i++)
+        if (on ? !f_open_list[i] : f_open_list[i] == h) {
+            f_open_list[i] = on ? h : NULL;
+            break;
+        }
+    pthread_mutex_unlock(&R.lock);
+}
+
 static bool f_sftp_start(void *s, int t)
 {
     (void)s;
@@ -280,6 +300,16 @@ static void f_sftp_stop(void *s, int t)
     (void)s;
     (void)t;
     bump(&R.sftp_stops);
+    pthread_mutex_lock(&R.lock);
+    for (int i = 0; i < 64; i++) {
+        f_handle *h = f_open_list[i];
+        if (!h) continue;
+        if (h->dir) closedir(h->dir);
+        if (h->file) fclose(h->file);
+        free(h);
+        f_open_list[i] = NULL;
+    }
+    pthread_mutex_unlock(&R.lock);
 }
 
 static void fill_info(const struct stat *st, e200_fs_info *out)
@@ -315,12 +345,6 @@ static e200_fs_err f_sftp_realpath(void *s, const char *path, char *out, size_t 
     return E200_FS_OK;
 }
 
-typedef struct {
-    DIR *dir;
-    FILE *file;
-    char path[512];
-} f_handle;
-
 static bool lost_now(void)
 {
     pthread_mutex_lock(&R.lock);
@@ -347,6 +371,7 @@ static void *f_sftp_opendir(void *s, const char *path, e200_fs_err *err, int t)
         return NULL;
     }
     bump(&R.sftp_opens);
+    f_track(h, true);
     *err = E200_FS_OK;
     return h;
 }
@@ -383,6 +408,7 @@ static void *f_sftp_open(void *s, const char *path, bool write, e200_fs_err *err
         return NULL;
     }
     bump(&R.sftp_opens);
+    f_track(h, true);
     *err = E200_FS_OK;
     return h;
 }
@@ -392,6 +418,7 @@ static e200_fs_err f_sftp_read(void *s, void *file, void *buf, size_t cap, size_
     (void)s;
     (void)t;
     held();
+    if (lost_now()) return E200_FS_LOST;
     f_handle *h = file;
     *got = fread(buf, 1, cap, h->file);
     return ferror(h->file) ? E200_FS_IO : E200_FS_OK;
@@ -402,6 +429,7 @@ static e200_fs_err f_sftp_write(void *s, void *file, const void *buf, size_t n, 
     (void)s;
     (void)t;
     held();
+    if (lost_now()) return E200_FS_LOST;
     f_handle *h = file;
     return fwrite(buf, 1, n, h->file) == n ? E200_FS_OK : E200_FS_IO;
 }
@@ -411,6 +439,7 @@ static e200_fs_err f_sftp_close(void *s, void *handle, int t)
     (void)s;
     (void)t;
     f_handle *h = handle;
+    f_track(h, false);
     if (h->dir) closedir(h->dir);
     if (h->file) fclose(h->file);
     free(h);
@@ -500,6 +529,18 @@ static const e200_ssh_ops fake = {
     .sftp_mkdir = f_sftp_mkdir,
     .sftp_rmdir = f_sftp_rmdir,
 };
+
+/* Accept connections as they come, so that the backlog never fills; the
+ * stand-in session does not use the socket. */
+static void *acceptor(void *arg)
+{
+    int fd = *(int *)arg;
+    for (;;) {
+        int c = accept(fd, NULL, NULL);
+        if (c < 0) return NULL;
+        close(c);
+    }
+}
 
 /* A listener that accepts connections and holds them open. */
 static int listen_port(int *fd_out)
@@ -1520,8 +1561,13 @@ static void test_shared_connection(void)
     CHECK_EQ(wait_state(sh, E200_SSH_CLOSED), E200_SSH_CLOSED);
     CHECK_EQ(e200_ssh_poll(f, NULL), E200_SSH_OPEN);
     CHECK_EQ(ask(f, E200_SFTP_STAT, "/", NULL, 0, NULL, 0, NULL).info.kind, E200_FS_DIR);
+    /* The shell's handle gone, the connection stays for SFTP; it ends with
+     * the last handle. (A connection from before may end meanwhile, so
+     * count from here.) */
     e200_ssh_free(sh);
-    CHECK_EQ(remote_int(&R.stops), stops);
+    sleep_ms(50);
+    CHECK_EQ(e200_ssh_poll(f, NULL), E200_SSH_OPEN);
+    stops = remote_int(&R.stops);
     e200_ssh_free(f);
     CHECK(wait_count(&R.stops, stops + 1));
     rmdir(R.root);
@@ -1659,7 +1705,8 @@ static void filer_key(e200_filer_app *fa, e200_key k, uint32_t ch, uint8_t mods)
 
 static void filer_type(e200_filer_app *fa, const char *s)
 {
-    for (; *s; s++) filer_key(fa, E200_KEY_CHAR, (uint32_t)(unsigned char)*s, 0);
+    const char *end = s + strlen(s);
+    while (s < end) filer_key(fa, E200_KEY_CHAR, e200_utf8_next(&s, end), 0);
 }
 
 /* Tick until cond() holds, up to two seconds. */
@@ -1812,14 +1859,16 @@ static void test_filer_remote(int port)
     CHECK(filer_until(&fa, settled));
     CHECK(strcmp(w->rel, "home/me/sub") == 0);
     CHECK(has_name(w, "日本語.md", E200_FS_FILE));
-    /* Not on the server yet: opening a note, copying, deleting. */
+    /* Not on the server yet: opening a note. Copy and Delete ask. */
     choose(w, "日本語.md");
     filer_key(&fa, E200_KEY_ENTER, 0, 0);
     CHECK(strcmp(fa.msg, "Not on the server yet") == 0);
     filer_key(&fa, E200_KEY_F2, 0, 0);
-    CHECK(strcmp(fa.msg, "Not on the server yet") == 0);
-    CHECK_EQ(fa.mode, E200_FILER_MAIN);
+    CHECK_EQ(fa.mode, E200_FILER_DIALOG);
+    filer_key(&fa, E200_KEY_ESC, 0, 0);
     filer_key(&fa, E200_KEY_DELETE, 0, 0);
+    CHECK_EQ(fa.mode, E200_FILER_DIALOG);
+    filer_key(&fa, E200_KEY_ESC, 0, 0);
     CHECK_EQ(fa.mode, E200_FILER_MAIN);
     filer_key(&fa, E200_KEY_ESC, 0, 0);
     CHECK(filer_until(&fa, settled));
@@ -1839,11 +1888,9 @@ static void test_filer_remote(int port)
     CHECK(strcmp(w->rel, "home") == 0);
     filer_key(&fa, E200_KEY_ENTER, 0, 0);
 
-    /* The other window stays on the card; Copy into the server is refused. */
+    /* The other window stays on the card. */
     filer_key(&fa, E200_KEY_TAB, 0, 0);
     CHECK(fa.pane[1].fs == &e200_fs_local);
-    filer_key(&fa, E200_KEY_F2, 0, 0);
-    CHECK(strcmp(fa.msg, "Not on the server yet") == 0);
     /* F6 there: that window goes to the server, this one back to the card. */
     filer_key(&fa, E200_KEY_F6, 0, 0);
     CHECK(filer_until(&fa, on_server_now));
@@ -1928,11 +1975,374 @@ static void test_filer_remote(int port)
     remove(known);
 }
 
+/* ---- Filer's jobs to and from the server (step 19e) ------------------------ */
+
+static bool job_over(e200_filer_app *fa)
+{
+    return !fa->job && fa->mode == E200_FILER_MAIN && !fa->rgo && !fa->pend;
+}
+
+static bool remote_idle(e200_filer_app *fa)
+{
+    return fa->remote && !e200_remote_busy(fa->remote) && !fa->rgo;
+}
+
+/* Run until the job ends, answering nothing: up to ten seconds. */
+static bool job_until_over(e200_filer_app *fa)
+{
+    for (int i = 0; i < 2000; i++) {
+        filer_tick(fa);
+        if (job_over(fa)) return true;
+        if (fa->mode == E200_FILER_DIALOG) return false; /* a question or an error */
+        sleep_ms(5);
+    }
+    return false;
+}
+
+static void put_tree(const char *base)
+{
+    char p[1024];
+    snprintf(p, sizeof p, "%s/vault", base);
+    mkdir(p, 0755);
+    snprintf(p, sizeof p, "%s/vault/日記", base);
+    mkdir(p, 0755);
+    snprintf(p, sizeof p, "%s/vault/日記/今日のメモ.md", base);
+    make_file(p, "# 今日\n晴れ\n");
+    snprintf(p, sizeof p, "%s/vault/notes.md", base);
+    make_file(p, "notes\n");
+    snprintf(p, sizeof p, "%s/vault/big.bin", base);
+    FILE *f = fopen(p, "wb");
+    for (int i = 0; f && i < 300000; i++) fputc((i * 31 + 7) % 251, f);
+    if (f) fclose(f);
+    const char *files[] = {"vault/日記/今日のメモ.md", "vault/notes.md", "vault/big.bin"};
+    for (int i = 0; i < 3; i++) {
+        snprintf(p, sizeof p, "%s/%s", base, files[i]);
+        struct timespec times[2] = {{1600000000 + i, 0}, {1600000000 + i, 0}};
+        utimensat(AT_FDCWD, p, times, 0);
+    }
+}
+
+/* The same bytes and modification time. */
+static bool same_file(const char *a, const char *b)
+{
+    struct stat sa, sb;
+    if (stat(a, &sa) != 0 || stat(b, &sb) != 0) return false;
+    if (sa.st_size != sb.st_size || sa.st_mtime != sb.st_mtime) return false;
+    FILE *x = fopen(a, "rb"), *y = fopen(b, "rb");
+    bool same = x && y;
+    while (same) {
+        int c = fgetc(x), d = fgetc(y);
+        if (c != d) same = false;
+        if (c == EOF) break;
+    }
+    if (x) fclose(x);
+    if (y) fclose(y);
+    return same;
+}
+
+static bool same_tree(const char *a, const char *b)
+{
+    const char *files[] = {"vault/日記/今日のメモ.md", "vault/notes.md", "vault/big.bin"};
+    for (int i = 0; i < 3; i++) {
+        char x[1024], y[1024];
+        snprintf(x, sizeof x, "%s/%s", a, files[i]);
+        snprintf(y, sizeof y, "%s/%s", b, files[i]);
+        if (!same_file(x, y)) {
+            fprintf(stderr, "differs: %s\n", files[i]);
+            return false;
+        }
+    }
+    return true;
+}
+
+/* No ".NAME.e200part" anywhere below dir. */
+static bool no_part_files(const char *dir)
+{
+    DIR *d = opendir(dir);
+    if (!d) return true;
+    bool ok = true;
+    struct dirent *de;
+    while ((de = readdir(d))) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+        if (strstr(de->d_name, ".e200part")) ok = false;
+        char p[1024];
+        snprintf(p, sizeof p, "%s/%s", dir, de->d_name);
+        struct stat st;
+        if (lstat(p, &st) == 0 && S_ISDIR(st.st_mode) && !no_part_files(p)) ok = false;
+    }
+    closedir(d);
+    return ok;
+}
+
+static void rm_rf(const char *path)
+{
+    DIR *d = opendir(path);
+    if (d) {
+        struct dirent *de;
+        while ((de = readdir(d))) {
+            if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+            char p[1024];
+            snprintf(p, sizeof p, "%s/%s", path, de->d_name);
+            rm_rf(p);
+        }
+        closedir(d);
+        rmdir(path);
+    } else {
+        unlink(path);
+    }
+}
+
+static void test_filer_remote_jobs(int port)
+{
+    remote_reset();
+    remove(known);
+    make_root();
+    char card[256], p[1024], home[600], back[600];
+    snprintf(card, sizeof card, "test_ssh_card19e_%d", (int)getpid());
+    rm_rf(card);
+    mkdir(card, 0755);
+    put_tree(card);
+    snprintf(p, sizeof p, "%s/back", card);
+    mkdir(p, 0755);
+    snprintf(back, sizeof back, "%s/back", card);
+    snprintf(p, sizeof p, "%s/home", R.root);
+    mkdir(p, 0755);
+    snprintf(home, sizeof home, "%s/home/me", R.root);
+    mkdir(home, 0755);
+
+    const char *aliases = "test_ssh_filer19e_aliases";
+    char text[256];
+    snprintf(text, sizeof text, "Host box\n  HostName 127.0.0.1\n  User me\n  Port %d\n", port);
+    write_text(aliases, text);
+    static e200_filer_app fa;
+    e200_filer_app_init(&fa, profile(), NULL, card);
+    e200_filer_app_set_ssh(&fa, &fake, NULL, known, aliases);
+    e200_filer_host_app.shown(&fa);
+    filer_key(&fa, E200_KEY_F10, 0, 0);
+    filer_key(&fa, E200_KEY_DOWN, 0, 0);
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(filer_until(&fa, asking_host));
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(filer_until(&fa, asking_password));
+    filer_type(&fa, "secret");
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(filer_until(&fa, on_server_now));
+    e200_filer_pane *srv = &fa.pane[0], *loc = &fa.pane[1];
+
+    /* Upload: the card's window, the vault, F2, Enter (to /home/me). */
+    filer_key(&fa, E200_KEY_TAB, 0, 0);
+    choose(loc, "vault");
+    filer_key(&fa, E200_KEY_F2, 0, 0);
+    CHECK_EQ(fa.mode, E200_FILER_DIALOG);
+    CHECK(strcmp(e200_dialog_text(&fa.dlg, 1), "/home/me") == 0);
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(job_until_over(&fa));
+    CHECK(strstr(fa.msg, "Copied 3") != NULL);
+    CHECK(same_tree(card, home));
+    CHECK(no_part_files(home));
+    CHECK(has_name(srv, "vault", E200_FS_DIR)); /* the server's window read again */
+
+    /* Download into card/back: the server's window, the vault, F2. */
+    loc->sel = 0;
+    choose(loc, "back");
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(strcmp(loc->rel, "back") == 0);
+    filer_key(&fa, E200_KEY_TAB, 0, 0);
+    choose(srv, "vault");
+    filer_key(&fa, E200_KEY_F2, 0, 0);
+    CHECK(strcmp(e200_dialog_text(&fa.dlg, 1), "/back") == 0);
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(job_until_over(&fa));
+    CHECK(same_tree(card, back)); /* the round trip: the same bytes and times */
+    CHECK(no_part_files(back));
+    CHECK(has_name(loc, "vault", E200_FS_DIR));
+
+    /* Backup of the card's vault to the server, twice: the second copies
+     * nothing. Its target is made on the server. */
+    filer_key(&fa, E200_KEY_TAB, 0, 0);
+    filer_key(&fa, E200_KEY_ESC, 0, 0); /* up to the card's top */
+    choose(loc, "vault");
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(strcmp(loc->rel, "vault") == 0);
+    for (int round = 0; round < 2; round++) {
+        filer_key(&fa, E200_KEY_CHAR, 'f', E200_MOD_ALT);
+        filer_key(&fa, E200_KEY_CHAR, 'b', 0);
+        CHECK_EQ(fa.mode, E200_FILER_DIALOG);
+        filer_key(&fa, E200_KEY_CHAR, 'u', E200_MOD_CTRL);
+        filer_type(&fa, "/home/me/backups/vault");
+        filer_key(&fa, E200_KEY_CHAR, 'm', E200_MOD_ALT); /* Modified files only */
+        filer_key(&fa, E200_KEY_F10, 0, 0);
+        CHECK(job_until_over(&fa));
+        if (round == 0) CHECK(strcmp(fa.msg, "Backed up 3 files") == 0);
+        else CHECK(strcmp(fa.msg, "Backed up 0, 3 unchanged") == 0);
+    }
+    snprintf(p, sizeof p, "%s/backups/vault/日記/今日のメモ.md", home);
+    char q[1024];
+    snprintf(q, sizeof q, "%s/vault/日記/今日のメモ.md", card);
+    CHECK(same_file(p, q));
+
+    /* On the server: Create Dir, Rename, Delete. */
+    filer_key(&fa, E200_KEY_TAB, 0, 0);
+    filer_key(&fa, E200_KEY_CHAR, 'f', E200_MOD_ALT);
+    filer_key(&fa, E200_KEY_CHAR, 't', 0);
+    filer_type(&fa, "新しい");
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(job_until_over(&fa));
+    CHECK(has_name(srv, "新しい", E200_FS_DIR));
+    CHECK(strcmp(e200_filer_name(srv, srv->sel), "新しい") == 0);
+    filer_key(&fa, E200_KEY_CHAR, 'f', E200_MOD_ALT);
+    filer_key(&fa, E200_KEY_CHAR, 'n', 0);
+    filer_key(&fa, E200_KEY_CHAR, 'u', E200_MOD_CTRL);
+    filer_type(&fa, "renamed");
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(job_until_over(&fa));
+    CHECK(has_name(srv, "renamed", E200_FS_DIR) && !has_name(srv, "新しい", E200_FS_DIR));
+    /* A name already used is refused. */
+    filer_key(&fa, E200_KEY_CHAR, 'f', E200_MOD_ALT);
+    filer_key(&fa, E200_KEY_CHAR, 'n', 0);
+    filer_key(&fa, E200_KEY_CHAR, 'u', E200_MOD_CTRL);
+    filer_type(&fa, "vault");
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    for (int i = 0; i < 400 && !error_shown(&fa); i++) {
+        filer_tick(&fa);
+        sleep_ms(5);
+    }
+    CHECK(strcmp(fa.line[0], "Name already used") == 0);
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    choose(srv, "vault");
+    filer_key(&fa, E200_KEY_DELETE, 0, 0);
+    filer_key(&fa, E200_KEY_F10, 0, 0);
+    CHECK(job_until_over(&fa));
+    snprintf(p, sizeof p, "%s/vault", home);
+    struct stat st;
+    CHECK(stat(p, &st) != 0);
+    CHECK(!has_name(srv, "vault", E200_FS_DIR));
+
+    /* Stopped half way up: nothing half written on the server once the
+     * remote has caught up. */
+    filer_key(&fa, E200_KEY_TAB, 0, 0);
+    filer_key(&fa, E200_KEY_ESC, 0, 0);
+    choose(loc, "vault");
+    filer_key(&fa, E200_KEY_F2, 0, 0);
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    for (int i = 0; i < 2000 && fa.mode == E200_FILER_JOB; i++) {
+        filer_tick(&fa);
+        e200_fsjob_progress pr;
+        e200_fsjob_progress_of(fa.job, &pr);
+        if (pr.bytes_done > 0 && pr.bytes_done < pr.bytes_total) break;
+    }
+    CHECK_EQ(fa.mode, E200_FILER_JOB);
+    filer_key(&fa, E200_KEY_ESC, 0, 0);
+    CHECK(strcmp(fa.msg, "Stopped") == 0);
+    CHECK(filer_until(&fa, remote_idle));
+    CHECK(no_part_files(home));
+
+    /* The connection drops during a copy each way: an error, and nothing
+     * half written on the card; on the server what was being written is
+     * a temporary name, removed when the directory is next listed. */
+    rm_rf(back);
+    mkdir(back, 0755);
+    choose(loc, "vault");
+    filer_key(&fa, E200_KEY_F2, 0, 0);
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    for (int i = 0; i < 2000 && fa.mode == E200_FILER_JOB; i++) {
+        filer_tick(&fa);
+        e200_fsjob_progress pr;
+        e200_fsjob_progress_of(fa.job, &pr);
+        if (pr.bytes_done > 0) break;
+    }
+    pthread_mutex_lock(&R.lock);
+    R.sftp_lost = true;
+    pthread_mutex_unlock(&R.lock);
+    /* The job's box, the connection's box: in either order. */
+    CHECK(filer_until(&fa, error_shown));
+    CHECK(strcmp(fa.line[0], "Connection lost") == 0);
+    for (int i = 0; i < 400 && (fa.remote || error_shown(&fa)); i++) {
+        if (error_shown(&fa)) filer_key(&fa, E200_KEY_ENTER, 0, 0);
+        filer_tick(&fa);
+        sleep_ms(5);
+    }
+    CHECK(fa.remote == NULL);
+    CHECK(!fa.job);
+    pthread_mutex_lock(&R.lock);
+    R.sftp_lost = false;
+    pthread_mutex_unlock(&R.lock);
+    /* Again on a fresh connection: the listing clears the leftover. */
+    filer_key(&fa, E200_KEY_F10, 0, 0);
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(filer_until(&fa, asking_password));
+    filer_type(&fa, "secret");
+    filer_key(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(filer_until(&fa, on_server_now));
+    CHECK(filer_until(&fa, remote_idle));
+    if (fa.remote_pane < 0) return;
+    srv = &fa.pane[fa.remote_pane];
+    if (has_name(srv, "vault", E200_FS_DIR)) {
+        choose(srv, "vault");
+        fa.active = fa.remote_pane;
+        filer_key(&fa, E200_KEY_ENTER, 0, 0);
+        CHECK(filer_until(&fa, settled));
+        CHECK(filer_until(&fa, remote_idle));
+        snprintf(p, sizeof p, "%s/vault", home);
+        CHECK(no_part_files(p));
+    }
+
+    /* Down from the server with the connection dropping. */
+    {
+        int si = fa.remote_pane;
+        fa.active = si;
+        filer_key(&fa, E200_KEY_ESC, 0, 0);
+        CHECK(filer_until(&fa, settled));
+        srv = &fa.pane[si];
+        CHECK(has_name(srv, "backups", E200_FS_DIR));
+        choose(srv, "backups");
+        loc = &fa.pane[1 - si];
+        filer_key(&fa, E200_KEY_F2, 0, 0);
+        filer_key(&fa, E200_KEY_CHAR, 'u', E200_MOD_CTRL);
+        filer_type(&fa, "/back");
+        filer_key(&fa, E200_KEY_ENTER, 0, 0);
+        for (int i = 0; i < 2000 && fa.mode == E200_FILER_JOB; i++) {
+            filer_tick(&fa);
+            e200_fsjob_progress pr;
+            e200_fsjob_progress_of(fa.job, &pr);
+            if (pr.bytes_done > 0) break;
+        }
+        pthread_mutex_lock(&R.lock);
+        R.sftp_lost = true;
+        pthread_mutex_unlock(&R.lock);
+        CHECK(filer_until(&fa, error_shown));
+        CHECK(no_part_files(back));
+        filer_key(&fa, E200_KEY_ENTER, 0, 0);
+        pthread_mutex_lock(&R.lock);
+        R.sftp_lost = false;
+        pthread_mutex_unlock(&R.lock);
+    }
+
+    e200_filer_app_close(&fa);
+    remove(aliases);
+    rm_rf(card);
+    rm_rf(R.root);
+    remove(known);
+}
+
 int main(void)
 {
-    int listener = -1;
+    /* Everything this test writes goes in a folder of its own, not the
+     * build folder that other tests (the editor's, the vault's) use as
+     * their notes' root while running beside it. */
+    char base[512];
+    const char *tmp = getenv("TMPDIR");
+    snprintf(base, sizeof base, "%s/e200sshXXXXXX", tmp && *tmp ? tmp : "/tmp");
+    if (!mkdtemp(base) || chdir(base) != 0) {
+        perror("test folder");
+        return 1;
+    }
+    static int listener = -1;
     int port = listen_port(&listener);
     CHECK(port > 0);
+    pthread_t acc;
+    pthread_create(&acc, NULL, acceptor, &listener);
+    pthread_detach(acc);
     snprintf(target, sizeof target, "me@127.0.0.1:%d", port);
     snprintf(known, sizeof known, "test_ssh_known_%d", (int)getpid());
 
@@ -1959,10 +2369,12 @@ int main(void)
     test_shared_connection();
     test_sftp_failures();
     test_filer_remote(port);
+    test_filer_remote_jobs(port);
 
     e200_kkc_free(kkc);
     e200_dict_close(d);
     close(listener);
     sleep_ms(50); /* let the workers finish */
+    if (chdir("/") == 0) rm_rf(base);
     return check_report("test_ssh");
 }

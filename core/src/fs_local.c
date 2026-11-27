@@ -29,6 +29,7 @@ const char *e200_fs_err_text(e200_fs_err err)
     case E200_FS_BAD_NAME: return "Bad name";
     case E200_FS_NO_MEMORY: return "Out of memory";
     case E200_FS_LOST: return "Connection lost";
+    case E200_FS_AGAIN: return "Busy";
     default: return "Cannot read or write";
     }
 }
@@ -164,7 +165,7 @@ static long l_read(void *ctx, void *file, void *buf, size_t n)
 {
     (void)ctx;
     size_t got = fread(buf, 1, n, file);
-    if (got == 0 && ferror((FILE *)file)) return -1;
+    if (got == 0 && ferror((FILE *)file)) return -(long)E200_FS_IO;
     return (long)got;
 }
 

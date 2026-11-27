@@ -2,10 +2,15 @@
  * files, so that the same list and the same copy, move and delete work on
  * the card and, later, on a server over SFTP (step 19).
  *
- * Paths are the back end's own, with '/' as the separator. Every call
- * blocks until it is done; Filer runs them in slices from its tick
- * (fsjob.h), and a back end on the network would run them on its own
- * worker. */
+ * Paths are the back end's own, with '/' as the separator. A call on the
+ * card blocks until it is done; Filer runs them in slices from its tick
+ * (fsjob.h). A back end on the network (the server, remote.h) never
+ * waits: a call whose answer has not come yet returns E200_FS_AGAIN, and
+ * the caller calls again later with the same arguments to take the
+ * answer. A call returning AGAIN calls no callback (list), and one that
+ * is not called again is still carried out, its answer dropped; closing
+ * a file is finished by the back end even if close is not called again.
+ * The card never returns AGAIN. */
 #ifndef E200_FS_H
 #define E200_FS_H
 
@@ -27,7 +32,8 @@ typedef enum {
     E200_FS_BAD_NAME,
     E200_FS_NO_MEMORY,
     E200_FS_IO,      /* anything else */
-    E200_FS_LOST     /* the connection to the server broke or timed out */
+    E200_FS_LOST,    /* the connection to the server broke or timed out */
+    E200_FS_AGAIN    /* not done yet: call again, with the same arguments */
 } e200_fs_err;
 
 /* LINK only from a back end that does not follow links when listing (the
@@ -61,7 +67,8 @@ typedef struct e200_fs {
     /* Open for reading, or for writing a new file (an existing one is
      * emptied). NULL on failure, with *err set. */
     void *(*open)(void *ctx, const char *path, bool write, e200_fs_err *err);
-    /* Bytes read (0 at the end), or -1. */
+    /* Bytes read (0 at the end), or minus an e200_fs_err (-E200_FS_AGAIN:
+     * call again). */
     long (*read)(void *ctx, void *file, void *buf, size_t n);
     e200_fs_err (*write)(void *ctx, void *file, const void *buf, size_t n);
     /* Close; for a file written, everything is on the medium when this

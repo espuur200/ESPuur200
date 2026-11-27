@@ -9,6 +9,8 @@
 #define _POSIX_C_SOURCE 200809L
 #define _XOPEN_SOURCE 700 /* realpath */
 
+#include <dirent.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -468,6 +470,194 @@ static void test_filer_live(const char *port, const char *user, const char *key_
     remove(path);
 }
 
+/* ---- Filer's jobs to and from the private sshd (step 19e) ------------------ */
+
+static bool f_job_over(e200_filer_app *fa)
+{
+    return !fa->job && fa->mode == E200_FILER_MAIN && !fa->rgo && !fa->pend;
+}
+
+static void lj_file(const char *path, const char *text, long t)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fputs(text, f);
+    fclose(f);
+    struct timespec times[2] = {{t, 0}, {t, 0}};
+    utimensat(AT_FDCWD, path, times, 0);
+}
+
+static bool lj_same(const char *a, const char *b)
+{
+    struct stat sa, sb;
+    if (stat(a, &sa) != 0 || stat(b, &sb) != 0) return false;
+    if (sa.st_size != sb.st_size || sa.st_mtime != sb.st_mtime) return false;
+    FILE *x = fopen(a, "rb"), *y = fopen(b, "rb");
+    bool same = x && y;
+    while (same) {
+        int c = fgetc(x), d = fgetc(y);
+        if (c != d) same = false;
+        if (c == EOF) break;
+    }
+    if (x) fclose(x);
+    if (y) fclose(y);
+    return same;
+}
+
+static void lj_rm(const char *path)
+{
+    DIR *d = opendir(path);
+    if (d) {
+        struct dirent *de;
+        while ((de = readdir(d))) {
+            if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+            char p[1100];
+            snprintf(p, sizeof p, "%s/%s", path, de->d_name);
+            lj_rm(p);
+        }
+        closedir(d);
+        rmdir(path);
+    } else {
+        unlink(path);
+    }
+}
+
+static bool lj_no_parts(const char *dir)
+{
+    DIR *d = opendir(dir);
+    if (!d) return true;
+    bool ok = true;
+    struct dirent *de;
+    while ((de = readdir(d))) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+        if (strstr(de->d_name, ".e200part")) ok = false;
+        char p[1100];
+        snprintf(p, sizeof p, "%s/%s", dir, de->d_name);
+        struct stat st;
+        if (lstat(p, &st) == 0 && S_ISDIR(st.st_mode) && !lj_no_parts(p)) ok = false;
+    }
+    closedir(d);
+    return ok;
+}
+
+/* A tree with Japanese names, up to the server, back down, compared; a
+ * Backup twice, the second copying nothing. */
+static void test_filer_jobs_live(const char *port, const char *user, const char *key_file,
+                                 const char *known, const char *files,
+                                 const e200_display_profile *profile)
+{
+    char card[700], p[1500], q[1500], aliases[1100];
+    snprintf(card, sizeof card, "%s.card19e", files);
+    lj_rm(card);
+    mkdir(card, 0755);
+    snprintf(p, sizeof p, "%s/メモ帳", card);
+    mkdir(p, 0755);
+    snprintf(p, sizeof p, "%s/メモ帳/日記", card);
+    mkdir(p, 0755);
+    snprintf(p, sizeof p, "%s/メモ帳/日記/今日.md", card);
+    lj_file(p, "# 今日\n晴れ\n", 1600000000);
+    snprintf(p, sizeof p, "%s/メモ帳/a.md", card);
+    lj_file(p, "a\n", 1600000001);
+    snprintf(p, sizeof p, "%s/メモ帳/big.bin", card);
+    FILE *f = fopen(p, "wb");
+    for (int i = 0; f && i < 2 * 1024 * 1024; i++) fputc((i * 131 + 3) & 0xFF, f);
+    if (f) fclose(f);
+    struct timespec times[2] = {{1600000002, 0}, {1600000002, 0}};
+    utimensat(AT_FDCWD, p, times, 0);
+    snprintf(p, sizeof p, "%s/back", card);
+    mkdir(p, 0755);
+
+    snprintf(aliases, sizeof aliases, "%s.ssh_config19e", files);
+    f = fopen(aliases, "w");
+    if (!f) return;
+    fprintf(f, "Host sshd\n  HostName 127.0.0.1\n  User %s\n  Port %s\n  IdentityFile %s\n", user,
+            port, key_file);
+    fclose(f);
+
+    static e200_filer_app fa;
+    e200_filer_app_init(&fa, profile, NULL, card);
+    e200_filer_app_set_ssh(&fa, sim_ssh(), NULL, known, aliases);
+    e200_filer_host_app.shown(&fa);
+    fkey(&fa, E200_KEY_F10, 0, 0);
+    fkey(&fa, E200_KEY_DOWN, 0, 0);
+    fkey(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(filer_wait(&fa, f_on_server));
+    e200_filer_pane *srv = &fa.pane[0], *loc = &fa.pane[1];
+
+    /* Up. */
+    fkey(&fa, E200_KEY_TAB, 0, 0);
+    f_choose(loc, "メモ帳");
+    fkey(&fa, E200_KEY_F2, 0, 0);
+    fkey(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(filer_wait(&fa, f_job_over));
+    CHECK(f_has(srv, "メモ帳"));
+    const char *rels[] = {"メモ帳/日記/今日.md", "メモ帳/a.md", "メモ帳/big.bin"};
+    for (int i = 0; i < 3; i++) {
+        snprintf(p, sizeof p, "%s/%s", card, rels[i]);
+        snprintf(q, sizeof q, "%s/%s", files, rels[i]);
+        CHECK(lj_same(p, q));
+    }
+    CHECK(lj_no_parts(files));
+
+    /* Down, into back. */
+    f_choose(loc, "back");
+    fkey(&fa, E200_KEY_ENTER, 0, 0);
+    fkey(&fa, E200_KEY_TAB, 0, 0);
+    f_choose(srv, "メモ帳");
+    fkey(&fa, E200_KEY_F2, 0, 0);
+    fkey(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(filer_wait(&fa, f_job_over));
+    for (int i = 0; i < 3; i++) {
+        snprintf(p, sizeof p, "%s/%s", card, rels[i]);
+        snprintf(q, sizeof q, "%s/back/%s", card, rels[i]);
+        CHECK(lj_same(p, q)); /* the round trip: the same bytes and times */
+    }
+    snprintf(p, sizeof p, "%s/back", card);
+    CHECK(lj_no_parts(p));
+
+    /* Backup of the card's メモ帳 to the server, twice. */
+    fkey(&fa, E200_KEY_TAB, 0, 0);
+    fkey(&fa, E200_KEY_ESC, 0, 0);
+    CHECK(filer_wait(&fa, f_settled));
+    f_choose(loc, "メモ帳");
+    fkey(&fa, E200_KEY_ENTER, 0, 0);
+    for (int round = 0; round < 2; round++) {
+        fkey(&fa, E200_KEY_CHAR, 'f', E200_MOD_ALT);
+        fkey(&fa, E200_KEY_CHAR, 'b', 0);
+        fkey(&fa, E200_KEY_CHAR, 'u', E200_MOD_CTRL);
+        const char *dest = "backup/メモ帳";
+        const char *s = dest, *end = dest + strlen(dest);
+        while (s < end) fkey(&fa, E200_KEY_CHAR, e200_utf8_next(&s, end), 0);
+        fkey(&fa, E200_KEY_CHAR, 'm', E200_MOD_ALT);
+        fkey(&fa, E200_KEY_F10, 0, 0);
+        CHECK(filer_wait(&fa, f_job_over));
+        CHECK(strcmp(fa.msg, round ? "Backed up 0, 3 unchanged" : "Backed up 3 files") == 0);
+        if (round == 0) {
+            snprintf(p, sizeof p, "%s/メモ帳/big.bin", card);
+            snprintf(q, sizeof q, "%s/backup/メモ帳/big.bin", files);
+            CHECK(lj_same(p, q));
+        }
+    }
+
+    /* Delete on the server. */
+    fkey(&fa, E200_KEY_TAB, 0, 0);
+    f_choose(srv, "メモ帳");
+    fkey(&fa, E200_KEY_DELETE, 0, 0);
+    fkey(&fa, E200_KEY_F10, 0, 0);
+    CHECK(filer_wait(&fa, f_job_over));
+    CHECK(!f_has(srv, "メモ帳"));
+    snprintf(p, sizeof p, "%s/メモ帳", files);
+    struct stat st;
+    CHECK(stat(p, &st) != 0);
+
+    fkey(&fa, E200_KEY_F10, 0, 0);
+    e200_filer_app_close(&fa);
+    remove(aliases);
+    lj_rm(card);
+    snprintf(p, sizeof p, "%s/backup", files);
+    lj_rm(p);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 7) {
@@ -541,6 +731,7 @@ int main(int argc, char **argv)
 
     test_sftp(target, argv[3], argv[4], known, argv[6], &profile);
     test_filer_live(argv[1], argv[2], argv[3], known, argv[6], &profile);
+    test_filer_jobs_live(argv[1], argv[2], argv[3], known, argv[6], &profile);
 
     sleep_ms(100);
     return check_report("test_ssh_live");

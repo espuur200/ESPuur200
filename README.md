@@ -44,8 +44,8 @@ exists today:
   digits: a four-level stack, Last X and ten registers.
 - Filer, a file manager after the HP 200LX's: two windows on the card,
   copy, move, delete, rename and new directories, with files never left
-  half written; one window can show a server over SSH (listing and moving
-  about for now; copying to and from it is planned).
+  half written; one window can show a server over SSH, with copying and
+  moving both ways and Backup to it.
 - A demo screen that shows English and Japanese text on any supported panel
   size.
 
@@ -907,10 +907,21 @@ window back to the card and, again, to where it was on the server; only
 one window shows the server. F10 Disconnect, or a connection that
 breaks, brings the window back to the card with a message.
 
-On the server, Filer lists and moves about only: Copy, Move, Delete,
-Rename, Create Dir, Backup, Text Search, File View and opening a note
-say "Not on the server yet" (they come in step 19e of the plan). There
-is no Japanese input in Filer's boxes yet.
+Copy (F2), Move (F3), Delete, Rename, Create Dir and Backup work on the
+server as on the card, and Copy and Move go between the card and the
+server both ways, directories included. With a window on the server,
+the place typed for Copy, Move or Backup is on the other window's side,
+from its directory; on the server it must be there already, except for
+Backup, which makes it. Files arrive under a temporary name and take
+their place only when complete, with the original's date, on both
+sides; a cancel or a connection that breaks leaves the old file or none.
+A temporary file left on the server by a broken connection is removed
+when Filer next lists its directory. Links on the server are never
+copied, and Delete removes the link itself, not what it points to.
+
+Text Search, File View and opening a note say "Not on the server yet"
+on the server (opening a note there is planned), and there is no
+Japanese input in Filer's boxes yet.
 
 ### Japanese input
 

@@ -1137,8 +1137,8 @@ free (minimum 72,864, largest block 31,744).
 
 Step 19a: the file manager on the card, after the HP 200LX's Filer (User's
 Guide, chapter 22) and the Connectivity Pack's, compared in DOSBox on
-2026-11-27. One window can show a server over SSH (19d, below); copying
-to and from it (19e) is planned in the project brief.
+2026-11-27. One window can show a server over SSH (19d, below), with the
+jobs working to and from it (19e).
 
 - **A file system as a table** (`fs.h`): stat, list, mkdir, rmdir,
   remove, rename (which refuses an existing target), replace (a complete
@@ -1218,6 +1218,38 @@ to and from it (19e) is planned in the project brief.
   files found; it runs from the tick like a job, Esc stopping it, and
   its results box lists them with View (F8) and OK, as Filer's. Nothing
   found gives Filer's Information box.
+- **Jobs with the server** (step 19e). `fs.h` gained `E200_FS_AGAIN`:
+  a back end on the network never waits, a call answers AGAIN until its
+  answer has come and the caller makes the same call again to take it
+  (a read answers minus an `e200_fs_err`); a call not made again is
+  still carried out, and a close is finished by the back end. `fsjob.c`
+  is resumable at every call: planning keeps the source it is on and the
+  directories it has listed, a copy goes through phases of one call each
+  (stat the target, compare for Modified files only, ask, open both,
+  data, close both, the source's time, set it, replace, remove the
+  source for Move), and a step that meets AGAIN stops the slice
+  (`e200_fsjob_waiting`), so Filer's tick waits for the next tick rather
+  than spinning. The card never answers AGAIN, so its jobs run as
+  before. The temporary file counts as made from the moment its open is
+  sent, so a cancel removes it even before the answer. The target must
+  be a directory that is there, unless the job is to make it (Backup to
+  the server, each missing directory down to it). The server's
+  `e200_fs` (`remote.c`) keeps one call out at a time (a different call
+  leaves the earlier answer to be dropped; one waiting for room in the
+  queue is sent first), sends writes ahead four at a time and reads
+  ahead the same, closes in the background, and closes a handle whose
+  open answer no one took. Directories a job lists are read by a second
+  reader, apart from the window's, and handed over once. The SSH queue
+  is eight deep; `STAT_LINK` stats with links followed and `link` set.
+  Links are never gone through: Copy leaves them, Delete removes the
+  link, a link chosen as a source is refused. In Filer a place typed is
+  on the other window's side when the server is involved; Rename and
+  Create Dir on the server wait for their answer in the tick (other
+  commands on the server say Busy meanwhile); after a job the window on
+  the server is read again. A connection that breaks during a job
+  cancels it (the card's temporary file removed) before the window goes
+  back to the card; the server's temporary file, if the connection
+  could not remove it, goes when Filer next lists that directory.
 - **Departures from Filer:** the date as `yy-mm-dd` (year first); the Sort
   dialog's order as a Descending check box (the dialog toolkit has one run
   of radio buttons), without "make default"; Tag as Tag All and Untag All;
@@ -1246,7 +1278,7 @@ to and from it (19e) is planned in the project brief.
   entry), then `CLOSE`, a step a tick (20 ms while anything is under
   way). Once read, it is what the remote `e200_fs` lists and stats, so
   `filer.c` makes the window's list, sort and filter from it in one step
-  as on the card; the other calls are refused until 19e. A reading that
+  as on the card. A reading that
   fails leaves the window where it was, with the error; a newer one
   replaces one under way. The window's root is the server's `/`, its
   title `host:/path` (the end kept when it is too long) with `Remote` at
@@ -1254,9 +1286,9 @@ to and from it (19e) is planned in the project brief.
   Connecting, Reading... or Connected. F6 moves the window between the
   card and the server, each keeping its place; making one window remote
   takes the other back to the card, as the two are never both remote.
-  Copy, Move, Delete, Rename, Create Dir, Backup, Text Search, File View,
-  the tree, Sync and Enter on a file say "Not on the server yet" where
-  the server is either side of them. Disconnect frees the handle (the
+  Text Search, File View, the tree, Sync and Enter on a file say "Not on
+  the server yet" where the server is either side of them. Disconnect
+  frees the handle (the
   connection ends if the terminal is not on it); a connection that fails
   (the SFTP channel lost, the session broken) takes the window back to
   the card with an Error box ("Connection lost", or why it could not
@@ -1315,12 +1347,17 @@ Found and fixed on the way:
   places and the key file in 19d); moving it to PSRAM is for 19f if
   internal RAM gets short. The alias list for Connect (about 19 KB) is
   allocated when Connect first opens.
-- On the server: listing and moving about only (19e brings the rest). A
-  directory of more than 5,000 entries is cut, as on the card. Goto there
-  takes directories only. Filer's leftover `.NAME.e200part` files on the
-  server are hidden but not removed yet. The connection is not kept
-  alive: a dead network shows when the next directory is read, up to 15
-  s later.
+- On the server: no Text Search, File View or opening a note yet (19g
+  opens notes). A directory of more than 5,000 entries is cut, as on the
+  card. Goto there takes directories only. A place typed for Copy or
+  Move on the server must be there (Backup makes it); one file onto a
+  new name there is not offered. Create Dir there makes one directory,
+  in one that is there. The connection is not kept alive: a dead
+  network shows at the next request, up to 15 s later, and the screen
+  keeps working meanwhile but the job waits.
+- Replace on the server is atomic through OpenSSH's posix-rename where
+  libssh2 has it (the device); the simulator's libssh2 1.11.0 moves the
+  old file aside first.
 - A name of full-width characters is cut to the window's width with its
   extension, as `日本語メモ.m` on the CoreS3-SE.
 
@@ -1722,7 +1759,19 @@ also accepts any `WIDTHxHEIGHT`.
   reading, a host typed badly), and live, with the sshd's SFTP started in
   the run's folder (`internal-sftp -d`) so that the home directory Filer
   opens on is that folder and nothing else is read; with
-  `E200_SCREEN_DIR` set it writes its screens there as PBM.
+  `E200_SCREEN_DIR` set it writes its screens there as PBM. Jobs with
+  the server (19e): over the stand-in, a tree with Japanese names up and
+  back down with the same bytes and times, Backup twice (the second
+  copies nothing), Create Dir, Rename and Delete there, a cancel half
+  way, and the connection dropped during a copy each way; live, the same
+  round trip, Backup and Delete against the private sshd. `test_filer`
+  runs the jobs through a file system that answers AGAIN to every call
+  once, stopping a copy after each step in turn and checking that no
+  temporary file is left and the old file stays or is replaced whole.
+- `editor`, `vault` and `complete` run in folders of their own in the
+  build directory (`run-*`), and `test_ssh` in a temporary folder, so
+  that a test listing its notes never meets another's save in progress
+  when ctest runs them side by side.
 - The simulator has a smoke test that runs without a display.
 - Save tests replace a file with a rename that refuses to overwrite, as
   FAT's does, stop a save at each rename, and recover each state a stopped

@@ -802,6 +802,18 @@ static void do_request(conn *c, void *session, e200_sftp_req *r, void *data)
         memset(&r->info, 0, sizeof r->info);
         err = ops->sftp_stat(session, r->path, r->op == E200_SFTP_STAT, &r->info, STEP_TIMEOUT_MS);
         break;
+    case E200_SFTP_STAT_LINK:
+        memset(&r->info, 0, sizeof r->info);
+        err = ops->sftp_stat(session, r->path, false, &r->info, STEP_TIMEOUT_MS);
+        if (err == E200_FS_OK && r->info.kind == E200_FS_LINK) {
+            e200_fs_info to;
+            memset(&to, 0, sizeof to);
+            e200_fs_err e = ops->sftp_stat(session, r->path, true, &to, STEP_TIMEOUT_MS);
+            if (e == E200_FS_LOST) err = e;
+            else if (e == E200_FS_OK) r->info = to;
+            r->info.link = true;
+        }
+        break;
     case E200_SFTP_REALPATH:
         r->name[0] = '\0';
         err = ops->sftp_realpath(session, r->path, r->name, sizeof r->name, STEP_TIMEOUT_MS);
@@ -1338,6 +1350,18 @@ bool e200_ssh_sftp_take(e200_ssh *h, unsigned id, e200_sftp_req *out, void *data
     }
     pthread_mutex_unlock(&c->lock);
     return got;
+}
+
+bool e200_ssh_sftp_answered(e200_ssh *h, unsigned id)
+{
+    if (h->kind != SLOT_SFTP || id == 0) return false;
+    conn *c = h->c;
+    pthread_mutex_lock(&c->lock);
+    bool done = false;
+    for (int i = 0; i < E200_SFTP_QUEUE; i++)
+        if (c->q[i].used && c->q[i].id == id && c->q[i].gen == h->gen) done = c->q[i].done;
+    pthread_mutex_unlock(&c->lock);
+    return done;
 }
 
 int e200_ssh_sftp_pending(e200_ssh *h)

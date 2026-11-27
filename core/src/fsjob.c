@@ -45,12 +45,22 @@ struct e200_fsjob {
     size_t nsources;
     char target[E200_PATH_MAX];
     bool as_name;
-    bool started;
+    bool make_target;  /* Backup: make the target directory if it is not there */
+    int plan_phase;    /* 0 the target, 1 the sources, 2 the directories */
+    size_t src_i;      /* the source being planned */
+    bool src_known;    /* its stat is in src_info */
+    e200_fs_info src_info;
+    size_t target_part; /* making the target: the prefix being made */
 
     size_t cur; /* the step being carried out */
+    int ph;     /* how far into it (a copy's phases) */
     void *in, *out;
+    bool tmp_made; /* the temporary file is there, not yet in place */
     char tmp[E200_PATH_MAX];
     char *buf;
+    size_t have;      /* bytes read into buf, not yet written */
+    int64_t mtime;    /* the source's, for the copy */
+    bool waiting;     /* the last call said AGAIN: nothing more this slice */
     bool replace_all;
     bool skip_unchanged;
     size_t unchanged;
@@ -199,12 +209,17 @@ e200_fsjob *e200_fsjob_new(e200_fsjob_kind kind, const e200_fs *src, const e200_
     return j;
 }
 
+/* Close what is open and, if asked, remove the temporary file. A back
+ * end on the network finishes these by itself (fs.h), so they are called
+ * once, whatever they answer. */
 static void close_files(e200_fsjob *j, bool remove_tmp)
 {
     if (j->in) j->src->close(j->src->ctx, j->in);
     if (j->out) j->dst->close(j->dst->ctx, j->out);
-    if (j->out && remove_tmp) j->dst->remove(j->dst->ctx, j->tmp);
+    if (j->tmp_made && remove_tmp) j->dst->remove(j->dst->ctx, j->tmp);
+    if (remove_tmp) j->tmp_made = false;
     j->in = j->out = NULL;
+    j->have = 0;
 }
 
 void e200_fsjob_free(e200_fsjob *j)
@@ -221,7 +236,19 @@ void e200_fsjob_free(e200_fsjob *j)
     free(j);
 }
 
-/* ---- Making the plan ------------------------------------------------------- */
+/* ---- Making the plan ------------------------------------------------------- *
+ *
+ * Every call may answer AGAIN on the server (fs.h): the job then stops
+ * for this slice with nothing changed, and the next slice makes the same
+ * call again. So each part of the work keeps how far it has got. */
+
+/* A call said AGAIN: wait for the next slice. Returns true for it. */
+static bool again(e200_fsjob *j, e200_fs_err err)
+{
+    if (err != E200_FS_AGAIN) return false;
+    j->waiting = true;
+    return true;
+}
 
 static bool inside(const char *dir, const char *path)
 {
@@ -229,65 +256,119 @@ static bool inside(const char *dir, const char *path)
     return strncmp(dir, path, n) == 0 && path[n] == '/';
 }
 
-/* The sources, first: what each one becomes. */
-static void plan_sources(e200_fsjob *j)
+/* The target first: a directory there, or made (Backup), or the job
+ * fails. With as_name the target is the new name itself. */
+static void plan_target(e200_fsjob *j)
 {
-    j->started = true;
-    for (size_t i = 0; i < j->nsources && j->state == E200_FSJOB_SCANNING; i++) {
-        const char *s = j->sources[i];
-        e200_fs_info info;
-        e200_fs_err err = j->src->stat(j->src->ctx, s, &info);
+    if (j->kind == E200_FSJOB_DELETE || j->as_name || !j->target[0]) {
+        j->plan_phase = 1;
+        return;
+    }
+    e200_fs_info info;
+    e200_fs_err err = j->dst->stat(j->dst->ctx, j->target, &info);
+    if (again(j, err)) return;
+    if (err == E200_FS_OK && info.kind != E200_FS_DIR) {
+        fail(j, E200_FS_EXISTS, j->target, "Not a directory");
+        return;
+    }
+    if (err == E200_FS_MISSING && j->make_target) {
+        /* Each directory down to the target, made if it is not there. */
+        char p[E200_PATH_MAX];
+        snprintf(p, sizeof p, "%s", j->target);
+        for (size_t i = 1, n = strlen(p); i <= n; i++) {
+            if (p[i] != '/' && p[i] != '\0') continue;
+            char c = p[i];
+            p[i] = '\0';
+            if (!add_step(j, OP_MKDIR, false, NONE, put(j, p), 0)) return;
+            p[i] = c;
+        }
+    } else if (err != E200_FS_OK) {
+        fail(j, err, j->target, NULL);
+        return;
+    }
+    j->plan_phase = 1;
+}
+
+/* The sources, one a call: what each one becomes. */
+static void plan_source(e200_fsjob *j)
+{
+    if (j->src_i >= j->nsources) {
+        j->plan_phase = 2;
+        return;
+    }
+    const char *s = j->sources[j->src_i];
+    if (!j->src_known) {
+        e200_fs_err err = j->src->stat(j->src->ctx, s, &j->src_info);
+        if (again(j, err)) return;
         if (err != E200_FS_OK) {
             fail(j, err, s, NULL);
             return;
         }
-        bool dir = info.kind == E200_FS_DIR;
+        j->src_known = true;
+    }
+    const e200_fs_info info = j->src_info;
+    bool dir = info.kind == E200_FS_DIR;
+    if (j->kind == E200_FSJOB_DELETE) {
         size_t so = put(j, s);
-        if (j->kind == E200_FSJOB_DELETE) {
-            if (dir) {
-                if (!enqueue(j, so, NONE, false) || !remember_rmdir(j, so)) return;
-            } else {
-                add_step(j, OP_REMOVE, false, so, NONE, info.size);
-            }
-            continue;
-        }
-        char d[E200_PATH_MAX];
-        if (j->as_name) {
-            snprintf(d, sizeof d, "%s", j->target);
-        } else if (!e200_path_join(d, sizeof d, j->target, base_of(s))) {
-            fail(j, E200_FS_BAD_NAME, s, NULL);
-            return;
-        }
-        bool same_fs = j->src == j->dst;
-        if (same_fs && strcmp(s, d) == 0) {
-            if (j->kind == E200_FSJOB_MOVE) continue; /* already there */
-            fail(j, E200_FS_EXISTS, s, "Cannot copy a file onto itself");
-            return;
-        }
-        if (same_fs && dir && inside(s, d)) {
-            fail(j, E200_FS_BAD_NAME, s, "Cannot copy a directory into itself");
-            return;
-        }
-        size_t dof = put(j, d);
-        if (dof == NONE) {
-            fail(j, E200_FS_NO_MEMORY, NULL, NULL);
-            return;
-        }
-        bool move = j->kind == E200_FSJOB_MOVE;
-        if (move && same_fs) {
-            e200_fs_info there;
-            if (j->dst->stat(j->dst->ctx, d, &there) == E200_FS_MISSING) {
-                add_step(j, OP_RENAME, false, so, dof, info.size);
-                continue;
-            }
-        }
-        if (dir) {
-            if (!add_step(j, OP_MKDIR, false, NONE, dof, 0) || !enqueue(j, so, dof, move)) return;
-            if (move && !remember_rmdir(j, so)) return;
+        if (dir && !info.link) {
+            if (!enqueue(j, so, NONE, false) || !remember_rmdir(j, so)) return;
         } else {
-            add_step(j, OP_COPY, move, so, dof, info.size);
+            add_step(j, OP_REMOVE, false, so, NONE, info.size); /* a link: the link alone */
+        }
+        j->src_i++;
+        j->src_known = false;
+        return;
+    }
+    if (info.link) {
+        fail(j, E200_FS_BAD_NAME, s, "Links are not copied");
+        return;
+    }
+    char d[E200_PATH_MAX];
+    if (j->as_name) {
+        snprintf(d, sizeof d, "%s", j->target);
+    } else if (!e200_path_join(d, sizeof d, j->target, base_of(s))) {
+        fail(j, E200_FS_BAD_NAME, s, NULL);
+        return;
+    }
+    bool same_fs = j->src == j->dst;
+    if (same_fs && strcmp(s, d) == 0) {
+        if (j->kind == E200_FSJOB_MOVE) { /* already there */
+            j->src_i++;
+            j->src_known = false;
+            return;
+        }
+        fail(j, E200_FS_EXISTS, s, "Cannot copy a file onto itself");
+        return;
+    }
+    if (same_fs && dir && inside(s, d)) {
+        fail(j, E200_FS_BAD_NAME, s, "Cannot copy a directory into itself");
+        return;
+    }
+    bool move = j->kind == E200_FSJOB_MOVE;
+    if (move && same_fs) {
+        e200_fs_info there;
+        e200_fs_err err = j->dst->stat(j->dst->ctx, d, &there);
+        if (again(j, err)) return;
+        if (err == E200_FS_MISSING) {
+            add_step(j, OP_RENAME, false, put(j, s), put(j, d), info.size);
+            j->src_i++;
+            j->src_known = false;
+            return;
         }
     }
+    size_t so = put(j, s), dof = put(j, d);
+    if (dof == NONE) {
+        fail(j, E200_FS_NO_MEMORY, NULL, NULL);
+        return;
+    }
+    if (dir) {
+        if (!add_step(j, OP_MKDIR, false, NONE, dof, 0) || !enqueue(j, so, dof, move)) return;
+        if (move && !remember_rmdir(j, so)) return;
+    } else {
+        add_step(j, OP_COPY, move, so, dof, info.size);
+    }
+    j->src_i++;
+    j->src_known = false;
 }
 
 typedef struct {
@@ -306,6 +387,11 @@ static bool on_scan(void *arg, const char *name, const e200_fs_info *info)
         c->err = E200_FS_BAD_NAME;
         set_name(j, name);
         return false;
+    }
+    if (info->link) {
+        /* Never gone through: Delete takes the link itself, Copy leaves it. */
+        if (j->kind == E200_FSJOB_DELETE) return add_step(j, OP_REMOVE, false, put(j, s), NONE, 0);
+        return true;
     }
     if (info->kind != E200_FS_DIR && info->kind != E200_FS_FILE) return true;
     /* Another copy's temporary file is never copied. */
@@ -330,13 +416,15 @@ static bool on_scan(void *arg, const char *name, const e200_fs_info *info)
     return add_step(j, OP_COPY, c->d.move, so, dof, info->size);
 }
 
-/* One directory listed. */
+/* One directory listed; it leaves the queue only once read. */
 static void scan_one(e200_fsjob *j)
 {
-    scan_ctx c = {j, j->queue[j->qhead++], E200_FS_OK};
+    scan_ctx c = {j, j->queue[j->qhead], E200_FS_OK};
     set_name(j, at(j, c.d.src));
     /* A copy of the entry: the queue may move while it grows. */
     e200_fs_err err = j->src->list(j->src->ctx, at(j, c.d.src), on_scan, &c);
+    if (again(j, err)) return;
+    j->qhead++;
     if (j->state != E200_FSJOB_SCANNING) return;
     if (err == E200_FS_OK) err = c.err;
     if (err != E200_FS_OK) fail(j, err, at(j, c.d.src), NULL);
@@ -367,6 +455,7 @@ static void plan_done(e200_fsjob *j)
     }
     j->state = E200_FSJOB_RUNNING;
     j->cur = 0;
+    j->ph = 0;
 }
 
 /* ---- Carrying it out -------------------------------------------------------- */
@@ -374,134 +463,200 @@ static void plan_done(e200_fsjob *j)
 static void next(e200_fsjob *j)
 {
     j->cur++;
+    j->ph = 0;
     j->answered = false;
 }
 
-/* Start copying the current step's file: the question about a file at the
- * target first. False when it waits or failed. */
-static bool open_copy(e200_fsjob *j, const step *st)
+/* A copy's phases, one call each. */
+enum {
+    C_STAT_DST,  /* is something at the target? */
+    C_STAT_SRC,  /* Backup's Modified files only: is it unchanged? */
+    C_ASK,       /* Replace? */
+    C_OPEN_IN,
+    C_OPEN_OUT,  /* the temporary file */
+    C_DATA,
+    C_CLOSE_IN,
+    C_CLOSE_OUT,
+    C_TIME,      /* the source's time */
+    C_SET_TIME,
+    C_REPLACE,   /* the temporary file in place */
+    C_REMOVE_SRC /* Move */
+};
+
+/* The copy failed after the temporary file was made: away with it. */
+static void copy_failed(e200_fsjob *j, e200_fs_err err, const char *path)
+{
+    close_files(j, true);
+    fail(j, err, path, NULL);
+}
+
+/* Some of the current copy; returns the work done (0 when it waits). */
+static size_t copy_some(e200_fsjob *j, const step *st, size_t budget)
 {
     const char *s = at(j, st->src), *d = at(j, st->dst);
-    e200_fs_info there;
-    e200_fs_err err = j->dst->stat(j->dst->ctx, d, &there);
-    if (err == E200_FS_OK) {
-        if (there.kind == E200_FS_DIR) {
-            fail(j, E200_FS_EXISTS, d, "A directory has that name");
-            return false;
-        }
-        if (j->skip_unchanged) {
+    e200_fs_err err;
+    e200_fs_info info;
+    size_t done = 0;
+    for (;;) {
+        switch (j->ph) {
+        case C_STAT_DST:
+            set_name(j, s);
+            err = j->dst->stat(j->dst->ctx, d, &info);
+            if (again(j, err)) return done;
+            if (err == E200_FS_MISSING) {
+                j->ph = C_OPEN_IN;
+            } else if (err != E200_FS_OK) {
+                fail(j, err, d, NULL);
+                return done;
+            } else if (info.kind == E200_FS_DIR) {
+                fail(j, E200_FS_EXISTS, d, "A directory has that name");
+                return done;
+            } else {
+                j->src_info = info; /* what is there, for the comparison */
+                j->ph = j->skip_unchanged ? C_STAT_SRC : C_ASK;
+            }
+            break;
+        case C_STAT_SRC: {
             e200_fs_info si;
-            if (j->src->stat(j->src->ctx, s, &si) == E200_FS_OK && si.size == there.size &&
-                there.mtime >= si.mtime - 2) {
+            err = j->src->stat(j->src->ctx, s, &si);
+            if (again(j, err)) return done;
+            if (err == E200_FS_OK && si.size == j->src_info.size &&
+                j->src_info.mtime >= si.mtime - 2) {
                 j->unchanged++;
                 j->prog.files_done++;
                 j->prog.bytes_done += st->size;
                 next(j);
-                return false;
+                return done + UNIT;
             }
+            j->ph = C_ASK;
+            break;
         }
-        if (!j->replace_all && !j->answered) {
-            j->state = E200_FSJOB_ASK_REPLACE;
-            return false;
+        case C_ASK:
+            if (!j->replace_all && !j->answered) {
+                j->state = E200_FSJOB_ASK_REPLACE;
+                return done;
+            }
+            j->ph = C_OPEN_IN;
+            break;
+        case C_OPEN_IN: {
+            char dir[E200_PATH_MAX];
+            e200_path_dir(d, dir, sizeof dir);
+            int n = snprintf(j->tmp, sizeof j->tmp, "%s/.%s" E200_FILER_PART, dir, base_of(d));
+            if (n < 0 || (size_t)n >= sizeof j->tmp) {
+                fail(j, E200_FS_BAD_NAME, d, NULL);
+                return done;
+            }
+            j->in = j->src->open(j->src->ctx, s, false, &err);
+            if (!j->in && again(j, err)) return done;
+            if (!j->in) {
+                fail(j, err, s, NULL);
+                return done;
+            }
+            j->ph = C_OPEN_OUT;
+            break;
         }
-    } else if (err != E200_FS_MISSING) {
-        fail(j, err, d, NULL);
-        return false;
+        case C_OPEN_OUT:
+            /* The file may be made before the answer comes (or without
+             * one): from here it is removed if the copy does not finish. */
+            j->tmp_made = true;
+            j->out = j->dst->open(j->dst->ctx, j->tmp, true, &err);
+            if (!j->out && again(j, err)) return done;
+            if (!j->out) {
+                close_files(j, true);
+                fail(j, err, d, NULL);
+                return done;
+            }
+            j->have = 0;
+            j->ph = C_DATA;
+            break;
+        case C_DATA:
+            while (done < budget) {
+                if (j->have == 0) {
+                    long n = j->src->read(j->src->ctx, j->in, j->buf, E200_FSJOB_BLOCK);
+                    if (n == -(long)E200_FS_AGAIN) {
+                        j->waiting = true;
+                        return done;
+                    }
+                    if (n < 0) {
+                        copy_failed(j, (e200_fs_err)-n, s);
+                        return done;
+                    }
+                    if (n == 0) break; /* the end */
+                    j->have = (size_t)n;
+                }
+                err = j->dst->write(j->dst->ctx, j->out, j->buf, j->have);
+                if (again(j, err)) return done;
+                if (err != E200_FS_OK) {
+                    copy_failed(j, err, d);
+                    return done;
+                }
+                done += j->have;
+                j->prog.bytes_done += j->have;
+                j->have = 0;
+            }
+            if (done >= budget) return done;
+            j->ph = C_CLOSE_IN;
+            break;
+        case C_CLOSE_IN:
+            err = j->src->close(j->src->ctx, j->in);
+            if (again(j, err)) return done;
+            j->in = NULL;
+            j->ph = C_CLOSE_OUT;
+            break;
+        case C_CLOSE_OUT:
+            err = j->dst->close(j->dst->ctx, j->out);
+            if (again(j, err)) return done;
+            j->out = NULL;
+            if (err != E200_FS_OK) {
+                copy_failed(j, err, d);
+                return done;
+            }
+            j->ph = C_TIME;
+            break;
+        case C_TIME: {
+            e200_fs_info si;
+            err = j->src->stat(j->src->ctx, s, &si);
+            if (again(j, err)) return done;
+            j->mtime = si.mtime;
+            j->ph = err == E200_FS_OK ? C_SET_TIME : C_REPLACE;
+            break;
+        }
+        case C_SET_TIME:
+            err = j->dst->set_mtime(j->dst->ctx, j->tmp, j->mtime);
+            if (again(j, err)) return done;
+            j->ph = C_REPLACE;
+            break;
+        case C_REPLACE:
+            err = j->dst->replace(j->dst->ctx, j->tmp, d);
+            if (again(j, err)) return done;
+            if (err != E200_FS_OK) {
+                copy_failed(j, err, d);
+                return done;
+            }
+            j->tmp_made = false;
+            if (!st->move) {
+                j->prog.files_done++;
+                next(j);
+                return done + UNIT;
+            }
+            j->ph = C_REMOVE_SRC;
+            break;
+        case C_REMOVE_SRC:
+            err = j->src->remove(j->src->ctx, s);
+            if (again(j, err)) return done;
+            if (err != E200_FS_OK) {
+                fail(j, err, s, NULL);
+                return done;
+            }
+            j->prog.files_done++;
+            next(j);
+            return done + UNIT;
+        default: return done;
+        }
     }
-    char dir[E200_PATH_MAX];
-    e200_path_dir(d, dir, sizeof dir);
-    int n = snprintf(j->tmp, sizeof j->tmp, "%s/.%s" E200_FILER_PART, dir, base_of(d));
-    if (n < 0 || (size_t)n >= sizeof j->tmp) {
-        fail(j, E200_FS_BAD_NAME, d, NULL);
-        return false;
-    }
-    j->in = j->src->open(j->src->ctx, s, false, &err);
-    if (!j->in) {
-        fail(j, err, s, NULL);
-        return false;
-    }
-    j->out = j->dst->open(j->dst->ctx, j->tmp, true, &err);
-    if (!j->out) {
-        close_files(j, false);
-        fail(j, err, d, NULL);
-        return false;
-    }
-    return true;
 }
 
-/* Some of the current copy; returns the bytes done. */
-static size_t copy_some(e200_fsjob *j, const step *st, size_t budget)
-{
-    size_t done = 0;
-    while (done < budget) {
-        long n = j->src->read(j->src->ctx, j->in, j->buf, E200_FSJOB_BLOCK);
-        if (n < 0) {
-            close_files(j, true);
-            fail(j, E200_FS_IO, at(j, st->src), NULL);
-            return done;
-        }
-        if (n == 0) break;
-        e200_fs_err err = j->dst->write(j->dst->ctx, j->out, j->buf, (size_t)n);
-        if (err != E200_FS_OK) {
-            close_files(j, true);
-            fail(j, err, at(j, st->dst), NULL);
-            return done;
-        }
-        done += (size_t)n;
-        j->prog.bytes_done += (unsigned long long)n;
-        if ((size_t)n < E200_FSJOB_BLOCK) break; /* likely the end; the next read says */
-    }
-    if (done >= budget) return done;
-    /* Is it the end? A short block may not be. */
-    long n = j->src->read(j->src->ctx, j->in, j->buf, E200_FSJOB_BLOCK);
-    if (n > 0) {
-        e200_fs_err err = j->dst->write(j->dst->ctx, j->out, j->buf, (size_t)n);
-        if (err != E200_FS_OK) {
-            close_files(j, true);
-            fail(j, err, at(j, st->dst), NULL);
-        } else {
-            j->prog.bytes_done += (unsigned long long)n;
-        }
-        return done + (size_t)n;
-    }
-    if (n < 0) {
-        close_files(j, true);
-        fail(j, E200_FS_IO, at(j, st->src), NULL);
-        return done;
-    }
-    /* The end: in place, with the source's time. */
-    j->src->close(j->src->ctx, j->in);
-    j->in = NULL;
-    e200_fs_err err = j->dst->close(j->dst->ctx, j->out);
-    j->out = NULL;
-    if (err != E200_FS_OK) {
-        j->dst->remove(j->dst->ctx, j->tmp);
-        fail(j, err, at(j, st->dst), NULL);
-        return done;
-    }
-    e200_fs_info si;
-    if (j->src->stat(j->src->ctx, at(j, st->src), &si) == E200_FS_OK)
-        j->dst->set_mtime(j->dst->ctx, j->tmp, si.mtime);
-    err = j->dst->replace(j->dst->ctx, j->tmp, at(j, st->dst));
-    if (err != E200_FS_OK) {
-        j->dst->remove(j->dst->ctx, j->tmp);
-        fail(j, err, at(j, st->dst), NULL);
-        return done;
-    }
-    if (st->move) {
-        err = j->src->remove(j->src->ctx, at(j, st->src));
-        if (err != E200_FS_OK) {
-            fail(j, err, at(j, st->src), NULL);
-            return done;
-        }
-    }
-    j->prog.files_done++;
-    next(j);
-    return done + UNIT;
-}
-
-/* One step other than copying, or the start of a copy. Returns the work
- * done. */
+/* One step, or some of a copy. Returns the work done. */
 static size_t run_one(e200_fsjob *j, size_t budget)
 {
     const step st = j->steps[j->cur];
@@ -510,13 +665,26 @@ static size_t run_one(e200_fsjob *j, size_t budget)
     case OP_MKDIR: {
         const char *d = at(j, st.dst);
         set_name(j, d);
-        e200_fs_info there;
-        err = j->dst->stat(j->dst->ctx, d, &there);
-        if (err == E200_FS_OK && there.kind != E200_FS_DIR) {
-            fail(j, E200_FS_EXISTS, d, "A file has that name");
-            return 0;
+        if (j->ph == 0) {
+            e200_fs_info there;
+            err = j->dst->stat(j->dst->ctx, d, &there);
+            if (again(j, err)) return 0;
+            if (err == E200_FS_OK && there.kind != E200_FS_DIR) {
+                fail(j, E200_FS_EXISTS, d, "A file has that name");
+                return 0;
+            }
+            if (err == E200_FS_OK) {
+                next(j);
+                return UNIT;
+            }
+            if (err != E200_FS_MISSING) {
+                fail(j, err, d, NULL);
+                return 0;
+            }
+            j->ph = 1;
         }
-        if (err == E200_FS_MISSING) err = j->dst->mkdir(j->dst->ctx, d);
+        err = j->dst->mkdir(j->dst->ctx, d);
+        if (again(j, err)) return 0;
         if (err != E200_FS_OK) {
             fail(j, err, d, NULL);
             return 0;
@@ -524,15 +692,11 @@ static size_t run_one(e200_fsjob *j, size_t budget)
         next(j);
         return UNIT;
     }
-    case OP_COPY:
-        if (!j->in) {
-            set_name(j, at(j, st.src));
-            if (!open_copy(j, &st)) return 0;
-        }
-        return copy_some(j, &st, budget);
+    case OP_COPY: return copy_some(j, &st, budget);
     case OP_REMOVE:
         set_name(j, at(j, st.src));
         err = j->src->remove(j->src->ctx, at(j, st.src));
+        if (again(j, err)) return 0;
         if (err != E200_FS_OK && err != E200_FS_MISSING) {
             fail(j, err, at(j, st.src), NULL);
             return 0;
@@ -543,6 +707,7 @@ static size_t run_one(e200_fsjob *j, size_t budget)
     case OP_RMDIR:
         set_name(j, at(j, st.src));
         err = j->src->rmdir(j->src->ctx, at(j, st.src));
+        if (again(j, err)) return 0;
         /* A moved directory stays if a file in it was left (No). */
         if (err != E200_FS_OK && err != E200_FS_MISSING && !st.move) {
             fail(j, err, at(j, st.src), NULL);
@@ -554,6 +719,7 @@ static size_t run_one(e200_fsjob *j, size_t budget)
     case OP_RENAME:
         set_name(j, at(j, st.src));
         err = j->src->rename(j->src->ctx, at(j, st.src), at(j, st.dst));
+        if (again(j, err)) return 0;
         if (err != E200_FS_OK) {
             fail(j, err, at(j, st.dst), NULL);
             return 0;
@@ -569,10 +735,13 @@ static size_t run_one(e200_fsjob *j, size_t budget)
 e200_fsjob_state e200_fsjob_step(e200_fsjob *j, size_t budget)
 {
     size_t used = 0;
-    while (used < budget || used == 0) {
+    j->waiting = false;
+    while ((used < budget || used == 0) && !j->waiting) {
         if (j->state == E200_FSJOB_SCANNING) {
-            if (!j->started) {
-                plan_sources(j);
+            if (j->plan_phase == 0) {
+                plan_target(j);
+            } else if (j->plan_phase == 1) {
+                plan_source(j);
             } else if (j->qhead < j->qlen) {
                 scan_one(j);
             } else {
@@ -592,6 +761,16 @@ e200_fsjob_state e200_fsjob_step(e200_fsjob *j, size_t budget)
         used += did ? did : UNIT;
     }
     return j->state;
+}
+
+bool e200_fsjob_waiting(const e200_fsjob *j)
+{
+    return j->waiting;
+}
+
+void e200_fsjob_make_target(e200_fsjob *j)
+{
+    j->make_target = true;
 }
 
 e200_fsjob_state e200_fsjob_state_of(const e200_fsjob *j)

@@ -482,6 +482,249 @@ static void test_jobs(void)
     CHECK(!exists("src"));
 }
 
+/* ---- A file system that answers AGAIN ---------------------------------------
+ *
+ * Like the server: every call first says AGAIN, and the same call made
+ * again gets the answer. What changes things is done at the first call,
+ * so that a call never made again is still carried out (fs.h). */
+
+static struct {
+    char key[2200];
+    e200_fs_err err;
+    e200_fs_info info;
+    void *file;
+    long n;
+    int agains;
+} M;
+
+/* True if this is the call made again: its answer is in M. Otherwise M
+ * is set up for it and the caller does the work. */
+/* A call said AGAIN and was never made again: an open's file is closed
+ * (the server does the same with the handle). */
+static void memo_drop(void)
+{
+    if (strncmp(M.key, "open|", 5) == 0 && M.file) e200_fs_local.close(NULL, M.file);
+    M.file = NULL;
+    M.key[0] = '\0';
+}
+
+static bool memo(const char *op, const char *a, const char *b, const void *p, size_t n)
+{
+    char key[sizeof M.key];
+    snprintf(key, sizeof key, "%s|%.1000s|%.1000s|%p|%zu", op, a ? a : "", b ? b : "", p, n);
+    if (strcmp(key, M.key) == 0) {
+        M.key[0] = '\0';
+        return true;
+    }
+    memo_drop();
+    snprintf(M.key, sizeof M.key, "%s", key);
+    M.agains++;
+    return false;
+}
+
+static e200_fs_err a_stat(void *ctx, const char *path, e200_fs_info *out)
+{
+    if (memo("stat", path, NULL, NULL, 0)) {
+        *out = M.info;
+        return M.err;
+    }
+    M.err = e200_fs_local.stat(ctx, path, &M.info);
+    return E200_FS_AGAIN;
+}
+
+static e200_fs_err a_list(void *ctx, const char *dir, e200_fs_entry_fn fn, void *arg)
+{
+    if (memo("list", dir, NULL, NULL, 0)) return e200_fs_local.list(ctx, dir, fn, arg);
+    return E200_FS_AGAIN;
+}
+
+#define A_PATH_OP(name, field)                                                             \
+    static e200_fs_err name(void *ctx, const char *path)                                   \
+    {                                                                                      \
+        if (memo(#name, path, NULL, NULL, 0)) return M.err;                                \
+        M.err = e200_fs_local.field(ctx, path);                                            \
+        return E200_FS_AGAIN;                                                              \
+    }
+A_PATH_OP(a_mkdir, mkdir)
+A_PATH_OP(a_rmdir, rmdir)
+A_PATH_OP(a_remove, remove)
+
+#define A_TWO_OP(name, field)                                                              \
+    static e200_fs_err name(void *ctx, const char *x, const char *y)                       \
+    {                                                                                      \
+        if (memo(#name, x, y, NULL, 0)) return M.err;                                      \
+        M.err = e200_fs_local.field(ctx, x, y);                                            \
+        return E200_FS_AGAIN;                                                              \
+    }
+A_TWO_OP(a_rename, rename)
+A_TWO_OP(a_replace, replace)
+
+static void *a_open(void *ctx, const char *path, bool write, e200_fs_err *err)
+{
+    if (memo("open", path, write ? "w" : "r", NULL, 0)) {
+        *err = M.err;
+        return M.file;
+    }
+    M.file = e200_fs_local.open(ctx, path, write, &M.err);
+    *err = E200_FS_AGAIN;
+    return NULL;
+}
+
+static long a_read(void *ctx, void *file, void *buf, size_t n)
+{
+    if (memo("read", NULL, NULL, file, n)) return M.n;
+    M.n = e200_fs_local.read(ctx, file, buf, n);
+    return -(long)E200_FS_AGAIN;
+}
+
+static e200_fs_err a_write(void *ctx, void *file, const void *buf, size_t n)
+{
+    if (memo("write", NULL, NULL, file, n)) return M.err;
+    M.err = e200_fs_local.write(ctx, file, buf, n);
+    return E200_FS_AGAIN;
+}
+
+static e200_fs_err a_close(void *ctx, void *file)
+{
+    if (memo("close", NULL, NULL, file, 0)) return M.err;
+    M.err = e200_fs_local.close(ctx, file);
+    return E200_FS_AGAIN;
+}
+
+static e200_fs_err a_set_mtime(void *ctx, const char *path, int64_t t)
+{
+    if (memo("mtime", path, NULL, NULL, (size_t)t)) return M.err;
+    M.err = e200_fs_local.set_mtime(ctx, path, t);
+    return E200_FS_AGAIN;
+}
+
+static const e200_fs again_fs = {
+    "Again", NULL,    a_stat,  a_list,  a_mkdir, a_rmdir,     a_remove, a_rename,
+    a_replace, a_open, a_read, a_write, a_close, a_set_mtime, NULL,
+};
+/* A second table, so that a job between the two is not "the same file
+ * system" (no rename for Move). */
+static const e200_fs again_fs2 = {
+    "Again2", NULL,    a_stat,  a_list,  a_mkdir, a_rmdir,     a_remove, a_rename,
+    a_replace, a_open, a_read, a_write, a_close, a_set_mtime, NULL,
+};
+
+/* Steps until done, as Filer's tick does: a step after each AGAIN. */
+static e200_fsjob_state run_waiting(e200_fsjob *j, size_t budget, int *steps)
+{
+    e200_fsjob_state st;
+    int n = 0;
+    do {
+        st = e200_fsjob_step(j, budget);
+        n++;
+    } while ((st == E200_FSJOB_RUNNING || st == E200_FSJOB_SCANNING) && n < 200000);
+    if (steps) *steps = n;
+    return st;
+}
+
+static void make_src_tree(void)
+{
+    mkdir(at("src"), 0777);
+    mkdir(at("src/sub"), 0777);
+    mkdir(at("src/sub/深い"), 0777);
+    put_file("src/a.md", "alpha");
+    put_bytes("src/sub/big.bin", 100000);
+    put_file("src/sub/深い/日本語メモ.md", "# メモ\n");
+    struct utimbuf t = {1500000000, 1500000000};
+    utime(at("src/a.md"), &t);
+    utime(at("src/sub/big.bin"), &t);
+}
+
+static void test_jobs_again(void)
+{
+    fresh();
+    make_src_tree();
+    mkdir(at("dst"), 0777);
+    M.key[0] = '\0';
+    M.agains = 0;
+
+    /* The tree across: the same bytes and times, every call said AGAIN
+     * first. */
+    char src_path[1024], dst_path[1024];
+    snprintf(src_path, sizeof src_path, "%s", at("src"));
+    const char *s[1] = {src_path};
+    e200_fsjob *j = e200_fsjob_new(E200_FSJOB_COPY, &again_fs, &again_fs2, s, 1, at("dst"), false);
+    int steps = 0;
+    CHECK_EQ(run_waiting(j, 1 << 20, &steps), E200_FSJOB_DONE);
+    CHECK(M.agains > 20);
+    CHECK(steps > M.agains / 2);
+    e200_fsjob_free(j);
+    CHECK(same_bytes("src/sub/big.bin", "dst/src/sub/big.bin"));
+    CHECK_EQ(strcmp(read_file("dst/src/sub/深い/日本語メモ.md"), "# メモ\n"), 0);
+    struct stat st;
+    stat(at("dst/src/a.md"), &st);
+    CHECK_EQ((long long)st.st_mtime, 1500000000);
+    stat(at("dst/src/sub/big.bin"), &st);
+    CHECK_EQ((long long)st.st_mtime, 1500000000);
+    CHECK(no_parts("dst"));
+
+    /* Again with Modified files only: nothing to copy. */
+    j = e200_fsjob_new(E200_FSJOB_COPY, &again_fs, &again_fs2, s, 1, at("dst"), false);
+    e200_fsjob_options(j, true, false);
+    CHECK_EQ(run_waiting(j, 1 << 20, NULL), E200_FSJOB_DONE);
+    CHECK_EQ(e200_fsjob_unchanged(j), 3);
+    e200_fsjob_free(j);
+
+    /* A missing target fails, unless it is to be made. */
+    j = e200_fsjob_new(E200_FSJOB_COPY, &again_fs, &again_fs2, s, 1, at("dst/new/deeper"), false);
+    CHECK_EQ(run_waiting(j, 1 << 20, NULL), E200_FSJOB_FAILED);
+    CHECK_EQ(e200_fsjob_error(j, NULL, NULL), E200_FS_MISSING);
+    e200_fsjob_free(j);
+    j = e200_fsjob_new(E200_FSJOB_COPY, &again_fs, &again_fs2, s, 1, at("dst/new/deeper"), false);
+    e200_fsjob_make_target(j);
+    CHECK_EQ(run_waiting(j, 1 << 20, NULL), E200_FSJOB_DONE);
+    e200_fsjob_free(j);
+    CHECK(same_bytes("src/sub/big.bin", "dst/new/deeper/src/sub/big.bin"));
+
+    /* Stopped after each step in turn: never a partial file, and the old
+     * file there stays or is replaced whole. */
+    rm_tree(at("dst"));
+    mkdir(at("dst"), 0777);
+    int total = 0;
+    for (int k = 1;; k++) {
+        rm_tree(at("dst"));
+        mkdir(at("dst"), 0777);
+        mkdir(at("dst/src"), 0777);
+        put_file("dst/src/a.md", "previous");
+        j = e200_fsjob_new(E200_FSJOB_COPY, &again_fs, &again_fs2, s, 1, at("dst"), false);
+        e200_fsjob_options(j, false, true);
+        e200_fsjob_state stt = E200_FSJOB_SCANNING;
+        for (int i = 0; i < k && (stt == E200_FSJOB_SCANNING || stt == E200_FSJOB_RUNNING); i++)
+            stt = e200_fsjob_step(j, 40000);
+        bool finished = stt == E200_FSJOB_DONE;
+        e200_fsjob_cancel(j);
+        e200_fsjob_free(j);
+        memo_drop();
+        CHECK(no_parts("dst"));
+        const char *a = read_file("dst/src/a.md");
+        CHECK(strcmp(a, "previous") == 0 || strcmp(a, "alpha") == 0);
+        if (exists("dst/src/sub/big.bin")) CHECK(same_bytes("src/sub/big.bin", "dst/src/sub/big.bin"));
+        total = k;
+        if (finished || k > 400) break;
+    }
+    CHECK(total > 30 && total <= 400);
+
+    /* Move across, and Delete, through AGAIN. */
+    rm_tree(at("dst"));
+    mkdir(at("dst"), 0777);
+    j = e200_fsjob_new(E200_FSJOB_MOVE, &again_fs, &again_fs2, s, 1, at("dst"), false);
+    CHECK_EQ(run_waiting(j, 1 << 20, NULL), E200_FSJOB_DONE);
+    e200_fsjob_free(j);
+    CHECK(!exists("src"));
+    CHECK_EQ(strcmp(read_file("dst/src/sub/深い/日本語メモ.md"), "# メモ\n"), 0);
+    snprintf(dst_path, sizeof dst_path, "%s", at("dst/src"));
+    const char *d[1] = {dst_path};
+    j = e200_fsjob_new(E200_FSJOB_DELETE, &again_fs, NULL, d, 1, NULL, false);
+    CHECK_EQ(run_waiting(j, 1, NULL), E200_FSJOB_DONE);
+    e200_fsjob_free(j);
+    CHECK(!exists("dst/src"));
+}
+
 /* ---- The app ---------------------------------------------------------------- */
 
 static void press(void *self, const e200_host_app *app, e200_key key, uint32_t ch, uint8_t mods)
@@ -917,6 +1160,7 @@ int main(void)
     test_fs_local();
     test_pane();
     test_jobs();
+    test_jobs_again();
     test_app();
     test_narrow();
     test_tree();

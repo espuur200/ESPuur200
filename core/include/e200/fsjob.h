@@ -21,6 +21,13 @@
  * - Delete removes everything in a directory, then the directory.
  * - Before writing, the bytes to copy are compared with the room left on
  *   the target, when the file system knows it.
+ * - Either side may be the server (remote.h), whose calls answer AGAIN
+ *   until their answer comes: the job then waits for the next slice and
+ *   makes the same call again, so every part of it keeps how far it got.
+ *   Links (on the server) are never gone through: Copy leaves them,
+ *   Delete removes the link itself; a link chosen as a source is refused.
+ * - The target must be a directory that is there, unless asked to make it
+ *   (Backup).
  *
  * The plan is kept in two growing blocks (the steps and their paths), so
  * that a large tree goes to PSRAM on the device. */
@@ -82,6 +89,15 @@ void e200_fsjob_free(e200_fsjob *j);
  * FAT's clock), and `overwrite` replaces files at the target without
  * asking. */
 void e200_fsjob_options(e200_fsjob *j, bool unchanged, bool overwrite);
+
+/* Backup: make the target directory (and those above it) when it is not
+ * there; otherwise a missing target fails the job. */
+void e200_fsjob_make_target(e200_fsjob *j);
+
+/* True when the last step stopped on a call that has not been answered
+ * yet (a back end on the network, fs.h): step again on the next tick
+ * rather than at once. */
+bool e200_fsjob_waiting(const e200_fsjob *j);
 
 /* How many files were left alone as unchanged. */
 size_t e200_fsjob_unchanged(const e200_fsjob *j);

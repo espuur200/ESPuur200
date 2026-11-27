@@ -209,12 +209,14 @@ void e200_ssh_resize(e200_ssh *s, int cols, int rows);
 
 #define E200_SFTP_PATH_MAX 512
 #define E200_SFTP_DATA_MAX 32768 /* most bytes for one READ or WRITE */
-#define E200_SFTP_QUEUE 4         /* requests sent and not yet taken */
+#define E200_SFTP_QUEUE 8         /* requests sent and not yet taken */
 #define E200_SFTP_HANDLES 8       /* files and directories open at once */
 
 typedef enum {
     E200_SFTP_STAT = 0,   /* path: info, links followed */
     E200_SFTP_LSTAT,      /* path: info of a link itself */
+    E200_SFTP_STAT_LINK,  /* path: info, links followed with `link` set (one that
+                           * points nowhere stays LINK) */
     E200_SFTP_REALPATH,   /* path: the absolute path in name; "." is home */
     E200_SFTP_OPENDIR,    /* path: handle */
     E200_SFTP_READDIR,    /* handle: name and info ("." and ".." skipped), or end */
@@ -271,6 +273,9 @@ unsigned e200_ssh_sftp_send(e200_ssh *s, const e200_sftp_req *req, const void *d
  * READDIR_MANY's bytes into data (room for the len asked; may be NULL otherwise), forget the
  * request, and return true. */
 bool e200_ssh_sftp_take(e200_ssh *s, unsigned id, e200_sftp_req *out, void *data);
+
+/* True if request `id` has its answer, waiting to be taken. */
+bool e200_ssh_sftp_answered(e200_ssh *s, unsigned id);
 
 /* Requests sent and not yet taken. */
 int e200_ssh_sftp_pending(e200_ssh *s);

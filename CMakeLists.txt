@@ -122,7 +122,13 @@ if(E200_BUILD_TESTS)
   add_executable(test_editor tests/test_editor.c)
   target_link_libraries(test_editor PRIVATE e200core)
   target_compile_options(test_editor PRIVATE ${E200_WARNINGS})
-  add_test(NAME editor COMMAND test_editor)
+  # The tests that write notes in their working folder each have their
+  # own, so that one listing its notes never meets another's save in
+  # progress when ctest runs them side by side.
+  foreach(t editor vault complete)
+    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/run-${t})
+  endforeach()
+  add_test(NAME editor COMMAND test_editor WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/run-editor)
 
   add_executable(test_term tests/test_term.c)
   target_link_libraries(test_term PRIVATE e200core)
@@ -137,7 +143,7 @@ if(E200_BUILD_TESTS)
   add_executable(test_vault tests/test_vault.c)
   target_link_libraries(test_vault PRIVATE e200core)
   target_compile_options(test_vault PRIVATE ${E200_WARNINGS})
-  add_test(NAME vault COMMAND test_vault)
+  add_test(NAME vault COMMAND test_vault WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/run-vault)
 
   # A small dictionary for the tests, made from tests/data/dict with blocks
   # small enough that it has several.
@@ -159,7 +165,8 @@ if(E200_BUILD_TESTS)
   target_compile_options(test_complete PRIVATE ${E200_WARNINGS})
   target_compile_definitions(test_complete PRIVATE E200_TEST_DICT="${E200_TEST_DICT}")
   add_dependencies(test_complete e200_test_dict)
-  add_test(NAME complete COMMAND test_complete)
+  add_test(NAME complete COMMAND test_complete
+           WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/run-complete)
   set_tests_properties(complete PROPERTIES TIMEOUT 60)
 
   add_executable(test_ssh tests/test_ssh.c)
