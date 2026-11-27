@@ -84,8 +84,16 @@ static const e200_help_page notes_pages[] = {
      "Copy, Move, Delete, Rename, Create Dir and Backup work on the server as on the card, "
      "and Copy and Move go between the two. A place typed for them is on the other window's "
      "side. Backup makes its target on the server if it is not there. Links on the server are "
-     "never copied; Delete removes the link itself. Text Search, File View and opening a note "
-     "are on the card only."},
+     "never copied; Delete removes the link itself. Text Search and File View are on the card "
+     "only.\n"
+     "\n"
+     "Enter on a note on the server opens it in Notes, as if it were edited there. It is "
+     "copied to the card first, and each save is sent back once the server is reached. Its "
+     "name shows the server's place, as host:/path, with an arrow while a save waits to be "
+     "sent: one made while not connected goes at the next Connect. If the note changed on "
+     "the server since it was opened, it is left alone and the changes go beside it as "
+     "\"NAME (conflict DATE).md\" (an ! before the name); opening the note from the server "
+     "again takes the server's."},
     {"menus", "Menus",
      "Alt pressed and let go alone, or the Menu key, opens the menu bar. "
      "Alt and a menu's letter opens that menu (Alt+F: File).\n"

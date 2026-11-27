@@ -1250,6 +1250,48 @@ jobs working to and from it (19e).
   cancels it (the card's temporary file removed) before the window goes
   back to the card; the server's temporary file, if the connection
   could not remove it, goes when Filer next lists that directory.
+- **Notes on the server** (step 19g; `rnote.c`, `rnote.h`). Enter on a
+  note in the window on the server opens it in the editor through a copy
+  on the card, `ROOT/.esp200/remote/HOST/<the server's path>` (HOST as
+  Filer names the connection, with characters FAT refuses made `_`), so
+  that it is an ordinary note to the editor and its session: a restart
+  reopens the copy. The dot keeps the folder out of Filer's lists and
+  the vault's index. Beside each copy, `.NAME.e200rn` (written through
+  safefile.c) keeps the server's size and time when it was last fetched
+  or sent (the base), whether the copy has unsent changes, and the
+  conflict copy its changes go to, if any. Opening stats the server's
+  file: a copy that matches the base, or holds unsent changes, or has
+  unsaved changes in the editor (Filer asks it, `e200_app_editing`), is
+  opened as it is; otherwise the file is fetched with an fsjob copy
+  (temporary name, time kept) and the base written. The editor tells
+  Filer of each save of a copy (`e200_app_remote`); the copy is then
+  unsent, on the card and in memory. Sending stats the server's file
+  again: if it is as the base says, an fsjob copy replaces it and the
+  server's new size and time become the base; if it changed or is gone,
+  the copy goes beside it as `NAME (conflict YYYY-MM-DD HHMM).md` (a
+  number added if that name is taken, so no earlier copy is
+  overwritten) and later saves go there, until the note is fetched
+  again. A save made during a send is sent again after it. Unsent
+  copies are sent whenever Filer is connected to their host and has no
+  job of its own (the two share the connection, so each waits for the
+  other); at each connect the host's copies on the card are looked
+  through for unsent ones, so a save made offline goes at the next
+  connect, across restarts. The editor shows `host:/path`, with ↑ while
+  unsent and ! after a conflict, and says Sent or Conflict copy; Filer
+  marks unsent notes `^` in the window on the server. Checked on the
+  CoreS3-SE (USB, the tailnet build) against the owner's server
+  2026-11-27: a note opened, a save sent at once; Wi-Fi off (bench
+  command), a save kept with ↑ and the server's file unchanged; a restart
+  reopened the copy with ↑, and the next connect sent it, the server's
+  file then holding every save; a change made on the server before the
+  next save sent that save beside it as the conflict copy, the server's
+  note left as changed. The check found that the editor was not drawn
+  when a tick brought it to the front (the host now draws whenever a tick
+  changes the app in front), and that the title gave up one cell too
+  many and cut the note's name at its end (now the room is the status
+  row's, and when even `host:.../NAME` does not fit, NAME alone); both
+  fixes were then seen on the board, the note opening from Filer
+  without a key.
 - **Departures from Filer:** the date as `yy-mm-dd` (year first); the Sort
   dialog's order as a Descending check box (the dialog toolkit has one run
   of radio buttons), without "make default"; Tag as Tag All and Untag All;
@@ -1423,8 +1465,13 @@ Found and fixed on the way:
   places and the key file in 19d); 19f found internal RAM enough with it
   where it is (above), so it stays. The alias list for Connect (about 19 KB) is
   allocated when Connect first opens.
-- On the server: no Text Search, File View or opening a note yet (19g
-  opens notes). A directory of more than 5,000 entries is cut, as on the
+- A note on the server is taken to have changed there when its size or
+  its time (to the second, as SFTP gives it) differs from the base; a
+  change in the same second that keeps the size is not seen, and is
+  overwritten by the next send.
+- Filer does not keep its place on the server across a disconnect: the
+  window comes back at the home directory.
+- On the server: no Text Search or File View yet. A directory of more than 5,000 entries is cut, as on the
   card. Goto there takes directories only. A place typed for Copy or
   Move on the server must be there (Backup makes it); one file onto a
   new name there is not offered. Create Dir there makes one directory,

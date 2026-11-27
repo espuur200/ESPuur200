@@ -71,6 +71,15 @@ typedef struct {
     int count;
 } e200_nav_stack;
 
+/* Notes on a server, edited through a copy on the card (rnote.h, step
+ * 19g): Filer tells the editor what happens to a copy, and hears of its
+ * saves. `state` answers an e200_rnote_state. */
+typedef struct {
+    void *ctx;
+    void (*saved)(void *ctx, const char *path);
+    int (*state)(void *ctx, const char *path);
+} e200_app_remote;
+
 typedef struct {
     e200_editor ed;
     e200_display_profile profile;
@@ -164,6 +173,11 @@ typedef struct {
     uint64_t session_dirty_since;   /* when the state first differed from the file */
     uint64_t session_retry_at;      /* after a failed write, no new one before this */
     bool session_failed;            /* the last write failed */
+
+    /* The note as a copy of one on a server (rnote.h). */
+    const e200_app_remote *remote; /* NULL when there is no Filer; not owned */
+    bool is_copy;                  /* the note open is such a copy */
+    int remote_seen;               /* its state at the last tick */
 } e200_app;
 
 /* Open `path` with `root` as the vault folder. A path that does not exist
@@ -180,10 +194,17 @@ void e200_app_close(e200_app *app);
 void e200_app_reopen(e200_app *app);
 
 /* Open the note at `path` from elsewhere (Filer), as following a link
- * does: the note on screen is saved first and kept in the history. Any
- * list, menu or dialog is closed. False, with a reason in app->msg, if
+ * does: the note on screen is saved first and kept in the history. The
+ * note already open is read again from the file, unless it has unsaved
+ * changes. Any list, menu or dialog is closed. False, with a reason in app->msg, if
  * it cannot be opened (or a question waits), and nothing changes. */
 bool e200_app_open_file(e200_app *app, const char *path);
+
+/* Hear of notes that are copies of a server's (Filer's rnote.h). */
+void e200_app_set_remote(e200_app *app, const e200_app_remote *remote);
+
+/* True if `path` is the note open and it has unsaved changes. */
+bool e200_app_editing(const e200_app *app, const char *path);
 
 /* Apply one key press. Returns false when the app should exit. */
 bool e200_app_handle_key(e200_app *app, const e200_key_event *ev);

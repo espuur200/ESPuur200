@@ -40,8 +40,9 @@
  * card. Copy and Move go between the card and the server both ways, and
  * Delete, Rename, Create Dir and Backup work on the server (19e); a place
  * typed for Copy, Move or Backup is then on the other window's side, from
- * its directory. Text Search, File View, the tree and opening a note are
- * on the card only for now.
+ * its directory. A note on the server opens in the editor through a copy
+ * on the card, each save sent back (rnote.h, 19g). Text Search, File
+ * View and the tree are on the card only for now.
  *
  * The Directory Tree (F9) shows three levels of directories below the
  * window's; Enter goes into one and the tree stays. Sync (F8 in the tree)
@@ -70,6 +71,8 @@
 #include "e200/menu.h"
 #include "e200/profile.h"
 #include "e200/remote.h"
+#include "e200/rnote.h"
+#include "e200/app.h"
 #include "e200/ssh.h"
 
 #ifdef __cplusplus
@@ -185,6 +188,10 @@ typedef struct {
     int conn_sel; /* the host chosen in the list, or -1 */
     int conn_top;
     char conn_msg[48];
+    /* Notes on the server, edited through a copy on the card (19g). */
+    e200_rnote *rn;
+    bool rn_connected; /* rn was told of the connection */
+    e200_app_remote notes; /* for the editor */
 } e200_filer_app;
 
 /* Filer on the files under `root` (the card on the device); `host` is
@@ -200,6 +207,13 @@ void e200_filer_app_close(e200_filer_app *a);
  * them; those two must outlive the app. */
 void e200_filer_app_set_ssh(e200_filer_app *a, const e200_ssh_ops *ops, const char *key_file,
                             const char *known_hosts, const char *ssh_config);
+
+/* Notes on the server (rnote.h): what the editor is given
+ * (e200_app_set_remote), and how Filer asks the editor whether a copy has
+ * unsaved changes (e200_app_editing). */
+const e200_app_remote *e200_filer_app_notes(e200_filer_app *a);
+void e200_filer_app_set_editing(e200_filer_app *a, bool (*fn)(void *ctx, const char *path),
+                                void *ctx);
 
 /* Filer on the host: self is an e200_filer_app. */
 extern const e200_host_app e200_filer_host_app;

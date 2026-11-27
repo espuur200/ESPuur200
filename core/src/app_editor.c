@@ -6,9 +6,11 @@
 
 #include "e200/grid.h"
 #include "e200/ime_ui.h"
+#include "e200/indicator.h"
 #include "e200/layout.h"
 #include "e200/llmconv.h"
 #include "e200/markdown.h"
+#include "e200/rnote.h"
 #include "e200/session.h"
 #include "e200/utf8.h"
 
@@ -142,6 +144,10 @@ static bool save(e200_app *app)
 {
     if (e200_editor_save(&app->ed, app->path) == E200_BUF_OK) {
         set_msg(app, "Saved");
+        if (app->is_copy && app->remote) {
+            app->remote->saved(app->remote->ctx, app->path);
+            app->remote_seen = app->remote->state(app->remote->ctx, app->path);
+        }
         /* A good moment to keep the conversions chosen so far as well. */
         if (app->ime.kkc) e200_kkc_save_learned(app->ime.kkc);
         return true;
@@ -156,7 +162,18 @@ static void set_document_path(e200_app *app, const char *path)
         size_t n = strlen(path);
         memmove(app->path, path, n + 1);
     }
-    copy_fitting(app->name, sizeof app->name, shown_path(app, app->path));
+    /* A copy of a note on a server is shown as the server's: host:/path. */
+    char host[64], rpath[E200_PATH_MAX], shown[E200_PATH_MAX + 80];
+    app->is_copy = e200_rnote_parse(app->root, app->path, host, sizeof host, rpath, sizeof rpath);
+    if (app->is_copy) {
+        snprintf(shown, sizeof shown, "%s:%s", host, rpath);
+        copy_fitting(app->name, sizeof app->name, shown);
+    } else {
+        copy_fitting(app->name, sizeof app->name, shown_path(app, app->path));
+    }
+    app->remote_seen = app->is_copy && app->remote
+                           ? app->remote->state(app->remote->ctx, app->path)
+                           : E200_RNOTE_NOT;
     app->ed.markdown = e200_path_is_note(app->path);
 }
 
@@ -1025,9 +1042,33 @@ bool e200_app_wants_tick(const e200_app *app)
 
 static bool session_tick(e200_app *app, uint64_t now_ms);
 
+/* The copy's state moved (Filer sent it): say so. */
+static bool remote_tick(e200_app *app)
+{
+    if (!app->is_copy || !app->remote) return false;
+    int st = app->remote->state(app->remote->ctx, app->path);
+    if (st == app->remote_seen) return false;
+    if (st == E200_RNOTE_SENT && app->remote_seen == E200_RNOTE_UNSENT) set_msg(app, "Sent");
+    if (st == E200_RNOTE_CONFLICT) set_msg(app, "Conflict copy");
+    app->remote_seen = st;
+    return true;
+}
+
+void e200_app_set_remote(e200_app *app, const e200_app_remote *remote)
+{
+    app->remote = remote;
+    set_document_path(app, app->path);
+}
+
+bool e200_app_editing(const e200_app *app, const char *path)
+{
+    return app->ed.modified && strcmp(app->path, path) == 0;
+}
+
 bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
 {
     bool redraw = session_tick(app, now_ms);
+    if (remote_tick(app)) redraw = true;
     if (app->ai_touched) {
         app->ai_touched = false;
         app->ai_idle_from = now_ms;
@@ -1284,7 +1325,12 @@ void e200_app_close(e200_app *app)
 bool e200_app_open_file(e200_app *app, const char *path)
 {
     if (app->mode == E200_APP_CONFIRM_QUIT || app->mode == E200_APP_CONFIRM_CREATE) return false;
-    if (!go_to(app, path, false)) return false;
+    if (strcmp(path, app->path) == 0 && !app->ed.modified) {
+        /* Filer may have put a newer copy there (a note from a server). */
+        if (!load_document(app, path, false, app->ed.cursor)) return false;
+    } else if (!go_to(app, path, false)) {
+        return false;
+    }
     if (app->mode == E200_APP_SWITCHER) switcher_close(app);
     app->mode = E200_APP_EDIT;
     app->menu.open = false;
@@ -2573,6 +2619,37 @@ static void draw_ruler(const e200_app *app, const e200_grid *g, const e200_layou
     e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, 1);
 }
 
+/* The title of a server's note, host:/path, cut at the front of the
+ * path rather than at its end when the status row is too narrow, so that
+ * the note's own name shows: "box:.../notes/a.md". */
+static void copy_title(const e200_app *app, const e200_grid *g, const char *info,
+                       const char *rmark, char *out, size_t cap)
+{
+    char host[64], rpath[E200_PATH_MAX];
+    if (!e200_rnote_parse(app->root, app->path, host, sizeof host, rpath, sizeof rpath)) return;
+    const char *mod = app->ed.modified ? " *" : "";
+    /* What e200_status_draw leaves the title (layout.c). */
+    int icons = e200_indicator_cells();
+    int room = g->cols - (icons + 2 <= g->cols / 2 ? icons + 1 : 0) - 3 -
+               e200_text_cells(g->font, info);
+    const char *tail = rpath;
+    char buf[E200_PATH_MAX + 96];
+    for (;;) {
+        snprintf(buf, sizeof buf, "%s%s:%s%s%s", rmark, host, tail == rpath ? "" : "...", tail,
+                 mod);
+        if (e200_text_cells(g->font, buf) <= room) break;
+        const char *next = strchr(tail + 1, '/');
+        if (!next) {
+            /* Not even host:.../name: the name alone, as for a note on the
+             * card, rather than a name cut at its end. */
+            snprintf(buf, sizeof buf, "%s%s%s", rmark, tail + 1, mod);
+            break;
+        }
+        tail = next;
+    }
+    copy_fitting(out, cap, buf);
+}
+
 static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *l)
 {
     int ruler;
@@ -2634,7 +2711,13 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
      * modified mark there. */
     char title[80], info[40];
     const char *kana = app->ime.on ? KANA_MARK " " : "";
-    snprintf(title, sizeof title, "%s%s", app->name, app->ed.modified ? " *" : "");
+    /* A server's note: an arrow while its changes wait to be sent, an
+     * exclamation mark once they went beside it as a conflict copy. */
+    const char *rmark = !app->is_copy                         ? ""
+                        : app->remote_seen == E200_RNOTE_UNSENT ? "\xE2\x86\x91"
+                        : app->remote_seen == E200_RNOTE_CONFLICT ? "!"
+                                                                : "";
+    snprintf(title, sizeof title, "%s%s%s", rmark, app->name, app->ed.modified ? " *" : "");
     if (app->msg[0]) {
         snprintf(info, sizeof info, "%s", app->msg);
     } else {
@@ -2647,9 +2730,10 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
             snprintf(info, sizeof info, "%s%sLn %lu Col %d", kana,
                      app->overtype ? "REPLACE " : "", (unsigned long)line, col);
         else
-            snprintf(info, sizeof info, "%s%s%sL%lu C%d", kana, app->overtype ? "R" : "",
+            snprintf(info, sizeof info, "%s%s%s%sL%lu C%d", rmark, kana, app->overtype ? "R" : "",
                      app->ed.modified ? "*" : "", (unsigned long)line, col);
     }
+    if (app->is_copy && l->status.rows > 0) copy_title(app, g, info, rmark, title, sizeof title);
     e200_status_draw(g, l, title, info);
 
     static const char *const labels[E200_KEYBAR_MAX_KEYS] = {

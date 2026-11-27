@@ -254,11 +254,14 @@ void e200_host_render(e200_host *h, e200_fb *fb)
 bool e200_host_tick(e200_host *h, uint64_t now_ms, bool online)
 {
     bool redraw = false;
+    int front = h->front;
     for (int i = 0; i < h->count; i++) {
         bool r = h->apps[i].app->tick(h->apps[i].self, now_ms, online);
         if (i == h->front) redraw = r;
     }
-    return redraw;
+    /* An app's tick can bring another to the front (Filer opening a note
+     * from the server in the editor): that one is drawn whole. */
+    return redraw || h->front != front;
 }
 
 bool e200_host_wants_tick(const e200_host *h)

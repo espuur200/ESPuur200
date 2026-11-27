@@ -51,6 +51,7 @@ set(E200_CORE_FILES
   net.c
   profile.c
   remote.c
+  rnote.c
   romaji.c
   safefile.c
   session.c

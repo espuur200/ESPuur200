@@ -17,6 +17,7 @@
 #include "e200/fsjob.h"
 #include "e200/host.h"
 #include "e200/profile.h"
+#include "e200/rnote.h"
 #include "e200/safefile.h"
 
 static char root[256];
@@ -1149,6 +1150,210 @@ static void test_app_19b(void)
     e200_filer_app_close(&a);
 }
 
+/* ---- Notes on a server (19g) ----------------------------------------------- */
+
+/* Tick until an event (or nothing more to do). */
+static e200_rnote_event rn_run(e200_rnote *r, const e200_fs *fs, const char *host,
+                               const char **path, const char **text)
+{
+    for (int i = 0; i < 100000; i++) {
+        e200_rnote_event ev = e200_rnote_tick(r, fs, host, path, text);
+        if (ev != E200_RNOTE_EV_NONE) return ev;
+        if (!e200_rnote_busy(r) && (!fs || !e200_rnote_waiting(r, host))) return ev;
+    }
+    return E200_RNOTE_EV_NONE;
+}
+
+static bool copy_is(const char *copy, const char *text)
+{
+    FILE *f = fopen(copy, "rb");
+    if (!f) return false;
+    char buf[256];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    return strcmp(buf, text) == 0;
+}
+
+static void write_copy(const char *copy, const char *text)
+{
+    FILE *f = fopen(copy, "wb");
+    if (!f) return;
+    fputs(text, f);
+    fclose(f);
+}
+
+static int count_conflicts(const char *rel_dir)
+{
+    DIR *d = opendir(at(rel_dir));
+    int n = 0;
+    struct dirent *de;
+    while (d && (de = readdir(d)) != NULL) n += strstr(de->d_name, "(conflict ") != NULL;
+    if (d) closedir(d);
+    return n;
+}
+
+static bool g_editing;
+static bool fake_editing(void *ctx, const char *path)
+{
+    (void)ctx;
+    (void)path;
+    return g_editing;
+}
+
+static void test_rnote(void)
+{
+    fresh();
+    char card[512], rp[512], copy[512], host[64], back[512];
+    snprintf(card, sizeof card, "%s", at("card"));
+    mkdir(card, 0777);
+    mkdir(at("srv"), 0777);
+    mkdir(at("srv/ノート"), 0777);
+    put_file("srv/ノート/日記.md", "one\n");
+    struct utimbuf t = {1600000000, 1600000000};
+    utime(at("srv/ノート/日記.md"), &t);
+    snprintf(rp, sizeof rp, "%s", at("srv/ノート/日記.md"));
+
+    /* Paths: the host as a folder FAT takes, and back. */
+    e200_rnote_host_dir("me@box:2222", host, sizeof host);
+    CHECK(strcmp(host, "me@box_2222") == 0);
+    CHECK(e200_rnote_copy_path(card, "me@box:2222", rp, copy, sizeof copy));
+    CHECK(strstr(copy, "/.esp200/remote/me@box_2222/") != NULL);
+    CHECK(e200_rnote_parse(card, copy, host, sizeof host, back, sizeof back));
+    CHECK(strcmp(host, "me@box_2222") == 0);
+    CHECK(strcmp(back, rp) == 0);
+    CHECK(!e200_rnote_parse(card, at("card/a.md"), NULL, 0, NULL, 0));
+    char cp[512];
+    e200_rnote_conflict_path("/d/a.md", 0, cp, sizeof cp);
+    CHECK(strncmp(cp, "/d/a (conflict 19", 17) == 0 && strcmp(cp + strlen(cp) - 4, ").md") == 0);
+    e200_rnote_conflict_path("/d/README", 0, cp, sizeof cp);
+    CHECK(strncmp(cp, "/d/README (conflict ", 20) == 0 && cp[strlen(cp) - 1] == ')');
+
+    /* Opening: fetched, with the server's time; the state file has the base. */
+    e200_rnote *r = e200_rnote_new(card);
+    const char *path = NULL, *text = NULL;
+    CHECK(e200_rnote_fetch(r, "box", rp));
+    CHECK(!e200_rnote_fetch(r, "box", rp)); /* one at a time */
+    CHECK_EQ(rn_run(r, &again_fs, "box", &path, &text), E200_RNOTE_EV_OPEN);
+    CHECK(e200_rnote_copy_path(card, "box", rp, copy, sizeof copy));
+    CHECK(strcmp(path, copy) == 0);
+    CHECK(copy_is(copy, "one\n"));
+    struct stat st;
+    CHECK(stat(copy, &st) == 0 && st.st_mtime == 1600000000);
+    e200_rnote_meta m;
+    CHECK(e200_rnote_meta_read(copy, &m));
+    CHECK(m.size == 4 && m.mtime == 1600000000 && !m.unsent && !m.conflict[0]);
+    CHECK_EQ(e200_rnote_state_of(r, copy), E200_RNOTE_SENT);
+    CHECK_EQ(e200_rnote_state_of(r, at("card/other.md")), E200_RNOTE_NOT);
+
+    /* Opening again with the server's note unchanged: the copy as it is
+     * (here made to differ, to see that nothing was fetched). */
+    write_copy(copy, "kept\n");
+    CHECK(e200_rnote_fetch(r, "box", rp));
+    CHECK_EQ(rn_run(r, &again_fs, "box", &path, &text), E200_RNOTE_EV_OPEN);
+    CHECK(copy_is(copy, "kept\n"));
+
+    /* A save while not connected stays unsent, across a restart too. */
+    write_copy(copy, "two\n");
+    e200_rnote_saved(r, copy);
+    CHECK_EQ(e200_rnote_state_of(r, copy), E200_RNOTE_UNSENT);
+    CHECK(e200_rnote_queued(r, copy));
+    CHECK_EQ(rn_run(r, NULL, "", &path, &text), E200_RNOTE_EV_NONE);
+    CHECK(strcmp(read_file("srv/ノート/日記.md"), "one\n") == 0);
+    e200_rnote_free(r);
+    r = e200_rnote_new(card);
+    CHECK(!e200_rnote_queued(r, copy));
+    CHECK_EQ(e200_rnote_state_of(r, copy), E200_RNOTE_UNSENT); /* from the card */
+    e200_rnote_free(r);
+    r = e200_rnote_new(card);
+    /* Connected to another host: nothing for it. */
+    e200_rnote_connected(r, "other");
+    CHECK_EQ(rn_run(r, &again_fs, "other", &path, &text), E200_RNOTE_EV_NONE);
+    CHECK(strcmp(read_file("srv/ノート/日記.md"), "one\n") == 0);
+    /* Opening it while unsent keeps the changes. */
+    CHECK(e200_rnote_fetch(r, "box", rp));
+    CHECK_EQ(rn_run(r, &again_fs, "box", &path, &text), E200_RNOTE_EV_OPEN);
+    CHECK(copy_is(copy, "two\n"));
+    e200_rnote_free(r);
+    r = e200_rnote_new(card);
+    /* The connect finds it on the card and sends it. */
+    e200_rnote_connected(r, "box");
+    CHECK(e200_rnote_waiting(r, "box"));
+    CHECK_EQ(rn_run(r, &again_fs, "box", &path, &text), E200_RNOTE_EV_SENT);
+    CHECK(strcmp(path, copy) == 0);
+    CHECK(strcmp(read_file("srv/ノート/日記.md"), "two\n") == 0);
+    CHECK(stat(at("srv/ノート/日記.md"), &st) == 0);
+    CHECK(e200_rnote_meta_read(copy, &m));
+    CHECK(m.size == 4 && m.mtime == st.st_mtime && !m.unsent);
+    CHECK_EQ(e200_rnote_state_of(r, copy), E200_RNOTE_SENT);
+    CHECK(!e200_rnote_waiting(r, "box"));
+    CHECK(no_parts("srv"));
+
+    /* A save while connected goes at once. */
+    write_copy(copy, "three\n");
+    e200_rnote_saved(r, copy);
+    CHECK(e200_rnote_waiting(r, "box"));
+    CHECK_EQ(rn_run(r, &again_fs, "box", &path, &text), E200_RNOTE_EV_SENT);
+    CHECK(strcmp(read_file("srv/ノート/日記.md"), "three\n") == 0);
+
+    /* Changed on the server meanwhile: left alone, the changes beside it. */
+    put_file("srv/ノート/日記.md", "theirs\n");
+    struct utimbuf t2 = {1700000000, 1700000000};
+    utime(at("srv/ノート/日記.md"), &t2);
+    write_copy(copy, "mine\n");
+    e200_rnote_saved(r, copy);
+    CHECK_EQ(rn_run(r, &again_fs, "box", &path, &text), E200_RNOTE_EV_CONFLICT);
+    CHECK(strstr(text, "日記 (conflict ") == text);
+    CHECK(strcmp(read_file("srv/ノート/日記.md"), "theirs\n") == 0);
+    CHECK_EQ(count_conflicts("srv/ノート"), 1);
+    char conflict_rel[600];
+    snprintf(conflict_rel, sizeof conflict_rel, "srv/ノート/%s", text);
+    CHECK(strcmp(read_file(conflict_rel), "mine\n") == 0);
+    CHECK_EQ(e200_rnote_state_of(r, copy), E200_RNOTE_CONFLICT);
+    /* Later saves go to the same copy beside it. */
+    write_copy(copy, "mine again\n");
+    e200_rnote_saved(r, copy);
+    CHECK_EQ(rn_run(r, &again_fs, "box", &path, &text), E200_RNOTE_EV_CONFLICT);
+    CHECK_EQ(count_conflicts("srv/ノート"), 1);
+    CHECK(strcmp(read_file(conflict_rel), "mine again\n") == 0);
+    CHECK(strcmp(read_file("srv/ノート/日記.md"), "theirs\n") == 0);
+    /* Opening the note from the server again takes the server's. */
+    CHECK(e200_rnote_fetch(r, "box", rp));
+    CHECK_EQ(rn_run(r, &again_fs, "box", &path, &text), E200_RNOTE_EV_OPEN);
+    CHECK(copy_is(copy, "theirs\n"));
+    CHECK_EQ(e200_rnote_state_of(r, copy), E200_RNOTE_SENT);
+
+    /* Unsaved changes in the editor: opening again fetches nothing. */
+    put_file("srv/ノート/日記.md", "newer\n");
+    struct utimbuf t3 = {1710000000, 1710000000};
+    utime(at("srv/ノート/日記.md"), &t3);
+    e200_rnote_set_editing(r, fake_editing, NULL);
+    g_editing = true;
+    CHECK(e200_rnote_fetch(r, "box", rp));
+    CHECK_EQ(rn_run(r, &again_fs, "box", &path, &text), E200_RNOTE_EV_OPEN);
+    CHECK(copy_is(copy, "theirs\n"));
+    g_editing = false;
+
+    /* Deleted on the server: the changes go beside where it was. */
+    remove(at("srv/ノート/日記.md"));
+    write_copy(copy, "orphan\n");
+    e200_rnote_saved(r, copy);
+    CHECK_EQ(rn_run(r, &again_fs, "box", &path, &text), E200_RNOTE_EV_CONFLICT);
+    CHECK(!exists("srv/ノート/日記.md"));
+    CHECK_EQ(count_conflicts("srv/ノート"), 2);
+
+    /* A note that is not there fails to open; disconnecting stops an
+     * opening. */
+    CHECK(e200_rnote_fetch(r, "box", at("srv/none.md")));
+    CHECK_EQ(rn_run(r, &again_fs, "box", &path, &text), E200_RNOTE_EV_FAILED);
+    CHECK(strcmp(text, e200_fs_err_text(E200_FS_MISSING)) == 0);
+    CHECK(e200_rnote_fetch(r, "box", rp));
+    e200_rnote_disconnected(r);
+    CHECK(!e200_rnote_busy(r));
+    CHECK(no_parts("card"));
+    e200_rnote_free(r);
+}
+
 int main(void)
 {
     const char *tmp = getenv("TMPDIR");
@@ -1167,6 +1372,7 @@ int main(void)
     test_backup_options();
     test_search();
     test_app_19b();
+    test_rnote();
     rm_tree(root);
     return check_report("filer");
 }

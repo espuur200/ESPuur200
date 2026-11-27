@@ -70,6 +70,7 @@ void e200_filer_app_init(e200_filer_app *a, const e200_display_profile *profile,
     a->narrow = profile->width / (unsigned)(a->font_px / 2) < SPLIT_COLS;
     a->remote_pane = a->connect_pane = -1;
     a->conn_sel = -1;
+    a->rn = e200_rnote_new(a->root);
     /* Nothing is read until Filer first comes to the front (shown), so
      * that it costs nothing at start-up. */
 }
@@ -99,6 +100,8 @@ static void search_end(e200_filer_app *a)
 
 void e200_filer_app_close(e200_filer_app *a)
 {
+    e200_rnote_free(a->rn); /* before the connection it may be using */
+    a->rn = NULL;
     e200_remote_free(a->remote);
     a->remote = NULL;
     free(a->aliases);
@@ -969,7 +972,7 @@ static bool refused(e200_filer_app *a, int cmd)
     case FC_RENAME:
     case FC_CREATE:
     case FC_BACKUP:
-        if ((here || there) && a->pend) {
+        if ((here || there) && (a->pend || (a->rn && e200_rnote_busy(a->rn)))) {
             set_msg(a, "Busy");
             return true;
         }
@@ -1091,6 +1094,8 @@ static void disconnect(e200_filer_app *a)
         a->mode = E200_FILER_MAIN;
     }
     a->pend = 0;
+    if (a->rn) e200_rnote_disconnected(a->rn);
+    a->rn_connected = false;
     if (a->remote_pane >= 0) to_card(a, a->remote_pane);
     e200_remote_free(a->remote);
     a->remote = NULL;
@@ -1372,6 +1377,11 @@ static bool remote_tick(e200_filer_app *a)
             set_msg(a, ssh_error_text(err));
         }
         return true;
+    }
+    if (st == E200_REMOTE_READY && !a->rn_connected && a->rn) {
+        /* Notes saved while not connected go now. */
+        e200_rnote_connected(a->rn, e200_remote_name(a->remote));
+        a->rn_connected = true;
     }
     if (st == E200_REMOTE_READY && a->connect_pane >= 0) {
         int i = a->connect_pane;
@@ -1867,6 +1877,23 @@ static void move_sel(e200_filer_pane *p, long delta)
     p->sel = (size_t)s;
 }
 
+/* Enter on a note on the server: its copy on the card, fetched first if
+ * the server's is newer, opens in the editor from the tick (rnote.h). */
+static void open_server_note(e200_filer_app *a, e200_filer_pane *p, const char *name)
+{
+    if (!a->host || !a->rn || !e200_path_is_note(name)) {
+        set_msg(a, "Only notes open from the server");
+        return;
+    }
+    char rpath[E200_PATH_MAX];
+    if (a->job || a->pend || !e200_filer_path(p, (long)p->sel, rpath, sizeof rpath) ||
+        !e200_rnote_fetch(a->rn, e200_remote_name(a->remote), rpath)) {
+        set_msg(a, "Busy");
+        return;
+    }
+    set_msg(a, "Opening...");
+}
+
 static void enter(e200_filer_app *a)
 {
     e200_filer_pane *p = cur(a);
@@ -1886,7 +1913,7 @@ static void enter(e200_filer_app *a)
         return;
     }
     if (on_server(a, p)) {
-        set_msg(a, "Not on the server yet");
+        open_server_note(a, p, name);
         return;
     }
     if (a->host && e200_path_is_note(name)) {
@@ -2091,10 +2118,21 @@ static void entry_time(int64_t t, char *date, size_t dcap, char *hm, size_t hcap
 }
 
 /* One window: its title row and `rows` rows of entries. */
+/* True if entry i of the window on the server is a note whose copy waits
+ * to be sent. */
+static bool unsent_here(e200_filer_app *a, const e200_filer_pane *p, size_t i)
+{
+    char rpath[E200_PATH_MAX], copy[E200_PATH_MAX];
+    return a->rn && e200_filer_path(p, (long)i, rpath, sizeof rpath) &&
+           e200_rnote_copy_path(a->root, e200_remote_name(a->remote), rpath, copy, sizeof copy) &&
+           e200_rnote_queued(a->rn, copy);
+}
+
 static void draw_pane(e200_filer_app *a, const e200_grid *g, int idx, int col, int row, int cols,
                       int rows)
 {
     e200_filer_pane *p = &a->pane[idx];
+    bool server = on_server(a, p);
     bool active = idx == a->active;
     const e200_font *font = g->font;
 
@@ -2180,7 +2218,10 @@ static void draw_pane(e200_filer_app *a, const e200_grid *g, int idx, int col, i
                 e200_grid_put(g, col + 1 + indent + used, y, "...", 3, attrs);
             continue;
         }
-        if (e->tagged) e200_grid_put(g, col, y, mark, 1, attrs);
+        if (e->tagged)
+            e200_grid_put(g, col, y, mark, 1, attrs);
+        else if (server && e->info.kind == E200_FS_FILE && unsent_here(a, p, i))
+            e200_grid_put(g, col, y, "^", 1, attrs); /* saved on the card, not sent yet */
         e200_grid_put(g, col + 1, y, e200_filer_name(p, i), name_w,
                       attrs | (e->info.kind == E200_FS_DIR ? E200_ATTR_BOLD : 0u));
         int x = col + 1 + name_w + 1;
@@ -2534,6 +2575,54 @@ static void render(void *self, e200_fb *fb)
 
 /* ---- On the host ------------------------------------------------------------ */
 
+/* The server's file system for notes, when Filer is not using it. */
+static const e200_fs *notes_fs(e200_filer_app *a)
+{
+    if (!a->remote || e200_remote_state_of(a->remote, NULL) != E200_REMOTE_READY) return NULL;
+    if (a->job || a->pend) return NULL;
+    return e200_remote_fs(a->remote);
+}
+
+/* Notes on the server (rnote.h): opening and sending. True if the screen
+ * changed. */
+static bool notes_tick(e200_filer_app *a)
+{
+    if (!a->rn) return false;
+    const e200_fs *fs = notes_fs(a);
+    if (!fs && a->remote && e200_rnote_busy(a->rn)) return false; /* Filer's job first */
+    const char *path = NULL, *text = NULL;
+    e200_rnote_event ev = e200_rnote_tick(a->rn, fs, a->remote ? e200_remote_name(a->remote) : "",
+                                          &path, &text);
+    char msg[sizeof a->msg];
+    const char *slash = path ? strrchr(path, '/') : NULL;
+    const char *name = slash ? slash + 1 : path ? path : "";
+    switch (ev) {
+    case E200_RNOTE_EV_OPEN:
+        a->msg[0] = '\0';
+        if (!a->host || !e200_host_open_file(a->host, path)) error_box(a, "Notes cannot open", name);
+        return true;
+    case E200_RNOTE_EV_FAILED:
+        if (a->mode == E200_FILER_MAIN) {
+            a->msg[0] = '\0';
+            error_box(a, text, name);
+        } else {
+            set_msg(a, text);
+        }
+        return true;
+    case E200_RNOTE_EV_SENT:
+        snprintf(msg, sizeof msg, "Sent %s", name);
+        set_msg(a, msg);
+        refresh_server(a);
+        return true;
+    case E200_RNOTE_EV_CONFLICT:
+        snprintf(msg, sizeof msg, "Changed there: kept as %s", text);
+        set_msg(a, msg);
+        refresh_server(a);
+        return true;
+    default: return false;
+    }
+}
+
 static bool tick(void *self, uint64_t now_ms, bool online)
 {
     e200_filer_app *a = self;
@@ -2543,6 +2632,7 @@ static bool tick(void *self, uint64_t now_ms, bool online)
         remote_changed = remote_tick(a);
         if (pend_tick(a)) remote_changed = true;
     }
+    if (notes_tick(a)) remote_changed = true;
     if (a->search && a->mode == E200_FILER_SEARCH) {
         long long start = mono_ms();
         bool more = true;
@@ -2582,6 +2672,30 @@ static bool tick(void *self, uint64_t now_ms, bool online)
     return remote_changed;
 }
 
+static void notes_saved(void *ctx, const char *path)
+{
+    e200_filer_app *a = ctx;
+    if (a->rn) e200_rnote_saved(a->rn, path);
+}
+
+static int notes_state(void *ctx, const char *path)
+{
+    e200_filer_app *a = ctx;
+    return a->rn ? (int)e200_rnote_state_of(a->rn, path) : (int)E200_RNOTE_NOT;
+}
+
+const e200_app_remote *e200_filer_app_notes(e200_filer_app *a)
+{
+    a->notes = (e200_app_remote){a, notes_saved, notes_state};
+    return &a->notes;
+}
+
+void e200_filer_app_set_editing(e200_filer_app *a, bool (*fn)(void *ctx, const char *path),
+                                void *ctx)
+{
+    if (a->rn) e200_rnote_set_editing(a->rn, fn, ctx);
+}
+
 static bool wants_tick(const void *self)
 {
     const e200_filer_app *a = self;
@@ -2591,6 +2705,10 @@ static bool wants_tick(const void *self)
             e200_remote_busy(a->remote))
             return true;
     }
+    if (a->rn && (e200_rnote_busy(a->rn) ||
+                  (a->remote && e200_remote_state_of(a->remote, NULL) == E200_REMOTE_READY &&
+                   e200_rnote_waiting(a->rn, e200_remote_name(a->remote)))))
+        return true;
     return (a->job && !a->job_asked) || (a->search && a->mode == E200_FILER_SEARCH);
 }
 

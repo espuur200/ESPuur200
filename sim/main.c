@@ -366,6 +366,7 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         /* No SSH, as for the terminal; the hosts are listed for Connect. */
         e200_filer_app_set_ssh(&filer_app, NULL, NULL, NULL, cfg->ssh_config);
         e200_host_add(&host, &e200_filer_host_app, &filer_app);
+        e200_app_set_remote(&app, e200_filer_app_notes(&filer_app));
         static e200_launcher launcher;
         e200_launcher_init(&launcher, &host, &cfg->profile, e200_launcher_device_status);
         e200_host_add(&host, &e200_launcher_host_app, &launcher);

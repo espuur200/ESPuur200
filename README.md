@@ -919,9 +919,22 @@ A temporary file left on the server by a broken connection is removed
 when Filer next lists its directory. Links on the server are never
 copied, and Delete removes the link itself, not what it points to.
 
-Text Search, File View and opening a note say "Not on the server yet"
-on the server (opening a note there is planned), and there is no
-Japanese input in Filer's boxes yet.
+Enter on a note (`.md`) on the server opens it in Notes as if it were
+edited there. It is copied to the card first, under
+`.esp200/remote/HOST/` (the server's path below that), and each save is
+sent back. Notes shows its name as `host:/path`, with ↑ before it while
+a save waits to be sent; Filer marks such a note `^` in the window on
+the server. A save made while not connected stays on the card and goes
+at the next Connect to that host, even after a restart. Before sending,
+the server's note is compared with what was opened: if it changed (or
+was removed) there, it is left alone and the changes go beside it as
+`NAME (conflict 2026-11-27 2105).md`, with `!` before the note's name in
+Notes and "Conflict copy" in its info field; later saves go to that same
+file. Opening the note from the server again takes the server's version
+(unless the card's copy has changes not yet sent, which it keeps).
+
+Text Search and File View say "Not on the server yet" on the server, and
+there is no Japanese input in Filer's boxes yet.
 
 ### Japanese input
 
@@ -1019,15 +1032,18 @@ ctest --test-dir build --output-on-failure
   passwords and passphrases, the session's bytes, resizing, Japanese input,
   switching between the editor and the terminal, SFTP file requests on a
   connection shared with the shell, and Filer's window on the server.
-- `ssh_live` runs the terminal, SFTP and Filer's window on the server
-  over the simulator's real SSH (libssh2) against a private sshd that it
+- `ssh_live` runs the terminal, SFTP, Filer's window on the server and
+  a note there edited in Notes (sent, sent after a reconnect, a conflict
+  copy, the session reopening the copy) over the simulator's real SSH (libssh2) against a private sshd that it
   starts as the current user on a local port, with keys made for the run
   and its SFTP in the run's temporary folder. It is skipped when sshd is missing or will not start.
 - `filer` checks the local file system layer, Filer's windows (sorting,
   the filter, tags, hidden names and leftovers of interrupted saves and
   copies), its copy, move and delete jobs (trees, the question about a
   file there, a cancel, a full card and too little room, with no file
-  left half written) and the app's keys on a temporary tree.
+  left half written), the app's keys on a temporary tree, and notes on a
+  server through their copies (fetching, sending, unsent across a
+  restart, conflicts), with a folder answering as the server does.
 - `render` draws the demo, editor, ghost text, Japanese input, file browser, switcher, terminal, launcher, calculator and Filer screens for several panels and compares
   each result with a reference image in `tests/golden`.
 - `sim_smoke` and `sim_smoke_demo` start the simulator on SDL's dummy video

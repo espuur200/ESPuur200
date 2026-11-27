@@ -1234,6 +1234,70 @@ static void test_host_front_file(void)
 
 /* The launcher, the Apps and app keys, Ctrl+F10, and apps that close
  * (F8, F6 in the launcher) and open again. */
+/* An app whose tick brings app 0 to the front, as Filer does when a note
+ * from the server is ready. */
+static e200_host *bringing_host;
+static e200_host_result fake_key(void *self, const e200_key_event *ev)
+{
+    (void)self;
+    (void)ev;
+    return E200_HOST_STAY;
+}
+static void fake_render(void *self, e200_fb *fb)
+{
+    (void)self;
+    (void)fb;
+}
+static bool quiet_tick(void *self, uint64_t now_ms, bool online)
+{
+    (void)self;
+    (void)now_ms;
+    (void)online;
+    return false;
+}
+static bool bringing_tick(void *self, uint64_t now_ms, bool online)
+{
+    (void)now_ms;
+    (void)online;
+    bool *bring_now = self;
+    if (!*bring_now) return false;
+    *bring_now = false;
+    e200_host_show(bringing_host, 0);
+    return true;
+}
+static bool fake_wants(const void *self)
+{
+    (void)self;
+    return false;
+}
+
+/* A tick that changes the app in front asks for the screen to be drawn. */
+static void test_host_tick_brings(void)
+{
+    static const e200_host_app quiet = {.name = "Quiet",
+                                        .key = fake_key,
+                                        .render = fake_render,
+                                        .tick = quiet_tick,
+                                        .wants_tick = fake_wants};
+    static const e200_host_app bringing = {.name = "Bringing",
+                                           .key = fake_key,
+                                           .render = fake_render,
+                                           .tick = bringing_tick,
+                                           .wants_tick = fake_wants};
+    bool q = false, bring_now = false;
+    e200_host host;
+    e200_host_init(&host);
+    bringing_host = &host;
+    e200_host_add(&host, &quiet, &q);
+    e200_host_add(&host, &bringing, &bring_now);
+    e200_host_show(&host, 1);
+    CHECK(!e200_host_tick(&host, 0, true));
+    bring_now = true;
+    CHECK(e200_host_tick(&host, 20, true));
+    CHECK_EQ(host.front, 0);
+    CHECK(!e200_host_tick(&host, 40, true));
+}
+
 static void test_host_launcher(void)
 {
     remote_reset();
@@ -1859,10 +1923,11 @@ static void test_filer_remote(int port)
     CHECK(filer_until(&fa, settled));
     CHECK(strcmp(w->rel, "home/me/sub") == 0);
     CHECK(has_name(w, "日本語.md", E200_FS_FILE));
-    /* Not on the server yet: opening a note. Copy and Delete ask. */
+    /* A note does not open without an editor on the host (19g has its
+     * own tests). Copy and Delete ask. */
     choose(w, "日本語.md");
     filer_key(&fa, E200_KEY_ENTER, 0, 0);
-    CHECK(strcmp(fa.msg, "Not on the server yet") == 0);
+    CHECK(strcmp(fa.msg, "Only notes open from the server") == 0);
     filer_key(&fa, E200_KEY_F2, 0, 0);
     CHECK_EQ(fa.mode, E200_FILER_DIALOG);
     filer_key(&fa, E200_KEY_ESC, 0, 0);
@@ -2365,6 +2430,7 @@ int main(void)
     test_editor_switch();
     test_host_closing();
     test_host_front_file();
+    test_host_tick_brings();
     test_host_launcher();
     test_shared_connection();
     test_sftp_failures();

@@ -21,7 +21,10 @@
 
 #include "check.h"
 #include "e200/fb.h"
+#include "e200/app.h"
 #include "e200/filer_app.h"
+#include "e200/host.h"
+#include "e200/rnote.h"
 #include "e200/ssh.h"
 #include "e200/term_app.h"
 #include "e200/utf8.h"
@@ -658,6 +661,243 @@ static void test_filer_jobs_live(const char *port, const char *user, const char 
     lj_rm(p);
 }
 
+/* ---- A note on the server, edited through its copy (step 19g) ------------- */
+
+static e200_host n_host;
+static e200_app n_app;
+
+static void n_key(e200_key k, uint32_t ch, uint8_t mods)
+{
+    e200_key_event ev = {k, ch, mods};
+    e200_host_handle_key(&n_host, &ev);
+}
+
+static void n_type(const char *s)
+{
+    const char *end = s + strlen(s);
+    while (s < end) {
+        uint32_t c = e200_utf8_next(&s, end);
+        if (c == '\n')
+            n_key(E200_KEY_ENTER, 0, 0);
+        else
+            n_key(E200_KEY_CHAR, c, 0);
+    }
+}
+
+/* Tick the host (every app) until cond holds. */
+static bool n_wait(bool (*cond)(void))
+{
+    for (int i = 0; i < 1500; i++) {
+        filer_now += 20;
+        e200_host_tick(&n_host, filer_now, true);
+        if (cond()) return true;
+        sleep_ms(10);
+    }
+    return false;
+}
+
+static e200_filer_app *n_fa;
+static char n_copy[600];
+
+static bool n_connected(void)
+{
+    return n_fa->remote_pane >= 0 && !n_fa->rgo;
+}
+static bool n_gone(void)
+{
+    return !n_fa->remote;
+}
+static bool n_opened(void)
+{
+    return strcmp(n_app.path, n_copy) == 0;
+}
+static bool n_sent(void)
+{
+    return n_app.remote_seen == E200_RNOTE_SENT && !e200_rnote_busy(n_fa->rn) &&
+           !e200_rnote_queued(n_fa->rn, n_copy);
+}
+static bool n_conflict(void)
+{
+    return n_app.remote_seen == E200_RNOTE_CONFLICT && !e200_rnote_busy(n_fa->rn);
+}
+
+static bool fa_rgo_or_none(void)
+{
+    return n_fa->remote_pane < 0 || n_fa->rgo;
+}
+
+static bool n_listed(void)
+{
+    if (fa_rgo_or_none()) return false;
+    const e200_filer_pane *p = &n_fa->pane[n_fa->remote_pane];
+    bool note = false, conflict = false;
+    for (size_t i = 0; i < p->count; i++) {
+        const char *name = e200_filer_name(p, i);
+        note |= strcmp(name, "日記.md") == 0;
+        conflict |= strstr(name, "(conflict ") != NULL;
+    }
+    return note && conflict;
+}
+
+static bool n_editing(void *ctx, const char *path)
+{
+    return e200_app_editing(ctx, path);
+}
+
+static bool file_is(const char *path, const char *text)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    char buf[512];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    if (strcmp(buf, text) != 0) fprintf(stderr, "%s holds [%s]\n", path, buf);
+    return strcmp(buf, text) == 0;
+}
+
+/* Goto notes19g in the window on the server. */
+static void n_goto(void)
+{
+    fkey(n_fa, E200_KEY_F5, 0, 0);
+    fkey(n_fa, E200_KEY_CHAR, 'u', E200_MOD_CTRL);
+    for (const char *g = "notes19g"; *g; g++) fkey(n_fa, E200_KEY_CHAR, (uint32_t)*g, 0);
+    fkey(n_fa, E200_KEY_ENTER, 0, 0);
+    CHECK(n_wait(n_connected));
+}
+
+static void n_connect(void)
+{
+    fkey(n_fa, E200_KEY_F10, 0, 0);
+    fkey(n_fa, E200_KEY_DOWN, 0, 0);
+    fkey(n_fa, E200_KEY_ENTER, 0, 0);
+}
+
+static void test_notes_live(const char *port, const char *user, const char *key_file,
+                            const char *known, const char *files,
+                            const e200_display_profile *profile)
+{
+    char card[600], dir[600], note[700], aliases[600], untitled[700], session[700];
+    snprintf(card, sizeof card, "%s.card19g", files);
+    lj_rm(card);
+    mkdir(card, 0755);
+    snprintf(dir, sizeof dir, "%s/notes19g", files);
+    lj_rm(dir);
+    mkdir(dir, 0755);
+    snprintf(note, sizeof note, "%s/日記.md", dir);
+    lj_file(note, "# 日記\n", 1600000000);
+    snprintf(aliases, sizeof aliases, "%s.ssh_config19g", files);
+    FILE *f = fopen(aliases, "w");
+    if (!f) return;
+    fprintf(f, "Host sshd\n  HostName 127.0.0.1\n  User %s\n  Port %s\n  IdentityFile %s\n", user,
+            port, key_file);
+    fclose(f);
+    snprintf(untitled, sizeof untitled, "%s/untitled.md", card);
+    snprintf(session, sizeof session, "%s/session", card);
+
+    static e200_filer_app fa;
+    n_fa = &fa;
+    CHECK(e200_app_open(&n_app, profile, card, untitled));
+    e200_app_set_session(&n_app, session);
+    e200_host_init(&n_host);
+    e200_host_add(&n_host, &e200_editor_host_app, &n_app);
+    e200_filer_app_init(&fa, profile, &n_host, card);
+    e200_filer_app_set_ssh(&fa, sim_ssh(), NULL, known, aliases);
+    int filer = e200_host_add(&n_host, &e200_filer_host_app, &fa);
+    e200_app_set_remote(&n_app, e200_filer_app_notes(&fa));
+    e200_filer_app_set_editing(&fa, n_editing, &n_app);
+    e200_host_show(&n_host, filer);
+    e200_filer_host_app.shown(&fa);
+
+    /* Open: the note comes to the editor as its copy, named as the server's. */
+    n_connect();
+    CHECK(n_wait(n_connected));
+    n_goto();
+    e200_filer_pane *srv = &fa.pane[fa.remote_pane];
+    CHECK(f_has(srv, "日記.md"));
+    f_choose(srv, "日記.md");
+    CHECK(e200_rnote_copy_path(card, "sshd", note, n_copy, sizeof n_copy));
+    fkey(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(n_wait(n_opened));
+    CHECK_EQ(n_host.front, 0); /* the editor */
+    CHECK(file_is(n_copy, "# 日記\n"));
+    char want_name[720];
+    snprintf(want_name, sizeof want_name, "sshd:%s", note);
+    CHECK(strncmp(n_app.name, want_name, strlen(n_app.name)) == 0);
+    CHECK_EQ(n_app.remote_seen, E200_RNOTE_SENT);
+
+    /* Edit and save: sent, with the server's time kept as the new base. */
+    n_key(E200_KEY_END, 0, E200_MOD_CTRL);
+    n_type("晴れ\n");
+    n_key(E200_KEY_CHAR, 's', E200_MOD_CTRL);
+    CHECK(n_wait(n_sent));
+    CHECK(strcmp(n_app.msg, "Sent") == 0);
+    CHECK(file_is(note, "# 日記\n晴れ\n"));
+    CHECK(lj_no_parts(dir));
+
+    /* Saved while disconnected: kept unsent on the card, sent on reconnect. */
+    fkey(&fa, E200_KEY_F10, 0, 0);
+    CHECK(n_wait(n_gone));
+    n_type("雨\n");
+    n_key(E200_KEY_CHAR, 's', E200_MOD_CTRL);
+    CHECK_EQ(n_app.remote_seen, E200_RNOTE_UNSENT);
+    CHECK(e200_rnote_queued(fa.rn, n_copy));
+    for (int i = 0; i < 20; i++) e200_host_tick(&n_host, filer_now += 20, true);
+    CHECK(file_is(note, "# 日記\n晴れ\n"));
+    /* The session, written now, reopens the copy after a "restart". */
+    CHECK(e200_app_checkpoint(&n_app));
+    n_connect();
+    CHECK(n_wait(n_connected));
+    CHECK(n_wait(n_sent));
+    CHECK(file_is(note, "# 日記\n晴れ\n雨\n"));
+
+    /* Changed on the server meanwhile: left alone, the edit kept beside it. */
+    lj_file(note, "# 日記\ntheirs\n", 1700000000);
+    n_type("mine\n");
+    n_key(E200_KEY_CHAR, 's', E200_MOD_CTRL);
+    CHECK(n_wait(n_conflict));
+    CHECK(strcmp(n_app.msg, "Conflict copy") == 0);
+    CHECK(file_is(note, "# 日記\ntheirs\n"));
+    int conflicts = 0;
+    DIR *d = opendir(dir);
+    struct dirent *de;
+    while (d && (de = readdir(d)) != NULL) {
+        if (!strstr(de->d_name, "(conflict ")) continue;
+        conflicts++;
+        char p[1200];
+        snprintf(p, sizeof p, "%s/%s", dir, de->d_name);
+        CHECK(file_is(p, "# 日記\n晴れ\n雨\nmine\n"));
+    }
+    if (d) closedir(d);
+    CHECK_EQ(conflicts, 1);
+    /* Opening it from the server again: the server's note. */
+    n_goto(); /* the window came back at home with the connection */
+    CHECK(n_wait(n_listed));
+    srv = &fa.pane[fa.remote_pane];
+    f_choose(srv, "日記.md");
+    fkey(&fa, E200_KEY_ENTER, 0, 0);
+    CHECK(n_wait(n_sent));
+    CHECK(file_is(n_copy, "# 日記\ntheirs\n"));
+
+    /* A new run of the editor on the same session reopens the copy. */
+    static e200_app again;
+    CHECK(e200_app_open(&again, profile, card, untitled));
+    e200_app_set_session(&again, session);
+    e200_app_set_remote(&again, e200_filer_app_notes(&fa));
+    e200_app_resume(&again, false);
+    CHECK(strcmp(again.path, n_copy) == 0);
+    CHECK(strncmp(again.name, "sshd:", 5) == 0);
+    e200_app_close(&again);
+
+    fkey(&fa, E200_KEY_F10, 0, 0);
+    CHECK(n_wait(n_gone));
+    e200_filer_app_close(&fa);
+    e200_app_close(&n_app);
+    remove(aliases);
+    lj_rm(card);
+    lj_rm(dir);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 7) {
@@ -732,6 +972,7 @@ int main(int argc, char **argv)
     test_sftp(target, argv[3], argv[4], known, argv[6], &profile);
     test_filer_live(argv[1], argv[2], argv[3], known, argv[6], &profile);
     test_filer_jobs_live(argv[1], argv[2], argv[3], known, argv[6], &profile);
+    test_notes_live(argv[1], argv[2], argv[3], known, argv[6], &profile);
 
     sleep_ms(100);
     return check_report("test_ssh_live");

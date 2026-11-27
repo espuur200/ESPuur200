@@ -55,6 +55,12 @@ void e200_launcher_device_status(e200_launcher_status *out)
     out->has_memory = e200_hal_memory(&out->free_bytes, &out->total_bytes);
 }
 
+/* Filer asks whether the editor has unsaved changes to a note (rnote.h). */
+static bool editing(void *ctx, const char *path)
+{
+    return e200_app_editing(ctx, path);
+}
+
 int e200_app_run(const char *path)
 {
     const e200_display_profile *profile = e200_hal_display_profile();
@@ -113,6 +119,9 @@ int e200_app_run(const char *path)
     e200_filer_app_set_ssh(&filer_app, e200_hal_ssh(), settings.ssh_key,
                            e200_hal_known_hosts_file(), e200_hal_ssh_config_file());
     e200_host_add(&host, &e200_filer_host_app, &filer_app);
+    /* Notes on a server: the editor saves their copies, Filer sends them. */
+    e200_app_set_remote(&app, e200_filer_app_notes(&filer_app));
+    e200_filer_app_set_editing(&filer_app, editing, &app);
     e200_launcher_init(&launcher, &host, profile, e200_launcher_device_status);
     e200_host_add(&host, &e200_launcher_host_app, &launcher);
     memset(&settings, 0, sizeof settings); /* the client has its own copy */
