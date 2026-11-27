@@ -316,6 +316,48 @@ static void draw_field(const e200_dialog *d, int i, const e200_grid *g, int col,
     e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, 1);
 }
 
+/* The bytes of the next line of `s` that fit in `width` cells: up to the
+ * last space that lets it fit, or as many characters as fit. */
+static size_t text_line(const e200_font *font, const char *s, const char *end, int width)
+{
+    char buf[E200_DLG_TEXT_MAX];
+    size_t fit = 0, space = 0;
+    const char *p = s;
+    while (p < end) {
+        const char *q = p;
+        e200_utf8_next(&q, end);
+        size_t n = (size_t)(q - s);
+        if (n >= sizeof buf) break;
+        memcpy(buf, s, n);
+        buf[n] = '\0';
+        if (e200_text_cells(font, buf) > width) break;
+        fit = n;
+        if (*p == ' ') space = (size_t)(p - s);
+        p = q;
+    }
+    if (p < end && space > 0) return space;
+    if (fit == 0 && p < end) {
+        const char *q = p;
+        e200_utf8_next(&q, end); /* at least one character, so it ends */
+        return (size_t)(q - s);
+    }
+    return fit;
+}
+
+/* How many lines text_line makes of a label. */
+static int text_lines(const e200_font *font, const char *s, int width)
+{
+    const char *end = s + strlen(s);
+    if (e200_label_cells(font, s) <= width || width <= 0) return 1;
+    int lines = 0;
+    while (s < end) {
+        s += text_line(font, s, end, width);
+        while (s < end && *s == ' ') s++;
+        lines++;
+    }
+    return lines > 0 ? lines : 1;
+}
+
 void e200_dialog_draw(const e200_dialog *d, const e200_grid *g, const e200_layout *l,
                       const char *pre, int *free_row)
 {
@@ -342,8 +384,7 @@ void e200_dialog_draw(const e200_dialog *d, const e200_grid *g, const e200_layou
             break;
         case E200_DLG_TEXT:
             if (lw + 4 > w) w = lw + 4;
-            lines++;
-            break;
+            break; /* its lines once the width is known */
         case E200_DLG_BUTTON:
             buttons_w += (nbuttons++ ? BUTTON_GAP : 0) + button_cells(font, k->label);
             break;
@@ -353,6 +394,8 @@ void e200_dialog_draw(const e200_dialog *d, const e200_grid *g, const e200_layou
     if (buttons_w + 4 > w) w = buttons_w + 4;
     if (d->spec->bottom || w > c.cols) w = c.cols;
     int inner = w - 2;
+    for (int i = 0; i < n; i++)
+        if (ctl(d, i)->kind == E200_DLG_TEXT) lines += text_lines(font, ctl(d, i)->label, inner);
     int starts[E200_DLG_MAX_CONTROLS];
     int brows = button_rows(d, font, inner, starts);
     int h = 1 + lines + brows;
@@ -402,8 +445,24 @@ void e200_dialog_draw(const e200_dialog *d, const e200_grid *g, const e200_layou
             break;
         case E200_DLG_TEXT: {
             int lw = e200_label_cells(font, k->label);
-            e200_label_put(g, col + (w - lw) / 2, y, k->label, inner, E200_ATTR_NORMAL);
-            y++;
+            if (lw <= inner) {
+                e200_label_put(g, col + (w - lw) / 2, y, k->label, inner, E200_ATTR_NORMAL);
+                y++;
+                break;
+            }
+            /* Too wide for the screen (a host key's fingerprint on a
+             * small one): wrapped, from the left, so all of it shows. */
+            const char *t = k->label, *end = t + strlen(t);
+            while (t < end && y < row + h) {
+                size_t len = text_line(font, t, end, inner);
+                char part[E200_DLG_TEXT_MAX];
+                memcpy(part, t, len);
+                part[len] = '\0';
+                e200_grid_put(g, col + 1, y, part, inner, E200_ATTR_NORMAL);
+                y++;
+                t += len;
+                while (t < end && *t == ' ') t++;
+            }
             break;
         }
         default:

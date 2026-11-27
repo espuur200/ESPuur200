@@ -331,6 +331,10 @@ typedef struct {
     e200_fs_err (*sftp_remove)(void *session, const char *path, int timeout_ms);
     e200_fs_err (*sftp_mkdir)(void *session, const char *path, int timeout_ms);
     e200_fs_err (*sftp_rmdir)(void *session, const char *path, int timeout_ms);
+    /* Files are moving (true) or have stopped (false), from the worker;
+     * the device holds full speed and stays out of standby meanwhile.
+     * May be NULL. */
+    void (*sftp_busy)(void *session, bool busy);
 } e200_ssh_ops;
 
 /* The target's SSH implementation, or NULL if it has none. */

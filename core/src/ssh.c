@@ -33,6 +33,7 @@
 #define READ_MAX 4096     /* bytes read from the shell at a time */
 #define LOST_STOP_MS 1000 /* for closing an SFTP channel that broke */
 #define SFTP_BUSY_MS 200  /* after a file request, the shell is read briefly this long */
+#define SFTP_HOLD_MS 2000 /* and the device told files are moving (ops->sftp_busy) this long */
 
 /* ---- Targets ------------------------------------------------------------- */
 
@@ -952,21 +953,36 @@ static long long mono_ms(void)
     return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+static void tell_busy(conn *c, void *session, bool *held, bool busy)
+{
+    if (busy == *held) return;
+    *held = busy;
+    if (c->ops->sftp_busy) c->ops->sftp_busy(session, busy);
+}
+
 static bool serve(conn *c, void *session)
 {
     long long last_job = 0;
+    bool held = false;
     for (;;) {
-        if (!keep_shell(c, session)) return true;
+        if (!keep_shell(c, session)) break;
         keep_sftp(c, session);
         if (serve_sftp(c, session)) last_job = mono_ms();
         pthread_mutex_lock(&c->lock);
         bool more = sftp_waiting(c);
         pthread_mutex_unlock(&c->lock);
+        long long since = mono_ms() - last_job;
+        tell_busy(c, session, &held, more || since < SFTP_HOLD_MS);
         /* While files are moving, the next request is likely on its way:
          * look at the shell only briefly, so as not to keep it waiting. */
-        int wait = more ? 0 : mono_ms() - last_job < SFTP_BUSY_MS ? 1 : POLL_MS;
-        if (!pump_shell(c, session, wait)) return false;
+        int wait = more ? 0 : since < SFTP_BUSY_MS ? 1 : POLL_MS;
+        if (!pump_shell(c, session, wait)) {
+            tell_busy(c, session, &held, false);
+            return false;
+        }
     }
+    tell_busy(c, session, &held, false);
+    return true;
 }
 
 static void run(conn *c)

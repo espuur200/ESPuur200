@@ -1292,6 +1292,42 @@ static void test_dialog(void)
         e200_dialog_draw(&d, &g, &l, "\xE3\x81\x8B", &free_row);
         CHECK(free_row >= l.content.row && free_row < l.content.row + l.content.rows);
     }
+
+    /* A text wider than a small screen (a host key's fingerprint) wraps
+     * from the left rather than losing its ends. */
+    static const char fp[] = "SHA256:leZBMC7+or/gKwcKu23bNpYvNomOcDHT/JsMglfgHA8";
+    static const e200_dlg_control wide_ctl[] = {
+        {E200_DLG_TEXT, fp, E200_KEY_NONE, 0},
+        {E200_DLG_BUTTON, "&Yes", E200_KEY_NONE, 1},
+    };
+    static const e200_dlg_spec wide_spec = {"Host Key", wide_ctl, 2, 1, false};
+    e200_dialog wd;
+    e200_dialog_open(&wd, &wide_spec);
+    static uint8_t bits2[(320 / 8) * 240];
+    e200_fb fb2;
+    CHECK_EQ(e200_fb_init(&fb, bits, sizeof bits, 320, 240), 0);
+    CHECK_EQ(e200_fb_init(&fb2, bits2, sizeof bits2, 320, 240), 0);
+    e200_grid g, g2;
+    CHECK_EQ(e200_grid_init(&g, &fb, &e200_font_shinonome16), 0);
+    CHECK_EQ(e200_grid_init(&g2, &fb2, &e200_font_shinonome16), 0);
+    e200_layout l;
+    CHECK(e200_layout_compute(&g, &l));
+    e200_dialog_draw(&wd, &g, &l, NULL, NULL);
+    int cols = l.content.cols - 2;
+    CHECK(cols < (int)strlen(fp));
+    int row = l.content.row + (l.content.rows - 4) / 2; /* title, two lines, buttons */
+    char first[64];
+    snprintf(first, sizeof first, "%.*s", cols, fp);
+    e200_grid_put(&g2, l.content.col + 1, row + 1, first, cols, E200_ATTR_NORMAL);
+    e200_grid_put(&g2, l.content.col + 1, row + 2, fp + cols, cols, E200_ATTR_NORMAL);
+    for (int line = 1; line <= 2; line++) {
+        e200_rect r = e200_grid_rect(&g, l.content.col + 1, row + line, cols, 1);
+        bool same = true;
+        for (int y = r.y; y < r.y + r.h; y++)
+            for (int x = r.x; x < r.x + r.w; x++)
+                if (e200_fb_get_pixel(&fb, x, y) != e200_fb_get_pixel(&fb2, x, y)) same = false;
+        CHECK(same);
+    }
 }
 
 

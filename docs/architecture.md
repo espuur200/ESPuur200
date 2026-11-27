@@ -1327,6 +1327,63 @@ Found and fixed on the way:
 - Deleting only directories said "Deleted 0 files"; directories are now
   counted.
 
+**With the server** (step 19f), checked on the CoreS3-SE 2026-11-27 on
+the PPK2 bench: the bench UART build with the tailnet
+(`build-uart-tailnet`), Wi-Fi at -69 dBm, the keyboard source `i2c`
+(the XIAO stand-in), and `tools/test_sshd.sh` as the server, a private
+sshd on the dev machine's tailnet address reached over a direct
+WireGuard path, with a key made for it that has no passphrase. The test
+tree was 42 files, 6.5 MB: a 1 MB and a 5 MB file and 40 notes of 5.4 KB
+with Japanese names in a Japanese-named directory. Everything on the card
+was in `/e200test`.
+
+- Connect, the host key box, the server window, Goto and Create Dir there
+  worked. The terminal opened to the same alias joined Filer's
+  connection: the sshd logged no second login.
+- Down to the card: 6,512,896 bytes in 53.8 s, about 121 KB/s. Up to the
+  server: 47.4 s, about 137 KB/s. The tree that went up again had the
+  same bytes, and times to the second (all SFTP carries), as on the
+  server at the start. 1 MB with `top -d 0.5` running in the terminal on
+  the same connection: 7.3 s.
+- The rate is not the TCP window: 17,280 bytes in place of 5,760 gave
+  54.7 s. Plain TCP through the tunnel (the tailnet probe fetching 1 MB
+  over HTTP, no SSH) took 3.5-4.7 s, 220-300 KB/s, so MicroLink's
+  WireGuard is the first limit and SFTP gets about half of it. The SSH
+  worker carries out one file request at a time, each one or more round
+  trips; more requests in flight on the worker is the next thing to try.
+- While files move, `port_power_transfer` holds the CPU at full speed (a
+  `transfer` PM lock, which also keeps light sleep away) and deep
+  standby waits; Wi-Fi was already held by any open session. The SSH
+  worker turns it on while file requests are queued and for 2 s after
+  the last (`sftp_busy` in `e200_ssh_ops`). The lock dump showed it held
+  through every copy and released after; short idle (the screen off)
+  came during a long copy and did not slow it.
+- Internal RAM: 65 KB free with the tailnet up (largest block 31 KB);
+  with Filer connected and the terminal running `top`, at least 35.7 KB
+  through a copy, the largest block 31.7 KB, against the step 13
+  margins of 16 KB and 8 KB.
+- A power cut (`ppk2.py cycle`) 15 s into downloading the 5 MB file left
+  no file of that name and no temporary file once Filer listed the
+  directory. The room left was 640 KB lower than before: FatFs writes the
+  chain of a file being written to the FAT as it goes, but the file's
+  directory entry, which points to the chain, only at sync or close, so
+  removing the temporary file after the cut cannot free the clusters
+  (a PC's disk check does).
+
+Found and fixed on the way:
+
+- With the keyboard source `any` (BLE scanning) and the tailnet, internal
+  RAM after the tailnet started was 22-27 KB with an 11 KB largest
+  block, too little for the SSH worker's 16 KB stack: Connect said "Out
+  of memory". The tailnet's start takes 58 KB of internal RAM and BLE
+  about 36 KB. Not fixed: SSH with the tailnet needs the source `i2c`
+  (as the final device has) or `none`; see Known limits.
+- The host key box lost the fingerprint on the CoreS3-SE: a dialog's
+  text rows were centred, and a row wider than the screen (the
+  fingerprint is 50 characters, the screen 40) started off its left
+  edge. A row too wide now wraps from the left (`dialog.c`), so the
+  fingerprint shows whole over two lines.
+
 ### Known limits
 
 - A rename that changes only the letter case is refused on FAT ("Name
@@ -1341,11 +1398,19 @@ Found and fixed on the way:
   guess other encodings than UTF-8.
 - Copying runs at about 500 KB/s from the card to the card (a 31 MB file
   in 61-62 s), whatever the pacing: the card and its SPI bus are the
-  limit, read and write sharing them.
+  limit, read and write sharing them. With a server over the tailnet it
+  is 120-140 KB/s either way (19f).
+- A power cut while a file is being written to the card leaves its
+  clusters taken until a PC's disk check (19f): the temporary file is
+  removed at the next listing, but its directory entry never pointed to
+  them. Syncing the temporary file once after its first block would let
+  that removal free them.
+- SSH on the board with the tailnet does not fit in internal RAM while
+  the BLE keyboard source is started (`any` or `ble`): use `i2c`.
 - The app's state is about 9 KB of static internal RAM (the dialog's
   fields, the help state and the paths, 3.3 KB more for the server's
-  places and the key file in 19d); moving it to PSRAM is for 19f if
-  internal RAM gets short. The alias list for Connect (about 19 KB) is
+  places and the key file in 19d); 19f found internal RAM enough with it
+  where it is (above), so it stays. The alias list for Connect (about 19 KB) is
   allocated when Connect first opens.
 - On the server: no Text Search, File View or opening a note yet (19g
   opens notes). A directory of more than 5,000 entries is cut, as on the
@@ -1565,7 +1630,8 @@ ESP-IDF, built when `CONFIG_ESP200_SSH` is on (the default).
   known-hosts file). The handshake and the login hold the CPU at full speed
   (a PM lock).
 - **Network.** While a session is open, short idle does not turn Wi-Fi off
-  (`port_power_net_hold`). A key that ends idle brings Wi-Fi back and the
+  (`port_power_net_hold`); while files move over it, the CPU stays at full
+  speed and deep standby waits (`port_power_transfer`, step 19f). A key that ends idle brings Wi-Fi back and the
   tailnet joins again about 7-15 s later, which the connect retries cover.
 
 Measured 2026-11-25 on the CoreS3-SE (tailnet build, BLE and I2C keyboard

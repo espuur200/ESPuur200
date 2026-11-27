@@ -58,6 +58,7 @@ typedef struct {
     int fd;
     char methods[256];    /* as the server listed them */
     const char *password; /* for keyboard-interactive, while it runs */
+    bool moving;          /* port_power_transfer held (ssh_sftp_busy) */
 } session;
 
 static pthread_once_t once = PTHREAD_ONCE_INIT;
@@ -153,10 +154,19 @@ static bool would_block(const session *ss)
 /* The SFTP calls are the simulator's, shared. */
 #include "../../../sim/ssh_sftp.inc"
 
+static void ssh_sftp_busy(void *ptr, bool busy)
+{
+    session *ss = ptr;
+    if (busy == ss->moving) return;
+    ss->moving = busy;
+    port_power_transfer(busy);
+}
+
 static void ssh_stop(void *ptr)
 {
     session *ss = ptr;
     if (!ss) return;
+    ssh_sftp_busy(ss, false);
     if (ss->s) {
         ssh_sftp_stop(ss, 1000);
         ssh_close_shell(ss, 1000);
@@ -533,6 +543,7 @@ const e200_ssh_ops *e200_hal_ssh(void)
         .sftp_remove = ssh_sftp_remove,
         .sftp_mkdir = ssh_sftp_mkdir,
         .sftp_rmdir = ssh_sftp_rmdir,
+        .sftp_busy = ssh_sftp_busy,
     };
     return &ops;
 }

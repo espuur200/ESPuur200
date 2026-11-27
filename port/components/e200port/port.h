@@ -76,6 +76,10 @@ void port_power_command(int c);
  * is open, short idle keeps Wi-Fi on, so the session is not dropped. Any
  * task. */
 void port_power_net_hold(bool hold);
+/* hal_ssh.c: files are moving over a session (true), or have stopped
+ * (false). Meanwhile the CPU stays at full speed (so no light sleep) and
+ * deep standby waits. Counted; any task. */
+void port_power_transfer(bool on);
 
 /* hal_net.c: drop Wi-Fi (true), or join again (false). */
 void port_net_pause(bool pause);

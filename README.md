@@ -1066,6 +1066,7 @@ The images are binary PBM files, which most image viewers open.
 | `tools/ime_bench.py` | Measures conversion and key-to-screen times on the device. |
 | `tools/device_power.py` | Puts the device into short idle, deep standby or off, wakes it and times the start. |
 | `tools/ppk2.py` | Powers the board from a Power Profiler Kit II, logs its current and restarts it by a power cut. |
+| `tools/test_sshd.sh` | Runs a private sshd on the dev machine's tailnet address, with a key made for it, for the board's Filer and terminal checks without a passphrase. |
 | `tests/` | Unit tests and reference images. |
 | `third_party/shinonome/` | Shinonome bitmap fonts (public domain). |
 | `third_party/misaki/` | Misaki 8-dot bitmap font (free to use, change and distribute). |

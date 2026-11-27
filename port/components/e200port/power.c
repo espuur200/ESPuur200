@@ -90,6 +90,7 @@ static _Atomic bool idle; /* also read by the BLE keyboard's task */
 static bool wifi_off;
 static int down;
 static _Atomic int net_holds; /* open SSH sessions (port_power_net_hold) */
+static _Atomic int transfers; /* sessions moving files (port_power_transfer) */
 
 static uint64_t ready_ms; /* when the editor first waited for a key */
 
@@ -224,7 +225,9 @@ int port_power_poll(int wait_ms)
         port_net_pause(true);
         wifi_off = true;
     }
-    if (down == DOWN_NONE && quiet >= STANDBY_MS && now >= down_retry_at) down = DOWN_STANDBY;
+    if (down == DOWN_NONE && quiet >= STANDBY_MS && now >= down_retry_at &&
+        atomic_load(&transfers) == 0)
+        down = DOWN_STANDBY;
     if (idle && wait_ms >= STRETCH_FROM_MS && wait_ms < IDLE_WAIT_MS) wait_ms = IDLE_WAIT_MS;
     return wait_ms;
 }
@@ -232,6 +235,29 @@ int port_power_poll(int wait_ms)
 void port_power_net_hold(bool hold)
 {
     atomic_fetch_add(&net_holds, hold ? 1 : -1);
+}
+
+void port_power_transfer(bool on)
+{
+#if CONFIG_PM_ENABLE
+    static esp_pm_lock_handle_t lock;
+    static _Atomic bool made;
+    if (!atomic_load(&made)) {
+        /* The first call comes from an SSH worker; two at once are not
+         * expected, but a second lock would only be a spare. */
+        if (esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "transfer", &lock) == ESP_OK)
+            atomic_store(&made, true);
+    }
+    if (atomic_load(&made)) {
+        if (on)
+            esp_pm_lock_acquire(lock);
+        else
+            esp_pm_lock_release(lock);
+    }
+#endif
+    int was = atomic_fetch_add(&transfers, on ? 1 : -1);
+    ESP_LOGI(TAG, "%s", on ? (was == 0 ? "files moving: full speed, no standby" : "files moving")
+                           : (was == 1 ? "files stopped" : "files moving elsewhere"));
 }
 
 void port_power_command(int c)
