@@ -59,6 +59,9 @@ void app_main(void)
     port_storage_test();
     port_report_memory("storage test");
 #endif
+#if CONFIG_ESP200_CALC_BENCH
+    port_calc_bench();
+#endif
 
     /* Quitting the editor (F8, Ctrl+Q) starts it again: there is nothing
      * else to go to yet. If it cannot start at all, show the demo. */

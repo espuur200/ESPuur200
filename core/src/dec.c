@@ -86,6 +86,33 @@ static e200_dec_status pack(bool neg, uint64_t c, long e, e200_dec *out)
     return E200_DEC_OK;
 }
 
+e200_dec_status e200_dec_make(bool neg, uint64_t c, long e, e200_dec *out)
+{
+    return pack(neg, c, e, out);
+}
+
+bool e200_dec_failed(e200_dec_status s)
+{
+    return s >= E200_DEC_DIV_ZERO;
+}
+
+const char *e200_dec_message(e200_dec_status s)
+{
+    switch (s) {
+    case E200_DEC_OVERFLOW: return "Overflow";
+    case E200_DEC_DIV_ZERO: return "Can't divide by 0";
+    case E200_DEC_INVALID: return "Can't take square root of a negative number";
+    case E200_DEC_LOG_ZERO: return "Can't take logarithm of 0";
+    case E200_DEC_LOG_NEG: return "Can't take logarithm of negative number";
+    case E200_DEC_POW_ZERO_ZERO: return "Can't raise 0 to 0 power";
+    case E200_DEC_POW_ZERO_NEG: return "Can't raise 0 to a negative power";
+    case E200_DEC_POW_NEG_FRAC: return "Can't raise negative number to a noninteger power";
+    case E200_DEC_FACT_BAD: return "Can't take factorial of negative number or noninteger";
+    case E200_DEC_BAD_INPUT: return "Invalid Input";
+    default: return NULL;
+    }
+}
+
 e200_dec e200_dec_from_int(int64_t v)
 {
     bool neg = v < 0;
@@ -414,9 +441,9 @@ static void put_sci(text *t, e200_dec a, int places)
     put_exp(t, a.coef == 0 ? 0 : a.exp);
 }
 
-/* `a` rounded to `sig` significant digits (1 to 12). */
-static e200_dec round_sig(e200_dec a, int sig)
+e200_dec e200_dec_round_sig(e200_dec a, int sig)
 {
+    if (sig < 1) sig = 1;
     if (a.coef == 0 || sig >= E200_DEC_DIGITS) return a;
     uint64_t p = pow10_table[E200_DEC_DIGITS - sig];
     uint64_t q = a.coef / p, rem = a.coef % p;
@@ -478,7 +505,7 @@ static void format_fix(text *t, e200_dec a, int places, bool commas)
         /* Too small for the places: as many as its first digit needs. */
         int need = -a.exp;
         if (need > E200_DEC_DIGITS - 1) {
-            put_sci(t, round_sig(a, places + 1), places);
+            put_sci(t, e200_dec_round_sig(a, places + 1), places);
             return;
         }
         e200_dec_round_places(a, need, &r);
@@ -492,7 +519,7 @@ static void format_fix(text *t, e200_dec a, int places, bool commas)
         e200_dec_round_places(a, places, &r);
     }
     if (r.coef != 0 && r.exp >= E200_DEC_DIGITS) {
-        put_sci(t, round_sig(a, asked + 1), asked);
+        put_sci(t, e200_dec_round_sig(a, asked + 1), asked);
         return;
     }
     put_fixed(t, r, places, commas);
@@ -500,7 +527,7 @@ static void format_fix(text *t, e200_dec a, int places, bool commas)
 
 static void format_eng(text *t, e200_dec a, int places)
 {
-    e200_dec r = round_sig(a, places + 1);
+    e200_dec r = e200_dec_round_sig(a, places + 1);
     if (r.coef == 0) {
         put_sci(t, r, places);
         return;
@@ -526,7 +553,7 @@ void e200_dec_format(e200_dec a, e200_dec_style style, int places, bool commas, 
     if (places > E200_DEC_PLACES_MAX) places = E200_DEC_PLACES_MAX;
     switch (style) {
     case E200_DEC_FIX: format_fix(&t, a, places, commas); break;
-    case E200_DEC_SCI: put_sci(&t, round_sig(a, places + 1), places); break;
+    case E200_DEC_SCI: put_sci(&t, e200_dec_round_sig(a, places + 1), places); break;
     case E200_DEC_ENG: format_eng(&t, a, places); break;
     case E200_DEC_ALL:
     default: format_all(&t, a, commas); break;

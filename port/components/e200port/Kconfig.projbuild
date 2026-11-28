@@ -154,4 +154,14 @@ config ESP200_STORAGE_TEST_LOOP
         version. tools/storage_test.py --loop resets the board at random
         moments and compares the versions.
 
+config ESP200_CALC_BENCH
+    bool "Time the calculator's functions at start-up"
+    default n
+    help
+        A bench check for step 9a, not for normal use. Before the editor
+        starts, work out a fixed set of the calculator's functions (dec.h)
+        50 times each and log each result with the time of one run
+        ([e200-calc]). tools/calc_bench.py reads the log and checks the
+        results against the desktop build's.
+
 endmenu

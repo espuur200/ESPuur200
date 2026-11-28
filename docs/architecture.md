@@ -1024,8 +1024,9 @@ the one used last if that was closed since.
 ## Calculator
 
 Step 8, built 2026-11-26: the RPN calculator core and an app for it,
-after the HP 200LX's Calculator (User's Guide, chapters 12 and 20). Its
-math functions, y^x, the business functions and the Solver are step 9.
+after the HP 200LX's Calculator (User's Guide, chapters 12 and 20). Step
+9 adds HP Calc's other applications and the Solver; 9a, the math
+functions in the core, was built 2026-11-28 ("Math functions" below).
 
 ### Decimal numbers
 
@@ -1090,6 +1091,56 @@ Y. An operation that fails ends the typing and changes nothing else.
 Typing is limited to 12 digits and a 2-digit exponent; the exponent's
 sign is changed with CHS while it is typed, as on HP calculators. STO
 with `+ - * /` does arithmetic in a register (the 200LX's page 12-10).
+
+### Math functions
+
+Step 9a, built 2026-11-28: HP Calc's Math functions and y^x in the core,
+without keys yet (9b puts them in the app). `decmath.c` has y^x, ln, e^x,
+log, 10^x, ln(1+x) and e^x - 1; sin, cos, tan and their inverses in
+degrees, radians or grads; π; to degrees and radians; H.MMSS to hours and
+back; rectangular to polar and back; the whole part and the fraction; n!,
+combinations and permutations. `calc.c` gives the ones that work on the
+stack as operations (Y^X takes two numbers as + does; π and RAND bring a
+number as RCL does; the rest work on X, with Last X the old X), keeps the
+angle mode (degrees to start, as the 200LX) and RAND's state, and saves
+both in `calc.txt`. RND rounds X to what the format shows. RAND is
+SplitMix64, 12 digits in [0, 1); a seed from X starts it anew, and 0 the
+numbers the calculator starts with (HP's own generator is not known).
+
+Each function works in an 18-digit decimal with an exponent that cannot
+overflow, in 64-bit integers only (the ESP32-S3's compiler has no 128-bit
+type), and rounds once to 12 digits. The ways in are in `decmath.c`'s
+first comment: logarithms by the atanh series after taking out powers of
+10 and 2 (nothing near 1, so a result near 0 keeps its digits), e^x after
+taking out multiples of ln 10 and ln 2 split so that the products are
+exact, trigonometry in quarter turns with g and 1 - g both kept whole so
+that the series is only summed below π/4. Degrees and grads are reduced
+exactly in decimal, so sin 180° and cos 90° are 0 and tan 90° has no
+result. Radians are reduced by 2/π to 210 digits (Payne and Hanek's way),
+enough for any argument up to 10^99: sin(10^22) is -0.852200849767.
+
+Checked with `tools/dec_check.py` against mpmath (60 digits, 260 for
+large radians) on 20,000 random arguments a function, 32 functions and
+angle modes: every result within one unit of the 12th digit, all but 7 of
+634,488 correctly rounded (those 7 lie within about 10^-4 of a unit
+from half a unit), and the errors exactly where due. `tests/dec_oracle.c`
+(built as `dec_oracle`) runs the functions for it.
+
+Errors take HP Calc's words, checked in DOSBox 2026-11-28 (an Error
+Message box each, the stack unchanged): `Can't take logarithm of 0`,
+`Can't take logarithm of negative number`, `Can't raise 0 to 0 power`,
+`Can't raise 0 to a negative power`, `Can't raise negative number to a
+noninteger power`, `Can't take factorial of negative number or
+noninteger`, and `Invalid Input` for tan 90° and an inverse sine or
+cosine beyond 1. The words are in `e200_dec_message`, so the app shows
+whichever comes. Overflow differs: HP Calc's Math functions give the
+largest number without the Overflow box its arithmetic shows (e^231, 70!);
+here every overflow shows it, as for arithmetic. Underflow is zero, without
+a message, in both.
+
+`CONFIG_ESP200_CALC_BENCH` times a set of the slow cases on the board at
+start-up (`calc_bench.c`), and `tools/calc_bench.py` checks that the
+board's digits are the desktop's.
 
 ### The app
 
@@ -1935,7 +1986,8 @@ Planned, in execution order (hardware behavior is not yet validated):
    launcher ("App launcher").
 5. **RPN calculator.** Decimal arithmetic, then its equation solver. The
    core and its app are built (2026-11-26, "Calculator"); the math
-   functions and the Solver are next. The
+   functions are in the core (9a, 2026-11-28), and putting them in the
+   app, the rest of HP Calc's applications and the Solver come next. The
    SSH terminal (step 7) was built in the simulator ahead of this order.
    On the device it logs in over the tailnet since 2026-11-25 (libssh2 on
    mbedTLS, "SSH on the device"); a memory check with everything else

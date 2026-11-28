@@ -33,13 +33,37 @@ typedef struct {
     bool neg;
 } e200_dec;
 
+/* From E200_DEC_DIV_ZERO on, the operation had no result and `out` is
+ * unchanged (e200_dec_failed); each has the HP 200LX's message
+ * (e200_dec_message). */
 typedef enum {
     E200_DEC_OK = 0,
-    E200_DEC_OVERFLOW,  /* the result is the largest number of its sign */
-    E200_DEC_UNDERFLOW, /* the result is zero */
-    E200_DEC_DIV_ZERO,  /* no result */
-    E200_DEC_INVALID    /* no result: the root of a negative number */
+    E200_DEC_OVERFLOW,      /* the result is the largest number of its sign */
+    E200_DEC_UNDERFLOW,     /* the result is zero */
+    E200_DEC_DIV_ZERO,      /* no result */
+    E200_DEC_INVALID,       /* no result: the root of a negative number */
+    E200_DEC_LOG_ZERO,      /* the logarithm of 0 */
+    E200_DEC_LOG_NEG,       /* the logarithm of a negative number */
+    E200_DEC_POW_ZERO_ZERO, /* 0 to the power 0 */
+    E200_DEC_POW_ZERO_NEG,  /* 0 to a negative power */
+    E200_DEC_POW_NEG_FRAC,  /* a negative number to a power not whole */
+    E200_DEC_FACT_BAD,      /* the factorial of a negative number or a fraction */
+    E200_DEC_BAD_INPUT      /* outside the function's domain (asin 2, tan 90°) */
 } e200_dec_status;
+
+/* Whether `s` means there was no result. */
+bool e200_dec_failed(e200_dec_status s);
+
+/* The 200LX's words for a status with no result ("Can't divide by 0"),
+ * "Overflow" for E200_DEC_OVERFLOW, and NULL for the others. */
+const char *e200_dec_message(e200_dec_status s);
+
+/* How angles are measured, as the 200LX's Angle Mode. */
+typedef enum {
+    E200_DEC_DEG = 0,
+    E200_DEC_RAD,
+    E200_DEC_GRAD
+} e200_dec_angle;
 
 /* How a number is shown: a fixed number of decimal places, scientific or
  * engineering notation with `digits` places after the first digit, or as
@@ -75,6 +99,61 @@ e200_dec_status e200_dec_sqrt(e200_dec a, e200_dec *out);
 /* `a` rounded to `places` decimal places (0 or more), half away from
  * zero. */
 e200_dec_status e200_dec_round_places(e200_dec a, int places, e200_dec *out);
+
+/* `a` rounded to `sig` significant digits (1 to 12), half away from zero. */
+e200_dec e200_dec_round_sig(e200_dec a, int sig);
+
+/* The number c × 10^e, rounded once to 12 digits: the way every result is
+ * made, open to the functions in decmath.c. `c` may have up to 20 digits. */
+e200_dec_status e200_dec_make(bool neg, uint64_t c, long e, e200_dec *out);
+
+/* ---- Functions (decmath.c) -------------------------------------------------
+ *
+ * Each works with 18 digits inside and rounds once to 12, so a result is
+ * within one unit of the 12th digit of the true value, and exact where
+ * that is a number of 12 digits (2^10, log 1000, sin 180° in degrees).
+ * Angles are taken and given in `mode`. */
+
+e200_dec_status e200_dec_pow(e200_dec y, e200_dec x, e200_dec *out); /* y^x */
+e200_dec_status e200_dec_ln(e200_dec a, e200_dec *out);
+e200_dec_status e200_dec_exp(e200_dec a, e200_dec *out);
+e200_dec_status e200_dec_log(e200_dec a, e200_dec *out);  /* base 10 */
+e200_dec_status e200_dec_alog(e200_dec a, e200_dec *out); /* 10^a */
+e200_dec_status e200_dec_lnp1(e200_dec a, e200_dec *out); /* ln(1 + a) */
+e200_dec_status e200_dec_expm1(e200_dec a, e200_dec *out); /* e^a - 1 */
+
+e200_dec_status e200_dec_sin(e200_dec a, e200_dec_angle mode, e200_dec *out);
+e200_dec_status e200_dec_cos(e200_dec a, e200_dec_angle mode, e200_dec *out);
+e200_dec_status e200_dec_tan(e200_dec a, e200_dec_angle mode, e200_dec *out);
+e200_dec_status e200_dec_asin(e200_dec a, e200_dec_angle mode, e200_dec *out);
+e200_dec_status e200_dec_acos(e200_dec a, e200_dec_angle mode, e200_dec *out);
+e200_dec_status e200_dec_atan(e200_dec a, e200_dec_angle mode, e200_dec *out);
+
+/* π to 12 digits. */
+e200_dec e200_dec_pi(void);
+/* Degrees to radians and back. */
+e200_dec_status e200_dec_to_rad(e200_dec a, e200_dec *out);
+e200_dec_status e200_dec_to_deg(e200_dec a, e200_dec *out);
+/* Hours (or degrees) and minutes and seconds as H.MMSS, to decimal hours
+ * (to_hr) and back (to_hms). */
+e200_dec_status e200_dec_to_hr(e200_dec a, e200_dec *out);
+e200_dec_status e200_dec_to_hms(e200_dec a, e200_dec *out);
+
+/* Rectangular (x, y) to polar (radius, angle in (-180°, 180°]) and back. */
+e200_dec_status e200_dec_to_polar(e200_dec x, e200_dec y, e200_dec_angle mode, e200_dec *radius,
+                                  e200_dec *angle);
+e200_dec_status e200_dec_to_rect(e200_dec radius, e200_dec angle, e200_dec_angle mode,
+                                 e200_dec *x, e200_dec *y);
+
+/* The whole part (toward zero) and what is left. */
+e200_dec e200_dec_ip(e200_dec a);
+e200_dec e200_dec_fp(e200_dec a);
+
+/* n! for a whole n from 0; combinations and permutations of n things
+ * taken k at a time, whole numbers with 0 <= k <= n. */
+e200_dec_status e200_dec_fact(e200_dec n, e200_dec *out);
+e200_dec_status e200_dec_comb(e200_dec n, e200_dec k, e200_dec *out);
+e200_dec_status e200_dec_perm(e200_dec n, e200_dec k, e200_dec *out);
 
 /* Read a number: an optional sign, digits with at most one '.', and an
  * optional exponent (e or E, an optional sign, digits), with nothing

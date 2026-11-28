@@ -1,6 +1,7 @@
 /* The RPN calculator (calc.h). */
 #include "e200/calc.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +10,7 @@
 
 #define MANTISSA_DIGITS 12
 #define EXPONENT_DIGITS 2
+#define RAND_START 0x2545F4914F6CDD1DULL
 
 void e200_calc_init(e200_calc *c)
 {
@@ -18,6 +20,8 @@ void e200_calc_init(e200_calc *c)
     c->lift = true;
     c->style = E200_DEC_FIX;
     c->places = 2;
+    c->angle = E200_DEC_DEG;
+    c->rand_state = RAND_START;
 }
 
 static void push(e200_calc *c)
@@ -149,9 +153,10 @@ static e200_dec_status binary(e200_calc *c, e200_calc_op op)
     case E200_CALC_ADD: s = e200_dec_add(c->y, c->x, &r); break;
     case E200_CALC_SUB: s = e200_dec_sub(c->y, c->x, &r); break;
     case E200_CALC_MUL: s = e200_dec_mul(c->y, c->x, &r); break;
+    case E200_CALC_POW: s = e200_dec_pow(c->y, c->x, &r); break;
     default: s = e200_dec_div(c->y, c->x, &r); break;
     }
-    if (s == E200_DEC_DIV_ZERO || s == E200_DEC_INVALID) return s;
+    if (e200_dec_failed(s)) return s;
     c->last_x = c->x;
     c->x = r;
     drop(c);
@@ -159,15 +164,51 @@ static e200_dec_status binary(e200_calc *c, e200_calc_op op)
     return s;
 }
 
+/* X as it is shown: rounded to the places of Fix, or to the digits Sci
+ * and Eng show. */
+static e200_dec shown(const e200_calc *c)
+{
+    e200_dec r = c->x;
+    switch (c->style) {
+    case E200_DEC_FIX: e200_dec_round_places(c->x, c->places, &r); break;
+    case E200_DEC_SCI:
+    case E200_DEC_ENG: r = e200_dec_round_sig(c->x, c->places + 1); break;
+    default: break;
+    }
+    return r;
+}
+
 static e200_dec_status unary(e200_calc *c, e200_calc_op op)
 {
-    e200_dec r;
-    e200_dec_status s;
-    if (op == E200_CALC_SQRT)
-        s = e200_dec_sqrt(c->x, &r);
-    else
-        s = e200_dec_div(e200_dec_from_int(1), c->x, &r);
-    if (s == E200_DEC_DIV_ZERO || s == E200_DEC_INVALID) return s;
+    e200_dec r = c->x, x = c->x;
+    e200_dec_angle m = c->angle;
+    e200_dec_status s = E200_DEC_OK;
+    switch (op) {
+    case E200_CALC_SQRT: s = e200_dec_sqrt(x, &r); break;
+    case E200_CALC_INVERSE: s = e200_dec_div(e200_dec_from_int(1), x, &r); break;
+    case E200_CALC_SQUARE: s = e200_dec_mul(x, x, &r); break;
+    case E200_CALC_LN: s = e200_dec_ln(x, &r); break;
+    case E200_CALC_EXP: s = e200_dec_exp(x, &r); break;
+    case E200_CALC_LOG: s = e200_dec_log(x, &r); break;
+    case E200_CALC_ALOG: s = e200_dec_alog(x, &r); break;
+    case E200_CALC_SIN: s = e200_dec_sin(x, m, &r); break;
+    case E200_CALC_COS: s = e200_dec_cos(x, m, &r); break;
+    case E200_CALC_TAN: s = e200_dec_tan(x, m, &r); break;
+    case E200_CALC_ASIN: s = e200_dec_asin(x, m, &r); break;
+    case E200_CALC_ACOS: s = e200_dec_acos(x, m, &r); break;
+    case E200_CALC_ATAN: s = e200_dec_atan(x, m, &r); break;
+    case E200_CALC_TO_DEG: s = e200_dec_to_deg(x, &r); break;
+    case E200_CALC_TO_RAD: s = e200_dec_to_rad(x, &r); break;
+    case E200_CALC_TO_HR: s = e200_dec_to_hr(x, &r); break;
+    case E200_CALC_TO_HMS: s = e200_dec_to_hms(x, &r); break;
+    case E200_CALC_ABS: r = e200_dec_abs(x); break;
+    case E200_CALC_IP: r = e200_dec_ip(x); break;
+    case E200_CALC_FP: r = e200_dec_fp(x); break;
+    case E200_CALC_RND: r = shown(c); break;
+    case E200_CALC_FACT: s = e200_dec_fact(x, &r); break;
+    default: break;
+    }
+    if (e200_dec_failed(s)) return s;
     c->last_x = c->x;
     c->x = r;
     c->lift = true;
@@ -186,6 +227,33 @@ static e200_dec_status percent(e200_calc *c)
     c->x = r;
     c->lift = true;
     return s;
+}
+
+/* SplitMix64: the next of RAND's numbers, as 12 digits after the point. */
+static e200_dec next_random(e200_calc *c)
+{
+    uint64_t z = (c->rand_state += 0x9E3779B97F4A7C15ULL);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    z ^= z >> 31;
+    e200_dec r;
+    e200_dec_make(false, z % 1000000000000ULL, -12, &r);
+    return r;
+}
+
+/* A seed from X's digits; zero gives the numbers the calculator starts
+ * with. */
+static void seed(e200_calc *c)
+{
+    if (e200_dec_is_zero(c->x)) {
+        c->rand_state = RAND_START;
+        return;
+    }
+    uint64_t h = 1469598103934665603ULL; /* FNV-1a over the number */
+    uint64_t parts[3] = {c->x.coef, (uint64_t)(uint16_t)c->x.exp, c->x.neg ? 1u : 0u};
+    for (int i = 0; i < 3; i++)
+        for (int b = 0; b < 8; b++) h = (h ^ ((parts[i] >> (8 * b)) & 0xffu)) * 1099511628211ULL;
+    c->rand_state = h;
 }
 
 /* Put `v` in X as a typed number would arrive. */
@@ -211,10 +279,37 @@ e200_dec_status e200_calc_do(e200_calc *c, e200_calc_op op)
     case E200_CALC_ADD:
     case E200_CALC_SUB:
     case E200_CALC_MUL:
-    case E200_CALC_DIV: return binary(c, op);
+    case E200_CALC_DIV:
+    case E200_CALC_POW: return binary(c, op);
     case E200_CALC_PERCENT: return percent(c);
     case E200_CALC_SQRT:
-    case E200_CALC_INVERSE: return unary(c, op);
+    case E200_CALC_INVERSE:
+    case E200_CALC_SQUARE:
+    case E200_CALC_LN:
+    case E200_CALC_EXP:
+    case E200_CALC_LOG:
+    case E200_CALC_ALOG:
+    case E200_CALC_SIN:
+    case E200_CALC_COS:
+    case E200_CALC_TAN:
+    case E200_CALC_ASIN:
+    case E200_CALC_ACOS:
+    case E200_CALC_ATAN:
+    case E200_CALC_TO_DEG:
+    case E200_CALC_TO_RAD:
+    case E200_CALC_TO_HR:
+    case E200_CALC_TO_HMS:
+    case E200_CALC_ABS:
+    case E200_CALC_IP:
+    case E200_CALC_FP:
+    case E200_CALC_RND:
+    case E200_CALC_FACT: return unary(c, op);
+    case E200_CALC_PI: bring(c, e200_dec_pi()); return E200_DEC_OK;
+    case E200_CALC_RAND: bring(c, next_random(c)); return E200_DEC_OK;
+    case E200_CALC_SEED:
+        seed(c);
+        c->lift = true;
+        return E200_DEC_OK;
     case E200_CALC_CHS:
         c->x = e200_dec_neg(c->x);
         return E200_DEC_OK;
@@ -263,7 +358,7 @@ e200_dec_status e200_calc_store(e200_calc *c, int reg, char op)
     case '/': s = e200_dec_div(c->reg[reg], c->x, &r); break;
     default: break;
     }
-    if (s == E200_DEC_DIV_ZERO || s == E200_DEC_INVALID) return s;
+    if (e200_dec_failed(s)) return s;
     c->reg[reg] = r;
     c->lift = true;
     return s;
@@ -280,6 +375,7 @@ e200_dec_status e200_calc_recall(e200_calc *c, int reg)
 /* ---- Keeping it ------------------------------------------------------------- */
 
 static const char *const style_names[] = {"fix", "sci", "eng", "all"};
+static const char *const angle_names[] = {"deg", "rad", "grad"};
 
 bool e200_calc_save(const e200_calc *c, const char *path)
 {
@@ -302,6 +398,8 @@ bool e200_calc_save(const e200_calc *c, const char *path)
     }
     unsigned st = (unsigned)c->style < 4 ? (unsigned)c->style : 0;
     ok = ok && fprintf(f, "style %s\nplaces %d\n", style_names[st], c->places) > 0;
+    unsigned an = (unsigned)c->angle < 3 ? (unsigned)c->angle : 0;
+    ok = ok && fprintf(f, "angle %s\nrand %016" PRIx64 "\n", angle_names[an], c->rand_state) > 0;
     return e200_safe_finish(f, path, ok);
 }
 
@@ -334,6 +432,13 @@ bool e200_calc_load(e200_calc *c, const char *path)
         } else if (strcmp(key, "style") == 0) {
             for (int i = 0; i < 4; i++)
                 if (strcmp(val, style_names[i]) == 0) in.style = (e200_dec_style)i;
+        } else if (strcmp(key, "angle") == 0) {
+            for (int i = 0; i < 3; i++)
+                if (strcmp(val, angle_names[i]) == 0) in.angle = (e200_dec_angle)i;
+        } else if (strcmp(key, "rand") == 0) {
+            char *end;
+            unsigned long long rv = strtoull(val, &end, 16);
+            if (end != val && *end == '\0') in.rand_state = (uint64_t)rv;
         }
     }
     bool ok = !ferror(f);

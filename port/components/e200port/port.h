@@ -111,6 +111,9 @@ bool port_storage_flash_ready(void);
 /* storage_test.c: bench checks of storage (CONFIG_ESP200_STORAGE_TEST). */
 void port_storage_test(void);
 
+/* calc_bench.c: the calculator's functions timed (CONFIG_ESP200_CALC_BENCH). */
+void port_calc_bench(void);
+
 /* hal_net.c: join the Wi-Fi network named in the settings file, and keep
  * trying in the background. Call it after the flash partition is mounted.
  * Returns ESP_ERR_NOT_FOUND when the settings name no network. */

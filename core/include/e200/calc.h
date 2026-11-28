@@ -21,6 +21,7 @@
 #define E200_CALC_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "e200/dec.h"
 
@@ -49,7 +50,33 @@ typedef enum {
     E200_CALC_LAST_X,
     E200_CALC_CLEAR_X,
     E200_CALC_CLEAR_STACK, /* X, Y, Z, T and Last X to zero */
-    E200_CALC_CLEAR_REGS   /* the registers to zero */
+    E200_CALC_CLEAR_REGS,  /* the registers to zero */
+    /* Math functions (dec.h, "Functions"). Each but POW, PI, RAND and SEED
+     * works on X alone, as SQRT does: Last X is the old X. */
+    E200_CALC_POW,         /* Y^X, as ADD takes its two numbers */
+    E200_CALC_SQUARE,
+    E200_CALC_LN,
+    E200_CALC_EXP,         /* e^X */
+    E200_CALC_LOG,
+    E200_CALC_ALOG,        /* 10^X */
+    E200_CALC_SIN,         /* in the angle mode */
+    E200_CALC_COS,
+    E200_CALC_TAN,
+    E200_CALC_ASIN,
+    E200_CALC_ACOS,
+    E200_CALC_ATAN,
+    E200_CALC_TO_DEG,      /* radians to degrees */
+    E200_CALC_TO_RAD,
+    E200_CALC_TO_HR,       /* H.MMSS to hours */
+    E200_CALC_TO_HMS,
+    E200_CALC_ABS,
+    E200_CALC_IP,          /* the whole part, toward zero */
+    E200_CALC_FP,          /* the part after the point */
+    E200_CALC_RND,         /* X rounded as it is shown (the style and places) */
+    E200_CALC_FACT,        /* X! */
+    E200_CALC_PI,          /* π into X, as RCL brings a number */
+    E200_CALC_RAND,        /* a random number in [0, 1) into X, the same way */
+    E200_CALC_SEED         /* X starts RAND's numbers anew; the stack stays */
 } e200_calc_op;
 
 typedef struct {
@@ -61,6 +88,8 @@ typedef struct {
     /* How numbers are shown (dec.h); kept with the rest. */
     e200_dec_style style;
     int places;
+    e200_dec_angle angle; /* the Angle Mode: degrees to start, as the 200LX */
+    uint64_t rand_state;  /* RAND's state, kept too */
 } e200_calc;
 
 /* All zeros, shown with two places, as the 200LX starts. */
@@ -86,7 +115,8 @@ e200_dec_status e200_calc_store(e200_calc *c, int reg, char op);
 /* RCL: register `reg` to X, pushing as a typed number does. */
 e200_dec_status e200_calc_recall(e200_calc *c, int reg);
 
-/* Keep the stack, Last X, the registers and the display style in `path`
+/* Keep the stack, Last X, the registers, the display style, the angle mode
+ * and RAND's state in `path`
  * (through safefile.h), and read them back. A number being typed is kept
  * as X. A missing or unreadable file leaves `c` as it was and returns
  * false; a line not understood is skipped. */

@@ -278,6 +278,176 @@ static void test_format(void)
     CHECK_STR(fmt(num("-9.99999999999e-99"), E200_DEC_ALL, 0), "-9.99999999999e-99");
 }
 
+/* ---- Functions (decmath.c) --------------------------------------------
+ * Values from mpmath, rounded to 12 digits; tools/dec_check.py compares
+ * many more at random. */
+
+typedef e200_dec_status (*fn1)(e200_dec, e200_dec *);
+typedef e200_dec_status (*fna)(e200_dec, e200_dec_angle, e200_dec *);
+
+static const char *f1(fn1 f, const char *a)
+{
+    e200_dec r = e200_dec_zero;
+    if (e200_dec_failed(f(num(a), &r))) return "failed";
+    return all(r);
+}
+
+static const char *fa(fna f, const char *a, e200_dec_angle mode)
+{
+    e200_dec r = e200_dec_zero;
+    if (e200_dec_failed(f(num(a), mode, &r))) return "failed";
+    return all(r);
+}
+
+static void test_logs(void)
+{
+    e200_dec r;
+    CHECK_STR(f1(e200_dec_ln, "2"), "0.69314718056");
+    CHECK_STR(f1(e200_dec_ln, "1"), "0");
+    CHECK_STR(f1(e200_dec_ln, "1e-99"), "-227.955924206");
+    CHECK_STR(f1(e200_dec_ln, "9.99999999999e99"), "230.258509299");
+    CHECK_STR(f1(e200_dec_log, "1000"), "3");
+    CHECK_STR(f1(e200_dec_log, "1e-99"), "-99");
+    CHECK_STR(f1(e200_dec_log, "2"), "0.301029995664");
+    CHECK_EQ(e200_dec_ln(e200_dec_zero, &r), E200_DEC_LOG_ZERO);
+    CHECK_EQ(e200_dec_log(num("-1"), &r), E200_DEC_LOG_NEG);
+
+    CHECK_STR(f1(e200_dec_exp, "1"), "2.71828182846");
+    CHECK_STR(f1(e200_dec_exp, "0"), "1");
+    CHECK_STR(f1(e200_dec_exp, "230"), "7.72201849998e99");
+    CHECK_EQ(e200_dec_exp(num("231"), &r), E200_DEC_OVERFLOW);
+    CHECK_STR(all(r), "9.99999999999e99");
+    CHECK_EQ(e200_dec_exp(num("-228"), &r), E200_DEC_UNDERFLOW);
+    CHECK_STR(all(r), "0");
+    CHECK_EQ(e200_dec_exp(num("-1e50"), &r), E200_DEC_UNDERFLOW);
+
+    CHECK_STR(f1(e200_dec_alog, "2.5"), "316.227766017");
+    CHECK_STR(f1(e200_dec_alog, "99"), "1e99");
+    CHECK_STR(f1(e200_dec_alog, "-99"), "1e-99");
+    CHECK_EQ(e200_dec_alog(num("100"), &r), E200_DEC_OVERFLOW);
+    CHECK_EQ(e200_dec_alog(num("-100"), &r), E200_DEC_UNDERFLOW);
+
+    /* Small arguments keep their digits. */
+    CHECK_STR(f1(e200_dec_lnp1, "1e-20"), "1e-20");
+    CHECK_STR(f1(e200_dec_expm1, "1e-20"), "1e-20");
+    CHECK_STR(f1(e200_dec_ln, "1.00000000001"), "9.99999999995e-12");
+    CHECK_EQ(e200_dec_lnp1(num("-1"), &r), E200_DEC_LOG_ZERO);
+}
+
+static void test_pow(void)
+{
+    e200_dec r;
+    CHECK_STR(op(e200_dec_pow, "2", "10"), "1024");
+    CHECK_STR(op(e200_dec_pow, "2", "-3"), "0.125");
+    CHECK_STR(op(e200_dec_pow, "-2", "3"), "-8");
+    CHECK_STR(op(e200_dec_pow, "-2", "4"), "16");
+    CHECK_STR(op(e200_dec_pow, "4", "0.5"), "2");
+    CHECK_STR(op(e200_dec_pow, "2", "0.5"), "1.41421356237");
+    CHECK_STR(op(e200_dec_pow, "1.0001", "10000"), "2.71814592683");
+    CHECK_STR(op(e200_dec_pow, "0", "2"), "0");
+    CHECK_STR(op(e200_dec_pow, "7", "0"), "1");
+    CHECK_STR(op(e200_dec_pow, "-7", "0"), "1");
+    CHECK_EQ(e200_dec_pow(e200_dec_zero, e200_dec_zero, &r), E200_DEC_POW_ZERO_ZERO);
+    CHECK_EQ(e200_dec_pow(e200_dec_zero, num("-1"), &r), E200_DEC_POW_ZERO_NEG);
+    CHECK_EQ(e200_dec_pow(num("-8"), num("0.333333333333"), &r), E200_DEC_POW_NEG_FRAC);
+    CHECK_EQ(e200_dec_pow(num("10"), num("100"), &r), E200_DEC_OVERFLOW);
+    CHECK_EQ(e200_dec_pow(num("-10"), num("101"), &r), E200_DEC_OVERFLOW);
+    CHECK_STR(all(r), "-9.99999999999e99");
+    CHECK_EQ(e200_dec_pow(num("10"), num("-100"), &r), E200_DEC_UNDERFLOW);
+    CHECK_STR(e200_dec_message(E200_DEC_POW_NEG_FRAC),
+              "Can't raise negative number to a noninteger power");
+}
+
+static void test_trig(void)
+{
+    e200_dec r;
+    const e200_dec_angle D = E200_DEC_DEG, R = E200_DEC_RAD, G = E200_DEC_GRAD;
+    /* Exact in degrees and grads. */
+    CHECK_STR(fa(e200_dec_sin, "30", D), "0.5");
+    CHECK_STR(fa(e200_dec_sin, "-30", D), "-0.5");
+    CHECK_STR(fa(e200_dec_sin, "180", D), "0");
+    CHECK_STR(fa(e200_dec_sin, "-720", D), "0");
+    CHECK_STR(fa(e200_dec_cos, "90", D), "0");
+    CHECK_STR(fa(e200_dec_cos, "60", D), "0.5");
+    CHECK_STR(fa(e200_dec_cos, "30", D), "0.866025403784");
+    CHECK_STR(fa(e200_dec_tan, "45", D), "1");
+    CHECK_STR(fa(e200_dec_tan, "-135", D), "1");
+    CHECK_EQ(e200_dec_tan(num("90"), D, &r), E200_DEC_BAD_INPUT);
+    CHECK_EQ(e200_dec_tan(num("-270"), D, &r), E200_DEC_BAD_INPUT);
+    CHECK_STR(fa(e200_dec_sin, "1e99", D), "-0.984807753012");
+    CHECK_STR(fa(e200_dec_sin, "100", G), "1");
+    CHECK_STR(fa(e200_dec_cos, "200", G), "-1");
+    CHECK_EQ(e200_dec_tan(num("300"), G, &r), E200_DEC_BAD_INPUT);
+    /* Radians, reduced with 2/π to 210 digits. */
+    CHECK_STR(fa(e200_dec_sin, "1", R), "0.841470984808");
+    CHECK_STR(fa(e200_dec_tan, "1", R), "1.55740772465");
+    CHECK_STR(fa(e200_dec_sin, "3.14159265359", R), "-2.06761537357e-13");
+    CHECK_STR(fa(e200_dec_sin, "1e22", R), "-0.852200849767");
+    CHECK_STR(fa(e200_dec_cos, "1e22", R), "0.523214785395");
+    CHECK_STR(fa(e200_dec_sin, "1e-50", R), "1e-50");
+
+    CHECK_STR(fa(e200_dec_asin, "1", D), "90");
+    CHECK_STR(fa(e200_dec_asin, "0.5", D), "30");
+    CHECK_STR(fa(e200_dec_asin, "-1", R), "-1.57079632679");
+    CHECK_STR(fa(e200_dec_acos, "-1", D), "180");
+    CHECK_STR(fa(e200_dec_acos, "0", G), "100");
+    CHECK_STR(fa(e200_dec_acos, "1", R), "0");
+    CHECK_STR(fa(e200_dec_acos, "0.5", D), "60");
+    CHECK_STR(fa(e200_dec_atan, "1", D), "45");
+    CHECK_STR(fa(e200_dec_atan, "0.5", R), "0.463647609001");
+    CHECK_STR(fa(e200_dec_atan, "-1e99", D), "-90");
+    CHECK_EQ(e200_dec_asin(num("1.00000000001"), D, &r), E200_DEC_BAD_INPUT);
+    CHECK_EQ(e200_dec_acos(num("-2"), D, &r), E200_DEC_BAD_INPUT);
+    CHECK_STR(e200_dec_message(E200_DEC_BAD_INPUT), "Invalid Input");
+
+    CHECK_STR(all(e200_dec_pi()), "3.14159265359");
+    CHECK_STR(f1(e200_dec_to_deg, "3.14159265359"), "180");
+    CHECK_STR(f1(e200_dec_to_rad, "180"), "3.14159265359");
+    CHECK_STR(f1(e200_dec_to_hr, "1.3"), "1.5");
+    CHECK_STR(f1(e200_dec_to_hms, "1.5"), "1.3");
+    CHECK_STR(f1(e200_dec_to_hr, "2.453"), "2.75833333333");
+    CHECK_STR(f1(e200_dec_to_hms, "-2.75"), "-2.45");
+
+    e200_dec rad, ang, x, y;
+    e200_dec_to_polar(num("3"), num("4"), D, &rad, &ang);
+    CHECK_STR(all(rad), "5");
+    CHECK_STR(all(ang), "53.1301023542");
+    e200_dec_to_polar(num("-1"), e200_dec_zero, D, &rad, &ang);
+    CHECK_STR(all(ang), "180");
+    e200_dec_to_polar(e200_dec_zero, num("-2"), G, &rad, &ang);
+    CHECK_STR(all(rad), "2");
+    CHECK_STR(all(ang), "-100");
+    e200_dec_to_rect(num("2"), num("90"), D, &x, &y);
+    CHECK_STR(all(x), "0");
+    CHECK_STR(all(y), "2");
+    e200_dec_to_rect(num("1"), num("30"), D, &x, &y);
+    CHECK_STR(all(x), "0.866025403784");
+    CHECK_STR(all(y), "0.5");
+}
+
+static void test_whole(void)
+{
+    e200_dec r;
+    CHECK_STR(all(e200_dec_ip(num("-3.7"))), "-3");
+    CHECK_STR(all(e200_dec_fp(num("-3.7"))), "-0.7");
+    CHECK_STR(all(e200_dec_ip(num("1e-5"))), "0");
+    CHECK_STR(all(e200_dec_fp(num("123456789012"))), "0");
+    CHECK_STR(f1(e200_dec_fact, "0"), "1");
+    CHECK_STR(f1(e200_dec_fact, "5"), "120");
+    CHECK_STR(f1(e200_dec_fact, "69"), "1.71122452428e98");
+    CHECK_EQ(e200_dec_fact(num("70"), &r), E200_DEC_OVERFLOW);
+    CHECK_EQ(e200_dec_fact(num("1e50"), &r), E200_DEC_OVERFLOW);
+    CHECK_EQ(e200_dec_fact(num("3.5"), &r), E200_DEC_FACT_BAD);
+    CHECK_EQ(e200_dec_fact(num("-1"), &r), E200_DEC_FACT_BAD);
+    CHECK_STR(op(e200_dec_comb, "52", "5"), "2598960");
+    CHECK_STR(op(e200_dec_comb, "52", "47"), "2598960");
+    CHECK_STR(op(e200_dec_perm, "10", "3"), "720");
+    CHECK_STR(op(e200_dec_perm, "1e20", "2"), "1e40");
+    CHECK_EQ(e200_dec_comb(num("5"), num("6"), &r), E200_DEC_BAD_INPUT);
+    CHECK_EQ(e200_dec_perm(num("5"), num("2.5"), &r), E200_DEC_BAD_INPUT);
+    CHECK_EQ(e200_dec_comb(num("1000"), num("500"), &r), E200_DEC_OVERFLOW);
+}
+
 /* ---- calc.h ------------------------------------------------------------ */
 
 static void type(e200_calc *c, const char *s)
@@ -409,6 +579,138 @@ static void test_calc_errors(void)
     e200_calc_do(&c, E200_CALC_ENTER);
     CHECK_EQ(e200_calc_do(&c, E200_CALC_MUL), E200_DEC_OVERFLOW);
     CHECK_STR(x_of(&c), "9.99999999999e99");
+}
+
+static void test_calc_math(void)
+{
+    e200_calc c;
+    e200_calc_init(&c);
+    CHECK_EQ(c.angle, E200_DEC_DEG);
+
+    /* 4 × 7³ + 5 × 7² + 6 with y^x (the 200LX's page 12-5). */
+    type(&c, "7");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    type(&c, "3");
+    CHECK_EQ(e200_calc_do(&c, E200_CALC_POW), E200_DEC_OK);
+    CHECK_STR(x_of(&c), "343");
+    CHECK_STR(all(c.last_x), "3");
+    type(&c, "4");
+    e200_calc_do(&c, E200_CALC_MUL);
+    type(&c, "7");
+    e200_calc_do(&c, E200_CALC_SQUARE);
+    CHECK_STR(x_of(&c), "49");
+    CHECK_STR(all(c.y), "1372");
+    type(&c, "5");
+    e200_calc_do(&c, E200_CALC_MUL);
+    e200_calc_do(&c, E200_CALC_ADD);
+    type(&c, "6");
+    e200_calc_do(&c, E200_CALC_ADD);
+    CHECK_STR(x_of(&c), "1623");
+
+    /* A failed function changes nothing; T stays through a power. */
+    e200_calc_init(&c);
+    type(&c, "9");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    e200_calc_do(&c, E200_CALC_ENTER);
+    e200_calc_do(&c, E200_CALC_ENTER);
+    type(&c, "2");
+    e200_calc_do(&c, E200_CALC_POW);
+    CHECK_STR(x_of(&c), "81");
+    CHECK_STR(all(c.y), "9");
+    CHECK_STR(all(c.t), "9");
+    type(&c, "0");
+    CHECK_EQ(e200_calc_do(&c, E200_CALC_LN), E200_DEC_LOG_ZERO);
+    CHECK_STR(x_of(&c), "0");
+    CHECK_STR(all(c.y), "81");
+    CHECK(!c.entering);
+
+    /* The angle mode. */
+    e200_calc_init(&c);
+    type(&c, "30");
+    e200_calc_do(&c, E200_CALC_SIN);
+    CHECK_STR(x_of(&c), "0.5");
+    CHECK_STR(all(c.last_x), "30");
+    e200_calc_do(&c, E200_CALC_ASIN);
+    CHECK_STR(x_of(&c), "30");
+    c.angle = E200_DEC_RAD;
+    e200_calc_do(&c, E200_CALC_PI);
+    CHECK_STR(all(c.y), "30"); /* pushed, as RCL */
+    e200_calc_do(&c, E200_CALC_TO_DEG);
+    CHECK_STR(x_of(&c), "180");
+    e200_calc_do(&c, E200_CALC_TO_RAD);
+    e200_calc_do(&c, E200_CALC_COS);
+    CHECK_STR(x_of(&c), "-1");
+    c.angle = E200_DEC_GRAD;
+    type(&c, "100");
+    e200_calc_do(&c, E200_CALC_TAN); /* a quarter turn */
+    CHECK_STR(x_of(&c), "100");
+    CHECK_STR(e200_dec_message(E200_DEC_BAD_INPUT), "Invalid Input");
+
+    /* The others on X. */
+    e200_calc_init(&c);
+    type(&c, "1000");
+    e200_calc_do(&c, E200_CALC_LOG);
+    CHECK_STR(x_of(&c), "3");
+    e200_calc_do(&c, E200_CALC_ALOG);
+    CHECK_STR(x_of(&c), "1000");
+    e200_calc_do(&c, E200_CALC_LN);
+    CHECK_STR(x_of(&c), "6.90775527898");
+    e200_calc_do(&c, E200_CALC_EXP); /* of ln 1000 to 12 digits */
+    CHECK_STR(x_of(&c), "999.999999998");
+    type(&c, "5");
+    e200_calc_do(&c, E200_CALC_FACT);
+    CHECK_STR(x_of(&c), "120");
+    type(&c, "1.3");
+    e200_calc_do(&c, E200_CALC_TO_HR);
+    CHECK_STR(x_of(&c), "1.5");
+    e200_calc_do(&c, E200_CALC_TO_HMS);
+    CHECK_STR(x_of(&c), "1.3");
+    type(&c, "2.75");
+    e200_calc_do(&c, E200_CALC_CHS);
+    e200_calc_do(&c, E200_CALC_IP);
+    CHECK_STR(x_of(&c), "-2");
+    e200_calc_do(&c, E200_CALC_LAST_X);
+    e200_calc_do(&c, E200_CALC_FP);
+    CHECK_STR(x_of(&c), "-0.75");
+    e200_calc_do(&c, E200_CALC_ABS);
+    CHECK_STR(x_of(&c), "0.75");
+
+    /* RND as it is shown. */
+    e200_calc_init(&c);
+    type(&c, "2");
+    e200_calc_do(&c, E200_CALC_ENTER);
+    type(&c, "3");
+    e200_calc_do(&c, E200_CALC_DIV);
+    e200_calc_do(&c, E200_CALC_RND);
+    CHECK_STR(x_of(&c), "0.67"); /* Fix 2 */
+    c.style = E200_DEC_SCI;
+    c.places = 3;
+    e200_calc_do(&c, E200_CALC_LAST_X);
+    type(&c, "7");
+    e200_calc_do(&c, E200_CALC_MUL);
+    e200_calc_do(&c, E200_CALC_RND);
+    CHECK_STR(x_of(&c), "4.667"); /* 0.666666666667 × 7 to 4 digits */
+    c.style = E200_DEC_ALL;
+    type(&c, "0.12345678901");
+    e200_calc_do(&c, E200_CALC_RND);
+    CHECK_STR(x_of(&c), "0.12345678901");
+
+    /* RAND: numbers in [0, 1) that a seed repeats. */
+    e200_calc_init(&c);
+    type(&c, "42");
+    e200_calc_do(&c, E200_CALC_SEED);
+    CHECK_STR(x_of(&c), "42");
+    e200_calc_do(&c, E200_CALC_RAND);
+    CHECK_STR(all(c.y), "42");
+    char first[E200_DEC_TEXT_MAX];
+    snprintf(first, sizeof first, "%s", x_of(&c));
+    CHECK(c.x.exp < 0 && !c.x.neg);
+    e200_calc_do(&c, E200_CALC_RAND);
+    CHECK(strcmp(x_of(&c), first) != 0);
+    type(&c, "42");
+    e200_calc_do(&c, E200_CALC_SEED);
+    e200_calc_do(&c, E200_CALC_RAND);
+    CHECK_STR(x_of(&c), first);
 }
 
 static void test_calc_typing(void)
@@ -589,6 +891,8 @@ static void test_calc_file(void)
     c.last_x = num("0.1");
     c.style = E200_DEC_ENG;
     c.places = 4;
+    c.angle = E200_DEC_GRAD;
+    c.rand_state = 0x0123456789abcdefULL;
     CHECK(e200_calc_save(&c, path));
     CHECK(e200_calc_load(&back, path));
     CHECK_STR(all(back.x), "-2e-30");
@@ -597,6 +901,8 @@ static void test_calc_file(void)
     CHECK_STR(all(back.last_x), "0.1");
     CHECK_EQ(back.style, E200_DEC_ENG);
     CHECK_EQ(back.places, 4);
+    CHECK_EQ(back.angle, E200_DEC_GRAD);
+    CHECK(back.rand_state == 0x0123456789abcdefULL);
     CHECK(!back.entering);
     CHECK(back.lift);
 
@@ -769,8 +1075,13 @@ int main(void)
     test_sqrt();
     test_round_cmp();
     test_format();
+    test_logs();
+    test_pow();
+    test_trig();
+    test_whole();
     test_calc_arith();
     test_calc_errors();
+    test_calc_math();
     test_calc_typing();
     test_calc_stack();
     test_calc_registers();

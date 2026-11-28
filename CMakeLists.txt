@@ -118,6 +118,10 @@ if(E200_BUILD_TESTS)
   target_link_libraries(test_calc PRIVATE e200core)
   target_compile_options(test_calc PRIVATE ${E200_WARNINGS})
   add_test(NAME calc COMMAND test_calc)
+  # Not a test: the decimal functions for tools/dec_check.py.
+  add_executable(dec_oracle tests/dec_oracle.c)
+  target_link_libraries(dec_oracle PRIVATE e200core)
+  target_compile_options(dec_oracle PRIVATE ${E200_WARNINGS})
 
   add_executable(test_editor tests/test_editor.c)
   target_link_libraries(test_editor PRIVATE e200core)

@@ -52,21 +52,10 @@ static void changed(e200_calc_app *a)
  * nothing, as there. */
 static void report(e200_calc_app *a, e200_dec_status s)
 {
-    switch (s) {
-    case E200_DEC_OVERFLOW:
-        a->box = E200_CALC_BOX_INFO;
-        a->box_text = "Overflow";
-        break;
-    case E200_DEC_DIV_ZERO:
-        a->box = E200_CALC_BOX_ERROR;
-        a->box_text = "Can't divide by 0";
-        break;
-    case E200_DEC_INVALID:
-        a->box = E200_CALC_BOX_ERROR;
-        a->box_text = "Can't take square root of a negative number";
-        break;
-    default: break;
-    }
+    const char *text = e200_dec_message(s);
+    if (!text) return;
+    a->box = s == E200_DEC_OVERFLOW ? E200_CALC_BOX_INFO : E200_CALC_BOX_ERROR;
+    a->box_text = text;
 }
 
 /* STO into `reg`; on success the calc line shows the register if the
@@ -74,7 +63,7 @@ static void report(e200_calc_app *a, e200_dec_status s)
 static e200_dec_status store(e200_calc_app *a, int reg, char op)
 {
     e200_dec_status s = e200_calc_store(&a->calc, reg, op);
-    if (s != E200_DEC_DIV_ZERO && s != E200_DEC_INVALID) a->note_reg = reg;
+    if (!e200_dec_failed(s)) a->note_reg = reg;
     return s;
 }
 

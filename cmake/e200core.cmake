@@ -27,6 +27,7 @@ set(E200_CORE_FILES
   demo_render.c
   demo_run.c
   dec.c
+  decmath.c
   dict.c
   fb.c
   filer.c
