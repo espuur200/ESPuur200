@@ -2,7 +2,23 @@
 #ifndef E200_CALC_APP_PRIV_H
 #define E200_CALC_APP_PRIV_H
 
+#include <stdio.h>
+
 #include "e200/calc_app.h"
+
+/* With E200_CALC_TRACE (the device build), a line to stderr for each
+ * solve and each curve worked out: counts and times, never values. */
+#ifdef E200_CALC_TRACE
+#define CALC_TRACE(...) fprintf(stderr, __VA_ARGS__)
+#else
+#define CALC_TRACE(...)                                                                    \
+    do {                                                                                   \
+        if (0) fprintf(stderr, __VA_ARGS__);                                               \
+    } while (0)
+#endif
+
+/* A clock for those lines, in milliseconds (app_calc.c). */
+long long e200_calcapp_ms_(void);
 
 /* app_calc.c */
 void e200_calcapp_changed_(e200_calc_app *a);

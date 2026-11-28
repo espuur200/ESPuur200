@@ -121,12 +121,23 @@ typedef enum {
 } node_op;
 
 #define MAX_ARGS 6
-/* How deeply parentheses, functions and powers may nest: each level is a
- * call when it is evaluated, on the editor's task of 16 KB. A run of + - *
- * and / is evaluated in a loop and does not count. */
-#define MAX_DEPTH 32
+/* How deeply functions, powers and the right sides of + - * / may nest:
+ * each level is a call when it is evaluated, on the editor's task of 16 KB
+ * (about 300 bytes a level on the ESP32-S3). The left side of a run of
+ * + - * / is evaluated in a loop and does not count. */
+#define MAX_DEPTH 24
 /* Operations of such a run taken in one loop. */
 #define CHAIN 64
+
+/* Kept out of the functions that recurse, so that each level of an
+ * equation costs only their own small frames on the stack: the compiler
+ * would otherwise put the locals of every function's arithmetic in each
+ * level's frame (704 bytes a level on the ESP32-S3). */
+#if defined(__GNUC__)
+#define NOINLINE __attribute__((noinline))
+#else
+#define NOINLINE
+#endif
 
 typedef struct {
     uint8_t op, fn, n, depth;
@@ -206,8 +217,11 @@ typedef struct {
     int paren; /* parentheses and arguments open: "=" compares inside them */
 } parser;
 
-/* How deeply the reader itself may go, for the same reason as MAX_DEPTH. */
-#define MAX_NEST 40
+/* How deeply the reader itself may go, for the same reason: each
+ * parenthesis or function is about 300 bytes of the editor's stack while
+ * it reads. The board measured 14 KB for 38 levels at start-up's 9 KB, so
+ * 24 keeps about 6 KB to spare. */
+#define MAX_NEST 24
 
 static int fail(parser *p, size_t at)
 {
@@ -730,8 +744,8 @@ static bool whole(e200_dec v, long *out)
 
 /* SIGMA(counter, from, to, step, x): x summed with the counter from
  * `from` by `step` while it has not passed `to`. */
-static e200_dec_status sigma(const e200_eq *eq, const node *n, e200_dec *vals,
-                             const e200_eq_env *env, e200_dec *out)
+static NOINLINE e200_dec_status sigma(const e200_eq *eq, const node *n, e200_dec *vals,
+                                      const e200_eq_env *env, e200_dec *out)
 {
     e200_dec_status s = E200_DEC_OK;
     e200_dec from, to, step, span, q, sum = e200_dec_zero, term, at;
@@ -801,17 +815,14 @@ static e200_dec_status series(int fn, e200_dec pct, e200_dec n, e200_dec *out)
 /* The TVM functions: the one value from the other four, P/YR and the mode
  * (1 Begin, 0 End), through TVM's own arithmetic; separate from TVM's
  * values (19-25). */
-static e200_dec_status tvm_value(const e200_eq *eq, const node *n, e200_dec *vals,
-                                 const e200_eq_env *env, e200_dec *out)
+static NOINLINE e200_dec_status tvm_apply(int fn, const e200_dec a[6], e200_dec *out)
 {
     e200_dec_status s = E200_DEC_OK;
-    e200_dec a[6];
-    for (int j = 0; j < 6; j++) STEP(eval_node(eq, n->k[j], vals, env, &a[j]));
-    e200_tvm_var which = n->fn == F_TVM_N    ? E200_TVM_N
-                         : n->fn == F_TVM_I  ? E200_TVM_I
-                         : n->fn == F_TVM_PV ? E200_TVM_PV
-                         : n->fn == F_TVM_PMT ? E200_TVM_PMT
-                                              : E200_TVM_FV;
+    e200_tvm_var which = fn == F_TVM_N     ? E200_TVM_N
+                         : fn == F_TVM_I   ? E200_TVM_I
+                         : fn == F_TVM_PV  ? E200_TVM_PV
+                         : fn == F_TVM_PMT ? E200_TVM_PMT
+                                           : E200_TVM_FV;
     e200_tvm t;
     for (int v = 0, j = 0; v < 5; v++) t.v[v] = v == (int)which ? e200_dec_zero : a[j++];
     t.pyr = a[4];
@@ -821,10 +832,19 @@ static e200_dec_status tvm_value(const e200_eq *eq, const node *n, e200_dec *val
     return s;
 }
 
+static NOINLINE e200_dec_status tvm_value(const e200_eq *eq, const node *n, e200_dec *vals,
+                                          const e200_eq_env *env, e200_dec *out)
+{
+    e200_dec_status s = E200_DEC_OK;
+    e200_dec a[6];
+    for (int j = 0; j < 6; j++) STEP(eval_node(eq, n->k[j], vals, env, &a[j]));
+    return tvm_apply(n->fn, a, out);
+}
+
 /* FLOW, #T and SIZEC of a cash-flow list (the initial flow is 0), ITEM and
  * SIZES of a statistics list (rows from 1, columns 1 and 2). */
-static e200_dec_status list_value(const e200_eq *eq, const node *n, e200_dec *vals,
-                                  const e200_eq_env *env, e200_dec *out)
+static NOINLINE e200_dec_status list_value(const e200_eq *eq, const node *n, e200_dec *vals,
+                                           const e200_eq_env *env, e200_dec *out)
 {
     e200_dec_status s = E200_DEC_OK;
     const e200_list *l = env->lists && n->var >= 0 ? env->lists[n->var] : NULL;
@@ -861,41 +881,14 @@ static e200_dec_status list_value(const e200_eq *eq, const node *n, e200_dec *va
     return E200_DEC_NO_DATA;
 }
 
-static e200_dec_status eval_fn(const e200_eq *eq, const node *n, e200_dec *vals,
-                               const e200_eq_env *env, e200_dec *out)
+/* A function of its arguments' values: no calls back into eval_node. */
+static NOINLINE e200_dec_status apply_fn(int fn, const e200_dec arg[3], const e200_eq_env *env,
+                                         e200_dec *out)
 {
     e200_dec_status s = E200_DEC_OK;
-    e200_dec x = e200_dec_zero, y = e200_dec_zero, t, u;
-    /* Those that do not take all their arguments as numbers first. */
-    switch ((fn_id)n->fn) {
-    case F_IF: /* only the branch taken, so that the other may have no value */
-        STEP(eval_node(eq, n->k[0], vals, env, &x));
-        STEP(eval_node(eq, n->k[e200_dec_is_zero(x) ? 2 : 1], vals, env, out));
-        return s;
-    case F_S: *out = num(env->solving == n->var ? 1 : 0); return s;
-    case F_L:
-        STEP(eval_node(eq, n->k[0], vals, env, out));
-        vals[n->var] = *out;
-        return s;
-    case F_SIGMA: return sigma(eq, n, vals, env, out);
-    case F_CDATE:
-    case F_CTIME: return clock_value(n->fn == F_CDATE, env->now, out);
-    case F_FLOW:
-    case F_NT:
-    case F_SIZEC:
-    case F_ITEM:
-    case F_SIZES: return list_value(eq, n, vals, env, out);
-    case F_TVM_N:
-    case F_TVM_I:
-    case F_TVM_PV:
-    case F_TVM_PMT:
-    case F_TVM_FV: return tvm_value(eq, n, vals, env, out);
-    default: break;
-    }
-    if (n->n >= 1) STEP(eval_node(eq, n->k[0], vals, env, &x));
-    if (n->n >= 2) STEP(eval_node(eq, n->k[1], vals, env, &y));
+    e200_dec x = arg[0], y = arg[1], z = arg[2], t, u;
     e200_dec_angle a = env->angle;
-    switch ((fn_id)n->fn) {
+    switch ((fn_id)fn) {
     case F_ABS: *out = e200_dec_abs(x); break;
     case F_ACOS: STEP(e200_dec_acos(x, a, out)); break;
     case F_ALOG: STEP(e200_dec_alog(x, out)); break;
@@ -946,14 +939,12 @@ static e200_dec_status eval_fn(const e200_eq *eq, const node *n, e200_dec *vals,
     case F_SPFV:
     case F_SPPV:
     case F_USFV:
-    case F_USPV: STEP(series(n->fn, x, y, out)); break;
+    case F_USPV: STEP(series(fn, x, y, out)); break;
     case F_DATE: STEP(e200_dec_date_add(x, y, out)); break;
     case F_DDAYS: {
-        e200_dec c;
-        STEP(eval_node(eq, n->k[2], vals, env, &c));
-        int basis = e200_dec_cmp(c, num(1)) == 0   ? 0
-                    : e200_dec_cmp(c, num(2)) == 0 ? 1
-                    : e200_dec_cmp(c, num(3)) == 0 ? 2
+        int basis = e200_dec_cmp(z, num(1)) == 0   ? 0
+                    : e200_dec_cmp(z, num(2)) == 0 ? 1
+                    : e200_dec_cmp(z, num(3)) == 0 ? 2
                                                    : -1;
         if (basis < 0) return E200_DEC_BAD_INPUT;
         STEP(e200_dec_date_diff(x, y, basis, out));
@@ -964,73 +955,52 @@ static e200_dec_status eval_fn(const e200_eq *eq, const node *n, e200_dec *vals,
     return s;
 }
 
+static NOINLINE e200_dec_status eval_fn(const e200_eq *eq, const node *n, e200_dec *vals,
+                                        const e200_eq_env *env, e200_dec *out)
+{
+    e200_dec_status s = E200_DEC_OK;
+    e200_dec arg[3] = {e200_dec_zero, e200_dec_zero, e200_dec_zero}, x;
+    /* Those that do not take all their arguments as numbers first. */
+    switch ((fn_id)n->fn) {
+    case F_IF: /* only the branch taken, so that the other may have no value */
+        STEP(eval_node(eq, n->k[0], vals, env, &x));
+        STEP(eval_node(eq, n->k[e200_dec_is_zero(x) ? 2 : 1], vals, env, out));
+        return s;
+    case F_S: *out = num(env->solving == n->var ? 1 : 0); return s;
+    case F_L:
+        STEP(eval_node(eq, n->k[0], vals, env, out));
+        vals[n->var] = *out;
+        return s;
+    case F_SIGMA: return sigma(eq, n, vals, env, out);
+    case F_CDATE:
+    case F_CTIME: return clock_value(n->fn == F_CDATE, env->now, out);
+    case F_FLOW:
+    case F_NT:
+    case F_SIZEC:
+    case F_ITEM:
+    case F_SIZES: return list_value(eq, n, vals, env, out);
+    case F_TVM_N:
+    case F_TVM_I:
+    case F_TVM_PV:
+    case F_TVM_PMT:
+    case F_TVM_FV: return tvm_value(eq, n, vals, env, out);
+    default: break;
+    }
+    for (int j = 0; j < n->n && j < 3; j++) STEP(eval_node(eq, n->k[j], vals, env, &arg[j]));
+    return apply_fn(n->fn, arg, env, out);
+}
+
 static bool is_run(const node *n)
 {
     return n->op == N_ADD || n->op == N_SUB || n->op == N_MUL || n->op == N_DIV;
 }
 
-static e200_dec_status eval_node(const e200_eq *eq, int k, e200_dec *vals,
-                                 const e200_eq_env *env, e200_dec *out)
+/* A run of + - * /: down its left side in a loop, then back up. */
+static NOINLINE e200_dec_status eval_run(const e200_eq *eq, int k, e200_dec *vals,
+                                         const e200_eq_env *env, e200_dec *out)
 {
-    const node *n = &eq->nodes[k];
     e200_dec_status s = E200_DEC_OK;
     e200_dec x, y;
-    switch ((node_op)n->op) {
-    case N_NUM: *out = n->num; return s;
-    case N_VAR: *out = vals[n->var]; return s;
-    case N_FN: return eval_fn(eq, n, vals, env, out);
-    case N_NEG:
-        STEP(eval_node(eq, n->k[0], vals, env, &x));
-        *out = e200_dec_neg(x);
-        return s;
-    case N_POW:
-        STEP(eval_node(eq, n->k[0], vals, env, &x));
-        STEP(eval_node(eq, n->k[1], vals, env, &y));
-        STEP(e200_dec_pow(x, y, out));
-        return s;
-    case N_NOT:
-        STEP(eval_node(eq, n->k[0], vals, env, &x));
-        *out = num(e200_dec_is_zero(x) ? 1 : 0);
-        return s;
-    case N_AND:
-    case N_OR: {
-        /* The right side only when it decides. */
-        STEP(eval_node(eq, n->k[0], vals, env, &x));
-        bool l = !e200_dec_is_zero(x);
-        if (n->op == N_AND ? !l : l) {
-            *out = num(l ? 1 : 0);
-            return s;
-        }
-        STEP(eval_node(eq, n->k[1], vals, env, &y));
-        *out = num(e200_dec_is_zero(y) ? 0 : 1);
-        return s;
-    }
-    case N_XOR:
-        STEP(eval_node(eq, n->k[0], vals, env, &x));
-        STEP(eval_node(eq, n->k[1], vals, env, &y));
-        *out = num(e200_dec_is_zero(x) != e200_dec_is_zero(y) ? 1 : 0);
-        return s;
-    case N_LT:
-    case N_LE:
-    case N_GT:
-    case N_GE:
-    case N_EQ:
-    case N_NE: {
-        STEP(eval_node(eq, n->k[0], vals, env, &x));
-        STEP(eval_node(eq, n->k[1], vals, env, &y));
-        int c = e200_dec_cmp(x, y);
-        bool r = n->op == N_LT   ? c < 0
-                 : n->op == N_LE ? c <= 0
-                 : n->op == N_GT ? c > 0
-                 : n->op == N_GE ? c >= 0
-                 : n->op == N_EQ ? c == 0
-                                 : c != 0;
-        *out = num(r ? 1 : 0);
-        return s;
-    }
-    default: break;
-    }
-    /* A run of + - * /: down its left side in a loop, then back up. */
     int16_t spine[CHAIN];
     int count = 0, bottom = k;
     while (count < CHAIN && is_run(&eq->nodes[bottom])) {
@@ -1050,6 +1020,72 @@ static e200_dec_status eval_node(const e200_eq *eq, int k, e200_dec *vals,
     }
     *out = x;
     return s;
+}
+
+/* x ^ y, XOR and the comparisons of two values. */
+static NOINLINE e200_dec_status binary(int op, const e200_dec *x, const e200_dec *y, e200_dec *out)
+{
+    if (op == N_POW) return e200_dec_pow(*x, *y, out);
+    if (op == N_XOR) {
+        *out = num(e200_dec_is_zero(*x) != e200_dec_is_zero(*y) ? 1 : 0);
+        return E200_DEC_OK;
+    }
+    int c = e200_dec_cmp(*x, *y);
+    bool r = op == N_LT   ? c < 0
+             : op == N_LE ? c <= 0
+             : op == N_GT ? c > 0
+             : op == N_GE ? c >= 0
+             : op == N_EQ ? c == 0
+                          : c != 0;
+    *out = num(r ? 1 : 0);
+    return E200_DEC_OK;
+}
+
+static e200_dec_status eval_node(const e200_eq *eq, int k, e200_dec *vals,
+                                 const e200_eq_env *env, e200_dec *out)
+{
+    const node *n = &eq->nodes[k];
+    e200_dec_status s = E200_DEC_OK;
+    e200_dec x, y;
+    switch ((node_op)n->op) {
+    case N_NUM: *out = n->num; return s;
+    case N_VAR: *out = vals[n->var]; return s;
+    case N_FN: return eval_fn(eq, n, vals, env, out);
+    case N_NEG:
+        STEP(eval_node(eq, n->k[0], vals, env, &x));
+        *out = e200_dec_neg(x);
+        return s;
+    case N_POW:
+    case N_XOR:
+    case N_LT:
+    case N_LE:
+    case N_GT:
+    case N_GE:
+    case N_EQ:
+    case N_NE:
+        STEP(eval_node(eq, n->k[0], vals, env, &x));
+        STEP(eval_node(eq, n->k[1], vals, env, &y));
+        return binary(n->op, &x, &y, out);
+    case N_NOT:
+        STEP(eval_node(eq, n->k[0], vals, env, &x));
+        *out = num(e200_dec_is_zero(x) ? 1 : 0);
+        return s;
+    case N_AND:
+    case N_OR: {
+        /* The right side only when it decides. */
+        STEP(eval_node(eq, n->k[0], vals, env, &x));
+        bool l = !e200_dec_is_zero(x);
+        if (n->op == N_AND ? !l : l) {
+            *out = num(l ? 1 : 0);
+            return s;
+        }
+        STEP(eval_node(eq, n->k[1], vals, env, &y));
+        *out = num(e200_dec_is_zero(y) ? 0 : 1);
+        return s;
+    }
+    default: break;
+    }
+    return eval_run(eq, k, vals, env, out);
 }
 
 e200_dec_status e200_eq_eval(const e200_eq *eq, e200_dec *vals, const e200_eq_env *env,

@@ -108,12 +108,26 @@ static void test_language(void)
     CHECK_EQ(fault("A=B<C"), -1);              /* a comparison (S1) */
     CHECK_EQ(fault("A=B (C)"), 2); /* B( is a call */
     CHECK_EQ(fault(""), 0);
-    /* Nesting is limited, for the device's stack; a long run is not. */
+    /* Nesting is limited, for the device's stack (24 levels: about 10 KB
+     * of the editor's 16 KB on the board); a long run is not. */
     char deep[256] = "A=", sum[2100] = "A=B";
-    for (int i = 0; i < 41; i++) strcat(deep, "(");
+    for (int i = 0; i < 24; i++) strcat(deep, "(");
     strcat(deep, "B");
-    for (int i = 0; i < 41; i++) strcat(deep, ")");
+    for (int i = 0; i < 24; i++) strcat(deep, ")");
+    CHECK_EQ(fault(deep), -1);
+    memmove(deep + 3, deep + 2, strlen(deep + 2) + 1); /* 25 */
+    deep[2] = '(';
+    strcat(deep, ")");
     CHECK(fault(deep) > 0);
+    char fns[256] = "A=";
+    for (int i = 0; i < 23; i++) strcat(fns, "ABS(");
+    strcat(fns, "B");
+    for (int i = 0; i < 23; i++) strcat(fns, ")");
+    CHECK_EQ(fault(fns), -1);
+    fns[strlen(fns) - 23] = '\0';
+    strcat(fns, "*B"); /* the product is a level of its own */
+    for (int i = 0; i < 23; i++) strcat(fns, ")");
+    CHECK_EQ(fault(fns), 2);
     CHECK(fault("A=SQRT(SQRT(SQRT(SQRT(SQRT(SQRT(SQRT(SQRT(B))))))))") < 0);
     for (int i = 0; i < 1000; i++) strcat(sum, "+B");
     CHECK_EQ(fault(sum), -1);

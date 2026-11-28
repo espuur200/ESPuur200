@@ -217,8 +217,12 @@ static void solve_here(e200_calc_app *a)
     if (!plot_fn(a, &f)) return;
     e200_dec g1 = a->graph_mark ? a->mark_x : a->cur_x, g2 = a->cur_x;
     e200_solve s;
+    long long t0 = e200_calcapp_ms_();
     e200_solve_start_fn(&s, plotted, &f, g1, g2);
     e200_solve_result r = e200_solve_run(&s, E200_SOLVE_MAX_EVALS + 4);
+    CALC_TRACE("[e200-plot] solve result=%d evals=%d ms=%lld\n", (int)r, s.evals,
+               e200_calcapp_ms_() - t0);
+    (void)t0;
     a->graph_mark = false;
     if (r == E200_SOLVE_ROOT || r == E200_SOLVE_EXTREMUM) {
         a->cur_x = s.answer;
@@ -373,6 +377,8 @@ static void compute(e200_calc_app *a, int w, int h)
         return;
     }
     a->plot_px = px;
+    long long t0 = e200_calcapp_ms_();
+    int values = 0;
     e200_plot_fn f;
     bool ok = plot_fn(a, &f);
     for (int i = 0; i < n; i++) {
@@ -381,7 +387,11 @@ static void compute(e200_calc_app *a, int w, int h)
         px[2 * i + 1] = ok && e200_plot_value(&f, x, &y)
                             ? (h - 1) - e200_plot_pixel(y, p->ymin, p->ymax, h)
                             : NONE;
+        if (px[2 * i + 1] != NONE) values++;
     }
+    CALC_TRACE("[e200-plot] points=%d values=%d ms=%lld\n", n, values, e200_calcapp_ms_() - t0);
+    (void)t0;
+    (void)values;
     a->plot_n = n;
     a->plot_w = w;
     a->plot_h = h;

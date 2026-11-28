@@ -141,6 +141,7 @@ typedef struct {
     int plot_n, plot_w, plot_h;
     bool plot_dirty;              /* the points must be worked out again */
     e200_plot_eq plot_eq;         /* the Solver's equation while plotting */
+    long long solve_t0;           /* when the solve under way began (E200_CALC_TRACE) */
     /* Cash Flows and List Stat (app_lists.c): their lists and files, the
      * highlight, and what their plots draw. */
     e200_list cflow, stat;

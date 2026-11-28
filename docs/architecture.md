@@ -1141,7 +1141,9 @@ a message, in both.
 
 `CONFIG_ESP200_CALC_BENCH` times a set of the slow cases on the board at
 start-up (`calc_bench.c`), and `tools/calc_bench.py` checks that the
-board's digits are the desktop's.
+board's digits are the desktop's. On the CoreS3-SE (2026-11-28) all 34
+cases gave the desktop's digits; the slowest is C(400,200) at 3.5 ms, and
+every other case is under 1 ms (sin 1 0.72 ms, y^x 0.78 ms, 69! 0.72 ms).
 
 ### The applications
 
@@ -1261,8 +1263,15 @@ leasing example uses PMT, PV and N as variables. RND and TRN take places
 0-15, digits -1 to -16 and 16 for the display's places, as on the 200LX.
 The rest of the 200LX's language came with step 9j (below). An
 equation is read into a tree of nodes; the reader's nesting and the tree's
-depth are limited (40 and 32) for the 16 KB task, and a run of `+ - * /`
-is evaluated in a loop so long sums cost no depth.
+depth are limited to 24 each for the editor's task of 16 KB, and a run of
+`+ - * /` is evaluated in a loop so long sums cost no depth. On the
+CoreS3-SE (2026-11-28) a level costs about 290 bytes while reading and
+about 270 while evaluating (`eval_node` and `eval_fn`; each function's
+arithmetic is in a leaf kept out of line, as it was 704 bytes a level when
+inlined). Measured with the task's stack raised to 32 KB, the deepest
+equations at the limits take at most 10.2 KB (start-up takes 9.1 KB), so
+about 6 KB is left; at the earlier limits (40 and 32) an equation 38 deep
+took more than the 16 KB and crashed the board.
 
 **Solving.** When the unknown appears once, the operations around it are
 undone from the top (`+ - * /`, powers either way, the functions with an
@@ -1387,6 +1396,19 @@ Guide's examples give its answers in the tests: the bonus and other IF
 equations, S's pay equation (400 and 1,100), SIGMA's 63, the leasing
 payment of $64.45, the simple interest of $1,316.52, the discounted
 note's 96.28 and 9.04%.
+
+**On the CoreS3-SE** (step 9k, 2026-11-28, the Tab5 Keyboard on Port A):
+the Guide's examples above were typed in over the console and gave its
+answers, the same screens as the simulator's. The device build logs
+`[e200-solve]` per solve and `[e200-plot]` per curve (`E200_CALC_TRACE`).
+Each solve of the examples took 0-7 ms (direct, or 2-8 evaluations of a
+search); the NPV of the cash flows through SIGMA, FLOW and SIZEC searched
+in 20 evaluations and 149 ms, and its RATE matched Cash Flows' IRR%/YR
+to the shown digits (11.92624988); a 113-point plot took 12-22 ms and
+Solve on the graph 1 ms. With the graph open, internal RAM had 116 KB
+free (79 KB at the lowest). An equation 38 levels deep crashed the board
+on its first solve, which led to the limits of 24 and the smaller frames
+above.
 
 ### Plotting
 
@@ -1585,7 +1607,13 @@ where the rates are from (`ECB rates of 2026-11-27`, `Rates as typed`);
 the day, the time of the fetch and each currency's code, mark and fetched
 rate are kept in `calc.txt`. Checked against a stub server in the tests
 and once against the ECB from the desktop (2026-11-28: its rates of
-2026-11-27, USD 1.0957); on the board it waits for the bench.
+2026-11-27, USD 1.0957) and on the CoreS3-SE (2026-11-28, the same
+rates; the handshake 2.6 s). The handshake with the ECB (ECDHE-ECDSA)
+took 6.5 KB of the worker's stack, against text completion's 4.3 KB, so
+the device build gives the worker 12 KB (`E200_FX_STACK`, only while a
+fetch runs; 5.7 KB left). On 320×240 `Rates of 2026-11-27` does not fit
+beside `Currency Conversions`: the title shortens to fit the message, and
+a message that fits beside no title has the row alone.
 
 ### Custom and the Startup Application
 

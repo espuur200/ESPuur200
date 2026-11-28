@@ -155,18 +155,35 @@ static void outcome(e200_calc_app *a, e200_solve_result r)
     }
 }
 
+/* The log line for a search that ended: from the key to its end, across
+ * the ticks it ran in. */
+static void trace_search(const e200_calc_app *a, e200_solve_result r)
+{
+    CALC_TRACE("[e200-solve] search result=%d evals=%d vars=%d ms=%lld\n", (int)r,
+               a->solver.search.evals, var_count(a), e200_calcapp_ms_() - a->solve_t0);
+    (void)a;
+    (void)r;
+}
+
 static void var_key(e200_calc_app *a, int v)
 {
     e200_calc *c = &a->calc;
     if (v < 0 || v >= var_count(a)) return;
     e200_eq_env env = env_of(a);
     bool store = c->fresh || c->entering;
+    a->solve_t0 = e200_calcapp_ms_();
     e200_solve_result r = e200_solver_key(&a->solver, c, v, &env);
     if (store) {
         a->solver.key_unknown = v;
         outcome(a, E200_SOLVE_ROOT);
     } else {
-        if (r == E200_SOLVE_RUNNING) r = e200_solver_run(&a->solver, c, E200_SOLVE_UI_EVALS);
+        if (r == E200_SOLVE_RUNNING) {
+            r = e200_solver_run(&a->solver, c, E200_SOLVE_UI_EVALS);
+            if (r != E200_SOLVE_RUNNING) trace_search(a, r);
+        } else {
+            CALC_TRACE("[e200-solve] direct result=%d vars=%d ms=%lld\n", (int)r, var_count(a),
+                       e200_calcapp_ms_() - a->solve_t0);
+        }
         outcome(a, r);
     }
     e200_calcapp_changed_(a);
@@ -224,6 +241,7 @@ bool e200_solve_ui_tick(e200_calc_app *a)
     if (!a->solver.searching) return false;
     e200_solve_result r = e200_solver_run(&a->solver, &a->calc, E200_SOLVE_UI_EVALS);
     if (r != E200_SOLVE_RUNNING) {
+        trace_search(a, r);
         outcome(a, r);
         e200_calcapp_changed_(a);
     }

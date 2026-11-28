@@ -31,13 +31,17 @@ target_compile_options(${COMPONENT_LIB} PRIVATE
 # (complete.c), and per conversion with the dictionary's reads (kkc.c, dict.c),
 # for the measurements of steps 13f and 13g; per Filer listing and job
 # (app_filer.c), counts and times only, for step 19.
-target_compile_definitions(${COMPONENT_LIB} PRIVATE E200_COMPLETE_TRACE E200_KKC_TRACE E200_FILER_TRACE)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE E200_COMPLETE_TRACE E200_KKC_TRACE E200_FILER_TRACE E200_CALC_TRACE)
 
 # The SSH worker's stack (ssh.c), in internal RAM, as it writes the
 # known-hosts file to flash. The pthread default (8 KB, sdkconfig.defaults)
 # is sized for TLS; libssh2's key exchange and login go deeper. A first
 # figure, to be set from the margin hal_ssh.c logs.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE E200_SSH_STACK=16384)
+# The currency rates' worker (fx.c): one GET over TLS, whose handshake with
+# the ECB took 6.5 KB of the 8 KB default (2026-11-28). Only while a fetch
+# runs.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE E200_FX_STACK=12288)
 # A key that ends idle brings Wi-Fi back (power.c), and the tailnet joins
 # again some 15 s later: Enter on the connect screen keeps trying that long.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE E200_SSH_CONNECT_RETRY_MS=30000)

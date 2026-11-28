@@ -42,6 +42,13 @@ void e200_calc_app_set_file(e200_calc_app *a, const char *file)
     a->dirty = false;
 }
 
+long long e200_calcapp_ms_(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
 void e200_calc_app_set_solver_file(e200_calc_app *a, const char *file)
 {
     a->eqn_file = file;
@@ -2205,14 +2212,18 @@ static void render(void *self, e200_fb *fb)
     else if (v == V_STATS)
         snprintf(title, sizeof title, "Statistics: %c", c->stat_two && a->list_col ? 'Y' : 'X');
     else title_of(c, false, title, sizeof title);
+    /* The format, or a message until the next key, on the right. */
+    const char *aside = a->msg[0] ? a->msg : info;
     snprintf(full, sizeof full, "Calculator: %s", title);
-    if ((int)(strlen(full) + strlen(info)) + spare > g.cols) {
+    if ((int)(strlen(full) + strlen(aside)) + spare > g.cols) {
         snprintf(full, sizeof full, "%s", title);
-        if ((int)(strlen(full) + strlen(info)) + spare > g.cols && !solver && v != V_LIST &&
+        if ((int)(strlen(full) + strlen(aside)) + spare > g.cols && !solver && v != V_LIST &&
             v != V_STATS)
             title_of(c, true, full, sizeof full);
+        /* A message too long for any title beside it has the row alone. */
+        if (a->msg[0] && (int)(strlen(full) + strlen(aside)) + spare > g.cols) full[0] = '\0';
     }
-    e200_status_draw(&g, &lay, full, a->msg[0] ? a->msg : info);
+    e200_status_draw(&g, &lay, full, aside);
     const char *solver_keys[E200_KEYBAR_MAX_KEYS] = {NULL};
     static const char *const box_keys[E200_KEYBAR_MAX_KEYS] = {
         "", "", "", "", "", "", "", "", "", "OK",

@@ -109,6 +109,12 @@ bool e200_fx_per_eur(const e200_fx_table *t, const char *code, e200_dec *out)
 
 #define FX_BODY_MAX (64 * 1024)
 #define FX_TIMEOUT_MS 15000
+/* The worker's stack in bytes, or 0 for the platform's default. The
+ * device sets it: the ECB's handshake (ECDHE-ECDSA) took 6.5 KB of the
+ * 8 KB default on the CoreS3-SE. */
+#ifndef E200_FX_STACK
+#define E200_FX_STACK 0
+#endif
 
 struct e200_fx {
     pthread_mutex_t lock;
@@ -265,8 +271,13 @@ e200_fx *e200_fx_start(const char *url)
     if (!f) return NULL;
     snprintf(f->url, sizeof f->url, "%s", url);
     pthread_mutex_init(&f->lock, NULL);
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    if (E200_FX_STACK > 0) pthread_attr_setstacksize(&attr, E200_FX_STACK);
     pthread_t th;
-    if (pthread_create(&th, NULL, worker, f) != 0) {
+    int rc = pthread_create(&th, &attr, worker, f);
+    pthread_attr_destroy(&attr);
+    if (rc != 0) {
         pthread_mutex_destroy(&f->lock);
         free(f);
         return NULL;
