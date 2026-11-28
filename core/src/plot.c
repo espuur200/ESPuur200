@@ -28,10 +28,10 @@ int e200_plot_xvar(const e200_eq *eq, const char *name)
 {
     int n = e200_eq_var_count(eq);
     for (int i = 0; name && name[0] && i < n; i++)
-        if (strcmp(e200_eq_var_name(eq, i), name) == 0) return i;
+        if (strcmp(e200_eq_var_name(eq, i), name) == 0 && !e200_eq_var_hidden(eq, i)) return i;
     int lone = e200_eq_lone_left(eq);
     for (int i = 0; i < n; i++)
-        if (i != lone) return i;
+        if (i != lone && !e200_eq_var_hidden(eq, i)) return i;
     return n > 0 ? 0 : -1;
 }
 

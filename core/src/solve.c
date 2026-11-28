@@ -1,8 +1,10 @@
 /* The Solver's equations and their solving (solve.h). */
+#define _POSIX_C_SOURCE 200809L /* localtime_r */
 #include "e200/solve.h"
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "calc_priv.h"
 
@@ -12,24 +14,49 @@ typedef enum {
     F_ABS, F_ACOS, F_ALOG, F_ANGLE, F_ASIN, F_ATAN, F_COMB, F_COS, F_DEG, F_EXP,
     F_EXPM1, F_FACT, F_FP, F_HMS, F_HR, F_IDIV, F_INT, F_INV, F_IP, F_LN,
     F_LNP1, F_LOG, F_MAX, F_MIN, F_MOD, F_PERM, F_PI, F_RAD, F_RADIUS, F_RAN,
-    F_RND, F_SGN, F_SIN, F_SQ, F_SQRT, F_TAN, F_TRN, F_XCOORD, F_YCOORD
+    F_RND, F_SGN, F_SIN, F_SQ, F_SQRT, F_TAN, F_TRN, F_XCOORD, F_YCOORD,
+    /* S1-S4 */
+    F_IF, F_S, F_L, F_G, F_SIGMA,
+    F_TVM_N, F_TVM_I, F_TVM_PV, F_TVM_PMT, F_TVM_FV, F_SPFV, F_SPPV, F_USFV, F_USPV,
+    F_DATE, F_DDAYS, F_CDATE, F_CTIME,
+    F_FLOW, F_NT, F_SIZEC, F_ITEM, F_SIZES
 } fn_id;
+
+/* What a function's first argument is: an expression, a variable's name
+ * (S, L, G and SIGMA's counter) or a list's name (FLOW and the rest). */
+enum { A_EXPR, A_VAR, A_COUNTER, A_FILE };
 
 static const struct {
     const char *name;
     fn_id id;
-    int args;
+    int args, most; /* how many arguments, at least and at most */
+    int first;      /* A_... */
 } fns[] = {
-    {"ABS", F_ABS, 1},       {"ACOS", F_ACOS, 1},   {"ALOG", F_ALOG, 1},     {"ANGLE", F_ANGLE, 2},
-    {"ASIN", F_ASIN, 1},     {"ATAN", F_ATAN, 1},   {"COMB", F_COMB, 2},     {"COS", F_COS, 1},
-    {"DEG", F_DEG, 1},       {"EXP", F_EXP, 1},     {"EXPM1", F_EXPM1, 1},   {"FACT", F_FACT, 1},
-    {"FP", F_FP, 1},         {"HMS", F_HMS, 1},     {"HR", F_HR, 1},         {"IDIV", F_IDIV, 2},
-    {"INT", F_INT, 1},       {"INV", F_INV, 1},     {"IP", F_IP, 1},         {"LN", F_LN, 1},
-    {"LNP1", F_LNP1, 1},     {"LOG", F_LOG, 1},     {"MAX", F_MAX, 2},       {"MIN", F_MIN, 2},
-    {"MOD", F_MOD, 2},       {"PERM", F_PERM, 2},   {"PI", F_PI, 0},         {"RAD", F_RAD, 1},
-    {"RADIUS", F_RADIUS, 2}, {"RAN#", F_RAN, 0},    {"RAND", F_RAN, 0},      {"RND", F_RND, 2},
-    {"SGN", F_SGN, 1},       {"SIN", F_SIN, 1},     {"SQ", F_SQ, 1},         {"SQRT", F_SQRT, 1},
-    {"TAN", F_TAN, 1},       {"TRN", F_TRN, 2},     {"XCOORD", F_XCOORD, 2}, {"YCOORD", F_YCOORD, 2},
+    {"ABS", F_ABS, 1, 1, 0},       {"ACOS", F_ACOS, 1, 1, 0},     {"ALOG", F_ALOG, 1, 1, 0},
+    {"ANGLE", F_ANGLE, 2, 2, 0},   {"ASIN", F_ASIN, 1, 1, 0},     {"ATAN", F_ATAN, 1, 1, 0},
+    {"COMB", F_COMB, 2, 2, 0},     {"COS", F_COS, 1, 1, 0},       {"DEG", F_DEG, 1, 1, 0},
+    {"EXP", F_EXP, 1, 1, 0},       {"EXPM1", F_EXPM1, 1, 1, 0},   {"FACT", F_FACT, 1, 1, 0},
+    {"FP", F_FP, 1, 1, 0},         {"HMS", F_HMS, 1, 1, 0},       {"HR", F_HR, 1, 1, 0},
+    {"IDIV", F_IDIV, 2, 2, 0},     {"INT", F_INT, 1, 1, 0},       {"INV", F_INV, 1, 1, 0},
+    {"IP", F_IP, 1, 1, 0},         {"LN", F_LN, 1, 1, 0},         {"LNP1", F_LNP1, 1, 1, 0},
+    {"LOG", F_LOG, 1, 1, 0},       {"MAX", F_MAX, 2, 2, 0},       {"MIN", F_MIN, 2, 2, 0},
+    {"MOD", F_MOD, 2, 2, 0},       {"PERM", F_PERM, 2, 2, 0},     {"PI", F_PI, 0, 0, 0},
+    {"RAD", F_RAD, 1, 1, 0},       {"RADIUS", F_RADIUS, 2, 2, 0}, {"RAN#", F_RAN, 0, 0, 0},
+    {"RAND", F_RAN, 0, 0, 0},      {"RND", F_RND, 2, 2, 0},       {"SGN", F_SGN, 1, 1, 0},
+    {"SIN", F_SIN, 1, 1, 0},       {"SQ", F_SQ, 1, 1, 0},         {"SQRT", F_SQRT, 1, 1, 0},
+    {"TAN", F_TAN, 1, 1, 0},       {"TRN", F_TRN, 2, 2, 0},       {"XCOORD", F_XCOORD, 2, 2, 0},
+    {"YCOORD", F_YCOORD, 2, 2, 0},
+    {"IF", F_IF, 3, 3, A_EXPR},    {"S", F_S, 1, 1, A_VAR},       {"L", F_L, 2, 2, A_VAR},
+    {"G", F_G, 1, 1, A_VAR},       {"SIGMA", F_SIGMA, 5, 5, A_COUNTER},
+    {"N", F_TVM_N, 6, 6, 0},       {"I%YR", F_TVM_I, 6, 6, 0},    {"PV", F_TVM_PV, 6, 6, 0},
+    {"PMT", F_TVM_PMT, 6, 6, 0},   {"FV", F_TVM_FV, 6, 6, 0},     {"SPFV", F_SPFV, 2, 2, 0},
+    {"SPPV", F_SPPV, 2, 2, 0},     {"USFV", F_USFV, 2, 2, 0},     {"USPV", F_USPV, 2, 2, 0},
+    {"DATE", F_DATE, 2, 2, 0},     {"DDAYS", F_DDAYS, 3, 3, 0},   {"CDATE", F_CDATE, 0, 0, 0},
+    {"CTIME", F_CTIME, 0, 0, 0},
+    /* #T's third argument is in the Guide's table (19-20) but not the
+     * HP-17B's; it is taken and not used. */
+    {"FLOW", F_FLOW, 2, 2, A_FILE}, {"#T", F_NT, 2, 3, A_FILE},   {"SIZEC", F_SIZEC, 1, 1, A_FILE},
+    {"ITEM", F_ITEM, 2, 3, A_FILE}, {"SIZES", F_SIZES, 1, 1, A_FILE},
 };
 #define FN_COUNT ((int)(sizeof fns / sizeof fns[0]))
 
@@ -87,7 +114,11 @@ bool e200_eq_name_ok(const char *name)
 
 /* ---- The tree -------------------------------------------------------------- */
 
-typedef enum { N_NUM, N_VAR, N_NEG, N_ADD, N_SUB, N_MUL, N_DIV, N_POW, N_FN } node_op;
+typedef enum {
+    N_NUM, N_VAR, N_NEG, N_ADD, N_SUB, N_MUL, N_DIV, N_POW, N_FN,
+    /* S1: comparisons and the logical words, 1 for true and 0 for false */
+    N_LT, N_LE, N_GT, N_GE, N_EQ, N_NE, N_AND, N_OR, N_XOR, N_NOT
+} node_op;
 
 #define MAX_ARGS 6
 /* How deeply parentheses, functions and powers may nest: each level is a
@@ -111,6 +142,10 @@ struct e200_eq {
     int nvars;
     char (*names)[E200_EQ_NAME_MAX + 1];
     int *uses;
+    bool *counter;   /* a SIGMA's counter: no key */
+    bool effects;    /* holds L or SIGMA: not solved directly */
+    int nfiles;
+    char files[E200_EQ_FILES_MAX][E200_EQ_NAME_MAX + 1];
 };
 
 void e200_eq_free(e200_eq *eq)
@@ -119,7 +154,23 @@ void e200_eq_free(e200_eq *eq)
     free(eq->nodes);
     free(eq->names);
     free(eq->uses);
+    free(eq->counter);
     free(eq);
+}
+
+bool e200_eq_var_hidden(const e200_eq *eq, int i)
+{
+    return eq && i >= 0 && i < eq->nvars && eq->counter[i];
+}
+
+int e200_eq_files(const e200_eq *eq)
+{
+    return eq ? eq->nfiles : 0;
+}
+
+const char *e200_eq_file(const e200_eq *eq, int i)
+{
+    return eq && i >= 0 && i < eq->nfiles ? eq->files[i] : "";
 }
 
 int e200_eq_var_count(const e200_eq *eq)
@@ -151,7 +202,8 @@ typedef struct {
     e200_eq *eq;
     bool failed;
     size_t err_at;
-    int nest; /* parentheses, arguments and signs open: calls of the reader */
+    int nest;  /* parentheses, arguments and signs open: calls of the reader */
+    int paren; /* parentheses and arguments open: "=" compares inside them */
 } parser;
 
 /* How deeply the reader itself may go, for the same reason as MAX_DEPTH. */
@@ -214,13 +266,14 @@ static int new_node(parser *p, node_op op)
 /* A node over kids already made; -1 on failure. */
 static int join(parser *p, node_op op, int a, int b, size_t at)
 {
-    if (a < 0 || (b < 0 && op != N_NEG)) return -1;
+    bool one = op == N_NEG || op == N_NOT; /* a single operand */
+    if (a < 0 || (b < 0 && !one)) return -1;
     int k = new_node(p, op);
     if (k < 0) return -1;
     node *n = &p->eq->nodes[k];
     n->k[0] = (int16_t)a;
     n->k[1] = (int16_t)b;
-    n->n = op == N_NEG ? 1 : 2;
+    n->n = one ? 1 : 2;
     /* The left side of + - * / costs no depth (eval_node's loop). */
     bool run = op == N_ADD || op == N_SUB || op == N_MUL || op == N_DIV;
     int d = p->eq->nodes[a].depth + (run ? 0 : 1);
@@ -247,22 +300,38 @@ static int var_of(parser *p, const char *name, size_t n)
         int *u = realloc(eq->uses, cap * sizeof *u);
         if (!u) return -1;
         eq->uses = u;
+        bool *c = realloc(eq->counter, cap * sizeof *c);
+        if (!c) return -1;
+        eq->counter = c;
     }
     memcpy(eq->names[eq->nvars], name, n);
     eq->names[eq->nvars][n] = '\0';
     eq->uses[eq->nvars] = 1;
+    eq->counter[eq->nvars] = false;
     return eq->nvars++;
 }
 
 static int expr(parser *p);
+static int lexpr(parser *p);
 static int unary(parser *p);
+static int name_arg(parser *p, int kind);
 
-/* After an operand comes an operator, ")", ",", "=" or the end. */
+/* The word `w` at the reader, standing alone (not the start of a name). */
+static bool word_at(parser *p, const char *w)
+{
+    size_t n = strlen(w);
+    const char *t = p->text + p->pos;
+    return same_word(t, n, w) && !name_char(t[n]);
+}
+
+/* After an operand comes an operator, ")", ",", "=", a comparison, AND,
+ * OR, XOR, or the end. */
 static int operand_end(parser *p, int k)
 {
     if (k < 0) return -1;
     char c = peek(p);
-    if (c == '\0' || strchr("+-*/^),=", c)) return k;
+    if (c == '\0' || strchr("+-*/^),=<>", c)) return k;
+    if (word_at(p, "AND") || word_at(p, "OR") || word_at(p, "XOR")) return k;
     return fail(p, p->pos);
 }
 
@@ -298,7 +367,9 @@ static int primary(parser *p)
     if (c == '(') {
         if (++p->nest > MAX_NEST) return fail(p, at);
         p->pos++;
-        int k = expr(p);
+        p->paren++;
+        int k = lexpr(p);
+        p->paren--;
         p->nest--;
         if (k < 0) return -1;
         if (peek(p) != ')') return fail(p, p->pos);
@@ -312,27 +383,52 @@ static int primary(parser *p)
     p->pos = i;
     int f = find_fn(t + at, n);
     if (peek(p) == '(') {
-        if (f < 0 || fns[f].args == 0) return fail(p, at);
+        if (f < 0 || fns[f].most == 0) return fail(p, at);
         size_t open = p->pos++;
-        int args[MAX_ARGS], count = 0;
+        int args[MAX_ARGS], count = 0, ref = -1;
         if (++p->nest > MAX_NEST) return fail(p, open);
-        for (;;) {
-            if (count == fns[f].args) return fail(p, p->pos);
-            args[count] = expr(p);
+        p->paren++;
+        if (fns[f].first != A_EXPR) {
+            /* A name: a variable's, a SIGMA's counter or a list's. */
+            ref = name_arg(p, fns[f].first);
+            if (ref < 0) return -1;
+            if (fns[f].first == A_COUNTER) {
+                /* The counter is a variable of the equation, with no key. */
+                p->eq->counter[ref] = true;
+            }
+            char sep = peek(p);
+            if (fns[f].args > 1 && sep != ',') return fail(p, p->pos);
+            if (sep == ',') p->pos++;
+        }
+        for (int left = fns[f].first != A_EXPR ? fns[f].args - 1 : fns[f].args; left > 0 || peek(p) != ')';) {
+            if (count == fns[f].most - (fns[f].first != A_EXPR ? 1 : 0)) return fail(p, p->pos);
+            args[count] = lexpr(p);
             if (args[count++] < 0) return -1;
+            left--;
             char sep = peek(p);
             if (sep == ')') break;
             if (sep != ',') return fail(p, p->pos);
             p->pos++;
         }
-        if (count != fns[f].args) return fail(p, open);
+        int given = count + (fns[f].first != A_EXPR ? 1 : 0);
+        if (given < fns[f].args || given > fns[f].most) return fail(p, open);
         p->pos++;
+        p->paren--;
         p->nest--;
+        if (fns[f].id == F_G) {
+            /* G(var) is the variable itself. */
+            int k = new_node(p, N_VAR);
+            if (k < 0) return -1;
+            p->eq->nodes[k].var = (int16_t)ref;
+            return operand_end(p, k);
+        }
+        if (fns[f].id == F_L || fns[f].id == F_SIGMA) p->eq->effects = true;
         int k = new_node(p, N_FN);
         if (k < 0) return -1;
         node *nd = &p->eq->nodes[k];
         nd->fn = (uint8_t)fns[f].id;
         nd->n = (uint8_t)count;
+        nd->var = (int16_t)ref;
         int d = 0;
         for (int j = 0; j < count; j++) {
             nd->k[j] = (int16_t)args[j];
@@ -342,7 +438,7 @@ static int primary(parser *p)
         nd->depth = (uint8_t)(d + 1);
         return operand_end(p, k);
     }
-    if (f >= 0 && fns[f].args == 0) {
+    if (f >= 0 && fns[f].most == 0) {
         int k = new_node(p, N_FN);
         if (k < 0) return -1;
         p->eq->nodes[k].fn = (uint8_t)fns[f].id;
@@ -356,6 +452,33 @@ static int primary(parser *p)
     if (k < 0) return -1;
     p->eq->nodes[k].var = (int16_t)v;
     return operand_end(p, k);
+}
+
+/* A name as a function's first argument: a variable (its index), or a
+ * list (its index among the equation's lists). */
+static int name_arg(parser *p, int kind)
+{
+    char c = peek(p);
+    size_t at = p->pos;
+    const char *t = p->text;
+    if (!name_char(c) || digit(c) || c == '.') return fail(p, at);
+    size_t i = at;
+    while (name_char(t[i])) i++;
+    size_t n = i - at;
+    p->pos = i;
+    if (n > E200_EQ_NAME_MAX) return fail(p, at);
+    if (kind == A_FILE) {
+        e200_eq *eq = p->eq;
+        for (int k = 0; k < eq->nfiles; k++)
+            if (strlen(eq->files[k]) == n && strncmp(eq->files[k], t + at, n) == 0) return k;
+        if (eq->nfiles >= E200_EQ_FILES_MAX) return fail(p, at);
+        memcpy(eq->files[eq->nfiles], t + at, n);
+        eq->files[eq->nfiles][n] = '\0';
+        return eq->nfiles++;
+    }
+    if (is_reserved(t + at, n)) return fail(p, at);
+    int v = var_of(p, t + at, n);
+    return v < 0 ? fail(p, at) : v;
 }
 
 /* The exponent after ^: signs, then an operand. */
@@ -419,9 +542,76 @@ static int expr(parser *p)
     }
 }
 
+/* S1: comparisons after arithmetic, then NOT, then AND, then OR and XOR
+ * (19-22); "=" compares only inside parentheses, being the equation's own
+ * outside them. */
+static int compare(parser *p)
+{
+    int k = expr(p);
+    if (k < 0) return k;
+    char c = peek(p);
+    const char *t = p->text + p->pos;
+    node_op op;
+    size_t len = 1;
+    if (c == '<' && t[1] == '=') op = N_LE, len = 2;
+    else if (c == '<' && t[1] == '>') op = N_NE, len = 2;
+    else if (c == '>' && t[1] == '=') op = N_GE, len = 2;
+    else if (c == '<') op = N_LT;
+    else if (c == '>') op = N_GT;
+    else if (c == '=' && p->paren > 0) op = N_EQ;
+    else return k;
+    size_t at = p->pos;
+    p->pos += len;
+    return join(p, op, k, expr(p), at);
+}
+
+static int negation(parser *p)
+{
+    skip(p);
+    if (word_at(p, "NOT")) {
+        size_t at = p->pos;
+        if (++p->nest > MAX_NEST) return fail(p, at);
+        p->pos += 3;
+        int k = negation(p);
+        p->nest--;
+        return join(p, N_NOT, k, -1, at);
+    }
+    return compare(p);
+}
+
+static int conjunction(parser *p)
+{
+    int k = negation(p);
+    while (k >= 0) {
+        skip(p);
+        if (!word_at(p, "AND")) break;
+        size_t at = p->pos;
+        p->pos += 3;
+        k = join(p, N_AND, k, negation(p), at);
+    }
+    return k;
+}
+
+static int lexpr(parser *p)
+{
+    int k = conjunction(p);
+    while (k >= 0) {
+        skip(p);
+        node_op op;
+        size_t len;
+        if (word_at(p, "OR")) op = N_OR, len = 2;
+        else if (word_at(p, "XOR")) op = N_XOR, len = 3;
+        else break;
+        size_t at = p->pos;
+        p->pos += len;
+        k = join(p, op, k, conjunction(p), at);
+    }
+    return k;
+}
+
 e200_eq *e200_eq_compile(const char *text, size_t *err_at)
 {
-    parser p = {text ? text : "", 0, calloc(1, sizeof(e200_eq)), false, 0, 0};
+    parser p = {text ? text : "", 0, calloc(1, sizeof(e200_eq)), false, 0, 0, 0};
     if (!p.eq) {
         if (err_at) *err_at = 0;
         return NULL;
@@ -430,10 +620,10 @@ e200_eq *e200_eq_compile(const char *text, size_t *err_at)
     if (strlen(p.text) > E200_EQ_TEXT_MAX) {
         fail(&p, E200_EQ_TEXT_MAX);
     } else {
-        p.eq->left = expr(&p);
+        p.eq->left = lexpr(&p);
         if (!p.failed && peek(&p) == '=') {
             p.pos++;
-            p.eq->right = expr(&p);
+            p.eq->right = lexpr(&p);
         }
         if (!p.failed && peek(&p) != '\0') fail(&p, p.pos);
     }
@@ -520,14 +710,188 @@ static e200_dec_status floor_of(e200_dec x, e200_dec *out)
     return E200_DEC_OK;
 }
 
-static e200_dec_status eval_node(const e200_eq *eq, int k, const e200_dec *vals,
+static e200_dec_status eval_node(const e200_eq *eq, int k, e200_dec *vals,
                                  const e200_eq_env *env, e200_dec *out);
 
-static e200_dec_status eval_fn(const e200_eq *eq, const node *n, const e200_dec *vals,
+/* A whole number as a long, or false (not whole, or beyond ±1e9). */
+static bool whole(e200_dec v, long *out)
+{
+    if (!e200_dec_is_zero(e200_dec_fp(v))) return false;
+    if (e200_dec_is_zero(v)) {
+        *out = 0;
+        return true;
+    }
+    if (v.exp > 8) return false;
+    uint64_t c = v.coef;
+    for (int i = 0; i < E200_DEC_DIGITS - 1 - v.exp; i++) c /= 10;
+    *out = v.neg ? -(long)c : (long)c;
+    return true;
+}
+
+/* SIGMA(counter, from, to, step, x): x summed with the counter from
+ * `from` by `step` while it has not passed `to`. */
+static e200_dec_status sigma(const e200_eq *eq, const node *n, e200_dec *vals,
+                             const e200_eq_env *env, e200_dec *out)
+{
+    e200_dec_status s = E200_DEC_OK;
+    e200_dec from, to, step, span, q, sum = e200_dec_zero, term, at;
+    STEP(eval_node(eq, n->k[0], vals, env, &from));
+    STEP(eval_node(eq, n->k[1], vals, env, &to));
+    STEP(eval_node(eq, n->k[2], vals, env, &step));
+    if (e200_dec_is_zero(step)) return E200_DEC_BAD_INPUT;
+    STEP(e200_dec_sub(to, from, &span));
+    STEP(e200_dec_div(span, step, &q));
+    long count = 0;
+    if (!q.neg) {
+        e200_dec ip = e200_dec_ip(q);
+        if (!whole(ip, &count) || count >= E200_EQ_SIGMA_MAX) return E200_DEC_BAD_INPUT;
+        count++;
+    }
+    for (long i = 0; i < count; i++) {
+        /* The counter worked out each time, so that steps do not drift. */
+        STEP(e200_dec_mul(step, num(i), &at));
+        STEP(e200_dec_add(from, at, &vals[n->var]));
+        STEP(eval_node(eq, n->k[3], vals, env, &term));
+        STEP(e200_dec_add(sum, term, &sum));
+    }
+    *out = sum;
+    return s;
+}
+
+/* CDATE (YYYY.MMDD) and CTIME (H.MMSS) at `now`. */
+static e200_dec_status clock_value(bool date, int64_t now, e200_dec *out)
+{
+    time_t t = (time_t)now;
+    struct tm tm;
+    if (now <= 0 || !localtime_r(&t, &tm)) return E200_DEC_BAD_INPUT;
+    if (date) {
+        *out = e200_dec_date_make(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+        return E200_DEC_OK;
+    }
+    return e200_dec_make(false, (uint64_t)(tm.tm_hour * 10000 + tm.tm_min * 100 + tm.tm_sec), -4,
+                         out);
+}
+
+/* SPFV (1 + i)^n, SPPV its inverse, USFV ((1 + i)^n - 1) / i and USPV
+ * USFV / SPFV, with i the percent over 100, through ln(1 + i) so that a
+ * small rate keeps its digits. */
+static e200_dec_status series(int fn, e200_dec pct, e200_dec n, e200_dec *out)
+{
+    e200_dec_status s = E200_DEC_OK;
+    e200_dec i, l, sp, us;
+    STEP(e200_dec_div(pct, num(100), &i));
+    STEP(e200_dec_lnp1(i, &l));
+    STEP(e200_dec_mul(n, l, &l));
+    STEP(e200_dec_exp(l, &sp));
+    if (e200_dec_is_zero(i)) {
+        us = n;
+    } else {
+        STEP(e200_dec_expm1(l, &us));
+        STEP(e200_dec_div(us, i, &us));
+    }
+    switch (fn) {
+    case F_SPFV: *out = sp; break;
+    case F_SPPV: STEP(e200_dec_div(num(1), sp, out)); break;
+    case F_USFV: *out = us; break;
+    default: STEP(e200_dec_div(us, sp, out)); break;
+    }
+    return s;
+}
+
+/* The TVM functions: the one value from the other four, P/YR and the mode
+ * (1 Begin, 0 End), through TVM's own arithmetic; separate from TVM's
+ * values (19-25). */
+static e200_dec_status tvm_value(const e200_eq *eq, const node *n, e200_dec *vals,
+                                 const e200_eq_env *env, e200_dec *out)
+{
+    e200_dec_status s = E200_DEC_OK;
+    e200_dec a[6];
+    for (int j = 0; j < 6; j++) STEP(eval_node(eq, n->k[j], vals, env, &a[j]));
+    e200_tvm_var which = n->fn == F_TVM_N    ? E200_TVM_N
+                         : n->fn == F_TVM_I  ? E200_TVM_I
+                         : n->fn == F_TVM_PV ? E200_TVM_PV
+                         : n->fn == F_TVM_PMT ? E200_TVM_PMT
+                                              : E200_TVM_FV;
+    e200_tvm t;
+    for (int v = 0, j = 0; v < 5; v++) t.v[v] = v == (int)which ? e200_dec_zero : a[j++];
+    t.pyr = a[4];
+    t.begin = !e200_dec_is_zero(a[5]);
+    STEP(e200_dec_tvm(&t, which));
+    *out = t.v[which];
+    return s;
+}
+
+/* FLOW, #T and SIZEC of a cash-flow list (the initial flow is 0), ITEM and
+ * SIZES of a statistics list (rows from 1, columns 1 and 2). */
+static e200_dec_status list_value(const e200_eq *eq, const node *n, e200_dec *vals,
+                                  const e200_eq_env *env, e200_dec *out)
+{
+    e200_dec_status s = E200_DEC_OK;
+    const e200_list *l = env->lists && n->var >= 0 ? env->lists[n->var] : NULL;
+    if (!l) return E200_DEC_NO_DATA;
+    e200_dec a[2] = {e200_dec_zero, num(1)};
+    for (int j = 0; j < n->n && j < 2; j++) STEP(eval_node(eq, n->k[j], vals, env, &a[j]));
+    long r = 0, col = 1;
+    if (n->n >= 1 && !whole(a[0], &r)) return E200_DEC_BAD_INPUT;
+    switch ((fn_id)n->fn) {
+    case F_SIZES: *out = num(l->n); return s;
+    case F_ITEM:
+        if (n->n >= 2 && (!whole(a[1], &col) || col < 1 || col > 2)) return E200_DEC_BAD_INPUT;
+        if (r < 1 || r > l->n || !(l->rows[r - 1].has & (1u << (col - 1)))) return E200_DEC_NO_DATA;
+        *out = l->rows[r - 1].v[col - 1];
+        return s;
+    default: break;
+    }
+    /* The flows: rows with an amount. */
+    long k = 0;
+    for (int i = 0; i < l->n; i++) {
+        const e200_list_row *row = &l->rows[i];
+        if (!(row->has & 1)) continue;
+        if (n->fn != F_SIZEC && k == r) {
+            *out = n->fn == F_FLOW ? row->v[0] : row->has & 2 ? row->v[1] : num(1);
+            return s;
+        }
+        k++;
+    }
+    if (n->fn == F_SIZEC) {
+        if (k == 0) return E200_DEC_NO_DATA;
+        *out = num(k - 1); /* the last flow's number */
+        return s;
+    }
+    return E200_DEC_NO_DATA;
+}
+
+static e200_dec_status eval_fn(const e200_eq *eq, const node *n, e200_dec *vals,
                                const e200_eq_env *env, e200_dec *out)
 {
     e200_dec_status s = E200_DEC_OK;
     e200_dec x = e200_dec_zero, y = e200_dec_zero, t, u;
+    /* Those that do not take all their arguments as numbers first. */
+    switch ((fn_id)n->fn) {
+    case F_IF: /* only the branch taken, so that the other may have no value */
+        STEP(eval_node(eq, n->k[0], vals, env, &x));
+        STEP(eval_node(eq, n->k[e200_dec_is_zero(x) ? 2 : 1], vals, env, out));
+        return s;
+    case F_S: *out = num(env->solving == n->var ? 1 : 0); return s;
+    case F_L:
+        STEP(eval_node(eq, n->k[0], vals, env, out));
+        vals[n->var] = *out;
+        return s;
+    case F_SIGMA: return sigma(eq, n, vals, env, out);
+    case F_CDATE:
+    case F_CTIME: return clock_value(n->fn == F_CDATE, env->now, out);
+    case F_FLOW:
+    case F_NT:
+    case F_SIZEC:
+    case F_ITEM:
+    case F_SIZES: return list_value(eq, n, vals, env, out);
+    case F_TVM_N:
+    case F_TVM_I:
+    case F_TVM_PV:
+    case F_TVM_PMT:
+    case F_TVM_FV: return tvm_value(eq, n, vals, env, out);
+    default: break;
+    }
     if (n->n >= 1) STEP(eval_node(eq, n->k[0], vals, env, &x));
     if (n->n >= 2) STEP(eval_node(eq, n->k[1], vals, env, &y));
     e200_dec_angle a = env->angle;
@@ -579,6 +943,23 @@ static e200_dec_status eval_fn(const e200_eq *eq, const node *n, const e200_dec 
     case F_RAN: *out = env->rand_state ? e200_calc_random_(env->rand_state) : e200_dec_zero; break;
     case F_RND: STEP(round_by(x, y, false, env, out)); break;
     case F_TRN: STEP(round_by(x, y, true, env, out)); break;
+    case F_SPFV:
+    case F_SPPV:
+    case F_USFV:
+    case F_USPV: STEP(series(n->fn, x, y, out)); break;
+    case F_DATE: STEP(e200_dec_date_add(x, y, out)); break;
+    case F_DDAYS: {
+        e200_dec c;
+        STEP(eval_node(eq, n->k[2], vals, env, &c));
+        int basis = e200_dec_cmp(c, num(1)) == 0   ? 0
+                    : e200_dec_cmp(c, num(2)) == 0 ? 1
+                    : e200_dec_cmp(c, num(3)) == 0 ? 2
+                                                   : -1;
+        if (basis < 0) return E200_DEC_BAD_INPUT;
+        STEP(e200_dec_date_diff(x, y, basis, out));
+        break;
+    }
+    default: return E200_DEC_BAD_INPUT;
     }
     return s;
 }
@@ -588,7 +969,7 @@ static bool is_run(const node *n)
     return n->op == N_ADD || n->op == N_SUB || n->op == N_MUL || n->op == N_DIV;
 }
 
-static e200_dec_status eval_node(const e200_eq *eq, int k, const e200_dec *vals,
+static e200_dec_status eval_node(const e200_eq *eq, int k, e200_dec *vals,
                                  const e200_eq_env *env, e200_dec *out)
 {
     const node *n = &eq->nodes[k];
@@ -607,6 +988,46 @@ static e200_dec_status eval_node(const e200_eq *eq, int k, const e200_dec *vals,
         STEP(eval_node(eq, n->k[1], vals, env, &y));
         STEP(e200_dec_pow(x, y, out));
         return s;
+    case N_NOT:
+        STEP(eval_node(eq, n->k[0], vals, env, &x));
+        *out = num(e200_dec_is_zero(x) ? 1 : 0);
+        return s;
+    case N_AND:
+    case N_OR: {
+        /* The right side only when it decides. */
+        STEP(eval_node(eq, n->k[0], vals, env, &x));
+        bool l = !e200_dec_is_zero(x);
+        if (n->op == N_AND ? !l : l) {
+            *out = num(l ? 1 : 0);
+            return s;
+        }
+        STEP(eval_node(eq, n->k[1], vals, env, &y));
+        *out = num(e200_dec_is_zero(y) ? 0 : 1);
+        return s;
+    }
+    case N_XOR:
+        STEP(eval_node(eq, n->k[0], vals, env, &x));
+        STEP(eval_node(eq, n->k[1], vals, env, &y));
+        *out = num(e200_dec_is_zero(x) != e200_dec_is_zero(y) ? 1 : 0);
+        return s;
+    case N_LT:
+    case N_LE:
+    case N_GT:
+    case N_GE:
+    case N_EQ:
+    case N_NE: {
+        STEP(eval_node(eq, n->k[0], vals, env, &x));
+        STEP(eval_node(eq, n->k[1], vals, env, &y));
+        int c = e200_dec_cmp(x, y);
+        bool r = n->op == N_LT   ? c < 0
+                 : n->op == N_LE ? c <= 0
+                 : n->op == N_GT ? c > 0
+                 : n->op == N_GE ? c >= 0
+                 : n->op == N_EQ ? c == 0
+                                 : c != 0;
+        *out = num(r ? 1 : 0);
+        return s;
+    }
     default: break;
     }
     /* A run of + - * /: down its left side in a loop, then back up. */
@@ -631,7 +1052,7 @@ static e200_dec_status eval_node(const e200_eq *eq, int k, const e200_dec *vals,
     return s;
 }
 
-e200_dec_status e200_eq_eval(const e200_eq *eq, const e200_dec *vals, const e200_eq_env *env,
+e200_dec_status e200_eq_eval(const e200_eq *eq, e200_dec *vals, const e200_eq_env *env,
                              e200_dec *left, e200_dec *right)
 {
     e200_dec_status s = E200_DEC_OK;
@@ -681,10 +1102,28 @@ static bool root_of(e200_dec t, e200_dec b, e200_dec *out)
     return true;
 }
 
+static bool direct(const e200_eq *eq, e200_dec *vals, const e200_eq_env *env, int unknown,
+                   e200_dec *out);
+
 bool e200_eq_solve_direct(const e200_eq *eq, const e200_dec *vals, const e200_eq_env *env,
                           int unknown, e200_dec *out)
 {
-    if (!eq || unknown < 0 || unknown >= eq->nvars || eq->uses[unknown] != 1) return false;
+    /* L and SIGMA change values as they go: searched for, not undone. */
+    if (!eq || eq->effects || unknown < 0 || unknown >= eq->nvars || eq->uses[unknown] != 1)
+        return false;
+    e200_dec *w = malloc((size_t)(eq->nvars ? eq->nvars : 1) * sizeof *w);
+    if (!w) return false;
+    memcpy(w, vals, (size_t)eq->nvars * sizeof *w);
+    e200_eq_env e = *env;
+    e.solving = unknown;
+    bool r = direct(eq, w, &e, unknown, out);
+    free(w);
+    return r;
+}
+
+static bool direct(const e200_eq *eq, e200_dec *vals, const e200_eq_env *env, int unknown,
+                   e200_dec *out)
+{
     e200_dec t;
     int k;
     if (holds(eq, eq->left, unknown)) {
@@ -1062,6 +1501,7 @@ void e200_solve_start(e200_solve *s, const e200_eq *eq, e200_dec *vals, const e2
     s->eq = eq;
     s->vals = vals;
     s->env = *env;
+    s->env.solving = unknown;
     s->unknown = unknown;
     s->g1 = g1;
     if (same(g1, g2)) {
@@ -1083,7 +1523,7 @@ void e200_solve_start(e200_solve *s, const e200_eq *eq, e200_dec *vals, const e2
 void e200_solve_start_fn(e200_solve *s, bool (*fn)(void *ctx, e200_dec x, e200_dec *f), void *ctx,
                          e200_dec g1, e200_dec g2)
 {
-    e200_eq_env none = {E200_DEC_DEG, NULL, E200_DEC_FIX, 2};
+    e200_eq_env none = {E200_DEC_DEG, NULL, E200_DEC_FIX, 2, -1, 0, NULL};
     e200_solve_start(s, NULL, NULL, &none, 0, g1, g2);
     s->fn = fn;
     s->ctx = ctx;

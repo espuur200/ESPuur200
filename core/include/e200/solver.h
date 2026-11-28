@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include "e200/calc.h"
+#include "e200/lists.h"
 #include "e200/solve.h"
 
 #ifdef __cplusplus
@@ -53,7 +54,13 @@ typedef struct e200_solver {
     e200_eq *eq;
     int eq_row;
     e200_dec *vals; /* one per variable of eq, while it solves */
-    int *slot;      /* each variable's place in `values` */
+    int *slot;      /* each variable's place in `values`; -1 for a SIGMA counter */
+    int *shown;     /* the variables with keys (not SIGMA's counters), as eq has them */
+    int nshown;
+    /* The lists the equation names (S4), from `list_dir`. */
+    char list_dir[512];
+    e200_list lists[E200_EQ_FILES_MAX];
+    const e200_list *list_ptrs[E200_EQ_FILES_MAX];
     /* Guesses: two stores in a row into one variable make two. */
     int last_store;
     bool two;
@@ -61,7 +68,8 @@ typedef struct e200_solver {
     /* A search under way, and how the last one ended. */
     bool searching;
     e200_solve search;
-    int unknown;
+    int unknown;     /* the variable solved for, as eq has it */
+    int key_unknown; /* the same as a key of Solve Calc (e200_solver_vars) */
     e200_dec before;
     bool show_sides; /* Left and Right to judge the answer by */
     e200_dec left, right;
@@ -106,11 +114,18 @@ void e200_solver_forget(e200_solver *s, int row);
 
 /* ---- Solve Calc ---------------------------------------------------------------- */
 
+/* The folder of the lists that equations name (FLOW(cashflow, 1) reads
+ * DIR/cashflow.txt). */
+void e200_solver_set_list_dir(e200_solver *s, const char *dir);
+/* The open equation's lists, for e200_eq_env (NULL where one could not be
+ * read). */
+const e200_list *const *e200_solver_lists(const e200_solver *s);
+
 /* Open row i in Solve Calc. False if its equation breaks the rules (with
  * `*err_at` the byte, when not NULL) or is empty. */
 bool e200_solver_open(e200_solver *s, int row, size_t *err_at);
 void e200_solver_close(e200_solver *s);
-/* The open equation's variables. */
+/* The open equation's variables with keys (SIGMA's counters have none). */
 int e200_solver_vars(const e200_solver *s);
 const char *e200_solver_var_name(const e200_solver *s, int v);
 e200_dec e200_solver_var_value(const e200_solver *s, int v);

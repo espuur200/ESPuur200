@@ -1259,9 +1259,7 @@ Conv and Prob typing aids, all 9a's arithmetic, in any case; a name
 followed by `(` is a function and without it a variable, as the Guide's
 leasing example uses PMT, PV and N as variables. RND and TRN take places
 0-15, digits -1 to -16 and 16 for the display's places, as on the 200LX.
-IF, the comparisons and the logical words (S1), S, L, G and SIGMA (S2), the
-money and date functions (S3) and the list functions (S4) are the optional
-parts of step 9j; until then an equation using them is invalid. An
+The rest of the 200LX's language came with step 9j (below). An
 equation is read into a tree of nodes; the reader's nesting and the tree's
 depth are limited (40 and 32) for the 16 KB task, and a run of `+ - * /`
 is evaluated in a loop so long sums cost no depth.
@@ -1337,6 +1335,58 @@ changes? (Yes, No, Cancel) when the text changed. Solve Calc has the
 equation on top (`Carpet: PPSY*L*W/9=COST`), the variables of the page on
 the right (eight and F10 More when there are more than nine, as HP Calc),
 the rule and the calc line; Esc goes back to the catalog.
+
+**The whole language** (step 9j, built 2026-11-28 with all four optional
+parts, the owner's choice on open question 20):
+
+- **S1.** Comparisons `< <= > >= = <>` after arithmetic, then NOT, then
+  AND, then OR and XOR (19-22), each giving 1 or 0, any number but 0
+  true; IF(cond, then, else). `=` compares inside parentheses and
+  function arguments and is the equation's own outside them, which is
+  how `IF(A=0,...)=X` reads. IF works out only the branch taken, AND and
+  OR their right side only when it decides, so `IF(X>0, LN(X), 0)` has a
+  value at 0. An IF makes the equation jump; the search's bracket copes,
+  and solving again shows Left and Right at a jump, as for INT.
+- **S2.** S(var) is true while solving for var (the search, the direct
+  solution and the graph, where XVAR counts as solved for), so that
+  `IF(S(WPAY), WPAY-WAGE*HRS, SLPAY-SALRY-.05*SALES)` gives two equations
+  one set of keys (19-23). G(var) is var itself. L(var, x) stores x in
+  var as it goes and gives x; what L stored at the answer is kept as the
+  variable's value. SIGMA(counter, from, to, step, x) sums x with the
+  counter set from `from` by `step` (worked out as from + k step, so steps
+  do not drift) while it has not passed `to`, at most 10,000 terms; its
+  counter is a variable of the equation with no key and no kept value
+  (as in DOSBox). Whether a variable set only by L gets a key was not
+  settled in DOSBox; it gets one here, as on the HP-17B. An equation with
+  L or SIGMA is never solved directly, as they change values as they go.
+- **S3.** N, I%YR, PV, PMT and FV as functions of the other four, P/YR
+  and the mode (1 Begin, 0 End), through TVM's own arithmetic and
+  separate from TVM's values (19-24); SPFV, SPPV, USFV and USPV through
+  ln(1 + i) so that a small rate keeps its digits; DATE and DDAYS through
+  Date Arithmetic's (dates YYYY.MMDD as there, the 200LX taking them in
+  its Setup's format; cal 1 actual, 2 365-day, 3 360-day); CDATE and
+  CTIME (H.MMSS) from the time the app gives with each solve, so that the
+  answer moves with the clock.
+- **S4.** FLOW(list, n) (the initial flow is 0), #T(list, n) (its count,
+  1 unless given), SIZEC(list) (the last flow's number), ITEM(list, row,
+  col) (rows from 1, column 1 or 2, 1 when left out) and SIZES(list),
+  the list by the name of its file beside the equations (`cashflow`,
+  `stat`; a name in capitals finds the file in small letters). The
+  Guide's table gives #T a third argument (19-20), and HP Calc in DOSBox
+  refused both forms there; #T here takes two, as the HP-17B's, and a
+  third is read and not used. The lists an equation names are read once
+  each time it is solved (`read_lists`), not on every step; a row or a
+  list missing has no value (`Insufficient data`).
+
+The editor's typing aids have all their pages: Math's third with SIGMA,
+Conv's second (CTIME, CDATE, DATE, DDAYS), Fin (the TVM functions and
+the four series), and Other, whose first page holds the lists' functions
+where the 200LX has 1-2-3's, and whose second is HP Calc's IF, OR, XOR,
+AND, NOT, S, L, G (the words go in with spaces, NOT before a space). The
+Guide's examples give its answers in the tests: the bonus and other IF
+equations, S's pay equation (400 and 1,100), SIGMA's 63, the leasing
+payment of $64.45, the simple interest of $1,316.52, the discounted
+note's 96.28 and 9.04%.
 
 ### Plotting
 

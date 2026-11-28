@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "calc_app_priv.h"
 #include "calc_priv.h"
@@ -34,9 +35,13 @@
 
 enum { MODE_PLAIN, MODE_COORD, MODE_TRACE };
 
-static e200_eq_env env_of(e200_calc *c)
+/* What equations are evaluated with: the modes, RAND's state and the time
+ * (CDATE, CTIME); the Solver adds its lists and the unknown. */
+static e200_eq_env env_of(e200_calc_app *a)
 {
-    e200_eq_env env = {c->angle, &c->rand_state, c->style, c->places};
+    e200_calc *c = &a->calc;
+    e200_eq_env env = {c->angle, &c->rand_state, c->style, c->places, -1,
+                       a->clock ? a->clock() : (int64_t)time(NULL), NULL};
     return env;
 }
 
@@ -95,7 +100,9 @@ static bool plot_fn(e200_calc_app *a, e200_plot_fn *f)
     q->vals = a->plot_vals;
     q->xvar = e200_plot_xvar(s->eq, a->calc.plot.xvar);
     q->lone = e200_plot_lone(s->eq);
-    q->env = env_of(&a->calc);
+    q->env = env_of(a);
+    q->env.lists = e200_solver_lists(s);
+    q->env.solving = q->xvar; /* S(XVAR) is true while plotting against it */
     f->value = e200_plot_eq_value;
     f->ctx = q;
     return q->xvar >= 0;

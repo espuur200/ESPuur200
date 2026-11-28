@@ -46,6 +46,14 @@ void e200_calc_app_set_solver_file(e200_calc_app *a, const char *file)
 {
     a->eqn_file = file;
     if (file) e200_solver_load(&a->solver, file);
+    /* The lists equations name are in the same folder (calc/). */
+    char dir[512] = "";
+    const char *slash = file ? strrchr(file, '/') : NULL;
+    if (slash && (size_t)(slash - file) < sizeof dir) {
+        memcpy(dir, file, (size_t)(slash - file));
+        dir[slash - file] = '\0';
+    }
+    e200_solver_set_list_dir(&a->solver, dir);
     if (a->calc.screen == E200_CALC_SOLVER) e200_solve_ui_show(a);
 }
 

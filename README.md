@@ -60,7 +60,7 @@ using ESP-IDF with its integrated FreeRTOS. Storage recovery, input latency,
 memory use and sleep/resume come first, followed by completion and a minimal
 MicroLink test under combined load (run 2026-11-20: it works, with a relay
 gap and little memory to spare). The RPN calculator (HP Calc's
-the Solver's further functions still to come) and sync follow those hardware checks; the SSH
+the hardware checks still to come) and sync follow those hardware checks; the SSH
 terminal was built in the simulator ahead of them
 and has since logged in from the CoreS3-SE over the tailnet (2026-11-25).
 See [docs/architecture.md](docs/architecture.md).
@@ -881,15 +881,20 @@ the vault, one a line, a name before a `|` when there is one
 | Screen | Keys |
 |---|---|
 | Solve Catalog | Up, Down: a row. Left, Right: the name or the equation field. Typing: a new equation, or a name (Enter keeps it). F2 Insert (a blank row), F3 Delete (the name, a blank row, or in a box the equation, its variables or both), F4 Find, F6 Edit, F9 Calc or Enter, F10 Plot |
-| Solve Editor | The equation's characters. F2-F5: Math, Trig, Conv, Prob, keys that put in a function with its parentheses and commas (Esc back); F8 NUM→ (the calc line's number in full), F9 Cancel, F10 OK, Esc (Save changes? if it changed) |
+| Solve Editor | The equation's characters. F2-F7: Math, Trig, Conv, Prob, Fin, Other, keys that put in a function with its parentheses and commas (Esc back); F8 NUM→ (the calc line's number in full), F9 Cancel, F10 OK, Esc (Save changes? if it changed) |
 | Solve Calc | F2-F10: the variables, F10 More past nine. A number and the key stores it; the key alone solves for it. Up, Down: highlight a variable (a number typed is stored as the highlight leaves it), Space: solve for it. Esc: the catalog |
 | Plot conditions | F3 Auto (Y scaled to the curve, then the graph), F4 Draw, F5-F8 XMIN, XMAX, YMIN, YMAX, F9 XVAR (round the variables), F10 RES (1-999); a number and the key stores it. Clear, Data: -5 to 5, -3 to 3, RES 112. Esc: the catalog |
 | Graph | Arrows: the cursor by a jump (Shift: a pixel; Ctrl: the graph by a quarter). F2 Z-Box (a mark, then the box; Shift: across, Y scaled), F3 Z-In, F4 Z-Out (by 5 about the cursor; Shift: across, Y scaled), F5 Center, F6 (X,Y) (coordinates, then trace, then neither), F8 Auto, F9 or Space Solve (a root near the cursor, or between the mark and it), X Enter or Enter (X to the calc line), Y Enter (Y). Esc: the conditions |
 
 Equations use numbers, variables (up to 15 characters, case kept),
 `+ - * / ^`, parentheses, one `=` (none means `= 0`), comments between two
-`!`, and the functions of HP Calc's Math, Trig, Conv and Prob groups; a
-name followed by `(` is a function, otherwise a variable. F9 Calc checks
+`!`, and the 200LX's functions but for 1-2-3's: Math, Trig, Conv and
+Prob's, IF with comparisons and NOT, AND, OR, XOR (`=` compares inside
+parentheses), S(var), L, G and SIGMA, the TVM functions and SPFV, SPPV,
+USFV, USPV, DATE, DDAYS, CDATE and CTIME, and FLOW, #T, SIZEC, ITEM and
+SIZES on Cash Flows' and List Stat's lists by the name of their files
+(`FLOW(cashflow, 1)`). A name followed by `(` is a function, otherwise a
+variable. F9 Calc checks
 the equation and, if it breaks the rules, opens the editor at the fault
 with `Invalid equation`. Variables of the same name share one value across
 the equations, as on the 200LX.

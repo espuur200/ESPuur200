@@ -6,9 +6,9 @@
  * a name or a new equation, F2 Insert, F3 Delete (an equation, its
  * variables or both), F4 Find, F6 Edit, F9 Calc (and Enter), F10 Plot
  * (the plot conditions, then the graph of app_plot.c). The editor
- * takes the equation's characters, with F2-F5 opening the typing aids
- * (Math, Trig, Conv, Prob; each key puts in NAME( , ) with the cursor
- * after the parenthesis), F8 NUM-> the calc line's number in full, F9
+ * takes the equation's characters, with F2-F7 opening the typing aids
+ * (Math, Trig, Conv, Prob, Fin, Other; each key puts in NAME( , ) with the
+ * cursor after the parenthesis), F8 NUM-> the calc line's number in full, F9
  * Cancel, F10 OK and Esc (Save changes? when it changed). Solve Calc shows
  * the equation and its variables, each on a key (F10 More when there are
  * more than nine): a number typed and the key stores it, the key alone
@@ -18,13 +18,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "calc_app_priv.h"
 #include "e200/font.h"
 
-static e200_eq_env env_of(e200_calc *c)
+/* What equations are evaluated with: the modes, RAND's state and the time
+ * (CDATE, CTIME); the Solver adds its lists and the unknown. */
+static e200_eq_env env_of(e200_calc_app *a)
 {
-    e200_eq_env env = {c->angle, &c->rand_state, c->style, c->places};
+    e200_calc *c = &a->calc;
+    e200_eq_env env = {c->angle, &c->rand_state, c->style, c->places, -1,
+                       a->clock ? a->clock() : (int64_t)time(NULL), NULL};
     return env;
 }
 
@@ -133,7 +138,7 @@ static int page_count(const e200_calc_app *a)
 /* How a solve ended, on the screen. */
 static void outcome(e200_calc_app *a, e200_solve_result r)
 {
-    int v = a->solver.unknown;
+    int v = a->solver.key_unknown;
     switch (r) {
     case E200_SOLVE_ROOT:
     case E200_SOLVE_EXTREMUM:
@@ -154,11 +159,11 @@ static void var_key(e200_calc_app *a, int v)
 {
     e200_calc *c = &a->calc;
     if (v < 0 || v >= var_count(a)) return;
-    e200_eq_env env = env_of(c);
+    e200_eq_env env = env_of(a);
     bool store = c->fresh || c->entering;
     e200_solve_result r = e200_solver_key(&a->solver, c, v, &env);
     if (store) {
-        a->solver.unknown = v;
+        a->solver.key_unknown = v;
         outcome(a, E200_SOLVE_ROOT);
     } else {
         if (r == E200_SOLVE_RUNNING) r = e200_solver_run(&a->solver, c, E200_SOLVE_UI_EVALS);
@@ -304,47 +309,71 @@ static void ed_insert(e200_calc_app *a, const char *t, size_t back)
 }
 
 #define MORE_LABEL "More"
-#define AID_GROUPS 4
-/* The typing aids of the Solve Editor, F2 to F10 of each page; the
- * 200LX's places, without the functions not built (SIGMA, the clock and
- * date ones). */
+#define AID_GROUPS 6
+/* The typing aids of the Solve Editor, F2 to F10 of each page, in the
+ * 200LX's places: Math, Trig, Conv, Prob, Fin, Other. Other's first page
+ * holds 1-2-3's functions on the 200LX, which are not built; the lists'
+ * functions (S4) are there instead. */
 static const char *const aid_keys[AID_GROUPS][3][9] = {
     {{"RND", "IP", "FP", "ABS", "LN", "EXP", "LOG", "ALOG", MORE_LABEL},
      {"SQRT", "SQ", "INV", "TRN", "LNP1", "EXPM1", "IDIV", "INT", MORE_LABEL},
-     {"MOD", "MIN", "MAX", "SGN", "", "", "", "", MORE_LABEL}},
+     {"MOD", "MIN", "MAX", "SGN", "SIGMA", "", "", "", MORE_LABEL}},
     {{"PI", "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN", "", ""}},
-    {{"DEG", "RAD", "HR", "HMS", "XCOORD", "YCOORD", "RADIUS", "ANGLE", ""}},
+    {{"DEG", "RAD", "HR", "HMS", "XCOORD", "YCOORD", "RADIUS", "ANGLE", MORE_LABEL},
+     {"CTIME", "CDATE", "DATE", "DDAYS", "", "", "", "", MORE_LABEL}},
     {{"", "", "COMB", "PERM", "FACT", "", "RAN#", "", ""}},
+    {{"N", "I%YR", "PV", "PMT", "FV", "SPFV", "SPPV", "USFV", "USPV"}},
+    {{"FLOW", "#T", "SIZEC", "ITEM", "SIZES", "", "", "", MORE_LABEL},
+     {"IF", "OR", "XOR", "AND", "NOT", "S", "L", "G", MORE_LABEL}},
 };
-static const int aid_pages[AID_GROUPS] = {3, 1, 1, 1};
+static const int aid_pages[AID_GROUPS] = {3, 1, 2, 1, 1, 2};
 
-/* How many arguments a function of the aids takes. */
+/* How many arguments a function of the aids takes as it is put in (0 for
+ * none); -1 for a word put in with spaces (OR, AND ...). */
 static int aid_args(const char *f)
 {
-    static const char *const two[] = {"RND",  "TRN",  "IDIV",   "MOD",    "MIN",    "MAX",
-                                      "COMB", "PERM", "XCOORD", "YCOORD", "RADIUS", "ANGLE"};
-    if (strcmp(f, "PI") == 0 || strcmp(f, "RAN#") == 0) return 0;
-    for (size_t i = 0; i < sizeof two / sizeof two[0]; i++)
-        if (strcmp(f, two[i]) == 0) return 2;
+    static const struct {
+        const char *name;
+        int n;
+    } counts[] = {
+        {"PI", 0},     {"RAN#", 0},   {"CTIME", 0},  {"CDATE", 0},  {"RND", 2},    {"TRN", 2},
+        {"IDIV", 2},   {"MOD", 2},    {"MIN", 2},    {"MAX", 2},    {"COMB", 2},   {"PERM", 2},
+        {"XCOORD", 2}, {"YCOORD", 2}, {"RADIUS", 2}, {"ANGLE", 2},  {"SIGMA", 5},  {"N", 6},
+        {"I%YR", 6},   {"PV", 6},     {"PMT", 6},    {"FV", 6},     {"SPFV", 2},   {"SPPV", 2},
+        {"USFV", 2},   {"USPV", 2},   {"DATE", 2},   {"DDAYS", 3},  {"FLOW", 2},   {"#T", 2},
+        {"ITEM", 3},   {"IF", 3},     {"L", 2},      {"OR", -1},    {"XOR", -1},   {"AND", -1},
+        {"NOT", -1},
+    };
+    for (size_t i = 0; i < sizeof counts / sizeof counts[0]; i++)
+        if (strcmp(f, counts[i].name) == 0) return counts[i].n;
     return 1;
 }
 
 static void aid_key(e200_calc_app *a, int k)
 {
     const char *f = aid_keys[a->ed_aid - 1][a->ed_page][k];
-    if (!f[0]) return;
+    if (!f || !f[0]) return;
     if (strcmp(f, MORE_LABEL) == 0) {
         a->ed_page = (a->ed_page + 1) % aid_pages[a->ed_aid - 1];
         return;
     }
     int n = aid_args(f);
-    char t[24];
+    char t[32];
+    if (n < 0) { /* a word between operands */
+        snprintf(t, sizeof t, strcmp(f, "NOT") == 0 ? "%s " : " %s ", f);
+        ed_insert(a, t, 0);
+        return;
+    }
     if (n == 0) {
         ed_insert(a, f, 0);
         return;
     }
-    snprintf(t, sizeof t, "%s(%s)", f, n == 2 ? "," : "");
-    ed_insert(a, t, (size_t)n); /* the cursor after "(" */
+    /* NAME( , , ) with the cursor after the parenthesis. */
+    int len = snprintf(t, sizeof t, "%s(", f);
+    for (int c = 1; c < n && len < (int)sizeof t - 2; c++) t[len++] = ',';
+    t[len++] = ')';
+    t[len] = '\0';
+    ed_insert(a, t, (size_t)n);
 }
 
 static const e200_dlg_control save_controls[] = {
@@ -374,7 +403,7 @@ static void editor_key(e200_calc_app *a, const e200_key_event *ev)
             aid_key(a, k);
             return;
         }
-        if (k <= 3) { /* Math, Trig, Conv, Prob */
+        if (k <= 5) { /* Math, Trig, Conv, Prob, Fin, Other */
             a->ed_aid = k + 1;
             a->ed_page = 0;
         } else if (ev->key == E200_KEY_F8) {
@@ -589,8 +618,8 @@ bool e200_solve_ui_key(e200_calc_app *a, const e200_key_event *ev)
     if (a->solver.searching) {
         /* Any key stops a search, and does nothing more. */
         e200_solver_stop(&a->solver, &a->calc);
-        e200_calcapp_note_(a, e200_solver_var_name(&a->solver, a->solver.unknown),
-                           e200_solver_var_value(&a->solver, a->solver.unknown));
+        e200_calcapp_note_(a, e200_solver_var_name(&a->solver, a->solver.key_unknown),
+                           e200_solver_var_value(&a->solver, a->solver.key_unknown));
         snprintf(a->msg, sizeof a->msg, "Interrupted");
         e200_calcapp_changed_(a);
         return true;
@@ -696,7 +725,7 @@ static void draw_calc(e200_calc_app *a, const e200_grid *g, int top, int bottom,
             static const char signs[] = "- +?";
             e200_dec_format(x1, E200_DEC_ALL, 0, false, v1, sizeof v1);
             e200_dec_format(x2, E200_DEC_ALL, 0, false, v2, sizeof v2);
-            const char *nm = e200_solver_var_name(s, s->unknown);
+            const char *nm = e200_solver_var_name(s, s->key_unknown);
             snprintf(l1, sizeof l1, "%-7.7s: %*s %c", nm, w - 14 > 0 ? w - 14 : 1, v1,
                      signs[g1 + 1]);
             snprintf(l2, sizeof l2, "%-7.7s: %*s %c", nm, w - 14 > 0 ? w - 14 : 1, v2,
@@ -744,8 +773,8 @@ static void draw_editor(e200_calc_app *a, const e200_grid *g, int top, int botto
         char under[2] = {a->ed_cur < a->ed_len ? a->ed[a->ed_cur] : ' ', '\0'};
         e200_grid_put(g, left + 1 + ccol, top + crow, under, 1, E200_ATTR_INVERSE);
     }
-    static const char *const main_keys[9] = {"Math", "Trig", "Conv", "Prob", "", "",
-                                              "NUM\xE2\x86\x92", "Cancel", "OK"};
+    static const char *const main_keys[9] = {"Math", "Trig", "Conv",   "Prob", "Fin",
+                                              "Other", "NUM\xE2\x86\x92", "Cancel", "OK"};
     for (int k = 0; k < 9; k++)
         keys[k + 1] = a->ed_aid ? aid_keys[a->ed_aid - 1][a->ed_page][k] : main_keys[k];
 }

@@ -2,10 +2,13 @@
  * values (solver.h) and its screens in the calculator app. Expected
  * answers are the User's Guide's (chapter 19) or worked out with mpmath,
  * and the outcomes of hard equations follow HP Calc in DOSBox. */
+#define _DEFAULT_SOURCE /* tzset */
 #define _POSIX_C_SOURCE 200809L
 
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "check.h"
@@ -54,7 +57,7 @@ static const char *fix(e200_dec d, int places)
     return buf[k];
 }
 
-static const e200_eq_env deg = {E200_DEC_DEG, NULL, E200_DEC_FIX, 2};
+static const e200_eq_env deg = {E200_DEC_DEG, NULL, E200_DEC_FIX, 2, -1, 0, NULL};
 
 /* Where `text` fails to compile, or -1 when it compiles. */
 static long fault(const char *text)
@@ -102,7 +105,7 @@ static void test_language(void)
     CHECK_EQ(fault("ABCDEFGHIJKLMNOP=1"), 0);  /* 16 characters */
     CHECK_EQ(fault("ABCDEFGHIJKLMNO=1"), -1);
     CHECK_EQ(fault("AND=1"), 0);
-    CHECK_EQ(fault("A=B<C"), 3);               /* IF and the comparisons are not built */
+    CHECK_EQ(fault("A=B<C"), -1);              /* a comparison (S1) */
     CHECK_EQ(fault("A=B (C)"), 2); /* B( is a call */
     CHECK_EQ(fault(""), 0);
     /* Nesting is limited, for the device's stack; a long run is not. */
@@ -417,7 +420,7 @@ static void type(e200_calc *c, const char *digits)
 
 static e200_solve_result key(e200_solver *s, e200_calc *c, int v)
 {
-    e200_eq_env env = {c->angle, &c->rand_state, c->style, c->places};
+    e200_eq_env env = {c->angle, &c->rand_state, c->style, c->places, -1, 0, NULL};
     e200_solve_result r = e200_solver_key(s, c, v, &env);
     while (r == E200_SOLVE_RUNNING) r = e200_solver_run(s, c, 5);
     return r;
@@ -483,7 +486,7 @@ static void test_values(void)
      * on to the answer. */
     type(&c, "50");
     key(&s, &c, 0);
-    e200_eq_env env = {c.angle, &c.rand_state, c.style, c.places};
+    e200_eq_env env = {c.angle, &c.rand_state, c.style, c.places, -1, 0, NULL};
     CHECK_EQ(e200_solver_key(&s, &c, 0, &env), E200_SOLVE_RUNNING);
     e200_solver_run(&s, &c, 3);
     e200_solver_stop(&s, &c);
@@ -819,6 +822,210 @@ static void test_app_plot(void)
 #undef KEY
 }
 
+/* The value of `text`'s left side less its right with "NAME=value ..."
+ * given, as All shows it; env optional. */
+static const char *evaluate(const char *text, const char *given, const e200_eq_env *env)
+{
+    static char buf[4][E200_DEC_TEXT_MAX];
+    static int k;
+    k = (k + 1) % 4;
+    size_t at;
+    e200_eq *eq = e200_eq_compile(text, &at);
+    if (!eq) return "invalid";
+    e200_dec vals[E200_EQ_VARS_MAX];
+    int n = e200_eq_var_count(eq);
+    for (int i = 0; i < n; i++) {
+        vals[i] = e200_dec_zero;
+        char key[24];
+        snprintf(key, sizeof key, "%s=", e200_eq_var_name(eq, i));
+        for (const char *p = strstr(given, key); p; p = strstr(p + 1, key))
+            if (p == given || p[-1] == ' ') {
+                char v[40];
+                sscanf(p + strlen(key), "%39s", v);
+                vals[i] = num(v);
+                break;
+            }
+    }
+    e200_dec l, r, d;
+    e200_dec_status st = e200_eq_eval(eq, vals, env ? env : &deg, &l, &r);
+    e200_eq_free(eq);
+    if (e200_dec_failed(st)) return "none";
+    e200_dec_sub(l, r, &d);
+    e200_dec_format(d, E200_DEC_ALL, 0, false, buf[k], sizeof buf[k]);
+    return buf[k];
+}
+
+static void test_s1(void)
+{
+    /* Conditions (19-22, 19-23). */
+    const char *bonus = "BONUS=IF(SALES>3000,.02*SALES,.01*SALES)";
+    CHECK_STR(evaluate(bonus, "BONUS=0 SALES=4000", NULL), "-80");
+    CHECK_STR(evaluate(bonus, "BONUS=0 SALES=2000", NULL), "-20");
+    const char *b = "B=IF(7<A AND A<=15,2*A/6,3*A+10)+C";
+    CHECK_STR(evaluate(b, "A=9 C=1", NULL), "-4");
+    CHECK_STR(evaluate(b, "A=20 C=1", NULL), "-71");
+    CHECK_STR(evaluate(b, "A=7 C=0", NULL), "-31");
+    /* NOT binds looser than the comparison; the branch not taken is not
+     * worked out, so 1/0 does no harm. */
+    const char *v = "VALUE=FIRST+IF(NOT FIRST=0,1/FIRST,0)";
+    CHECK_STR(evaluate(v, "VALUE=0 FIRST=0", NULL), "0");
+    CHECK_STR(evaluate(v, "VALUE=0 FIRST=2", NULL), "-2.5");
+    const char *t = "T=W*IF(A=0 XOR B=0,A+B,A*B)";
+    CHECK_STR(evaluate(t, "T=0 W=2 A=0 B=5", NULL), "-10");
+    CHECK_STR(evaluate(t, "T=0 W=2 A=3 B=5", NULL), "-30");
+    CHECK_STR(evaluate(t, "T=0 W=2 A=0 B=0", NULL), "0");
+    /* OR, <>, >=, and 1 and 0 as numbers. */
+    CHECK_STR(evaluate("(A<>1 OR B>=2)+(A=1)*10", "A=1 B=1", NULL), "10");
+    CHECK_STR(evaluate("(A<>1 OR B>=2)+(A=1)*10", "A=1 B=2", NULL), "11");
+    /* "=" outside parentheses is the equation's. */
+    CHECK_EQ(fault("A=B=C"), 3);
+    CHECK_EQ(fault("A=(B=C)"), -1);
+    CHECK_EQ(fault("IF(A=1,2,3)=X"), -1);
+    CHECK_EQ(fault("A=NOT"), 5);
+    CHECK_EQ(fault("A=B AND"), 7);
+    CHECK_EQ(fault("A=IF(B,1)"), 4);
+    /* A jump in the search: the answer, and Left and Right on solving
+     * again, as for INT (9d). */
+    e200_dec x;
+    CHECK_EQ(solve("Y=IF(X<2,-1,1)", "Y=0", "X", "0", false, &x), E200_SOLVE_ROOT);
+    CHECK_STR(fix(x, 6), "2.000000");
+}
+
+static void test_s2(void)
+{
+    /* S (19-23): one set of keys for two equations. */
+    const char *pay = "IF(S(WPAY),WPAY-WAGE*HRS,SLPAY-SALRY-.05*SALES)=0";
+    e200_dec x;
+    CHECK_EQ(solve(pay, "WAGE=10 HRS=40", "WPAY", "0", false, &x), E200_SOLVE_ROOT);
+    CHECK_STR(all(x), "400");
+    CHECK_EQ(solve(pay, "SALRY=1000 SALES=2000", "SLPAY", "0", false, &x), E200_SOLVE_ROOT);
+    CHECK_STR(all(x), "1100");
+    CHECK_EQ(fault("A=S(2)"), 4);    /* S takes a variable */
+    /* SIGMA (19-26): THESUM 63 with X 3; its counter has no key. */
+    const char *sum = "THESUM=SIGMA(I,1,6,1,I*X)";
+    CHECK_STR(evaluate(sum, "THESUM=0 X=3", NULL), "-63");
+    e200_eq *eq = e200_eq_compile(sum, NULL);
+    CHECK(eq != NULL);
+    if (eq) {
+        CHECK_EQ(e200_eq_var_count(eq), 3);
+        CHECK(e200_eq_var_hidden(eq, 1)); /* I */
+        CHECK(!e200_eq_var_hidden(eq, 2));
+        e200_eq_free(eq);
+    }
+    CHECK_EQ(solve(sum, "THESUM=63", "X", "1", true, &x), E200_SOLVE_ROOT);
+    CHECK_STR(all(x), "3");
+    CHECK_STR(evaluate("SIGMA(K,10,1,-3,K)", "", NULL), "22"); /* 10+7+4+1 */
+    CHECK_STR(evaluate("SIGMA(K,1,0,1,K)", "", NULL), "0");    /* no terms */
+    CHECK_STR(evaluate("SIGMA(K,1,5,0,K)", "", NULL), "none"); /* a step of 0 */
+    CHECK_STR(evaluate("SIGMA(K,1,1e9,1,K)", "", NULL), "none"); /* too many */
+    CHECK_EQ(fault("A=SIGMA(2,1,6,1,X)"), 8);
+    /* L stores and gives its value; G reads. */
+    CHECK_STR(evaluate("A=L(B,C*2)+G(B)", "A=0 C=3", NULL), "-12");
+    /* Not solved directly when L or SIGMA is there. */
+    eq = e200_eq_compile("A=L(B,C*2)", NULL);
+    e200_dec vals[3] = {num("10"), e200_dec_zero, e200_dec_zero};
+    CHECK(eq && !e200_eq_solve_direct(eq, vals, &deg, 2, &x));
+    e200_eq_free(eq);
+}
+
+static void test_s3(void)
+{
+    /* The TVM functions against TVM's own: the car loan of 9c. */
+    CHECK_STR(fix(num(evaluate("PMT(36,10.5,8750,0,12,0)", "", NULL)), 2), "-284.40");
+    CHECK_STR(fix(num(evaluate("N(10.5,8750,-284.4,0,12,0)", "", NULL)), 2), "36.00");
+    CHECK_STR(fix(num(evaluate("I%YR(36,8750,-284.4,0,12,0)", "", NULL)), 2), "10.50");
+    CHECK_STR(fix(num(evaluate("PV(36,10.5,PMT(36,10.5,8750,0,12,0),0,12,0)", "", NULL)), 6),
+              "8750.000000");
+    CHECK(e200_dec_cmp(e200_dec_abs(num(evaluate("FV(36,10.5,8750,PMT(36,10.5,8750,0,12,0),12,0)",
+                                                  "", NULL))),
+                       num("1e-6")) < 0);
+    /* The leasing example (19-28): $64.45 a month. */
+    const char *adv = "PMT=(-PV-FV*(SPPV(I%YR/12,N)))/(USPV(I%YR/12,N-#ADV)+#ADV)";
+    CHECK_STR(fix(num(evaluate(adv, "PMT=0 PV=750 N=12 FV=0 #ADV=3 I%YR=10", NULL)), 2), "64.45");
+    CHECK_STR(evaluate("SPFV(10,2)", "", NULL), "1.21");
+    CHECK_STR(fix(num(evaluate("SPPV(10,2)*SPFV(10,2)", "", NULL)), 9), "1.000000000");
+    CHECK_STR(evaluate("USFV(10,2)", "", NULL), "2.1");
+    CHECK_STR(evaluate("USFV(0,7)", "", NULL), "7");
+    /* Dates (19-27, 19-29), YYYY.MMDD as Date Arithmetic's: $1,316.52;
+     * the note's 96.28 and 9.04%. */
+    const char *debt = "DEBT=LOAN+LOAN*I%/100*DDAYS(DATE1,DATE2,IF(BASIS=365,1,3))/BASIS";
+    e200_dec x;
+    CHECK_EQ(solve(debt, "LOAN=1200 I%=8 DATE1=1992.0326 DATE2=1993.0612 BASIS=365", "DEBT", "0",
+                   true, &x),
+             E200_SOLVE_ROOT);
+    CHECK_STR(fix(x, 2), "1316.52");
+    const char *price = "PRICE=RV-(DISC*RV*DDAYS(SETT,MAT,1)/36000)";
+    CHECK_EQ(solve(price, "SETT=1991.0716 MAT=1991.1217 DISC=8.7 RV=100", "PRICE", "0", true, &x),
+             E200_SOLVE_ROOT);
+    CHECK_STR(fix(x, 2), "96.28");
+    const char *yield = "YIELD=(RV-PRICE)/PRICE*36000/DDAYS(SETT,MAT,1)";
+    CHECK_EQ(solve(yield, "SETT=1991.0716 MAT=1991.1217 RV=100 PRICE=96.2783333333", "YIELD", "0",
+                   true, &x),
+             E200_SOLVE_ROOT);
+    CHECK_STR(fix(x, 2), "9.04");
+    CHECK_STR(evaluate("DATE(1996.0704,30)", "", NULL), "1996.0803");
+    CHECK_STR(evaluate("DDAYS(1996.0228,1996.0301,2)", "", NULL), "1"); /* 365-day: no Feb 29 */
+    CHECK_STR(evaluate("DDAYS(1996.0101,1996.0201,4)", "", NULL), "none");
+    /* CDATE and CTIME at a time given: 2026-11-28 12:34:56 UTC. */
+    e200_eq_env clock_env = deg;
+    clock_env.now = 1795867200 + 34 * 60 + 56;
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    CHECK_STR(evaluate("CDATE", "", &clock_env), "2026.1128");
+    CHECK_STR(evaluate("CTIME", "", &clock_env), "12.3456");
+    CHECK_STR(evaluate("CDATE", "", NULL), "none"); /* no time given */
+}
+
+static void test_s4(void)
+{
+    char dir[256], path[300];
+    path_in(dir, sizeof dir, "lists");
+    mkdir(dir, 0777);
+    snprintf(path, sizeof path, "%s/cashflow.txt", dir);
+    write_text(path, "-100\n50 3\n- 7\n80\n");
+    snprintf(path, sizeof path, "%s/stat.txt", dir);
+    write_text(path, "1 2\n3 4\n5\n");
+    e200_solver s;
+    e200_solver_init(&s);
+    e200_solver_set_list_dir(&s, dir);
+    e200_solver_set_row(&s, 0, "",
+                        "A=FLOW(cashflow,1)+#T(CASHFLOW,1)*10+SIZEC(cashflow)*100+FLOW(cashflow,0)");
+    e200_solver_set_row(&s, 1, "", "B=ITEM(stat,2,2)+ITEM(stat,2)*10+SIZES(stat)*100");
+    e200_solver_set_row(&s, 2, "", "C=ITEM(stat,3,2)");
+    e200_solver_set_row(&s, 3, "", "D=FLOW(nothing,1)");
+    e200_calc c;
+    e200_calc_init(&c);
+    c.solver = &s;
+    c.fresh = false; /* the keys solve, not store */
+    e200_eq_env env = deg;
+    CHECK(e200_solver_open(&s, 0, NULL));
+    CHECK_EQ(e200_solver_key(&s, &c, 0, &env), E200_SOLVE_ROOT);
+    CHECK_STR(all(c.x), "180"); /* 50 + 3×10 + 2×100 - 100: the row "- 7" is no flow */
+    CHECK(e200_solver_open(&s, 1, NULL));
+    c.fresh = false;
+    CHECK_EQ(e200_solver_key(&s, &c, 0, &env), E200_SOLVE_ROOT);
+    CHECK_STR(all(c.x), "334");
+    /* A cell with nothing in it, and a list not there: no value. */
+    CHECK(e200_solver_open(&s, 2, NULL));
+    e200_solve_result r = e200_solver_key(&s, &c, 0, &env);
+    while (r == E200_SOLVE_RUNNING) r = e200_solver_run(&s, &c, 50);
+    CHECK(r == E200_SOLVE_BAD_GUESSES || r == E200_SOLVE_NOT_FOUND);
+    CHECK(e200_solver_open(&s, 3, NULL));
+    r = e200_solver_key(&s, &c, 0, &env);
+    while (r == E200_SOLVE_RUNNING) r = e200_solver_run(&s, &c, 50);
+    CHECK(r != E200_SOLVE_ROOT);
+    /* Its list read again for each solve. */
+    snprintf(path, sizeof path, "%s/stat.txt", dir);
+    write_text(path, "1 2\n3 9\n");
+    CHECK(e200_solver_open(&s, 1, NULL));
+    c.fresh = false;
+    e200_solver_key(&s, &c, 0, &env);
+    CHECK_STR(all(c.x), "239"); /* 9 + 3×10 + 2×100 */
+    CHECK_EQ(fault("A=FLOW(1,2)"), 7);
+    CHECK_EQ(fault("A=ITEM(stat,1,2,3)"), 16);
+    e200_solver_free(&s);
+}
+
 int main(void)
 {
     snprintf(tmpdir, sizeof tmpdir, "/tmp/e200-solve-XXXXXX");
@@ -835,6 +1042,10 @@ int main(void)
     test_app();
     test_plot();
     test_app_plot();
+    test_s1();
+    test_s2();
+    test_s3();
+    test_s4();
     char cmd[128];
     snprintf(cmd, sizeof cmd, "rm -rf %s", tmpdir);
     if (system(cmd) != 0) fprintf(stderr, "could not remove %s\n", tmpdir);

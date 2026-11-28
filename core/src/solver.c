@@ -367,14 +367,50 @@ void e200_solver_forget(e200_solver *s, int row)
 
 /* ---- Solve Calc ---------------------------------------------------------------- */
 
+void e200_solver_set_list_dir(e200_solver *s, const char *dir)
+{
+    snprintf(s->list_dir, sizeof s->list_dir, "%s", dir ? dir : "");
+}
+
+const e200_list *const *e200_solver_lists(const e200_solver *s)
+{
+    return s->list_ptrs;
+}
+
+/* The lists the open equation names, read again: DIR/NAME.txt, or with
+ * the name in small letters (CASHFLOW is cashflow.txt). */
+static void read_lists(e200_solver *s)
+{
+    for (int i = 0; i < E200_EQ_FILES_MAX; i++) s->list_ptrs[i] = NULL;
+    for (int i = 0; s->eq && i < e200_eq_files(s->eq) && s->list_dir[0]; i++) {
+        char name[E200_EQ_NAME_MAX + 1], path[600];
+        snprintf(name, sizeof name, "%s", e200_eq_file(s->eq, i));
+        for (int pass = 0; pass < 2 && !s->list_ptrs[i]; pass++) {
+            if (pass)
+                for (char *q = name; *q; q++)
+                    if (*q >= 'A' && *q <= 'Z') *q = (char)(*q - 'A' + 'a');
+            snprintf(path, sizeof path, "%s/%s.txt", s->list_dir, name);
+            if (e200_path_stat(path) == E200_PATH_FILE && e200_list_load(&s->lists[i], path))
+                s->list_ptrs[i] = &s->lists[i];
+        }
+    }
+}
+
 void e200_solver_close(e200_solver *s)
 {
     e200_eq_free(s->eq);
     free(s->vals);
     free(s->slot);
+    free(s->shown);
+    for (int i = 0; i < E200_EQ_FILES_MAX; i++) {
+        e200_list_free(&s->lists[i]);
+        s->list_ptrs[i] = NULL;
+    }
     s->eq = NULL;
     s->vals = NULL;
     s->slot = NULL;
+    s->shown = NULL;
+    s->nshown = 0;
     s->eq_row = -1;
     s->searching = false;
     s->show_sides = false;
@@ -393,13 +429,21 @@ bool e200_solver_open(e200_solver *s, int row, size_t *err_at)
     size_t m = (size_t)(n ? n : 1);
     s->vals = calloc(m, sizeof *s->vals);
     s->slot = calloc(m, sizeof *s->slot);
-    bool ok = s->vals && s->slot;
+    s->shown = calloc(m, sizeof *s->shown);
+    bool ok = s->vals && s->slot && s->shown;
     for (int i = 0; ok && i < n; i++) {
+        if (e200_eq_var_hidden(eq, i)) {
+            s->slot[i] = -1; /* a SIGMA's counter: no key, no value kept */
+            continue;
+        }
         s->slot[i] = value_slot(s, e200_eq_var_name(eq, i));
         ok = s->slot[i] >= 0;
+        s->shown[s->nshown++] = i;
     }
     s->eq = eq;
     s->eq_row = row;
+    for (int i = 0; i < E200_EQ_FILES_MAX; i++) e200_list_init(&s->lists[i]);
+    read_lists(s);
     if (!ok) {
         e200_solver_close(s);
         return false;
@@ -409,23 +453,25 @@ bool e200_solver_open(e200_solver *s, int row, size_t *err_at)
 
 int e200_solver_vars(const e200_solver *s)
 {
-    return e200_eq_var_count(s->eq);
+    return s->eq ? s->nshown : 0;
 }
 
 const char *e200_solver_var_name(const e200_solver *s, int v)
 {
-    return e200_eq_var_name(s->eq, v);
+    if (!s->eq || v < 0 || v >= s->nshown) return "";
+    return e200_eq_var_name(s->eq, s->shown[v]);
 }
 
 e200_dec e200_solver_var_value(const e200_solver *s, int v)
 {
-    if (!s->eq || v < 0 || v >= e200_eq_var_count(s->eq)) return e200_dec_zero;
-    return s->values[s->slot[v]].v;
+    if (!s->eq || v < 0 || v >= s->nshown) return e200_dec_zero;
+    return s->values[s->slot[s->shown[v]]].v;
 }
 
 static void fill_vals(e200_solver *s)
 {
-    for (int i = 0; i < e200_eq_var_count(s->eq); i++) s->vals[i] = s->values[s->slot[i]].v;
+    for (int i = 0; i < e200_eq_var_count(s->eq); i++)
+        s->vals[i] = s->slot[i] >= 0 ? s->values[s->slot[i]].v : e200_dec_zero;
 }
 
 /* x is `before` or a number next to it. */
@@ -452,12 +498,22 @@ static void answered(e200_solver *s, e200_calc *c, e200_solve_result r, e200_dec
     if (!e200_dec_failed(e200_eq_eval(s->eq, s->vals, &s->search.env, &s->left, &s->right))) {
         bool differ = e200_dec_cmp(s->left, s->right) != 0;
         s->show_sides = r == E200_SOLVE_EXTREMUM || (differ && unchanged(x, s->before));
+        /* What L stored at the answer is kept (19-25). */
+        for (int i = 0; i < e200_eq_var_count(s->eq); i++)
+            if (s->slot[i] >= 0 && i != s->unknown) s->values[s->slot[i]].v = s->vals[i];
     }
 }
 
-e200_solve_result e200_solver_key(e200_solver *s, e200_calc *c, int v, const e200_eq_env *env)
+e200_solve_result e200_solver_key(e200_solver *s, e200_calc *c, int key, const e200_eq_env *given)
 {
-    if (!s->eq || v < 0 || v >= e200_eq_var_count(s->eq)) return E200_SOLVE_NOT_FOUND;
+    if (!s->eq || key < 0 || key >= s->nshown) return E200_SOLVE_NOT_FOUND;
+    int v = s->shown[key];
+    s->key_unknown = key;
+    /* The lists read again for this solve, and the environment given them. */
+    read_lists(s);
+    e200_eq_env env_copy = *given;
+    env_copy.lists = s->list_ptrs;
+    const e200_eq_env *env = &env_copy;
     e200_calc_finish_(c);
     bool store = c->fresh;
     c->fresh = false;
@@ -524,6 +580,7 @@ void e200_solver_stop(e200_solver *s, e200_calc *c)
 
 void e200_solver_clear(e200_solver *s)
 {
-    for (int i = 0; i < e200_eq_var_count(s->eq); i++) s->values[s->slot[i]].v = e200_dec_zero;
+    for (int i = 0; i < e200_eq_var_count(s->eq); i++)
+        if (s->slot[i] >= 0) s->values[s->slot[i]].v = e200_dec_zero;
     s->show_sides = false;
 }
