@@ -1394,14 +1394,17 @@ static void test_help(void)
     CHECK(help_press(&h, E200_KEY_END, 0));
     CHECK_EQ(h.top, 0); /* it all fits */
 
-    /* Every page of the apps' books is reachable from its index, and every
-     * cross-reference has a page. */
+    /* Every page of the apps' books is reachable from its index, every
+     * cross-reference has a page, and every id is the page's alone. */
     const e200_help_book *books[] = {&e200_notes_help, &e200_calc_help, &e200_term_help,
-                                     &e200_launcher_help};
+                                     &e200_launcher_help, &e200_filer_help};
     for (size_t b = 0; b < sizeof books / sizeof books[0]; b++) {
         const e200_help_book *bk = books[b];
         CHECK(strcmp(bk->pages[0].id, "index") == 0);
         for (int i = 0; i < bk->count; i++) {
+            /* No two pages of a book share an id: the second would never
+             * be found. */
+            for (int j = 0; j < i; j++) CHECK(strcmp(bk->pages[i].id, bk->pages[j].id) != 0);
             for (const char *s = bk->pages[i].text; (s = strchr(s, '{')) != NULL; s++) {
                 const char *bar = strchr(s, '|'), *end = strchr(s, '}');
                 CHECK(bar && end && bar < end);
