@@ -48,7 +48,10 @@ typedef enum {
     E200_DEC_POW_ZERO_NEG,  /* 0 to a negative power */
     E200_DEC_POW_NEG_FRAC,  /* a negative number to a power not whole */
     E200_DEC_FACT_BAD,      /* the factorial of a negative number or a fraction */
-    E200_DEC_BAD_INPUT      /* outside the function's domain (asin 2, tan 90°) */
+    E200_DEC_BAD_INPUT,     /* outside the function's domain (asin 2, tan 90°) */
+    E200_DEC_NO_SOLUTION,   /* TVM: no value makes the others balance */
+    E200_DEC_BAD_PYR,       /* TVM: P/YR not a whole number from 1 to 999 */
+    E200_DEC_BAD_DATE       /* not a date of the calendar, 1582-10-15 to 9999-12-31 */
 } e200_dec_status;
 
 /* Whether `s` means there was no result. */
@@ -154,6 +157,67 @@ e200_dec e200_dec_fp(e200_dec a);
 e200_dec_status e200_dec_fact(e200_dec n, e200_dec *out);
 e200_dec_status e200_dec_comb(e200_dec n, e200_dec k, e200_dec *out);
 e200_dec_status e200_dec_perm(e200_dec n, e200_dec k, e200_dec *out);
+
+/* ---- Money --------------------------------------------------------------
+ *
+ * Time value of money, as HP's financial calculators have it: with the
+ * periodic rate i = I%YR / (100 × P/YR) and S = 1 in Begin mode, 0 in End,
+ *
+ *   0 = PV + (1 + i S) PMT (1 - (1 + i)^-N) / i + FV (1 + i)^-N
+ *
+ * (PV + PMT N + FV = 0 when i is 0). Money received is positive, paid out
+ * negative. */
+typedef enum {
+    E200_TVM_N = 0,
+    E200_TVM_I, /* I%YR, the nominal annual rate in percent */
+    E200_TVM_PV,
+    E200_TVM_PMT,
+    E200_TVM_FV
+} e200_tvm_var;
+
+typedef struct {
+    e200_dec v[5]; /* by e200_tvm_var */
+    e200_dec pyr;  /* payments a year */
+    bool begin;    /* payments at the start of each period */
+} e200_tvm;
+
+/* Work out `which` from the others and put it in t->v[which]. I%YR is
+ * found by search (the root nearest the I%YR held); no root, or none for
+ * N, PMT or FV, is E200_DEC_NO_SOLUTION. */
+e200_dec_status e200_dec_tvm(e200_tvm *t, e200_tvm_var which);
+
+/* Interest rates in percent, as HP Calc's Interest Rate Conversion has
+ * them, for `pyr` periods a year. */
+typedef enum {
+    E200_RATE_NOM = 0, /* I%YR: nominal annual */
+    E200_RATE_EFF,     /* EFF%: effective annual */
+    E200_RATE_PER,     /* I%PER: periodic, I%YR / P/YR */
+    E200_RATE_CONT,    /* CONT: compounded continuously */
+    E200_RATE_360      /* 360/5: a 360-day rate compounded over 365 days */
+} e200_rate;
+
+e200_dec_status e200_dec_rate(e200_dec value, e200_rate from, e200_rate to, e200_dec pyr,
+                              e200_dec *out);
+/* The same, from a rate for `from_pyr` periods a year to one for `to_pyr`
+ * at the same effective rate, in one step. */
+e200_dec_status e200_dec_rate_pyr(e200_dec value, e200_rate from, e200_dec from_pyr, e200_rate to,
+                                  e200_dec to_pyr, e200_dec *out);
+
+/* ---- Dates ----------------------------------------------------------------
+ *
+ * A date is a number YYYY.MMDD (1996.0704), HP's year.month.day format,
+ * from 1582.1015 to 9999.1231 in the Gregorian calendar. */
+
+/* Whether `d` is such a date; its parts if so. */
+bool e200_dec_date_split(e200_dec d, int *year, int *month, int *day);
+e200_dec e200_dec_date_make(int year, int month, int day);
+/* `d` moved by `days` (a whole number, - for earlier). */
+e200_dec_status e200_dec_date_add(e200_dec d, e200_dec days, e200_dec *out);
+/* Days from d1 to d2: on the calendar (basis 0), 365-day years (1: no
+ * February 29ths), or 360-day years of 30-day months (2). */
+e200_dec_status e200_dec_date_diff(e200_dec d1, e200_dec d2, int basis, e200_dec *out);
+/* 0 Sunday to 6 Saturday, or -1 for no date. */
+int e200_dec_date_weekday(e200_dec d);
 
 /* Read a number: an optional sign, digits with at most one '.', and an
  * optional exponent (e or E, an optional sign, digits), with nothing

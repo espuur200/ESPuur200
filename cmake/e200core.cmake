@@ -22,6 +22,7 @@ set(E200_CORE_FILES
   launcher.c
   buf.c
   calc.c
+  calcapps.c
   complete.c
   editor.c
   demo_render.c

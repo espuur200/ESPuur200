@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "calc_priv.h"
 #include "e200/safefile.h"
 
 #define MANTISSA_DIGITS 12
@@ -26,6 +27,15 @@ void e200_calc_init(e200_calc *c)
     c->fresh = true;
     c->screen = E200_CALC_ARITH;
     c->show_stack = c->show_regs = true;
+    for (int i = 0; i < E200_BUS_VARS; i++) c->bus[i] = e200_dec_zero;
+    for (int k = 0; k < 2; k++) {
+        for (int i = 0; i < 5; i++) c->tvm[k].v[i] = e200_dec_zero;
+        c->tvm[k].pyr = e200_dec_from_int(12);
+        c->tvm[k].begin = false;
+    }
+    for (int i = 0; i < 3; i++) c->date[i] = e200_dec_zero;
+    for (int i = 0; i < E200_AM_VARS; i++) c->amort.v[i] = e200_dec_zero;
+    c->amort.per_group = 12;
 }
 
 static void push(e200_calc *c)
@@ -171,16 +181,21 @@ static e200_dec_status binary(e200_calc *c, e200_calc_op op)
 
 /* X as it is shown: rounded to the places of Fix, or to the digits Sci
  * and Eng show. */
-static e200_dec shown(const e200_calc *c)
+e200_dec e200_calc_shown_(const e200_calc *c, e200_dec v)
 {
-    e200_dec r = c->x;
+    e200_dec r = v;
     switch (c->style) {
-    case E200_DEC_FIX: e200_dec_round_places(c->x, c->places, &r); break;
+    case E200_DEC_FIX: e200_dec_round_places(v, c->places, &r); break;
     case E200_DEC_SCI:
-    case E200_DEC_ENG: r = e200_dec_round_sig(c->x, c->places + 1); break;
+    case E200_DEC_ENG: r = e200_dec_round_sig(v, c->places + 1); break;
     default: break;
     }
     return r;
+}
+
+static e200_dec shown(const e200_calc *c)
+{
+    return e200_calc_shown_(c, c->x);
 }
 
 static e200_dec_status unary(e200_calc *c, e200_calc_op op)
@@ -259,6 +274,18 @@ static void seed(e200_calc *c)
     for (int i = 0; i < 3; i++)
         for (int b = 0; b < 8; b++) h = (h ^ ((parts[i] >> (8 * b)) & 0xffu)) * 1099511628211ULL;
     c->rand_state = h;
+}
+
+static void bring(e200_calc *c, e200_dec v);
+
+void e200_calc_finish_(e200_calc *c)
+{
+    finish(c);
+}
+
+void e200_calc_bring_(e200_calc *c, e200_dec v)
+{
+    bring(c, v);
 }
 
 /* Put `v` in X as a typed number would arrive. */
@@ -387,7 +414,7 @@ static const char *const var_names[E200_CALC_VARS] = {
 };
 /* Their names in the file. */
 static const char *const var_keys[E200_CALC_VARS] = {
-    "xcoord", "ycoord", "radius", "angle", "n", "k", "comb", "perm",
+    "m_xcoord", "m_ycoord", "m_radius", "m_angle", "m_n", "m_k", "m_comb", "m_perm",
 };
 
 const char *e200_calc_var_name(e200_calc_var v)
@@ -445,6 +472,20 @@ e200_dec_status e200_calc_var_key(e200_calc *c, e200_calc_var v)
 
 static const char *const style_names[] = {"fix", "sci", "eng", "all"};
 static const char *const angle_names[] = {"deg", "rad", "grad"};
+static const char *const screen_names[] = {"arith", "math", "bus", "tvm", "date"};
+static const char *const bus_keys[E200_BUS_VARS] = {
+    "old", "new", "chg", "total", "part", "ptotal", "cost", "price", "markup", "margin",
+};
+static const char *const tvm_keys[5] = {"n", "i", "pv", "pmt", "fv"};
+static const char *const date_keys[3] = {"date1", "date2", "ddays"};
+
+/* The index of `key` in `names`, or -1. */
+static int name_index(const char *const *names, int count, const char *key)
+{
+    for (int i = 0; i < count; i++)
+        if (strcmp(key, names[i]) == 0) return i;
+    return -1;
+}
 
 bool e200_calc_save(const e200_calc *c, const char *path)
 {
@@ -473,9 +514,30 @@ bool e200_calc_save(const e200_calc *c, const char *path)
         e200_dec_to_string(c->var[i], num, sizeof num);
         ok = ok && fprintf(f, "%s %s\n", var_keys[i], num) > 0;
     }
-    ok = ok && fprintf(f, "screen %s\npage %d\nstack %s\nregs %s\n",
-                       c->screen == E200_CALC_MATH ? "math" : "arith", c->math_page,
-                       c->show_stack ? "on" : "off", c->show_regs ? "on" : "off") > 0;
+    unsigned sc = (unsigned)c->screen < 5 ? (unsigned)c->screen : 0;
+    /* The amortization is not kept: TVM comes back on its main screen. */
+    int view = c->tvm_view == E200_TVM_ICONV ? 1 : 0;
+    ok = ok && fprintf(f, "screen %s\npage %d\nstack %s\nregs %s\nbuspage %d\ncase %d\nview %s\n",
+                       screen_names[sc], c->math_page, c->show_stack ? "on" : "off",
+                       c->show_regs ? "on" : "off", c->bus_page, c->tvm_case + 1,
+                       view ? "iconv" : "main") > 0;
+    for (int i = 0; i < E200_BUS_VARS; i++) {
+        e200_dec_to_string(c->bus[i], num, sizeof num);
+        ok = ok && fprintf(f, "bus_%s %s\n", bus_keys[i], num) > 0;
+    }
+    for (int k = 0; k < 2; k++) {
+        for (int i = 0; i < 5; i++) {
+            e200_dec_to_string(c->tvm[k].v[i], num, sizeof num);
+            ok = ok && fprintf(f, "tvm%d_%s %s\n", k + 1, tvm_keys[i], num) > 0;
+        }
+        e200_dec_to_string(c->tvm[k].pyr, num, sizeof num);
+        ok = ok && fprintf(f, "tvm%d_pyr %s\ntvm%d_mode %s\n", k + 1, num, k + 1,
+                           c->tvm[k].begin ? "begin" : "end") > 0;
+    }
+    for (int i = 0; i < 3; i++) {
+        e200_dec_to_string(c->date[i], num, sizeof num);
+        ok = ok && fprintf(f, "%s %s\n", date_keys[i], num) > 0;
+    }
     return e200_safe_finish(f, path, ok);
 }
 
@@ -521,7 +583,26 @@ bool e200_calc_load(e200_calc *c, const char *path)
             for (int i = 0; i < 3; i++)
                 if (strcmp(val, angle_names[i]) == 0) in.angle = (e200_dec_angle)i;
         } else if (strcmp(key, "screen") == 0) {
-            in.screen = strcmp(val, "math") == 0 ? E200_CALC_MATH : E200_CALC_ARITH;
+            int k = name_index(screen_names, 5, val);
+            in.screen = k >= 0 ? (e200_calc_screen)k : E200_CALC_ARITH;
+        } else if (strcmp(key, "buspage") == 0) {
+            in.bus_page = atoi(val) == 1 ? 1 : 0;
+        } else if (strcmp(key, "case") == 0) {
+            in.tvm_case = atoi(val) == 2 ? 1 : 0;
+        } else if (strcmp(key, "view") == 0) {
+            in.tvm_view = strcmp(val, "iconv") == 0 ? E200_TVM_ICONV : E200_TVM_MAIN;
+        } else if (num && strncmp(key, "bus_", 4) == 0 &&
+                   name_index(bus_keys, E200_BUS_VARS, key + 4) >= 0) {
+            in.bus[name_index(bus_keys, E200_BUS_VARS, key + 4)] = v;
+        } else if (strncmp(key, "tvm", 3) == 0 && (key[3] == '1' || key[3] == '2') &&
+                   key[4] == '_') {
+            e200_tvm *t = &in.tvm[key[3] - '1'];
+            const char *what = key + 5;
+            if (num && strcmp(what, "pyr") == 0) t->pyr = v;
+            else if (strcmp(what, "mode") == 0) t->begin = strcmp(val, "begin") == 0;
+            else if (num && name_index(tvm_keys, 5, what) >= 0) t->v[name_index(tvm_keys, 5, what)] = v;
+        } else if (num && name_index(date_keys, 3, key) >= 0) {
+            in.date[name_index(date_keys, 3, key)] = v;
         } else if (strcmp(key, "page") == 0) {
             int p = atoi(val);
             if (p >= 0 && p < E200_CALC_MATH_PAGES) in.math_page = p;

@@ -238,7 +238,10 @@ static const e200_help_page calc_pages[] = {
      "\n"
      "{The stack|stack}, {Registers|registers}, {Number format|format}.\n"
      "\n"
-     "{Math functions|math}, {Calculator modes|modes}.\n"
+     "{Math functions|math}, {Business percentages|business}, {Time value of money|tvm}, "
+     "{Amortization|amort}, {Interest rates|iconv}, {Dates|dates}.\n"
+     "\n"
+     "{Calculator modes|modes}.\n"
      "\n"
      "{Menus|menus}. {How to use help|help}. {About Calc|about}."},
     {"keys", "Keys",
@@ -257,14 +260,18 @@ static const e200_help_page calc_pages[] = {
      "M, digit    RCL: a register to X\n"
      "Backspace   Take back, or clear X\n"
      "Del         Clear X\n"
-     "F2          Format ({more|format})\n"
+     "F2          {Time value of money|tvm}\n"
      "F3          Clear the stack or registers\n"
+     "F4          {Business percentages|business}\n"
      "F5          Registers\n"
      "F6          X% of Y\n"
      "F7, F8      ->M, RM: register 0\n"
      "F9, F10     M+, M-: register 0\n"
      "Ctrl+A      Arithmetic\n"
      "Ctrl+M      {Math functions|math}\n"
+     "Ctrl+B      {Business percentages|business}\n"
+     "Ctrl+T      {Time value of money|tvm}\n"
+     "Ctrl+D      {Dates|dates}\n"
      "Alt, Menu   The {menus|menus}\n"
      "Ctrl+Q      Close\n" SHARED_KEYS},
     {"math", "Math Functions",
@@ -283,6 +290,48 @@ static const e200_help_page calc_pages[] = {
      "the ways of choosing Y of X things, only work out.\n"
      "\n"
      "Angles are in the {angle mode|modes}. Ctrl+A goes back to Arithmetic."},
+    {"business", "Business Percentages",
+     "Ctrl+B, or F4 in Arithmetic. Two pages, F10 More between them:\n"
+     "OLD NEW %CHG     percent change\n"
+     "TOTAL PART %TOTAL  percent of total\n"
+     "COST PRICE MARKUP MARGIN\n"
+     "\n"
+     "Type a number and press a value's key to store it. Press the key of the one you want "
+     "without typing to work it out from the others; it comes into X. Markup is a percent of "
+     "the cost, margin of the price; storing either sets the other."},
+    {"tvm", "Time Value of Money",
+     "Ctrl+T, or F2 in Arithmetic. N, I%YR, PV, PMT, FV: store four, work out the fifth by "
+     "pressing its key without typing. Money received is positive, paid out negative.\n"
+     "\n"
+     "Shift+N stores X years as payments (X times P/YR). P/YR is payments a year, 1 to "
+     "999; B/E switches payments at the Begin or End of each period.\n"
+     "\n"
+     "Right and Left show the other case: two sets of values. Clear, Data in the menus "
+     "clears the case shown.\n"
+     "\n"
+     "F2 {Amortization|amort}, F3 {Interest rates|iconv}."},
+    {"amort", "Amortization",
+     "F2 in TVM. Go amortizes a group of payments: as many as P/YR, or X of them if you typed "
+     "a number. Shift+Go does X groups. The screen shows the last group's interest and "
+     "principal, the balance left and the interest so far.\n"
+     "\n"
+     "I%YR' and PMT' change the rate and payment from here on; PMT' without typing works out "
+     "the payment that pays off the balance in the periods left. Adjust shows them with N' "
+     "and FV' to work out any one. Amounts are rounded as they show. Esc goes back."},
+    {"iconv", "Interest Rates",
+     "F3 in TVM. I%YR is the nominal annual rate for P/YR periods a year; EFF% the "
+     "effective annual rate; I%PER the rate a period; CONT the rate compounded continuously; "
+     "360/5 a rate on 360 days compounded over 365.\n"
+     "\n"
+     "Store any of them and the others follow. A new P/YR keeps the effective rate and "
+     "changes I%YR. Esc goes back to TVM."},
+    {"dates", "Date Arithmetic",
+     "Ctrl+D. Dates are YYYY.MMDD: 1996.0704 is 4 July 1996.\n"
+     "\n"
+     "DATE1 and DATE2 store a date, or without typing are worked out from the other and "
+     "DDAYS. DDAYS stores days, or is worked out as the days between. 360/YR and 365/YR "
+     "count them in 30-day months and in years without February 29th. TODAY brings "
+     "today's date into X. The calc line shows a date with its day of the week."},
     {"modes", "Calculator Modes",
      "Options, Calculator Modes:\n"
      "Degrees, Radians, Grads  How angles are measured. RAD or GRAD shows on the rule in "
@@ -309,7 +358,7 @@ static const e200_help_page calc_pages[] = {
      "\n"
      "F5 shows or hides them; Clear in the menus or F3 then R clears them."},
     {"format", "Number Format",
-     "F2, or Options, Number Format in the menus:\n"
+     "Options, Number Format in the menus:\n"
      "Fixed       A number of places, 0 to 11\n"
      "Scientific  One digit before the point\n"
      "Engineering  Exponents in threes\n"

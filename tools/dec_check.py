@@ -58,7 +58,14 @@ def twelve(d):
 
 
 def text(d):
+    if isinstance(d, Decimal) and d == d.to_integral_value() and abs(d) < 10**12:
+        return str(int(d))
     return format(d, "e") if isinstance(d, Decimal) else str(d)
+
+
+def date_text(d):
+    """A date as YYYY.MMDD, every digit shown."""
+    return f"{d:.4f}" if d != d.to_integral_value() or 1000 <= abs(d) < 10000 else text(d)
 
 
 def round12(v):
@@ -219,7 +226,136 @@ def mk_cases(rng):
                                 if abs(a) <= 1 else None)
         cases["atan" + mode] = (lambda r: (num(r, -40, 40),),
                                 lambda a, mode=mode: angle_out(mp.atan(M(a)), mode))
+    # Money: TVM's closed forms at 60 digits; I%YR checked by solving
+    # again from the rate the calculator found.
+    def tvm_args(r):
+        n = Decimal(r.choice([12, 36, 60, 120, 360, 480, r.randint(1, 600)]))
+        i = twelve(abs(num(r, -1, 1)))
+        pv = twelve(num(r, 2, 6))
+        pmt = twelve(num(r, 0, 4))
+        fv = twelve(num(r, 2, 6)) if r.random() < 0.5 else Decimal(0)
+        pyr = Decimal(r.choice([1, 2, 4, 12, 52, 365]))
+        begin = Decimal(r.randint(0, 1))
+        return n, i, pv, pmt, fv, pyr, begin
+
+    def tvm_parts(x, which):
+        n, i, pv, pmt, fv, pyr, begin = (M(v) for v in x)
+        r_ = i / (100 * pyr)
+        b = 1 + r_ * begin
+        v = (1 + r_) ** -n
+        a = (1 - v) / r_ if r_ != 0 else n
+        return n, r_, pv, pmt, fv, b, v, a
+
+    def tvm_true(which):
+        def f(*x):
+            n, r_, pv, pmt, fv, b, v, a = tvm_parts(x, which)
+            if which == 0:
+                k = b * pmt / r_
+                vv = -(pv + k) / (fv - k)
+                return None if vv <= 0 else -mp.log(vv) / mp.log(1 + r_)
+            if which == 2:
+                return -(b * pmt * a + fv * v)
+            if which == 3:
+                return -(pv + fv * v) / (b * a)
+            return -(pv + b * pmt * a) / v
+        return f
+
+    for which, name in ((0, "tvmN"), (2, "tvmPV"), (3, "tvmPMT"), (4, "tvmFV")):
+        cases[name] = (tvm_args, tvm_true(which))
+
+    # I%YR: from a PMT made to fit a known rate, so a root exists.
+    def tvmi_args(r):
+        n, i, pv, pmt, fv, pyr, begin = tvm_args(r)
+        x = (n, i, pv, pmt, fv, pyr, begin)
+        nn, r_, pv_, pmt_, fv_, b, v, a = tvm_parts(x, 3)
+        pmt = twelve(Decimal(mp.nstr(-(pv_ + fv_ * v) / (b * a), 20)))
+        return n, i, pv, pmt, fv, pyr, begin
+
+    def tvmi_true(n, i, pv, pmt, fv, pyr, begin):
+        f = lambda rr: (M(pv) + (1 + rr * M(begin)) * M(pmt) * (1 - (1 + rr) ** -M(n)) / rr
+                        + M(fv) * (1 + rr) ** -M(n))
+        try:
+            root = mp.findroot(f, M(i) / (100 * M(pyr)))
+        except ValueError:  # two roots too close for mpmath too: not a case
+            return "skip"
+        return root * 100 * M(pyr)
+
+    cases["tvmI"] = (tvmi_args, tvmi_true)
+
+    def rate_args(r):
+        return (Decimal(r.randint(0, 4)), Decimal(r.randint(0, 4)), twelve(abs(num(r, -2, 1))),
+                Decimal(r.choice([1, 2, 4, 12, 52, 365, r.randint(1, 999)])))
+
+    def rate_true(fr, to, x, p):
+        x, p = M(x), M(p)
+        c = [p * mp.log1p(x / (100 * p)), mp.log1p(x / 100), p * mp.log1p(x / 100), x / 100,
+             365 * mp.log1p(x / 36000)][int(fr)]
+        return [100 * p * mp.expm1(c / p), 100 * mp.expm1(c), 100 * mp.expm1(c / p), 100 * c,
+                36000 * mp.expm1(c / 365)][int(to)]
+
+    cases["rate"] = (rate_args, rate_true)
+
+    import datetime
+
+    def rdate(r):
+        d = datetime.date(1600, 1, 1) + datetime.timedelta(days=r.randint(0, 3000000))
+        return Decimal(f"{d.year}.{d.month:02d}{d.day:02d}")
+
+    def pdate(x):
+        s_ = f"{x:.4f}"
+        y, md = s_.split(".")
+        return datetime.date(int(y), int(md[:2]), int(md[2:]))
+
+    def dateadd_true(d, k):
+        try:
+            e = pdate(d) + datetime.timedelta(days=int(k))
+        except OverflowError:
+            return None
+        if e > datetime.date(9999, 12, 31) or e < datetime.date(1582, 10, 15):
+            return None
+        return Fraction(Decimal(f"{e.year}.{e.month:02d}{e.day:02d}"))
+
+    cases["dateadd"] = (lambda r: (rdate(r), Decimal(r.randint(-100000, 100000))), dateadd_true)
+
+    def feb29s(a, b):  # in (a, b]
+        n = 0
+        for y in range(min(a.year, b.year), max(a.year, b.year) + 1):
+            if y % 4 == 0 and (y % 100 != 0 or y % 400 == 0):
+                f = datetime.date(y, 2, 29)
+                if a < f <= b:
+                    n += 1
+                if b < f <= a:
+                    n -= 1
+        return n
+
+    def diff_true(basis, d1, d2):
+        a, b = pdate(d1), pdate(d2)
+        if basis == 2:
+            a1, a2 = a.day, b.day
+            if a1 == 31:
+                a1 = 30
+            if a2 == 31 and a1 >= 30:
+                a2 = 30
+            return Fraction((b.year - a.year) * 360 + (b.month - a.month) * 30 + a2 - a1)
+        n = (b - a).days
+        return Fraction(n - feb29s(a, b) if basis == 1 else n)
+
+    for basis in (0, 1, 2):
+        cases[f"datediff{basis}"] = (lambda r: (rdate(r), rdate(r)),
+                                     lambda d1, d2, basis=basis: diff_true(basis, d1, d2))
     return cases
+
+
+def line_for(name, argv):
+    """The oracle's line for a case."""
+    if name.startswith("tvm"):
+        which = {"tvmN": 0, "tvmI": 1, "tvmPV": 2, "tvmPMT": 3, "tvmFV": 4}[name]
+        return f"tvm {which} {' '.join(text(a) for a in argv)}"
+    if name.startswith("datediff"):
+        return f"datediff {name[-1]} {' '.join(date_text(a) for a in argv)}"
+    if name == "dateadd":
+        return f"dateadd {date_text(argv[0])} {text(argv[1])}"
+    return f"{name} {' '.join(text(a) for a in argv)}"
 
 
 def main():
@@ -239,7 +375,7 @@ def main():
             sys.exit(f"no function {name}; there are: {' '.join(cases)}")
         maker, true = cases[name]
         argsets = [tuple(twelve(a) for a in maker(rng)) for _ in range(args.n)]
-        inp = "".join(f"{name} {' '.join(text(a) for a in s)}\n" for s in argsets)
+        inp = "".join(line_for(name, s) + "\n" for s in argsets)
         out = subprocess.run([args.oracle], input=inp, capture_output=True, text=True,
                              check=True).stdout.splitlines()
         exact = one = worse = status = 0
@@ -247,6 +383,8 @@ def main():
         for s, line in zip(argsets, out):
             st, *vals = line.split()
             want = true(*s)
+            if isinstance(want, str):
+                continue
             if want is None:
                 if st == "0" or st == "1" or st == "2":
                     status += 1

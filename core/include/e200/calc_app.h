@@ -2,14 +2,17 @@
  * the HP 200LX's Calculator in RPN mode (User's Guide, chapters 12 and
  * 20).
  *
- * Two of HP Calc's applications are built: Arithmetic and Math Functions
- * (Applications in the menus, Ctrl+A and Ctrl+M). Both have the calc line
- * (X, or the number being typed) at the bottom of the content, a rule
- * above it with the annunciators (RPN; RAD or GRAD in Math; STO or RCL
- * while one waits for a register), and the stack above that (T, Z, Y).
- * Arithmetic shows the registers beside or above the stack where there is
- * room; on a narrow screen F5 shows them in place of the stack. Math
- * shows its named values above the stack on its third and fourth pages.
+ * Five of HP Calc's applications are built: Arithmetic, Math Functions,
+ * Business Percentages, Time Value of Money (with its amortization and
+ * interest rate conversion screens) and Date Arithmetic (Applications in
+ * the menus, Ctrl+A, M, B, T, D). All have the calc line (X, or the number
+ * being typed) at the bottom of the content and a rule above it with the
+ * annunciators (RPN; RAD or GRAD in Math; STO or RCL while one waits for a
+ * register). Arithmetic and Math show the stack above (T, Z, Y);
+ * Arithmetic shows the registers beside or above it where there is room,
+ * or on a narrow screen in its place (F5). Math shows its named values on
+ * its third and fourth pages; the others show only theirs, with HP Calc's
+ * long labels and dotted leaders where the screen is wide.
  *
  * Keys, the 200LX's where it has them (its letter keys stand for the
  * functions printed under them):
@@ -24,13 +27,15 @@
  *                does that to the register with X
  *   Backspace    take back a character, or clear X
  *   Del          clear X
- *   F1 Help. In Arithmetic: F2 Format (Fix, Sci, Eng or All, then the
- *   places), F3 Clear (the stack or the registers), F5 the registers, F6 %,
- *   F7-F10 the M register (register 0): ->M, RM, M+, M-. In Math: F2-F9
- *   the functions of the page shown, F10 More for the next of four pages.
- *   Ctrl+A Arithmetic, Ctrl+M Math, Ctrl+Q closes.
+ *   F1 Help. In Arithmetic: F2 TVM, F3 Clear (the stack or the registers),
+ *   F4 Business%, F5 the registers, F6 %, F7-F10 the M register (register
+ *   0): ->M, RM, M+, M-. In the others, F2-F10 as HP Calc has them (More
+ *   for the next page in Math and Business%); Esc goes back from TVM's
+ *   other screens, and Right or Left changes TVM's case.
+ *   Ctrl+A, M, B, T, D the applications, Ctrl+Q closes.
  *   Alt alone or Menu: HP Calc's menu bar (File, Clear, Applications,
- *   Options with Number Format and Calculator Modes, Quit, Help).
+ *   Options with Number Format and Calculator Modes, Quit, Help). Clear,
+ *   Data clears the application's values.
  *
  * As on the 200LX, an error (division by zero, the root of a negative
  * number) comes in a box that only Enter, Esc or F10 (OK) closes, and an
@@ -62,8 +67,6 @@ typedef enum {
     E200_CALC_APP_MAIN,
     E200_CALC_APP_STO,    /* waits for a register (or + - * / first) */
     E200_CALC_APP_RCL,    /* waits for a register */
-    E200_CALC_APP_FORMAT, /* waits for F, S, E or A */
-    E200_CALC_APP_PLACES, /* waits for 0-9 */
     E200_CALC_APP_CLEAR,  /* waits for S (the stack) or R (the registers) */
     E200_CALC_APP_HELP,
     E200_CALC_APP_MENU,   /* the menu bar (Alt alone, Menu) */
@@ -82,7 +85,6 @@ typedef struct {
     int font_px;
     e200_calc_app_mode mode;
     char sto_op;                  /* 0 or + - * / while STO waits */
-    e200_dec_style pending_style; /* while the places are asked for */
     bool modes_dialog;            /* the dialog is Calculator Modes */
     bool regs_fit;                /* the last screen drawn had room for the
                                      registers beside the stack */
@@ -90,7 +92,9 @@ typedef struct {
     e200_calc_box box;            /* a message box over the screen */
     const char *box_text;
     int note_reg;                 /* a register just stored into, or -1 */
-    int note_var;                 /* a Math value just stored or worked out, or -1 */
+    char note[48];                /* the calc line until the next key ("RADIUS =
+                                     5.00"), or "" */
+    int64_t (*clock)(void);       /* seconds since 1970 for TODAY; NULL: time() */
     const char *file;             /* where it is kept, or NULL */
     bool dirty;                   /* changed since it was kept */
     bool stamp;                   /* the next tick notes when it changed */

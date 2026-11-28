@@ -82,8 +82,65 @@ typedef enum {
 /* HP Calc's applications (its Applications menu) that are built. */
 typedef enum {
     E200_CALC_ARITH = 0, /* Arithmetic */
-    E200_CALC_MATH       /* Math Functions */
+    E200_CALC_MATH,      /* Math Functions */
+    E200_CALC_BUS,       /* Business Percentages */
+    E200_CALC_TVM,       /* Time Value of Money, with its other screens */
+    E200_CALC_DATE       /* Date Arithmetic */
 } e200_calc_screen;
+
+/* TVM's screens. */
+typedef enum {
+    E200_TVM_MAIN = 0,
+    E200_TVM_AMORT,  /* amortization */
+    E200_TVM_ADJUST, /* the amortization's adjustment */
+    E200_TVM_ICONV   /* interest rate conversion */
+} e200_tvm_view;
+
+/* Business%'s values: percent change and of total, then markup and
+ * margin (its second page). */
+typedef enum {
+    E200_BUS_OLD = 0,
+    E200_BUS_NEW,
+    E200_BUS_PCHG,   /* %CHG */
+    E200_BUS_TOTAL,
+    E200_BUS_PART,
+    E200_BUS_PTOTAL, /* %TOTAL */
+    E200_BUS_COST,
+    E200_BUS_PRICE,
+    E200_BUS_MARKUP, /* percent of cost */
+    E200_BUS_MARGIN, /* percent of price */
+    E200_BUS_VARS
+} e200_bus_var;
+
+/* The amortization's values; N' and FV' are on its adjustment screen. */
+typedef enum {
+    E200_AM_I = 0, /* I%YR' */
+    E200_AM_PMT,   /* PMT' */
+    E200_AM_BAL,
+    E200_AM_INT,
+    E200_AM_ACCUM,
+    E200_AM_PRIN,
+    E200_AM_N,     /* N': periods left */
+    E200_AM_FV,    /* FV': the balloon */
+    E200_AM_VARS
+} e200_amort_var;
+
+typedef struct {
+    e200_dec v[E200_AM_VARS];
+    long done;      /* payments amortized */
+    long group;     /* the last group's number, 0 before GO */
+    long per_group; /* payments a group */
+} e200_amort;
+
+/* Date Arithmetic's values: two dates (YYYY.MMDD, dec.h) and the days
+ * between, then the 360-day and 365-day counts, which are worked out. */
+typedef enum {
+    E200_DATE1 = 0,
+    E200_DATE2,
+    E200_DDAYS,
+    E200_D360,
+    E200_D365
+} e200_date_var;
 
 /* The Math application's named values, shown above the stack on its third
  * and fourth pages of keys. */
@@ -121,6 +178,14 @@ typedef struct {
     e200_calc_screen screen;
     int math_page;
     bool show_stack, show_regs;
+    /* Business%, TVM's two cases, amortization, dates. */
+    e200_dec bus[E200_BUS_VARS];
+    int bus_page;
+    e200_tvm tvm[2];
+    int tvm_case; /* 0 or 1 */
+    e200_tvm_view tvm_view;
+    e200_amort amort;
+    e200_dec date[3]; /* DATE1, DATE2, DDAYS; zero dates until first shown */
 } e200_calc;
 
 /* All zeros, shown with two places, as the 200LX starts. */
@@ -159,6 +224,66 @@ e200_dec_status e200_calc_var_key(e200_calc *c, e200_calc_var v);
 
 /* Its label, as on HP Calc's keys ("XCOORD", "Cx,y"). */
 const char *e200_calc_var_name(e200_calc_var v);
+
+/* ---- HP Calc's business applications (calcapps.c) ----------------------
+ *
+ * Their values' keys follow the rule of e200_calc_var_key: a value stores
+ * X when X is fresh, and is otherwise worked out from the others and
+ * brought into X as RCL does. */
+
+/* Business%: OLD, NEW and %CHG from the other two, TOTAL, PART and %TOTAL
+ * likewise, COST and PRICE from each other and MARKUP (or MARGIN, which is
+ * kept in step with it), MARKUP and MARGIN from COST and PRICE. */
+e200_dec_status e200_calc_bus_key(e200_calc *c, e200_bus_var v);
+const char *e200_calc_bus_name(e200_bus_var v);
+
+/* TVM's N, I%YR, PV, PMT and FV in the case shown (dec.h, "Money"). */
+e200_dec_status e200_calc_tvm_key(e200_calc *c, e200_tvm_var v);
+/* Shift+N: X times P/YR stored in N. */
+e200_dec_status e200_calc_tvm_years(e200_calc *c);
+/* P/YR: X stored when fresh (a whole number from 1 to 999), else
+ * brought. With `keep_eff` (Interest Rate Conversion), I%YR changes so
+ * that the effective rate stays. */
+e200_dec_status e200_calc_tvm_pyr(e200_calc *c, bool keep_eff);
+void e200_calc_tvm_toggle_begin(e200_calc *c);
+void e200_calc_tvm_case(e200_calc *c, int k);
+/* Clear Data in TVM: the case's values to 0, P/YR to 12, End. */
+void e200_calc_tvm_clear(e200_calc *c);
+const char *e200_calc_tvm_name(e200_tvm_var v);
+
+/* Interest Rate Conversion: I%YR and the rates worked out from it. A
+ * fresh X stored in any of them sets I%YR to match. */
+e200_dec_status e200_calc_rate_key(e200_calc *c, e200_rate r);
+e200_dec_status e200_calc_rate_value(const e200_calc *c, e200_rate r, e200_dec *out);
+
+/* Amortization of the case shown: start from TVM's values, then GO
+ * amortizes a group of payments (X of them when fresh, else P/YR), or
+ * with `groups` X groups of the size last used. Amounts are rounded as
+ * the format shows them, as on the 200LX. */
+void e200_calc_amort_start(e200_calc *c);
+e200_dec_status e200_calc_amort_go(e200_calc *c, bool groups);
+/* I%YR' stores or is brought; PMT' stores or is worked out to pay off BAL
+ * over the periods left; BAL, INT, ACCUM and PRIN are brought. */
+e200_dec_status e200_calc_amort_key(e200_calc *c, e200_amort_var v);
+/* The adjustment screen: N', I%YR', BAL, PMT' and FV' as a TVM problem of
+ * their own. */
+e200_dec_status e200_calc_adjust_key(e200_calc *c, e200_amort_var v);
+
+/* Date Arithmetic. DATE1 and DATE2 store a fresh X that is a date, or are
+ * worked out from the other and DDAYS; DDAYS stores or is the days between
+ * on the calendar; 360/YR and 365/YR are always worked out. */
+e200_dec_status e200_calc_date_key(e200_calc *c, e200_date_var v);
+e200_dec_status e200_calc_date_value(const e200_calc *c, e200_date_var v, e200_dec *out);
+/* TODAY: brings `today` (a date) into X. */
+void e200_calc_date_today(e200_calc *c, e200_dec today);
+/* Clear Data in Date Arithmetic, or its first showing: both dates today,
+ * DDAYS 0. */
+void e200_calc_date_clear(e200_calc *c, e200_dec today);
+
+/* Clear Data for the application in front: Business% to zeros, TVM's case
+ * as e200_calc_tvm_clear, the dates to `today`. False where it has no
+ * data (Arithmetic, Math). */
+bool e200_calc_clear_data(e200_calc *c, e200_dec today);
 
 /* Keep the stack, Last X, the registers, the display style, the angle mode,
  * RAND's state, Math's values and how it is shown in `path`

@@ -38,10 +38,68 @@ static const struct {
     {"asin", e200_dec_asin}, {"acos", e200_dec_acos}, {"atan", e200_dec_atan},
 };
 
+static void put(e200_dec_status s, e200_dec r)
+{
+    char t[E200_DEC_TEXT_MAX];
+    if (e200_dec_failed(s)) {
+        printf("%d -\n", (int)s);
+        return;
+    }
+    e200_dec_to_string(r, t, sizeof t);
+    printf("%d %s\n", (int)s, t);
+}
+
+static e200_dec arg(const char *s)
+{
+    e200_dec d = e200_dec_zero;
+    e200_dec_parse(s, &d);
+    return d;
+}
+
+/* tvm WHICH N I PV PMT FV PYR BEGIN, rate FROM TO VALUE PYR, dateadd D DAYS,
+ * datediff BASIS D1 D2, weekday D. */
+static bool money_or_date(const char *line)
+{
+    char op[16], a[9][40];
+    int n = sscanf(line, "%15s %39s %39s %39s %39s %39s %39s %39s %39s %39s", op, a[0], a[1], a[2],
+                   a[3], a[4], a[5], a[6], a[7], a[8]);
+    e200_dec r = e200_dec_zero;
+    if (strcmp(op, "tvm") == 0 && n == 9) {
+        e200_tvm t;
+        int which = a[0][0] - '0';
+        for (int k = 0; k < 5; k++) t.v[k] = arg(a[1 + k]);
+        t.pyr = arg(a[6]);
+        t.begin = a[7][0] == '1';
+        e200_dec_status s = e200_dec_tvm(&t, (e200_tvm_var)which);
+        put(s, t.v[which]);
+        return true;
+    }
+    if (strcmp(op, "rate") == 0 && n == 5) {
+        put(e200_dec_rate(arg(a[2]), (e200_rate)(a[0][0] - '0'), (e200_rate)(a[1][0] - '0'),
+                          arg(a[3]), &r),
+            r);
+        return true;
+    }
+    if (strcmp(op, "dateadd") == 0 && n == 3) {
+        put(e200_dec_date_add(arg(a[0]), arg(a[1]), &r), r);
+        return true;
+    }
+    if (strcmp(op, "datediff") == 0 && n == 4) {
+        put(e200_dec_date_diff(arg(a[1]), arg(a[2]), a[0][0] - '0', &r), r);
+        return true;
+    }
+    if (strcmp(op, "weekday") == 0 && n == 2) {
+        printf("0 %d\n", e200_dec_date_weekday(arg(a[0])));
+        return true;
+    }
+    return false;
+}
+
 int main(void)
 {
-    char line[256];
+    char line[512];
     while (fgets(line, sizeof line, stdin)) {
+        if (money_or_date(line)) continue;
         char op[16], sa[64], sb[64];
         int n = sscanf(line, "%15s %63s %63s", op, sa, sb);
         e200_dec a = e200_dec_zero, b = e200_dec_zero, r = e200_dec_zero, r2 = e200_dec_zero;

@@ -1179,9 +1179,67 @@ F5 is that switch where the registers do not fit beside the stack, and
 Show Registers where they do.
 
 Arithmetic's key bar in HP Calc is F2 TVM, F3 CFlows, F4 Bus%, F5 Solver,
-F6 %, then the M-register keys. F6 is % here now; F2, F3 and F5 keep the
-format, clear and registers keys of step 8 until their applications
-exist, and then become HP Calc's.
+F6 %, then the M-register keys. F6 is % here, F2 and F4 open TVM and
+Business% since 9c; F3 and F5 keep the clear and registers keys of step 8
+until Cash Flows and the Solver exist. Step 8's F2 Format with its letters
+went with 9c; Number Format is in the Options menu, as in HP Calc.
+
+### Business%, TVM and dates
+
+Step 9c, built 2026-11-28 after the three were tried in DOSBox and read in
+the User's Guide (chapters 13, 14 and 18). Each is a screen of values
+with a key apiece, kept on the rule of Math's values: a fresh X (just typed
+or worked out by an operation) is stored, the key alone works the value
+out from the others and brings it into X. The engine is `calcapps.c`; the
+arithmetic of money and dates is in `decmath.c` at 18 digits.
+
+- **Business%** (two pages): OLD, NEW, %CHG; TOTAL, PART, %TOTAL; COST,
+  PRICE, MARKUP, MARGIN. MARKUP (a percent of cost) and MARGIN (of price)
+  are one ratio, as HP Calc keeps them: storing either sets the other.
+- **TVM**: N, I%YR, PV, PMT, FV, P/YR (a whole number from 1 to 999, else
+  `Invalid P/YR`) and Begin/End, in two cases (Right and Left), with HP's
+  equation and signs (dec.h, "Money"). N, PV, PMT and FV are closed forms
+  through ln(1 + i) and e^x - 1, so small rates and periods keep their
+  digits; I%YR is searched for by secant steps from the rate held (the
+  root HP's calculators find when there are two), then on a grid of rates
+  from -99% to 10,000% a period with false position; `No solution` when
+  none balances. Shift+N stores X years. Clear, Data clears the case.
+- **Amortization** (F2): GO amortizes a group (P/YR payments, or X typed;
+  Shift+GO X groups) with PMT and each payment's interest rounded to what
+  the format shows, as the 200LX does; BAL starts as PV so rounded. The
+  screen shows the group, its payments, INT, PRIN, BAL and ACCUM. I%YR' and
+  PMT' change the rate and payment; PMT' alone pays off BAL over the
+  periods left (N - payments done). Adjust (F3) has N', I%YR', BAL, PMT',
+  FV' as a TVM problem of their own. HP Calc keeps a number typed before
+  Shift+GO fresh (seen in DOSBox: PMT' then stored it); here GO uses it
+  up, as the Guide's own example needs (24 GO, then PMT' works it out).
+  The 1-2-3 key is out, as there is no 1-2-3.
+- **Interest Rate Conversion** (F3): P/YR, I%YR, EFF%, I%PER, CONT,
+  360/5, all from I%YR and P/YR through the continuous rate. Storing any
+  sets I%YR; storing P/YR here keeps the effective rate (in one step at
+  18 digits).
+- **Date Arithmetic**: DATE1, DATE2, DDAYS, 360/YR (30-day months: a 31st
+  is the 30th, and so is a closing 31st after an opening 30th or 31st, as
+  HP's), 365/YR (no February 29ths), TODAY. Dates run from 1582-10-15 to
+  9999-12-31 (`Invalid date` otherwise). HP Calc takes its date format
+  from the 200LX's Setup; here it is YYYY.MMDD, its year-month-day form,
+  as the launcher shows ISO dates. The calc line names the day
+  (`DATE1 = Thu 1996-07-04`) and shows X with four places on this screen
+  (HP Calc shows six, for D.MMYYYY). The dates start at today's.
+
+The screens follow HP Calc's: its long labels with dotted leaders and the
+short names where 26 cells are spare, the short names alone on the
+CoreS3-SE; the titles (`Time Value of Money - case 1`) shortened to fit
+beside the format there (`TVM - case 1`).
+
+Checked with `tools/dec_check.py` on 20,000 cases each: N, PV, PMT, FV,
+the rate conversions and all date sums exact or within one unit; I%YR
+within one unit but for 8 cases with two roots almost touching, where 12
+digits of input decide whether there is a root at all (4 gave `No
+solution`, 4 were off by up to 22 units). The Guide's examples (car loan,
+balloon mortgage, savings, lease, discounted mortgage yield, APR with fees,
+Canadian mortgage, amortization of a mortgage, ARM and GPM, interest rate
+conversions, dates) give its answers; the tests have most of them.
 
 ### The app
 

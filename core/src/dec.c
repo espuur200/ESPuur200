@@ -109,6 +109,9 @@ const char *e200_dec_message(e200_dec_status s)
     case E200_DEC_POW_NEG_FRAC: return "Can't raise negative number to a noninteger power";
     case E200_DEC_FACT_BAD: return "Can't take factorial of negative number or noninteger";
     case E200_DEC_BAD_INPUT: return "Invalid Input";
+    case E200_DEC_NO_SOLUTION: return "No solution";
+    case E200_DEC_BAD_PYR: return "Invalid P/YR";
+    case E200_DEC_BAD_DATE: return "Invalid date";
     default: return NULL;
     }
 }

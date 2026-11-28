@@ -42,7 +42,9 @@ exists today:
   same Japanese input as the editor.
 - An RPN calculator after the HP 200LX's, in decimal arithmetic to 12
   digits: a four-level stack, Last X and ten registers, and HP Calc's Math
-  functions (logarithms, powers, trigonometry, conversions, factorials).
+  functions (logarithms, powers, trigonometry, conversions, factorials),
+  Business%, time value of money with amortization and interest rate
+  conversion, and date arithmetic.
 - Filer, a file manager after the HP 200LX's: two windows on the card,
   copy, move, delete, rename and new directories, with files never left
   half written; one window can show a server over SSH, with copying and
@@ -55,7 +57,7 @@ using ESP-IDF with its integrated FreeRTOS. Storage recovery, input latency,
 memory use and sleep/resume come first, followed by completion and a minimal
 MicroLink test under combined load (run 2026-11-20: it works, with a relay
 gap and little memory to spare). The RPN calculator (HP Calc's
-business applications and Solver still to come) and sync follow those hardware checks; the SSH
+Solver, lists and conversions still to come) and sync follow those hardware checks; the SSH
 terminal was built in the simulator ahead of them
 and has since logged in from the CoreS3-SE over the tailnet (2026-11-25).
 See [docs/architecture.md](docs/architecture.md).
@@ -785,13 +787,15 @@ financial calculators, with exponents to ±99 as on the 200LX, so
 0.1 + 0.2 is 0.3, 1/3 × 3 is 1, and each result is rounded once, half
 away from zero.
 
-Two of HP Calc's applications are built, chosen from Applications in the
-menus or with their shortcuts: Arithmetic (Ctrl+A) and Math Functions
-(Ctrl+M). The status row names the one in front. Both have the calc line at
-the bottom, showing X or the number being typed, and above it the stack's
-T, Z and Y. Arithmetic also shows the registers R0 to R9 where the screen
-has room (on the CoreS3-SE's 320×240, F5 shows them in place of the
-stack). The stack lifts as on HP's RPN calculators: a number typed after
+Five of HP Calc's applications are built, chosen from Applications in the
+menus or with their shortcuts: Arithmetic (Ctrl+A), Math Functions
+(Ctrl+M), Business Percentages (Ctrl+B), Time Value of Money (Ctrl+T) and
+Date Arithmetic (Ctrl+D). The status row names the one in front. All have
+the calc line at the bottom, showing X or the number being typed.
+Arithmetic and Math show the stack's T, Z and Y above it, and Arithmetic
+the registers R0 to R9 where the screen has room (on the CoreS3-SE's
+320×240, F5 shows them in place of the stack); the others show their
+values, with HP Calc's long labels and dotted leaders on a wide screen. The stack lifts as on HP's RPN calculators: a number typed after
 an operation pushes the stack, one typed after Enter or a cleared X
 replaces X.
 
@@ -809,18 +813,18 @@ replaces X.
 | Backspace | Take back the last character typed, or clear X |
 | Del | Clear X |
 | F1 | Help: topics on the keys, the stack, the registers and the format |
-| Alt alone or Menu | HP Calc's menus: File (Exit), Clear (Stack, Registers, Calc Line), Applications (the two built; the others show but cannot be chosen yet), Options (Number Format, Calculator Modes), Quit, Help. Number Format is HP Calc's dialog: Fixed Point, Scientific, Engineering or All, and the digits, 0-11. Calculator Modes chooses the angle mode (Degrees, Radians, Grads) and whether the stack and the registers show. |
-| Ctrl+A, Ctrl+M | Arithmetic, Math Functions |
-| F2 | Format: F (fixed places), S (scientific), E (engineering) then the places 0-9, or A (all digits). Two places to start, as on the 200LX. Fixed shows at most 12 digits, and a number too small for its places with as many as its first digit needs (0.001 in Fix 2), as the 200LX does. |
+| Alt alone or Menu | HP Calc's menus: File (Exit), Clear (Data, Stack, Registers, Calc Line), Applications (the five built; the others show but cannot be chosen yet), Options (Number Format, Calculator Modes), Quit, Help. Clear, Data clears the values of Business%, TVM's case or the dates. Number Format is HP Calc's dialog: Fixed Point, Scientific, Engineering or All, and the digits, 0-11 (two to start, as on the 200LX; Fixed shows at most 12 digits, and a number too small for its places with as many as its first digit needs, 0.001 in Fix 2). Calculator Modes chooses the angle mode (Degrees, Radians, Grads) and whether the stack and the registers show. |
+| Ctrl+A, M, B, T, D | Arithmetic, Math Functions, Business%, TVM, Date Arithmetic |
+| F2 | TVM (in Arithmetic) |
 | F3 | Clear: S the stack, R the registers |
+| F4 | Business% (in Arithmetic) |
 | F5 | Registers shown or not |
 | F6 | % |
 | F7, F8, F9, F10 | →M, RM, M+, M-: register 0, as in the 200LX's Arithmetic app |
 | Ctrl+Q | Close |
 
-F2-F5 are HP Calc's keys for its business applications and Solver in
-Arithmetic; until those are built they keep the format, clear and
-registers keys above.
+Arithmetic's F3 and F5 are HP Calc's keys for Cash Flows and the Solver;
+until those are built they keep the clear and registers keys above.
 
 In Math, F2-F9 are the functions of the page shown and F10 (More) goes
 to the next of four pages, as in HP Calc; the letter keys, `^` and F1 stay
@@ -842,7 +846,27 @@ time) always work out. The calc line shows the value (`RADIUS = 5.00`)
 until the next key. RAD or GRAD on the rule shows the angle mode in Math
 (degrees show nothing, as on the 200LX).
 
-Esc, Backspace or F9 cancels a STO, RCL, format or clear that waits for
+In Business%, TVM and Date Arithmetic each value has a function key, and
+the same rule holds: a number typed (or just worked out) is stored, and
+the key alone works the value out from the others and brings it into X.
+
+| Application | F2-F10 |
+|---|---|
+| Business% page 1 | OLD, NEW, %CHG (percent change); TOTAL, PART, %TOTAL (percent of total); More |
+| Business% page 2 | COST, PRICE, MARKUP (a percent of cost), MARGIN (of price; storing either sets the other); More |
+| TVM | Amort, Iconv, B/E (Begin or End), P/YR (1-999), N (Shift+N: X years), I%YR, PV, PMT, FV. Right or Left: the other of two cases |
+| Amortization (F2 in TVM) | Go (a group of P/YR payments, or of X; Shift+Go: X groups), Adjust, I%YR', PMT' (alone: the payment that pays off the balance), BAL, INT, ACCUM, PRIN. Amounts are rounded as shown, as on the 200LX. Esc: TVM |
+| Adjust (F3 in Amortization) | N', I%YR', BAL, PMT', FV' as a TVM problem of their own. Esc: Amortization |
+| Iconv (F3 in TVM) | P/YR (keeps the effective rate), I%YR, EFF%, I%PER, CONT, 360/5; storing any sets the others. Esc: TVM |
+| Date Arithmetic | DATE1, DATE2, DDAYS (days between), 360/YR, 365/YR, TODAY |
+
+Money received is positive and paid out negative, as on HP's financial
+calculators; `No solution` says no I%YR (or N) balances the others. Dates
+are YYYY.MMDD (1996.0704), HP's year-month-day format, matching the ISO
+dates elsewhere on the device; the calc line names the day
+(`DATE1 = Thu 1996-07-04`). Date Arithmetic starts at today's date.
+
+Esc, Backspace or F9 cancels a STO, RCL or clear that waits for
 its next key. A STO to a register the screen does not show shows it on
 the calc line (`R7 = 42.00`) until the next key. As on the 200LX,
 an operation with no result (division by zero, the root or logarithm of a
@@ -853,8 +877,9 @@ sign and brings up an Information Message box saying `Overflow`, which
 any key closes before doing its work. A result too small is zero,
 without a message.
 
-The stack, the registers, the format, the angle mode, Math's values and
-page, and the application in front are kept after each pause of
+The stack, the registers, the format, the angle mode, every
+application's values (both TVM cases) and pages, and the application in
+front are kept after each pause of
 2 seconds, at deep standby and on closing: in `calc.txt` in the device's
 flash, and beside the session file in the simulator
 (`session-…-calc.txt`). A `--screenshot` run starts empty and keeps

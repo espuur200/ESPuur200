@@ -46,7 +46,8 @@ typedef enum {
     SCREEN_CALC_ERROR, SCREEN_CALC_INFO, SCREEN_CALC_NOTE, SCREEN_CALC_TYPING, SCREEN_MENU, SCREEN_FIND, SCREEN_REPLACE, SCREEN_EXIT, SCREEN_VIEW, SCREEN_SIZE, SCREEN_CALC_MENU, SCREEN_CALC_FORMAT,
     SCREEN_LAUNCHER_MENU, SCREEN_FILER, SCREEN_FILER_COPY, SCREEN_FILER_VIEW, SCREEN_FILER_TREE,
     SCREEN_FILER_RESULTS, SCREEN_FILER_BACKUP, SCREEN_FILER_CONNECT, SCREEN_CALC_MATH,
-    SCREEN_CALC_MODES
+    SCREEN_CALC_MODES, SCREEN_CALC_BUS, SCREEN_CALC_TVM, SCREEN_CALC_AMORT, SCREEN_CALC_ICONV,
+    SCREEN_CALC_DATE
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -558,21 +559,33 @@ static bool render_filer(e200_fb *fb, const e200_display_profile *p, int font_px
 
 /* The calculator with numbers on the stack and in the registers, an
  * exponent being typed; with `regs`, F5 pressed and STO+ waiting. */
+static int64_t calc_clock(void)
+{
+    return 1795867200; /* 2026-11-28 12:00 UTC */
+}
+
 /* The calculator after `keys`: E is Enter, F is F5, ! the menu key, # is
- * Ctrl+M (Math), @ and a digit a function key (@0 is F10), a blank is
- * nothing, anything else is that character. */
+ * Ctrl+M (Math), $ Ctrl+T (TVM), & Ctrl+B (Business%), ~ Ctrl+D (dates),
+ * @ and a digit a function key (@0 is F10), a blank is nothing, anything
+ * else is that character. */
 static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px, const char *keys)
 {
     static e200_calc_app a;
     e200_display_profile profile = *p;
     profile.default_font_px = (uint8_t)font_px;
     e200_calc_app_init(&a, &profile);
+    a.clock = calc_clock;
+    setenv("TZ", "UTC0", 1);
+    tzset();
     for (const char *k = keys; *k; k++) {
         e200_key_event ev = {E200_KEY_CHAR, (uint32_t)(unsigned char)*k, 0};
         if (*k == 'E') ev = (e200_key_event){E200_KEY_ENTER, 0, 0};
         if (*k == 'F') ev = (e200_key_event){E200_KEY_F5, 0, 0};
         if (*k == '!') ev = (e200_key_event){E200_KEY_MENU, 0, 0};
         if (*k == '#') ev = (e200_key_event){E200_KEY_CHAR, 'm', E200_MOD_CTRL};
+        if (*k == '$') ev = (e200_key_event){E200_KEY_CHAR, 't', E200_MOD_CTRL};
+        if (*k == '&') ev = (e200_key_event){E200_KEY_CHAR, 'b', E200_MOD_CTRL};
+        if (*k == '~') ev = (e200_key_event){E200_KEY_CHAR, 'd', E200_MOD_CTRL};
         if (*k == '@' && k[1] >= '0' && k[1] <= '9') {
             int f = k[1] == '0' ? 10 : k[1] - '0';
             ev = (e200_key_event){(e200_key)(E200_KEY_F1 + f - 1), 0, 0};
@@ -652,6 +665,16 @@ static size_t render(screen kind, const char *display, int font_px, int net)
         render_calc(&fb, &p, font_px, CALC_KEYS " E42N7");
     } else if (kind == SCREEN_CALC_MATH) { /* page 3 with its values */
         render_calc(&fb, &p, font_px, CALC_KEYS " E#@0@0 3@6 4@7 @8");
+    } else if (kind == SCREEN_CALC_BUS) {
+        render_calc(&fb, &p, font_px, CALC_KEYS " E&100@3 110@4 @5");
+    } else if (kind == SCREEN_CALC_TVM) { /* the Guide's car loan */
+        render_calc(&fb, &p, font_px, CALC_KEYS " E$36@6 10.5@7 8750@8 0@0 @9");
+    } else if (kind == SCREEN_CALC_AMORT) { /* a year of the Guide's mortgage */
+        render_calc(&fb, &p, font_px, CALC_KEYS " E$360@6 12.5@7 65000@8 0@0 @9@2@2");
+    } else if (kind == SCREEN_CALC_ICONV) {
+        render_calc(&fb, &p, font_px, CALC_KEYS " E$@3 365@3 13.6@4");
+    } else if (kind == SCREEN_CALC_DATE) {
+        render_calc(&fb, &p, font_px, CALC_KEYS " E~1996.0704@3 1997.0923@4 @5");
     } else if (kind == SCREEN_CALC_MODES) {
         render_calc(&fb, &p, font_px, CALC_KEYS " #!om");
     } else if (kind == SCREEN_CALC_TYPING) {
@@ -752,11 +775,16 @@ int main(void)
         {SCREEN_CALC_NOTE, "320x240", 16, 0},  {SCREEN_CALC_TYPING, "320x240", 16, 0},
         {SCREEN_CALC_MATH, "320x240", 16, 0},  {SCREEN_CALC_MATH, "640x200", 16, 0},
         {SCREEN_CALC_MATH, "800x480", 16, 0},  {SCREEN_CALC_MODES, "320x240", 16, 0},
+        {SCREEN_CALC_BUS, "320x240", 16, 0},   {SCREEN_CALC_BUS, "640x200", 16, 0},
+        {SCREEN_CALC_TVM, "320x240", 16, 0},   {SCREEN_CALC_TVM, "640x200", 16, 0},
+        {SCREEN_CALC_AMORT, "320x240", 16, 0}, {SCREEN_CALC_AMORT, "800x480", 16, 0},
+        {SCREEN_CALC_ICONV, "320x240", 16, 0}, {SCREEN_CALC_DATE, "320x240", 16, 0},
+        {SCREEN_CALC_DATE, "640x200", 16, 0},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
                                            "termhelp", "calc", "calcregs", "calcerror",
-                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes"};
+                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes", "calcbus", "calctvm", "calcamort", "calciconv", "calcdate"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

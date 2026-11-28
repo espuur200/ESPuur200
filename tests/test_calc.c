@@ -5,6 +5,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "check.h"
@@ -713,6 +714,237 @@ static void test_calc_math(void)
     CHECK_STR(x_of(&c), first);
 }
 
+/* ---- HP Calc's business applications (calcapps.c), with the User's
+ * Guide's examples ----------------------------------------------------- */
+
+/* Type a number, then do `key` with it fresh. */
+#define WITH(c, text, call) (type((c), (text)), (call))
+
+static void test_bus(void)
+{
+    e200_calc c;
+    e200_calc_init(&c);
+    WITH(&c, "100", e200_calc_bus_key(&c, E200_BUS_OLD));
+    WITH(&c, "110", e200_calc_bus_key(&c, E200_BUS_NEW));
+    CHECK_EQ(e200_calc_bus_key(&c, E200_BUS_PCHG), E200_DEC_OK);
+    CHECK_STR(x_of(&c), "10");
+    CHECK_STR(all(c.y), "110"); /* brought as RCL brings */
+    WITH(&c, "20", e200_calc_bus_key(&c, E200_BUS_PCHG));
+    e200_calc_bus_key(&c, E200_BUS_NEW);
+    CHECK_STR(x_of(&c), "120");
+    e200_calc_bus_key(&c, E200_BUS_OLD);
+    CHECK_STR(x_of(&c), "100");
+    /* Percent of total (the Guide's figures, chapter 13). */
+    WITH(&c, "675840", e200_calc_bus_key(&c, E200_BUS_TOTAL));
+    WITH(&c, "234576", e200_calc_bus_key(&c, E200_BUS_PART));
+    e200_calc_bus_key(&c, E200_BUS_PTOTAL);
+    CHECK_STR(x_of(&c), "34.7088068182");
+    /* Markup and margin are kept in step. */
+    WITH(&c, "49", e200_calc_bus_key(&c, E200_BUS_COST));
+    WITH(&c, "78.4", e200_calc_bus_key(&c, E200_BUS_PRICE));
+    e200_calc_bus_key(&c, E200_BUS_MARKUP);
+    CHECK_STR(x_of(&c), "60");
+    CHECK_STR(all(c.bus[E200_BUS_MARGIN]), "37.5");
+    WITH(&c, "50", e200_calc_bus_key(&c, E200_BUS_MARGIN));
+    CHECK_STR(all(c.bus[E200_BUS_MARKUP]), "100");
+    e200_calc_bus_key(&c, E200_BUS_PRICE);
+    CHECK_STR(x_of(&c), "98");
+    e200_calc_bus_key(&c, E200_BUS_COST);
+    CHECK_STR(x_of(&c), "49");
+    /* No old value: nothing to divide by, and nothing changes. */
+    WITH(&c, "0", e200_calc_bus_key(&c, E200_BUS_OLD));
+    CHECK_EQ(e200_calc_bus_key(&c, E200_BUS_PCHG), E200_DEC_DIV_ZERO);
+    CHECK_STR(all(c.bus[E200_BUS_PCHG]), "20");
+}
+
+static void tvm_store(e200_calc *c, const char *text, e200_tvm_var v)
+{
+    type(c, text);
+    e200_calc_tvm_key(c, v);
+}
+
+static void test_tvm(void)
+{
+    e200_calc c;
+    e200_calc_init(&c);
+    CHECK_STR(all(c.tvm[0].pyr), "12");
+    /* A car loan: 3 years monthly at 10.5% on 8,750. */
+    WITH(&c, "3", e200_calc_tvm_years(&c));
+    CHECK_STR(all(c.tvm[0].v[E200_TVM_N]), "36");
+    tvm_store(&c, "10.5", E200_TVM_I);
+    tvm_store(&c, "8750", E200_TVM_PV);
+    tvm_store(&c, "0", E200_TVM_FV);
+    CHECK_EQ(e200_calc_tvm_key(&c, E200_TVM_PMT), E200_DEC_OK);
+    CHECK_STR(x_of(&c), "-284.396380666");
+    /* The rate back from the payment, then the other case is empty. */
+    e200_calc_tvm_key(&c, E200_TVM_I);
+    CHECK_STR(x_of(&c), "10.5");
+    e200_calc_tvm_case(&c, 1);
+    CHECK_STR(all(c.tvm[1].v[E200_TVM_PV]), "0");
+    e200_calc_tvm_case(&c, 0);
+
+    /* A mortgage with a balloon after 4 years. */
+    e200_calc_tvm_clear(&c);
+    WITH(&c, "25", e200_calc_tvm_years(&c));
+    tvm_store(&c, "13.8", E200_TVM_I);
+    tvm_store(&c, "75250", E200_TVM_PV);
+    tvm_store(&c, "0", E200_TVM_FV);
+    e200_calc_tvm_key(&c, E200_TVM_PMT);
+    CHECK_STR(x_of(&c), "-894.330557971");
+    type(&c, "894.33");
+    e200_calc_do(&c, E200_CALC_CHS);
+    e200_calc_tvm_key(&c, E200_TVM_PMT);
+    WITH(&c, "4", e200_calc_tvm_years(&c));
+    e200_calc_tvm_key(&c, E200_TVM_FV);
+    CHECK_STR(x_of(&c), "-73408.8116234");
+
+    /* No rate makes 100 grow to -200 with nothing paid. */
+    e200_calc_tvm_clear(&c);
+    tvm_store(&c, "10", E200_TVM_N);
+    tvm_store(&c, "100", E200_TVM_PV);
+    tvm_store(&c, "200", E200_TVM_FV);
+    CHECK_EQ(e200_calc_tvm_key(&c, E200_TVM_I), E200_DEC_NO_SOLUTION);
+    CHECK_STR(e200_dec_message(E200_DEC_NO_SOLUTION), "No solution");
+    /* P/YR: a whole number from 1 to 999. */
+    type(&c, "0");
+    CHECK_EQ(e200_calc_tvm_pyr(&c, false), E200_DEC_BAD_PYR);
+    type(&c, "2.5");
+    CHECK_EQ(e200_calc_tvm_pyr(&c, false), E200_DEC_BAD_PYR);
+    CHECK_STR(all(c.tvm[0].pyr), "12");
+
+    /* Penny's savings: 5% compounded daily, deposits monthly at the start
+     * (the Guide's 14-17): the rate through Interest Rate Conversion. */
+    e200_calc_init(&c);
+    WITH(&c, "365", e200_calc_tvm_pyr(&c, true));
+    WITH(&c, "5", e200_calc_rate_key(&c, E200_RATE_NOM));
+    e200_dec r;
+    e200_calc_rate_value(&c, E200_RATE_EFF, &r);
+    CHECK_STR(all(r), "5.12674964675");
+    WITH(&c, "12", e200_calc_tvm_pyr(&c, true));
+    CHECK_STR(all(c.tvm[0].v[E200_TVM_I]), "5.01008728512");
+    e200_calc_tvm_toggle_begin(&c);
+    WITH(&c, "7", e200_calc_tvm_years(&c));
+    type(&c, "25");
+    e200_calc_do(&c, E200_CALC_CHS);
+    e200_calc_tvm_key(&c, E200_TVM_PMT);
+    tvm_store(&c, "0", E200_TVM_PV);
+    e200_calc_tvm_key(&c, E200_TVM_FV);
+    CHECK_STR(x_of(&c), "2519.61495818");
+    /* A Canadian mortgage: 11.5% compounded twice a year, paid monthly. */
+    e200_calc_init(&c);
+    WITH(&c, "2", e200_calc_tvm_pyr(&c, true));
+    WITH(&c, "11.5", e200_calc_rate_key(&c, E200_RATE_NOM));
+    WITH(&c, "12", e200_calc_tvm_pyr(&c, true));
+    WITH(&c, "30", e200_calc_tvm_years(&c));
+    tvm_store(&c, "300000", E200_TVM_PV);
+    tvm_store(&c, "0", E200_TVM_FV);
+    e200_calc_tvm_key(&c, E200_TVM_PMT);
+    CHECK_STR(x_of(&c), "-2910.09024181");
+}
+
+static void test_amort(void)
+{
+    /* A 30-year mortgage of 65,000 at 12.5% (the Guide's 14-10), Fix 2. */
+    e200_calc c;
+    e200_calc_init(&c);
+    WITH(&c, "30", e200_calc_tvm_years(&c));
+    tvm_store(&c, "12.5", E200_TVM_I);
+    tvm_store(&c, "65000", E200_TVM_PV);
+    e200_calc_tvm_key(&c, E200_TVM_PMT);
+    e200_calc_amort_start(&c);
+    CHECK_EQ(e200_calc_amort_go(&c, false), E200_DEC_OK);
+    CHECK_STR(all(c.amort.v[E200_AM_INT]), "-8113.16");
+    CHECK_STR(all(c.amort.v[E200_AM_PRIN]), "-211.48");
+    CHECK_STR(all(c.amort.v[E200_AM_BAL]), "64788.52");
+    CHECK_EQ(c.amort.group, 1);
+    type(&c, "30");
+    e200_calc_amort_go(&c, false);
+    CHECK_STR(all(c.amort.v[E200_AM_BAL]), "64129.05");
+    CHECK_EQ(c.amort.done, 42);
+    CHECK_EQ(c.amort.per_group, 30);
+    CHECK_STR(all(c.amort.v[E200_AM_N]), "318");
+
+    /* An adjustable-rate mortgage (14-11): the second year at 8.75%. */
+    e200_calc_init(&c);
+    WITH(&c, "20", e200_calc_tvm_years(&c));
+    tvm_store(&c, "8.25", E200_TVM_I);
+    tvm_store(&c, "100000", E200_TVM_PV);
+    e200_calc_tvm_key(&c, E200_TVM_PMT);
+    CHECK_STR(x_of(&c), "-852.065652311");
+    e200_calc_amort_start(&c);
+    e200_calc_amort_go(&c, false);
+    CHECK_STR(all(c.amort.v[E200_AM_BAL]), "97948.74");
+    type(&c, "8.75");
+    e200_calc_amort_key(&c, E200_AM_I);
+    e200_calc_amort_key(&c, E200_AM_PMT);
+    CHECK_STR(x_of(&c), "-882.6246975");
+    CHECK_STR(all(c.amort.v[E200_AM_N]), "228");
+    e200_calc_amort_go(&c, false);
+    CHECK_STR(all(c.amort.v[E200_AM_INT]), "-8487.46");
+
+    /* A graduated payment mortgage (14-12): 875 for two years, then the
+     * payment that pays it off. */
+    e200_calc_init(&c);
+    WITH(&c, "15", e200_calc_tvm_years(&c));
+    tvm_store(&c, "12.5", E200_TVM_I);
+    tvm_store(&c, "95000", E200_TVM_PV);
+    type(&c, "875");
+    e200_calc_do(&c, E200_CALC_CHS);
+    e200_calc_tvm_key(&c, E200_TVM_PMT);
+    e200_calc_amort_start(&c);
+    type(&c, "24");
+    e200_calc_amort_go(&c, false);
+    CHECK_STR(all(c.amort.v[E200_AM_BAL]), "98106.01");
+    e200_calc_amort_key(&c, E200_AM_PMT);
+    CHECK_STR(x_of(&c), "-1275.14863333");
+    /* Two more groups of 24 at once, then the adjustment screen's FV'. */
+    type(&c, "2");
+    e200_calc_amort_go(&c, true);
+    CHECK_EQ(c.amort.done, 72);
+    CHECK_EQ(c.amort.group, 3);
+    e200_calc_adjust_key(&c, E200_AM_FV);
+    CHECK(c.x.exp <= 0); /* paid off within rounding */
+}
+
+static void test_dates(void)
+{
+    e200_calc c;
+    e200_calc_init(&c);
+    e200_calc_date_clear(&c, e200_dec_date_make(2026, 11, 28));
+    CHECK_STR(all(c.date[E200_DATE1]), "2026.1128");
+    /* The Guide's 18-2: 4 July 1996 is a Thursday; to 23 September 1997
+     * is 446 days. */
+    WITH(&c, "1996.0704", e200_calc_date_key(&c, E200_DATE1));
+    CHECK_EQ(e200_dec_date_weekday(c.date[E200_DATE1]), 4);
+    WITH(&c, "1997.0923", e200_calc_date_key(&c, E200_DATE2));
+    e200_calc_date_key(&c, E200_DDAYS);
+    CHECK_STR(x_of(&c), "446");
+    e200_calc_date_key(&c, E200_D360);
+    CHECK_STR(x_of(&c), "439");
+    e200_calc_date_key(&c, E200_D365);
+    CHECK_STR(x_of(&c), "446");
+    /* 90 days after, 180 before. */
+    WITH(&c, "90", e200_calc_date_key(&c, E200_DDAYS));
+    e200_calc_date_key(&c, E200_DATE2);
+    CHECK_STR(x_of(&c), "1996.1002");
+    type(&c, "180");
+    e200_calc_do(&c, E200_CALC_CHS);
+    e200_calc_date_key(&c, E200_DDAYS);
+    e200_calc_date_key(&c, E200_DATE2);
+    CHECK_STR(x_of(&c), "1996.0106");
+    /* Not dates. */
+    type(&c, "1997.0231");
+    CHECK_EQ(e200_calc_date_key(&c, E200_DATE1), E200_DEC_BAD_DATE);
+    type(&c, "1582.1014");
+    CHECK_EQ(e200_calc_date_key(&c, E200_DATE1), E200_DEC_BAD_DATE);
+    CHECK_STR(all(c.date[E200_DATE1]), "1996.0704");
+    CHECK_STR(e200_dec_message(E200_DEC_BAD_DATE), "Invalid date");
+    /* TODAY is as typed: DATE2 stores it. */
+    e200_calc_date_today(&c, e200_dec_date_make(2026, 11, 28));
+    e200_calc_date_key(&c, E200_DATE2);
+    CHECK_STR(all(c.date[E200_DATE2]), "2026.1128");
+}
+
 static void test_calc_typing(void)
 {
     e200_calc c;
@@ -894,9 +1126,15 @@ static void test_calc_file(void)
     c.angle = E200_DEC_GRAD;
     c.rand_state = 0x0123456789abcdefULL;
     c.var[E200_CALC_RADIUS] = num("-2.5e-7");
-    c.screen = E200_CALC_MATH;
+    c.screen = E200_CALC_TVM;
     c.math_page = 3;
     c.show_regs = false;
+    c.tvm_case = 1;
+    c.tvm[1].v[E200_TVM_PMT] = num("-894.33");
+    c.tvm[1].begin = true;
+    c.tvm[0].pyr = num("365");
+    c.bus[E200_BUS_MARGIN] = num("37.5");
+    c.date[E200_DATE2] = num("1996.0704");
     CHECK(e200_calc_save(&c, path));
     CHECK(e200_calc_load(&back, path));
     CHECK_STR(all(back.x), "-2e-30");
@@ -908,7 +1146,14 @@ static void test_calc_file(void)
     CHECK_EQ(back.angle, E200_DEC_GRAD);
     CHECK(back.rand_state == 0x0123456789abcdefULL);
     CHECK_STR(all(back.var[E200_CALC_RADIUS]), "-0.00000025");
-    CHECK_EQ(back.screen, E200_CALC_MATH);
+    CHECK_EQ(back.screen, E200_CALC_TVM);
+    CHECK_EQ(back.tvm_case, 1);
+    CHECK_STR(all(back.tvm[1].v[E200_TVM_PMT]), "-894.33");
+    CHECK(back.tvm[1].begin && !back.tvm[0].begin);
+    CHECK_STR(all(back.tvm[0].pyr), "365");
+    CHECK_STR(all(back.tvm[1].pyr), "12");
+    CHECK_STR(all(back.bus[E200_BUS_MARGIN]), "37.5");
+    CHECK_STR(all(back.date[E200_DATE2]), "1996.0704");
     CHECK_EQ(back.math_page, 3);
     CHECK(!back.show_regs);
     CHECK(back.show_stack);
@@ -1050,14 +1295,14 @@ static void test_app_math(void)
     fkey(&a, 10);
     app_keys(&a, "3");
     fkey(&a, 6); /* XCOORD */
-    CHECK_EQ(a.note_var, E200_CALC_XCOORD);
+    CHECK_STR(a.note, "XCOORD = 3.00");
     CHECK_STR(all(a.calc.var[E200_CALC_XCOORD]), "3");
     CHECK_STR(all(a.calc.x), "3");
     app_keys(&a, "4");
     fkey(&a, 7); /* YCOORD */
     CHECK_STR(all(a.calc.y), "3");
     fkey(&a, 8); /* RADIUS, worked out, and ANGLE with it */
-    CHECK_EQ(a.note_var, E200_CALC_RADIUS);
+    CHECK_STR(a.note, "RADIUS = 5.00");
     CHECK_STR(all(a.calc.x), "5");
     CHECK_STR(all(a.calc.y), "4"); /* pushed, as RCL */
     CHECK_STR(all(a.calc.var[E200_CALC_ANGLE]), "53.1301023542");
@@ -1104,6 +1349,113 @@ static void test_app_math(void)
     app_keys(&a, "200E15");
     fkey(&a, 6);
     CHECK_STR(all(a.calc.x), "30");
+}
+
+static int64_t fixed_clock(void)
+{
+    return 1795867200; /* 2026-11-28 12:00 UTC */
+}
+
+static void test_app_business(void)
+{
+    static e200_calc_app a;
+    e200_display_profile p;
+    memset(&p, 0, sizeof p);
+    p.default_font_px = 16;
+    e200_calc_app_init(&a, &p);
+    a.clock = fixed_clock;
+    setenv("TZ", "UTC0", 1);
+    tzset();
+
+    /* Arithmetic's F2 is TVM, F4 Business%. */
+    fkey(&a, 2);
+    CHECK_EQ(a.calc.screen, E200_CALC_TVM);
+    calc_press(&a, E200_KEY_CHAR, 'a', E200_MOD_CTRL);
+    fkey(&a, 4);
+    CHECK_EQ(a.calc.screen, E200_CALC_BUS);
+    app_keys(&a, "100");
+    fkey(&a, 3);
+    app_keys(&a, "110");
+    fkey(&a, 4);
+    fkey(&a, 5);
+    CHECK_STR(a.note, "%CHG = 10.00");
+    fkey(&a, 10);
+    CHECK_EQ(a.calc.bus_page, 1);
+
+    /* TVM: Shift+F6 is N in years; PMT worked out. */
+    calc_press(&a, E200_KEY_CHAR, 't', E200_MOD_CTRL);
+    app_keys(&a, "3");
+    calc_press(&a, E200_KEY_F6, 0, E200_MOD_SHIFT);
+    CHECK_STR(all(a.calc.tvm[0].v[E200_TVM_N]), "36");
+    CHECK_STR(a.note, "N = 36.00");
+    app_keys(&a, "10.5");
+    fkey(&a, 7);
+    app_keys(&a, "8750");
+    fkey(&a, 8);
+    fkey(&a, 9);
+    CHECK_STR(a.note, "PMT = -284.40");
+    /* B/E, and the other case with Right. */
+    fkey(&a, 4);
+    CHECK(a.calc.tvm[0].begin);
+    calc_press(&a, E200_KEY_RIGHT, 0, 0);
+    CHECK_EQ(a.calc.tvm_case, 1);
+    calc_press(&a, E200_KEY_LEFT, 0, 0);
+    CHECK_EQ(a.calc.tvm_case, 0);
+    fkey(&a, 4);
+    /* Amortization, its adjustment, and back with Esc. */
+    fkey(&a, 2);
+    CHECK_EQ(a.calc.tvm_view, E200_TVM_AMORT);
+    fkey(&a, 2); /* GO: a year */
+    CHECK_EQ(a.calc.amort.done, 12);
+    fkey(&a, 3);
+    CHECK_EQ(a.calc.tvm_view, E200_TVM_ADJUST);
+    calc_press(&a, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(a.calc.tvm_view, E200_TVM_AMORT);
+    calc_press(&a, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(a.calc.tvm_view, E200_TVM_MAIN);
+    /* Iconv: P/YR 1 keeps the effective rate. */
+    fkey(&a, 3);
+    CHECK_EQ(a.calc.tvm_view, E200_TVM_ICONV);
+    app_keys(&a, "1");
+    fkey(&a, 3);
+    CHECK_STR(all(a.calc.tvm[0].v[E200_TVM_I]), "11.0203450452");
+    calc_press(&a, E200_KEY_ESC, 0, 0);
+    /* P/YR 0 is refused in a box. */
+    app_keys(&a, "0");
+    fkey(&a, 5);
+    CHECK_STR(a.box_text, "Invalid P/YR");
+    app_keys(&a, "E");
+    /* Clear, Data: the case's values. */
+    calc_press(&a, E200_KEY_MENU, 0, 0);
+    calc_press(&a, E200_KEY_CHAR, 'c', 0);
+    calc_press(&a, E200_KEY_CHAR, 'd', 0);
+    CHECK_STR(all(a.calc.tvm[0].v[E200_TVM_PV]), "0");
+    CHECK_STR(all(a.calc.tvm[0].pyr), "12");
+
+    /* Dates: today to start, TODAY, a date's day on the calc line. */
+    calc_press(&a, E200_KEY_CHAR, 'd', E200_MOD_CTRL);
+    CHECK_STR(all(a.calc.date[E200_DATE1]), "2026.1128");
+    app_keys(&a, "1996.0704");
+    fkey(&a, 3);
+    CHECK_STR(a.note, "DATE1 = Thu 1996-07-04");
+    fkey(&a, 10);
+    CHECK_STR(a.note, "TODAY = Sat 2026-11-28");
+    fkey(&a, 4);
+    fkey(&a, 5);
+    CHECK_STR(a.note, "DDAYS = 11,104");
+    app_keys(&a, "1997.0231");
+    fkey(&a, 3);
+    CHECK_STR(a.box_text, "Invalid date");
+    app_keys(&a, "E");
+    /* Clear Data is not there in Arithmetic. */
+    calc_press(&a, E200_KEY_CHAR, 'a', E200_MOD_CTRL);
+    app_keys(&a, "5");
+    calc_press(&a, E200_KEY_MENU, 0, 0);
+    calc_press(&a, E200_KEY_CHAR, 'c', 0);
+    calc_press(&a, E200_KEY_CHAR, 'd', 0);
+    calc_press(&a, E200_KEY_ESC, 0, 0);
+    calc_press(&a, E200_KEY_ESC, 0, 0);
+    CHECK_STR(all(a.calc.x), "5");
 }
 
 static void test_app_menus(void)
@@ -1176,9 +1528,9 @@ static void test_app_menus(void)
     CHECK_EQ(a.calc.angle, E200_DEC_RAD);
     CHECK(!a.calc.show_stack);
     CHECK(a.calc.show_regs);
-    /* Applications: Math, and TVM cannot be chosen yet. */
+    /* Applications: Math, and Cash Flows cannot be chosen yet. */
     calc_press(&a, E200_KEY_CHAR, 'a', E200_MOD_ALT);
-    calc_press(&a, E200_KEY_CHAR, 't', 0);
+    calc_press(&a, E200_KEY_CHAR, 'f', 0);
     CHECK_EQ(a.calc.screen, E200_CALC_ARITH);
     calc_press(&a, E200_KEY_CHAR, 'm', 0);
     CHECK_EQ(a.calc.screen, E200_CALC_MATH);
@@ -1211,6 +1563,10 @@ int main(void)
     test_calc_arith();
     test_calc_errors();
     test_calc_math();
+    test_bus();
+    test_tvm();
+    test_amort();
+    test_dates();
     test_calc_typing();
     test_calc_stack();
     test_calc_registers();
@@ -1218,5 +1574,6 @@ int main(void)
     test_app_boxes();
     test_app_menus();
     test_app_math();
+    test_app_business();
     return check_report("calc");
 }

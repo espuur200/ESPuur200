@@ -1,9 +1,11 @@
 /* The calculator app (calc_app.h). */
+#define _POSIX_C_SOURCE 200809L /* localtime_r */
 #include "e200/calc_app.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "e200/font.h"
 #include "e200/grid.h"
@@ -23,7 +25,6 @@ void e200_calc_app_init(e200_calc_app *a, const e200_display_profile *profile)
     a->profile = *profile;
     a->font_px = e200_font_by_px(profile->default_font_px) ? profile->default_font_px : 16;
     a->note_reg = -1;
-    a->note_var = -1;
 }
 
 void e200_calc_app_set_file(e200_calc_app *a, const char *file)
@@ -99,6 +100,7 @@ static bool is_cancel(const e200_key_event *ev)
 
 enum {
     CC_EXIT = 1,
+    CC_CLEAR_DATA,
     CC_CLEAR_STACK,
     CC_CLEAR_REGS,
     CC_CLEAR_X,
@@ -123,6 +125,7 @@ enum {
 /* HP Calc's menus, as far as this calculator has their commands. */
 static const e200_menu_item file_items[] = {{"E&xit", "Ctrl+Q", CC_EXIT}};
 static const e200_menu_item clear_items[] = {
+    {"&Data", NULL, CC_CLEAR_DATA},
     {"&Stack", NULL, CC_CLEAR_STACK},
     {"&Registers", NULL, CC_CLEAR_REGS},
     {"Calc &Line", "Del", CC_CLEAR_X},
@@ -165,9 +168,20 @@ static const e200_menu calc_menus[] = {
 
 static unsigned calc_flags(const void *ctx, int cmd)
 {
-    (void)ctx;
-    bool app = cmd >= CC_APP_TVM && cmd <= CC_APP_ARITH;
-    return app && cmd != CC_APP_MATH && cmd != CC_APP_ARITH ? E200_MENU_DISABLED : 0u;
+    const e200_calc_app *a = ctx;
+    switch (cmd) {
+    case CC_APP_CFLOWS:
+    case CC_APP_SOLVER:
+    case CC_APP_STAT:
+    case CC_APP_CONV:
+    case CC_APP_CUSTOM: return E200_MENU_DISABLED; /* not built yet */
+    case CC_CLEAR_DATA: {
+        e200_calc_screen s = a->calc.screen;
+        bool data = s == E200_CALC_BUS || s == E200_CALC_TVM || s == E200_CALC_DATE;
+        return data ? 0u : E200_MENU_DISABLED;
+    }
+    default: return 0u;
+    }
 }
 
 static e200_menu_bar calc_bar(const e200_calc_app *a)
@@ -300,24 +314,6 @@ static void key_prompt(e200_calc_app *a, const e200_key_event *ev)
             changed(a);
         }
         break;
-    case E200_CALC_APP_FORMAT:
-        if (l == 'a') {
-            a->calc.style = E200_DEC_ALL;
-            a->mode = E200_CALC_APP_MAIN;
-            changed(a);
-        } else if (l == 'f' || l == 's' || l == 'e') {
-            a->pending_style = l == 'f' ? E200_DEC_FIX : l == 's' ? E200_DEC_SCI : E200_DEC_ENG;
-            a->mode = E200_CALC_APP_PLACES;
-        }
-        break;
-    case E200_CALC_APP_PLACES:
-        if (d >= 0) {
-            a->calc.style = a->pending_style;
-            a->calc.places = d;
-            a->mode = E200_CALC_APP_MAIN;
-            changed(a);
-        }
-        break;
     case E200_CALC_APP_CLEAR:
         if (l == 's' || l == 'r') {
             e200_calc_do(&a->calc, l == 's' ? E200_CALC_CLEAR_STACK : E200_CALC_CLEAR_REGS);
@@ -364,6 +360,31 @@ static void key_char(e200_calc_app *a, uint32_t ch)
     changed(a);
 }
 
+/* Today from the clock, as a date (dec.h); 2000-01-01 if the clock has
+ * none it can use. */
+static e200_dec today(const e200_calc_app *a)
+{
+    int64_t now = a->clock ? a->clock() : (int64_t)time(NULL);
+    time_t t = (time_t)now;
+    struct tm tm;
+    if (!localtime_r(&t, &tm) || tm.tm_year + 1900 < 1583 || tm.tm_year + 1900 > 9999)
+        return e200_dec_date_make(2000, 1, 1);
+    return e200_dec_date_make(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+}
+
+/* The application in front; Date Arithmetic starts with today's date. */
+static void show_screen(e200_calc_app *a, e200_calc_screen s)
+{
+    e200_calc *c = &a->calc;
+    c->screen = s;
+    if (s == E200_CALC_DATE && e200_dec_is_zero(c->date[E200_DATE1]) &&
+        e200_dec_is_zero(c->date[E200_DATE2]))
+        e200_calc_date_clear(c, today(a));
+    if (s == E200_CALC_TVM && (c->tvm_view == E200_TVM_AMORT || c->tvm_view == E200_TVM_ADJUST))
+        e200_calc_amort_start(c);
+    changed(a);
+}
+
 /* A command from the menus. */
 static e200_host_result run_cmd(e200_calc_app *a, int cmd)
 {
@@ -372,6 +393,9 @@ static e200_host_result run_cmd(e200_calc_app *a, int cmd)
         e200_calc_app_save(a);
         a->mode = E200_CALC_APP_MAIN;
         return E200_HOST_EXIT;
+    case CC_CLEAR_DATA:
+        if (e200_calc_clear_data(&a->calc, today(a))) changed(a);
+        break;
     case CC_CLEAR_STACK:
     case CC_CLEAR_REGS:
     case CC_CLEAR_X:
@@ -382,11 +406,11 @@ static e200_host_result run_cmd(e200_calc_app *a, int cmd)
         break;
     case CC_FORMAT: open_format(a); break;
     case CC_MODES: open_modes(a); break;
-    case CC_APP_MATH:
-    case CC_APP_ARITH:
-        a->calc.screen = cmd == CC_APP_MATH ? E200_CALC_MATH : E200_CALC_ARITH;
-        changed(a);
-        break;
+    case CC_APP_MATH: show_screen(a, E200_CALC_MATH); break;
+    case CC_APP_ARITH: show_screen(a, E200_CALC_ARITH); break;
+    case CC_APP_BUS: show_screen(a, E200_CALC_BUS); break;
+    case CC_APP_TVM: show_screen(a, E200_CALC_TVM); break;
+    case CC_APP_DATE: show_screen(a, E200_CALC_DATE); break;
     case CC_HELP: open_help(a, NULL); break;
     case CC_HELP_KEYS: open_help(a, "keys"); break;
     case CC_HELP_HELP: open_help(a, "help"); break;
@@ -396,43 +420,214 @@ static e200_host_result run_cmd(e200_calc_app *a, int cmd)
     return E200_HOST_STAY;
 }
 
-/* Math's keys F2-F9 on each page: an operation on the stack, or one of
- * its named values (calc.h), or nothing. */
-typedef struct {
-    int op;  /* an e200_calc_op, or -1 */
-    int var; /* an e200_calc_var, or -1 */
-} math_key;
-#define OP(o) {E200_CALC_##o, -1}
-#define VAR(v) {-1, E200_CALC_##v}
-#define NONE {-1, -1}
-static const math_key math_keys[E200_CALC_MATH_PAGES][8] = {
-    {OP(RND), OP(IP), OP(FP), OP(ABS), OP(LN), OP(EXP), OP(LOG), OP(ALOG)},
-    {OP(PI), OP(SIN), OP(COS), OP(TAN), OP(ASIN), OP(ACOS), OP(ATAN), NONE},
-    {OP(TO_DEG), OP(TO_RAD), OP(TO_HR), OP(TO_HMS), VAR(XCOORD), VAR(YCOORD), VAR(RADIUS),
-     VAR(ANGLE)},
-    {VAR(N), VAR(K), VAR(COMB), VAR(PERM), OP(FACT), OP(SEED), OP(RAND), NONE},
-};
-#undef OP
-#undef VAR
-#undef NONE
+/* ---- The applications' function keys -------------------------------------- */
 
-/* F2-F10 in Math. */
-static e200_dec_status math_fkey(e200_calc_app *a, int f)
+/* What a function key does on a screen. */
+typedef enum {
+    K_NONE,
+    K_OP,     /* an e200_calc_op */
+    K_VAR,    /* one of Math's values */
+    K_MORE,   /* the next page */
+    K_BUS,    /* a Business% value */
+    K_TVM,    /* N, I%YR, PV, PMT, FV */
+    K_PYR,    /* P/YR */
+    K_MODE,   /* B/E */
+    K_AMORT,  /* to the amortization screen */
+    K_ICONV,  /* to the interest rate conversion screen */
+    K_GO,
+    K_ADJUST, /* to the adjustment screen */
+    K_AM,     /* an amortization value */
+    K_ADJ,    /* an adjustment value */
+    K_RATE,   /* an interest rate (e200_rate) */
+    K_DATE,   /* a date value */
+    K_TODAY
+} key_kind;
+
+typedef struct {
+    key_kind kind;
+    int which;
+    const char *label;
+} fkey_def;
+
+/* The screens with their own keys and values. */
+typedef enum {
+    V_ARITH,
+    V_MATH0,
+    V_MATH1,
+    V_MATH2,
+    V_MATH3,
+    V_BUS0,
+    V_BUS1,
+    V_TVM,
+    V_AMORT,
+    V_ADJUST,
+    V_ICONV,
+    V_DATE,
+    V_COUNT
+} view;
+
+static view view_of(const e200_calc *c)
+{
+    switch (c->screen) {
+    case E200_CALC_MATH: return (view)(V_MATH0 + (c->math_page & 3));
+    case E200_CALC_BUS: return c->bus_page == 1 ? V_BUS1 : V_BUS0;
+    case E200_CALC_TVM:
+        switch (c->tvm_view) {
+        case E200_TVM_AMORT: return V_AMORT;
+        case E200_TVM_ADJUST: return V_ADJUST;
+        case E200_TVM_ICONV: return V_ICONV;
+        default: return V_TVM;
+        }
+    case E200_CALC_DATE: return V_DATE;
+    default: return V_ARITH;
+    }
+}
+
+#define NO {K_NONE, 0, ""}
+#define OPK(o, l) {K_OP, E200_CALC_##o, l}
+#define VARK(v) {K_VAR, E200_CALC_##v, NULL}
+#define MORE {K_MORE, 0, "More"}
+#define ARROW "\xE2\x86\x92"
+/* F2 to F10 of each screen but Arithmetic, whose keys are below. A NULL
+ * label is the value's own name. */
+static const fkey_def fkeys[V_COUNT][9] = {
+    [V_MATH0] = {OPK(RND, "RND"), OPK(IP, "IP"), OPK(FP, "FP"), OPK(ABS, "ABS"), OPK(LN, "LN"),
+                 OPK(EXP, "E^X"), OPK(LOG, "LOG"), OPK(ALOG, "10^X"), MORE},
+    [V_MATH1] = {OPK(PI, "PI"), OPK(SIN, "SIN"), OPK(COS, "COS"), OPK(TAN, "TAN"),
+                 OPK(ASIN, "ASIN"), OPK(ACOS, "ACOS"), OPK(ATAN, "ATAN"), NO, MORE},
+    [V_MATH2] = {OPK(TO_DEG, ARROW "DEG"), OPK(TO_RAD, ARROW "RAD"), OPK(TO_HR, ARROW "HR"),
+                 OPK(TO_HMS, ARROW "HMS"), VARK(XCOORD), VARK(YCOORD), VARK(RADIUS), VARK(ANGLE),
+                 MORE},
+    [V_MATH3] = {VARK(N), VARK(K), VARK(COMB), VARK(PERM), OPK(FACT, "N!"), OPK(SEED, "Seed"),
+                 OPK(RAND, "RAN#"), NO, MORE},
+    [V_BUS0] = {NO, {K_BUS, E200_BUS_OLD, NULL}, {K_BUS, E200_BUS_NEW, NULL},
+                {K_BUS, E200_BUS_PCHG, NULL}, NO, {K_BUS, E200_BUS_TOTAL, NULL},
+                {K_BUS, E200_BUS_PART, NULL}, {K_BUS, E200_BUS_PTOTAL, NULL}, MORE},
+    [V_BUS1] = {NO, NO, NO, NO, {K_BUS, E200_BUS_COST, NULL}, {K_BUS, E200_BUS_PRICE, NULL},
+                {K_BUS, E200_BUS_MARKUP, NULL}, {K_BUS, E200_BUS_MARGIN, NULL}, MORE},
+    [V_TVM] = {{K_AMORT, 0, "Amort"}, {K_ICONV, 0, "Iconv"}, {K_MODE, 0, "B/E"},
+               {K_PYR, 0, "P/YR"}, {K_TVM, E200_TVM_N, NULL}, {K_TVM, E200_TVM_I, NULL},
+               {K_TVM, E200_TVM_PV, NULL}, {K_TVM, E200_TVM_PMT, NULL},
+               {K_TVM, E200_TVM_FV, NULL}},
+    [V_AMORT] = {{K_GO, 0, "Go"}, {K_ADJUST, 0, "Adjust"}, {K_AM, E200_AM_I, "I%YR'"},
+                 {K_AM, E200_AM_PMT, "PMT'"}, {K_AM, E200_AM_BAL, "BAL"},
+                 {K_AM, E200_AM_INT, "INT"}, {K_AM, E200_AM_ACCUM, "ACCUM"},
+                 {K_AM, E200_AM_PRIN, "PRIN"}, NO},
+    [V_ADJUST] = {NO, NO, NO, NO, {K_ADJ, E200_AM_N, "N'"}, {K_ADJ, E200_AM_I, "I%YR'"},
+                  {K_ADJ, E200_AM_BAL, "BAL"}, {K_ADJ, E200_AM_PMT, "PMT'"},
+                  {K_ADJ, E200_AM_FV, "FV'"}},
+    [V_ICONV] = {NO, {K_PYR, 1, "P/YR"}, {K_RATE, E200_RATE_NOM, "I%YR"},
+                 {K_RATE, E200_RATE_EFF, "EFF%"}, NO, NO, {K_RATE, E200_RATE_PER, "I%PER"},
+                 {K_RATE, E200_RATE_CONT, "CONT"}, {K_RATE, E200_RATE_360, "360/5"}},
+    [V_DATE] = {NO, {K_DATE, E200_DATE1, "DATE1"}, {K_DATE, E200_DATE2, "DATE2"},
+                {K_DATE, E200_DDAYS, "DDAYS"}, NO, {K_DATE, E200_D360, "360/YR"},
+                {K_DATE, E200_D365, "365/YR"}, NO, {K_TODAY, 0, "TODAY"}},
+};
+#undef NO
+#undef OPK
+#undef VARK
+#undef MORE
+
+static const char *fkey_label(const fkey_def *k)
+{
+    if (k->label) return k->label;
+    switch (k->kind) {
+    case K_VAR: return e200_calc_var_name((e200_calc_var)k->which);
+    case K_BUS: return e200_calc_bus_name((e200_bus_var)k->which);
+    case K_TVM: return e200_calc_tvm_name((e200_tvm_var)k->which);
+    default: return "";
+    }
+}
+
+static const char *const weekdays[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+
+/* A date as the calc line names it: "Thu 1996-07-04". */
+static void date_words(e200_dec d, char *out, size_t cap)
+{
+    int y, m, dd;
+    if (!e200_dec_date_split(d, &y, &m, &dd)) {
+        snprintf(out, cap, "?");
+        return;
+    }
+    snprintf(out, cap, "%s %04d-%02d-%02d", weekdays[e200_dec_date_weekday(d)], y, m, dd);
+}
+
+typedef enum { AS_NUMBER, AS_DATE, AS_DAYS } note_as;
+
+/* The calc line until the next key: "NAME = value" as the format shows
+ * it, for a date its day and the date, for days the whole number. */
+static void note_value(e200_calc_app *a, const char *name, e200_dec v, note_as as)
+{
+    char num[E200_DEC_TEXT_MAX];
+    if (as == AS_DATE) date_words(v, num, sizeof num);
+    else if (as == AS_DAYS) e200_dec_format(v, E200_DEC_ALL, 0, true, num, sizeof num);
+    else e200_dec_format(v, a->calc.style, a->calc.places, true, num, sizeof num);
+    snprintf(a->note, sizeof a->note, "%.8s = %s", name, num);
+}
+
+/* F2-F10 on a screen other than Arithmetic. */
+static e200_dec_status app_fkey(e200_calc_app *a, int f, bool shifted)
 {
     e200_calc *c = &a->calc;
-    if (f == 10) {
-        c->math_page = (c->math_page + 1) % E200_CALC_MATH_PAGES;
-        return E200_DEC_OK;
+    const fkey_def *k = &fkeys[view_of(c)][f - 2];
+    const char *name = fkey_label(k);
+    e200_dec_status s = E200_DEC_OK;
+    e200_dec v;
+    switch (k->kind) {
+    case K_NONE: break;
+    case K_MORE:
+        if (c->screen == E200_CALC_MATH) c->math_page = (c->math_page + 1) % E200_CALC_MATH_PAGES;
+        else c->bus_page = !c->bus_page;
+        break;
+    case K_OP: s = e200_calc_do(c, (e200_calc_op)k->which); break;
+    case K_VAR:
+        s = e200_calc_var_key(c, (e200_calc_var)k->which);
+        if (!e200_dec_failed(s)) note_value(a, name, c->var[k->which], AS_NUMBER);
+        break;
+    case K_BUS:
+        s = e200_calc_bus_key(c, (e200_bus_var)k->which);
+        if (!e200_dec_failed(s)) note_value(a, name, c->bus[k->which], AS_NUMBER);
+        break;
+    case K_TVM:
+        if (shifted && k->which == E200_TVM_N) s = e200_calc_tvm_years(c);
+        else s = e200_calc_tvm_key(c, (e200_tvm_var)k->which);
+        if (!e200_dec_failed(s)) note_value(a, name, c->tvm[c->tvm_case].v[k->which], AS_NUMBER);
+        break;
+    case K_PYR:
+        s = e200_calc_tvm_pyr(c, k->which == 1);
+        if (!e200_dec_failed(s)) note_value(a, name, c->tvm[c->tvm_case].pyr, AS_DAYS);
+        break;
+    case K_MODE: e200_calc_tvm_toggle_begin(c); break;
+    case K_AMORT:
+        c->tvm_view = E200_TVM_AMORT;
+        e200_calc_amort_start(c);
+        break;
+    case K_ICONV: c->tvm_view = E200_TVM_ICONV; break;
+    case K_ADJUST: c->tvm_view = E200_TVM_ADJUST; break;
+    case K_GO: s = e200_calc_amort_go(c, shifted); break;
+    case K_AM:
+    case K_ADJ:
+        s = k->kind == K_AM ? e200_calc_amort_key(c, (e200_amort_var)k->which)
+                            : e200_calc_adjust_key(c, (e200_amort_var)k->which);
+        if (!e200_dec_failed(s)) note_value(a, name, c->amort.v[k->which], AS_NUMBER);
+        break;
+    case K_RATE:
+        s = e200_calc_rate_key(c, (e200_rate)k->which);
+        if (!e200_dec_failed(s) && e200_calc_rate_value(c, (e200_rate)k->which, &v) == E200_DEC_OK)
+            note_value(a, name, v, AS_NUMBER);
+        break;
+    case K_DATE:
+        s = e200_calc_date_key(c, (e200_date_var)k->which);
+        if (!e200_dec_failed(s) && e200_calc_date_value(c, (e200_date_var)k->which, &v) == E200_DEC_OK)
+            note_value(a, name, v,
+                       k->which == E200_DATE1 || k->which == E200_DATE2 ? AS_DATE : AS_DAYS);
+        break;
+    case K_TODAY:
+        e200_calc_date_today(c, today(a));
+        note_value(a, name, c->x, AS_DATE);
+        break;
     }
-    int page = c->math_page < 0 || c->math_page >= E200_CALC_MATH_PAGES ? 0 : c->math_page;
-    math_key k = math_keys[page][f - 2];
-    if (k.var >= 0) {
-        e200_dec_status s = e200_calc_var_key(c, (e200_calc_var)k.var);
-        if (!e200_dec_failed(s)) a->note_var = k.var;
-        return s;
-    }
-    if (k.op >= 0) return e200_calc_do(c, (e200_calc_op)k.op);
-    return E200_DEC_OK;
+    return s;
 }
 
 /* F5 in Arithmetic: the registers beside the stack where there is room,
@@ -450,9 +645,23 @@ static void toggle_regs(e200_calc_app *a, bool room)
     }
 }
 
-static bool regs_room(const e200_calc_app *a)
+/* Esc and the arrows on TVM's screens: back to the screen before, and the
+ * other case. True if the key was taken. */
+static bool tvm_nav(e200_calc_app *a, const e200_key_event *ev)
 {
-    return a->regs_fit;
+    e200_calc *c = &a->calc;
+    if (c->screen != E200_CALC_TVM) return false;
+    if (ev->key == E200_KEY_ESC) {
+        if (c->tvm_view == E200_TVM_ADJUST) c->tvm_view = E200_TVM_AMORT;
+        else c->tvm_view = E200_TVM_MAIN;
+        return true;
+    }
+    if ((ev->key == E200_KEY_RIGHT || ev->key == E200_KEY_LEFT) &&
+        (c->tvm_view == E200_TVM_MAIN || c->tvm_view == E200_TVM_ICONV)) {
+        e200_calc_tvm_case(c, c->tvm_case == 0 ? 1 : 0);
+        return true;
+    }
+    return false;
 }
 
 static e200_host_result key(void *self, const e200_key_event *ev)
@@ -474,7 +683,7 @@ static e200_host_result key(void *self, const e200_key_event *ev)
     a->box = E200_CALC_BOX_NONE; /* an information box: the key goes on */
     a->msg[0] = '\0';
     a->note_reg = -1;
-    a->note_var = -1;
+    a->note[0] = '\0';
     if (a->mode == E200_CALC_APP_HELP) {
         if (!e200_help_key(&a->help, ev)) a->mode = E200_CALC_APP_MAIN;
         return E200_HOST_STAY;
@@ -503,8 +712,14 @@ static e200_host_result key(void *self, const e200_key_event *ev)
             key_char(a, ev->ch);
         } else if ((ev->mods & E200_MOD_CTRL) && !(ev->mods & E200_MOD_ALT)) {
             /* The applications' shortcuts. */
-            if (ev->ch == 'a' || ev->ch == 'A') run_cmd(a, CC_APP_ARITH);
-            if (ev->ch == 'm' || ev->ch == 'M') run_cmd(a, CC_APP_MATH);
+            switch (ev->ch) {
+            case 'a': case 'A': run_cmd(a, CC_APP_ARITH); break;
+            case 'm': case 'M': run_cmd(a, CC_APP_MATH); break;
+            case 'b': case 'B': run_cmd(a, CC_APP_BUS); break;
+            case 't': case 'T': run_cmd(a, CC_APP_TVM); break;
+            case 'd': case 'D': run_cmd(a, CC_APP_DATE); break;
+            default: break;
+            }
         } else if ((ev->mods & E200_MOD_ALT) && !(ev->mods & E200_MOD_CTRL)) {
             /* Alt and a menu's letter open that menu. */
             e200_menu_bar bar = calc_bar(a);
@@ -520,10 +735,14 @@ static e200_host_result key(void *self, const e200_key_event *ev)
         return E200_HOST_STAY;
     default: break;
     }
-    bool math_f = ev->key >= E200_KEY_F2 && ev->key <= E200_KEY_F10;
-    if (c->screen == E200_CALC_MATH && math_f) {
+    if (plain && tvm_nav(a, ev)) {
+        changed(a);
+        return E200_HOST_STAY;
+    }
+    bool fkey = ev->key >= E200_KEY_F2 && ev->key <= E200_KEY_F10;
+    if (c->screen != E200_CALC_ARITH && fkey) {
         if (!plain) return E200_HOST_STAY;
-        s = math_fkey(a, (int)(ev->key - E200_KEY_F1) + 1);
+        s = app_fkey(a, (int)(ev->key - E200_KEY_F1) + 1, (ev->mods & E200_MOD_SHIFT) != 0);
         report(a, s);
         changed(a);
         return E200_HOST_STAY;
@@ -533,14 +752,17 @@ static e200_host_result key(void *self, const e200_key_event *ev)
     case E200_KEY_BACKSPACE: e200_calc_backspace(c); break;
     case E200_KEY_DELETE: s = e200_calc_do(c, E200_CALC_CLEAR_X); break;
     case E200_KEY_F2:
-        if (plain) a->mode = E200_CALC_APP_FORMAT;
+        if (plain) run_cmd(a, CC_APP_TVM);
         return E200_HOST_STAY;
     case E200_KEY_F3:
         if (plain) a->mode = E200_CALC_APP_CLEAR;
         return E200_HOST_STAY;
+    case E200_KEY_F4:
+        if (plain) run_cmd(a, CC_APP_BUS);
+        return E200_HOST_STAY;
     case E200_KEY_F5:
         if (!plain) return E200_HOST_STAY;
-        toggle_regs(a, regs_room(a));
+        toggle_regs(a, a->regs_fit);
         changed(a);
         return E200_HOST_STAY;
     case E200_KEY_F6:
@@ -699,10 +921,256 @@ static const char *prompt_text(const e200_calc_app *a)
         default: return "STO 0-9";
         }
     case E200_CALC_APP_RCL: return "RCL 0-9";
-    case E200_CALC_APP_FORMAT: return "F Fix S Sci E Eng A All";
-    case E200_CALC_APP_PLACES: return "Places: 0-9";
     case E200_CALC_APP_CLEAR: return "Clear: S stack, R regs";
     default: return NULL;
+    }
+}
+
+/* ---- The value screens ------------------------------------------------- */
+
+/* How a row of a value screen shows its value. */
+typedef enum {
+    R_BLANK,
+    R_HEAD,  /* a line of text the screen writes (amortization, adjustment) */
+    R_NUM,   /* a number in the format */
+    R_PYR,   /* P/YR, a whole number */
+    R_MODE,  /* BEGIN or END */
+    R_DATE,  /* YYYY.MMDD */
+    R_DAYS   /* a whole number of days */
+} row_kind;
+
+typedef struct {
+    const char *label; /* HP Calc's long label, before the dots */
+    const char *name;  /* its key's name */
+    row_kind kind;
+    key_kind of;       /* what the value is, as the keys name it */
+    int which;
+} vrow;
+
+#define END_ROWS {NULL, NULL, R_BLANK, K_NONE, -1}
+#define BLANK {"", "", R_BLANK, K_NONE, 0}
+static const vrow bus0_rows[] = {
+    {"Old value", "OLD", R_NUM, K_BUS, E200_BUS_OLD},
+    {"New value", "NEW", R_NUM, K_BUS, E200_BUS_NEW},
+    {"Percent change", "%CHG", R_NUM, K_BUS, E200_BUS_PCHG},
+    BLANK,
+    {"Total amount", "TOTAL", R_NUM, K_BUS, E200_BUS_TOTAL},
+    {"Part of total", "PART", R_NUM, K_BUS, E200_BUS_PART},
+    {"Percent of total", "%TOTAL", R_NUM, K_BUS, E200_BUS_PTOTAL},
+    END_ROWS,
+};
+static const vrow bus1_rows[] = {
+    {"Cost", "COST", R_NUM, K_BUS, E200_BUS_COST},
+    {"Price", "PRICE", R_NUM, K_BUS, E200_BUS_PRICE},
+    BLANK,
+    {"Markup", "MARKUP", R_NUM, K_BUS, E200_BUS_MARKUP},
+    {"Margin", "MARGIN", R_NUM, K_BUS, E200_BUS_MARGIN},
+    END_ROWS,
+};
+static const vrow tvm_rows[] = {
+    {"Number of periods", "N", R_NUM, K_TVM, E200_TVM_N},
+    {"Annual interest", "I%YR", R_NUM, K_TVM, E200_TVM_I},
+    {"Present value", "PV", R_NUM, K_TVM, E200_TVM_PV},
+    {"Payment", "PMT", R_NUM, K_TVM, E200_TVM_PMT},
+    {"Future value", "FV", R_NUM, K_TVM, E200_TVM_FV},
+    BLANK,
+    {"Payments per year", "P/YR", R_PYR, K_PYR, 0},
+    {"Begin/End mode", "B/E", R_MODE, K_MODE, 0},
+    END_ROWS,
+};
+static const vrow amort_rows[] = {
+    {"", "", R_HEAD, K_NONE, 0},
+    {"", "", R_HEAD, K_NONE, 1},
+    BLANK,
+    {"Amort interest rate", "I%YR'", R_NUM, K_AM, E200_AM_I},
+    {"Amort payment", "PMT'", R_NUM, K_AM, E200_AM_PMT},
+    {"Remaining balance", "BAL", R_NUM, K_AM, E200_AM_BAL},
+    {"Interest", "INT", R_NUM, K_AM, E200_AM_INT},
+    {"Accum. interest", "ACCUM", R_NUM, K_AM, E200_AM_ACCUM},
+    {"Principal", "PRIN", R_NUM, K_AM, E200_AM_PRIN},
+    END_ROWS,
+};
+static const vrow adjust_rows[] = {
+    {"", "", R_HEAD, K_NONE, 2},
+    {"", "", R_HEAD, K_NONE, 3},
+    BLANK,
+    {"Remaining periods", "N'", R_NUM, K_AM, E200_AM_N},
+    {"Amort interest rate", "I%YR'", R_NUM, K_AM, E200_AM_I},
+    {"Remaining balance", "BAL", R_NUM, K_AM, E200_AM_BAL},
+    {"Amort payment", "PMT'", R_NUM, K_AM, E200_AM_PMT},
+    {"Balloon payment", "FV'", R_NUM, K_AM, E200_AM_FV},
+    END_ROWS,
+};
+static const vrow iconv_rows[] = {
+    {"Payments per year", "P/YR", R_PYR, K_PYR, 0},
+    BLANK,
+    {"Nominal annual rate", "I%YR", R_NUM, K_RATE, E200_RATE_NOM},
+    {"Effective annual rate", "EFF%", R_NUM, K_RATE, E200_RATE_EFF},
+    BLANK,
+    {"Periodic interest rate", "I%PER", R_NUM, K_RATE, E200_RATE_PER},
+    {"Continuous annual rate", "CONT", R_NUM, K_RATE, E200_RATE_CONT},
+    {"360/365 annual rate", "360/5", R_NUM, K_RATE, E200_RATE_360},
+    END_ROWS,
+};
+static const vrow date_rows[] = {
+    {"First date", "DATE1", R_DATE, K_DATE, E200_DATE1},
+    {"Second date", "DATE2", R_DATE, K_DATE, E200_DATE2},
+    {"Actual days between dates", "DDAYS", R_DAYS, K_DATE, E200_DDAYS},
+    BLANK,
+    {"360/Yr days between dates", "360/YR", R_DAYS, K_DATE, E200_D360},
+    {"365/Yr days between dates", "365/YR", R_DAYS, K_DATE, E200_D365},
+    END_ROWS,
+};
+#undef BLANK
+#undef END_ROWS
+
+static const vrow *rows_of(view v)
+{
+    switch (v) {
+    case V_BUS0: return bus0_rows;
+    case V_BUS1: return bus1_rows;
+    case V_TVM: return tvm_rows;
+    case V_AMORT: return amort_rows;
+    case V_ADJUST: return adjust_rows;
+    case V_ICONV: return iconv_rows;
+    case V_DATE: return date_rows;
+    default: return NULL;
+    }
+}
+
+/* A row's value as it shows. */
+static void row_text(const e200_calc *c, const vrow *row, char *out, size_t cap)
+{
+    const e200_tvm *t = &c->tvm[c->tvm_case == 1 ? 1 : 0];
+    e200_dec v = e200_dec_zero;
+    out[0] = '\0';
+    switch (row->of) {
+    case K_BUS: v = c->bus[row->which]; break;
+    case K_TVM: v = t->v[row->which]; break;
+    case K_PYR: v = t->pyr; break;
+    case K_MODE: snprintf(out, cap, "%s", t->begin ? "BEGIN" : "END"); return;
+    case K_AM: v = c->amort.v[row->which]; break;
+    case K_RATE:
+        if (e200_dec_failed(e200_calc_rate_value(c, (e200_rate)row->which, &v))) {
+            snprintf(out, cap, "-");
+            return;
+        }
+        break;
+    case K_DATE:
+        if (e200_dec_failed(e200_calc_date_value(c, (e200_date_var)row->which, &v))) {
+            snprintf(out, cap, "-");
+            return;
+        }
+        break;
+    default: return;
+    }
+    switch (row->kind) {
+    case R_PYR: e200_dec_format(v, E200_DEC_ALL, 0, false, out, cap); break;
+    case R_DAYS: e200_dec_format(v, E200_DEC_ALL, 0, true, out, cap); break;
+    case R_DATE: e200_dec_format(v, E200_DEC_FIX, 4, false, out, cap); break;
+    default: e200_dec_format(v, c->style, c->places, true, out, cap); break;
+    }
+}
+
+/* The amortization's and the adjustment's lines of text. */
+static void head_text(const e200_calc *c, int which, char *out, size_t cap)
+{
+    const e200_amort *am = &c->amort;
+    switch (which) {
+    case 0:
+        if (am->group == 0)
+            snprintf(out, cap, "Press F2 (GO) to begin amortization.");
+        else
+            snprintf(out, cap, "Group %ld   Payments %ld - %ld", am->group,
+                     am->done - am->per_group + 1, am->done);
+        break;
+    case 1: snprintf(out, cap, "Payments per Group: %ld", am->per_group); break;
+    case 2: snprintf(out, cap, "Compute adjusted I%%YR and/or PMT,"); break;
+    default: snprintf(out, cap, "press Esc to continue amortization."); break;
+    }
+}
+
+/* The rows from the top of the content: "label..... NAME   = value" where
+ * the label fits, else "NAME   = value". Blank rows go first when the
+ * screen is short. */
+static void draw_rows(const e200_calc *c, const vrow *rows, const e200_grid *g, int top,
+                      int bottom, int left, int right)
+{
+    int n = 0, blanks = 0;
+    while (rows[n].label) {
+        if (rows[n].kind == R_BLANK) blanks++;
+        n++;
+    }
+    int room = bottom - top;
+    int drop = n - room; /* blank rows to leave out */
+    const int name_w = 7;
+    int value_left = right - VALUE_CELLS + 1;
+    int name_col = value_left - (name_w + 3);
+    bool labels = name_col - left >= 26;
+    int row = top;
+    for (int i = 0; i < n && row < bottom; i++) {
+        const vrow *rw = &rows[i];
+        if (rw->kind == R_BLANK) {
+            if (drop > 0) {
+                drop--;
+                continue;
+            }
+            row++;
+            continue;
+        }
+        if (rw->kind == R_HEAD) {
+            char text[64];
+            head_text(c, rw->which, text, sizeof text);
+            e200_grid_put(g, left + 1, row, text, right - left, E200_ATTR_NORMAL);
+            row++;
+            continue;
+        }
+        int col = labels ? name_col : left + 1;
+        if (labels) {
+            char lab[64];
+            int w = name_col - left - 2;
+            if (w > (int)sizeof lab - 1) w = (int)sizeof lab - 1;
+            int len = (int)strlen(rw->label);
+            for (int k = 0; k < w; k++) lab[k] = k < len ? rw->label[k] : '.';
+            lab[w] = '\0';
+            e200_grid_put(g, left + 1, row, lab, w, E200_ATTR_NORMAL);
+        }
+        char name[16];
+        snprintf(name, sizeof name, "%-*s=", name_w, rw->name);
+        e200_grid_put(g, col, row, name, name_w + 1, E200_ATTR_NORMAL);
+        char v[E200_DEC_TEXT_MAX];
+        row_text(c, rw, v, sizeof v);
+        int w = e200_text_cells(g->font, v);
+        e200_grid_put(g, right - w + 1, row, v, w, E200_ATTR_NORMAL);
+        row++;
+    }
+    (void)blanks;
+}
+
+/* HP Calc's title for the screen, or with `brief` a shorter one for a
+ * narrow screen. */
+static void title_of(const e200_calc *c, bool brief, char *out, size_t cap)
+{
+    int k = c->tvm_case + 1;
+    switch (view_of(c)) {
+    case V_MATH0:
+    case V_MATH1:
+    case V_MATH2:
+    case V_MATH3: snprintf(out, cap, "Math Functions"); break;
+    case V_BUS0:
+    case V_BUS1: snprintf(out, cap, brief ? "Business%%" : "Business Percentages"); break;
+    case V_TVM:
+        snprintf(out, cap, brief ? "TVM - case %d" : "Time Value of Money - case %d", k);
+        break;
+    case V_AMORT:
+        snprintf(out, cap, brief ? "Amortization - case %d" : "TVM Amortization - case %d", k);
+        break;
+    case V_ADJUST: snprintf(out, cap, brief ? "Amortization Adjust" : "TVM Amortization Adjust"); break;
+    case V_ICONV:
+        snprintf(out, cap, brief ? "Iconv - case %d" : "Interest Rate Conversion - case %d", k);
+        break;
+    case V_DATE: snprintf(out, cap, "Date Arithmetic"); break;
+    default: snprintf(out, cap, "Arithmetic"); break;
     }
 }
 
@@ -726,10 +1194,21 @@ static void render(void *self, e200_fb *fb)
     const e200_calc *c = &a->calc;
     const e200_region r = lay.content;
     bool math = c->screen == E200_CALC_MATH;
-    char info[24];
+    view v = view_of(c);
+    const vrow *rows = rows_of(v);
+    char info[24], title[64], full[80];
     style_text(c, info, sizeof info);
-    e200_status_draw(&g, &lay, math ? "Calculator: Math Functions" : "Calculator: Arithmetic",
-                     a->msg[0] ? a->msg : info);
+    /* HP Calc's title with "Calculator: " where it fits beside the format
+     * and the icons, else the title alone, else a shorter one. */
+    const int spare = 8;
+    title_of(c, false, title, sizeof title);
+    snprintf(full, sizeof full, "Calculator: %s", title);
+    if ((int)(strlen(full) + strlen(info)) + spare > g.cols) {
+        snprintf(full, sizeof full, "%s", title);
+        if ((int)(strlen(full) + strlen(info)) + spare > g.cols)
+            title_of(c, true, full, sizeof full);
+    }
+    e200_status_draw(&g, &lay, full, a->msg[0] ? a->msg : info);
 
     /* Where the registers go in Arithmetic: above the stack in two columns
      * of five on a wide screen, in one of ten on a tall one, otherwise in
@@ -739,8 +1218,8 @@ static void render(void *self, e200_fb *fb)
     bool column = !pairs && r.rows >= 2 + 3 + E200_CALC_REGS;
     bool room = pairs || column;
     a->regs_fit = room;
-    bool stack = c->show_stack;
-    bool regs = !math && c->show_regs && (room || !stack);
+    bool stack = c->show_stack && !rows;
+    bool regs = c->screen == E200_CALC_ARITH && c->show_regs && (room || !stack);
     if (!room && regs) stack = false;
     int right = r.col + r.cols - 2; /* the last cell of a number */
     int left = r.col;
@@ -780,17 +1259,17 @@ static void render(void *self, e200_fb *fb)
     bool reg_shown[E200_CALC_REGS] = {false};
     if (regs) {
         /* rows: lines in a column; bottom: the row under the last. */
-        int rows = pairs ? half : E200_CALC_REGS;
+        int nrows = pairs ? half : E200_CALC_REGS;
         int bottom = above;
-        if (stack && bottom - rows - 1 >= r.row) bottom--; /* a blank row */
-        if (bottom - rows < r.row) rows = bottom - r.row;
+        if (stack && bottom - nrows - 1 >= r.row) bottom--; /* a blank row */
+        if (bottom - nrows < r.row) nrows = bottom - r.row;
         for (int i = 0; i < E200_CALC_REGS; i++) {
             int k = pairs ? i % half : i;
-            if (k >= rows) continue;
+            if (k >= nrows) continue;
             int col_right = pairs && i < half ? right - LINE_CELLS - 3 : right;
             char label[4];
             snprintf(label, sizeof label, "R%d", i);
-            put_line(&g, c, label, c->reg[i], col_right, bottom - rows + k);
+            put_line(&g, c, label, c->reg[i], col_right, bottom - nrows + k);
             reg_shown[i] = true;
         }
     }
@@ -802,10 +1281,12 @@ static void render(void *self, e200_fb *fb)
         for (int i = 0; i < 4; i++) {
             int row = bottom - 4 + i;
             if (row < r.row) continue;
-            int v = first + i;
-            put_named(&g, c, e200_calc_var_name((e200_calc_var)v), c->var[v], right, row);
+            int idx = first + i;
+            put_named(&g, c, e200_calc_var_name((e200_calc_var)idx), c->var[idx], right, row);
         }
     }
+
+    if (rows) draw_rows(c, rows, &g, r.row, arow, left, right);
 
     /* The calc line: X, the number being typed, or a register or value
      * just stored or worked out. */
@@ -821,30 +1302,26 @@ static void render(void *self, e200_fb *fb)
         snprintf(note, sizeof note, "R%d = %s", a->note_reg, num);
         int w = e200_text_cells(font, note);
         e200_grid_put(&g, right - w + 1, xrow, note, w, E200_ATTR_NORMAL);
-    } else if (a->note_var >= 0 && a->note_var < E200_CALC_VARS) {
+    } else if (a->note[0]) {
         /* As HP Calc, whether or not the value shows above. */
-        char num[E200_DEC_TEXT_MAX], note[E200_DEC_TEXT_MAX + 12];
-        e200_dec_format(c->var[a->note_var], c->style, c->places, true, num, sizeof num);
-        snprintf(note, sizeof note, "%s = %s", e200_calc_var_name((e200_calc_var)a->note_var),
-                 num);
-        int w = e200_text_cells(font, note);
-        e200_grid_put(&g, right - w + 1, xrow, note, w, E200_ATTR_NORMAL);
+        int w = e200_text_cells(font, a->note);
+        e200_grid_put(&g, right - w + 1, xrow, a->note, w, E200_ATTR_NORMAL);
+    } else if (c->screen == E200_CALC_DATE) {
+        /* Dates need their four places, as HP Calc shows six there. */
+        char num[E200_DEC_TEXT_MAX];
+        e200_dec_format(c->x, E200_DEC_FIX, 4, false, num, sizeof num);
+        int w = e200_text_cells(font, num);
+        e200_grid_put(&g, right - w + 1, xrow, num, w, E200_ATTR_NORMAL);
     } else {
         put_number(&g, c, c->x, right, xrow);
     }
 
     static const char *const main_keys[E200_KEYBAR_MAX_KEYS] = {
-        "Help", "Fmt", "Clear", "", "Regs", "%", "\xE2\x86\x92M", "RM", "M+", "M-",
+        "Help", "TVM", "Clear", "Bus%", "Regs", "%", "\xE2\x86\x92M", "RM", "M+", "M-",
     };
-    static const char *const math_keybar[E200_CALC_MATH_PAGES][E200_KEYBAR_MAX_KEYS] = {
-        {"Help", "RND", "IP", "FP", "ABS", "LN", "E^X", "LOG", "10^X", "More"},
-        {"Help", "PI", "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN", "", "More"},
-        {"Help", "\xE2\x86\x92" "DEG", "\xE2\x86\x92" "RAD", "\xE2\x86\x92" "HR",
-         "\xE2\x86\x92" "HMS", "XCOORD", "YCOORD", "RADIUS", "ANGLE", "More"},
-        {"Help", "X", "Y", "Cx,y", "Px,y", "N!", "Seed", "RAN#", "", "More"},
-    };
-    int page = c->math_page >= 0 && c->math_page < E200_CALC_MATH_PAGES ? c->math_page : 0;
-    const char *const *idle_keys = math ? math_keybar[page] : main_keys;
+    const char *app_keys[E200_KEYBAR_MAX_KEYS] = {"Help"};
+    for (int k = 0; k < 9; k++) app_keys[k + 1] = fkey_label(&fkeys[v][k]);
+    const char *const *idle_keys = v == V_ARITH ? main_keys : app_keys;
     static const char *const prompt_keys[E200_KEYBAR_MAX_KEYS] = {
         "", "", "", "", "", "", "", "", "Cancel", "",
     };

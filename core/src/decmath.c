@@ -399,13 +399,10 @@ e200_dec_status e200_dec_expm1(e200_dec a, e200_dec *out)
     return w_out(w_expm1(w), out);
 }
 
-e200_dec_status e200_dec_lnp1(e200_dec a, e200_dec *out)
+/* ln(1 + x) for x > -1, keeping the digits of a small x. */
+static w_t w_lnp1(w_t x)
 {
-    w_t x = w_dec(a);
-    w_t one_plus = w_add(W_ONE, x);
-    if (one_plus.c == 0) return E200_DEC_LOG_ZERO;
-    if (one_plus.neg) return E200_DEC_LOG_NEG;
-    if (w_cmp_mag(x, w_make(false, 5, -1)) >= 0) return w_out(w_ln(one_plus), out);
+    if (w_cmp_mag(x, w_make(false, 5, -1)) >= 0) return w_ln(w_add(W_ONE, x));
     /* 2 atanh(x / (2 + x)), with no 1 + x to lose the digits of a small x. */
     w_t s = w_div(x, w_add(w_int(2), x));
     w_t s2 = w_mul(s, s), term = s, sum = s;
@@ -415,7 +412,16 @@ e200_dec_status e200_dec_lnp1(e200_dec a, e200_dec *out)
         if (negligible(t, sum)) break;
         sum = w_add(sum, t);
     }
-    return w_out(w_mul_int(sum, 2), out);
+    return w_mul_int(sum, 2);
+}
+
+e200_dec_status e200_dec_lnp1(e200_dec a, e200_dec *out)
+{
+    w_t x = w_dec(a);
+    w_t one_plus = w_add(W_ONE, x);
+    if (one_plus.c == 0) return E200_DEC_LOG_ZERO;
+    if (one_plus.neg) return E200_DEC_LOG_NEG;
+    return w_out(w_lnp1(x), out);
 }
 
 e200_dec_status e200_dec_alog(e200_dec a, e200_dec *out)
@@ -899,4 +905,382 @@ e200_dec_status e200_dec_comb(e200_dec n, e200_dec k, e200_dec *out)
     w_t other = w_sub(vn, vk);
     if (w_cmp(other, vk) < 0) vk = other;
     return falling(vn, vk, true, out);
+}
+
+/* ---- Money ----------------------------------------------------------------- */
+
+/* For a periodic rate r > -1 over n periods: v = (1 + r)^-n and
+ * a = (1 - v) / r (n when r is 0), through ln(1 + r) and e^x - 1 so that
+ * a small rate keeps its digits. */
+static void tvm_parts(w_t r, w_t n, w_t *v, w_t *a)
+{
+    if (r.c == 0) {
+        *v = W_ONE;
+        *a = n;
+        return;
+    }
+    w_t l = w_mul(w_negate(n), w_lnp1(r));
+    w_t big = w_int(1000000);
+    if (w_cmp(l, big) > 0) l = big; /* (1 + r)^-n beyond any number kept */
+    if (w_cmp(l, w_negate(big)) < 0) l = w_negate(big);
+    /* v directly, as 1 + (v - 1) would lose a small v's digits; v - 1
+     * through e^x - 1 for a, which would lose them the other way. */
+    *v = w_exp(l);
+    *a = w_div(w_negate(w_expm1(l)), r);
+}
+
+/* The TVM equation's value at periodic rate r: zero at the answer. */
+static w_t tvm_f(const w_t x[5], bool begin, w_t r)
+{
+    w_t v, a;
+    tvm_parts(r, x[E200_TVM_N], &v, &a);
+    w_t b = begin ? w_add(W_ONE, r) : W_ONE;
+    w_t pay = w_mul(w_mul(b, x[E200_TVM_PMT]), a);
+    return w_add(w_add(x[E200_TVM_PV], pay), w_mul(x[E200_TVM_FV], v));
+}
+
+static int w_sign(w_t a)
+{
+    return a.c == 0 ? 0 : a.neg ? -1 : 1;
+}
+
+/* Secant steps from `guess`, as HP's calculators search from the rate
+ * held: the root they find is the one a user expects when there are two. */
+static bool tvm_secant(const w_t x[5], bool begin, w_t guess, w_t *out)
+{
+    w_t minus_one = w_int(-1);
+    w_t r0 = guess, step = w_abs(guess);
+    step.e -= 3;
+    w_t tiny = w_make(false, 1, -6);
+    if (w_cmp(step, tiny) < 0) step = tiny;
+    w_t r1 = w_add(r0, step);
+    w_t f0 = tvm_f(x, begin, r0), f1 = tvm_f(x, begin, r1);
+    if (f0.c == 0) {
+        *out = r0;
+        return true;
+    }
+    for (int it = 0; it < 100; it++) {
+        if (f1.c == 0) {
+            *out = r1;
+            return true;
+        }
+        w_t df = w_sub(f1, f0);
+        if (df.c == 0) return false;
+        w_t r2 = w_sub(r1, w_div(w_mul(f1, w_sub(r1, r0)), df));
+        if (w_cmp(r2, minus_one) <= 0) r2 = w_div_int(w_add(r1, minus_one), 2);
+        w_t diff = w_abs(w_sub(r2, r1)), scale = w_abs(r2);
+        scale.e -= 16;
+        if (diff.c == 0 || w_cmp(diff, scale) <= 0 || diff.e < -40) {
+            *out = r2;
+            return true;
+        }
+        r0 = r1;
+        f0 = f1;
+        r1 = r2;
+        f1 = tvm_f(x, begin, r1);
+    }
+    return false;
+}
+
+/* The periodic rate that balances the equation: from the rate held by
+ * secant steps, or else the bracket nearest it on a grid of rates from -99%
+ * to 10,000% a period (four a decade each way), narrowed by false
+ * position (the Illinois way, which never stalls on one side). */
+static bool tvm_rate(const w_t x[5], bool begin, w_t guess, w_t *out)
+{
+    if (tvm_secant(x, begin, guess, out)) return true;
+    enum { COUNT = 1 + 24 + 1 + 33 };
+    w_t r[COUNT], f[COUNT];
+    int count = 0;
+    /* -0.99, -10^(-1/4) ... -10^-6, 0, 10^-6 ... 10^2 in steps of a
+     * quarter decade. */
+    r[count++] = w_make(true, 99, -2);
+    for (int j = 1; j <= 24; j++)
+        r[count++] = w_negate(w_exp(w_mul(w_div_int(w_int(-j), 4), W_LN10)));
+    r[count++] = w_int(0);
+    for (int j = -24; j <= 8; j++) r[count++] = w_exp(w_mul(w_div_int(w_int(j), 4), W_LN10));
+    for (int k = 0; k < count; k++) f[k] = tvm_f(x, begin, r[k]);
+    int best = -1; /* k for the bracket from r[k], or -2 - k for a root at r[k] */
+    bool found = false;
+    w_t best_dist = {0, 0, false};
+    for (int k = 0; k < count; k++) {
+        bool root = w_sign(f[k]) == 0;
+        bool change = k + 1 < count && w_sign(f[k]) * w_sign(f[k + 1]) < 0;
+        if (!root && !change) continue;
+        /* How far the guess is from this bracket (0 inside it). */
+        w_t lo = r[k], hi = root ? r[k] : r[k + 1], dist = {0, 0, false};
+        if (w_cmp(guess, lo) < 0) dist = w_sub(lo, guess);
+        else if (w_cmp(guess, hi) > 0) dist = w_sub(guess, hi);
+        if (!found || w_cmp(dist, best_dist) < 0) {
+            best = root ? -2 - k : k;
+            best_dist = dist;
+            found = true;
+        }
+    }
+    if (!found) return false;
+    if (best <= -2) {
+        *out = r[-2 - best];
+        return true;
+    }
+    w_t lo = r[best], hi = r[best + 1], flo = f[best], fhi = f[best + 1];
+    w_t c = lo;
+    int side = 0;
+    for (int it = 0; it < 300; it++) {
+        w_t c_new = w_sub(hi, w_div(w_mul(fhi, w_sub(hi, lo)), w_sub(fhi, flo)));
+        /* Stay strictly inside the bracket. */
+        if (w_cmp(c_new, lo) <= 0 || w_cmp(c_new, hi) >= 0)
+            c_new = w_div_int(w_add(lo, hi), 2);
+        if (it > 0 && w_cmp(c_new, c) == 0) break;
+        c = c_new;
+        w_t fc = tvm_f(x, begin, c);
+        if (fc.c == 0) break;
+        if (w_sign(fc) == w_sign(fhi)) {
+            hi = c;
+            fhi = fc;
+            if (side == -1) flo = w_div_int(flo, 2);
+            side = -1;
+        } else {
+            lo = c;
+            flo = fc;
+            if (side == 1) fhi = w_div_int(fhi, 2);
+            side = 1;
+        }
+        w_t width = w_sub(hi, lo), scale = w_abs(c);
+        scale.e -= 17;
+        if (w_cmp_mag(width, scale) <= 0 || width.e < -40) break;
+    }
+    *out = c;
+    return true;
+}
+
+e200_dec_status e200_dec_tvm(e200_tvm *t, e200_tvm_var which)
+{
+    w_t x[5];
+    for (int k = 0; k < 5; k++) x[k] = w_dec(t->v[k]);
+    w_t p = w_dec(t->pyr);
+    if (p.c == 0 || p.neg) return E200_DEC_BAD_PYR;
+    w_t hundred_p = w_mul_int(p, 100);
+    w_t r = w_div(x[E200_TVM_I], hundred_p);
+    w_t zero = {0, 0, false};
+    if (which != E200_TVM_I && w_cmp(r, w_int(-1)) <= 0) return E200_DEC_NO_SOLUTION;
+    w_t b = t->begin ? w_add(W_ONE, r) : W_ONE;
+    w_t pv = x[E200_TVM_PV], pmt = x[E200_TVM_PMT], fv = x[E200_TVM_FV];
+    w_t v, a, res = zero;
+    switch (which) {
+    case E200_TVM_PV:
+        tvm_parts(r, x[E200_TVM_N], &v, &a);
+        res = w_negate(w_add(w_mul(w_mul(b, pmt), a), w_mul(fv, v)));
+        break;
+    case E200_TVM_PMT: {
+        tvm_parts(r, x[E200_TVM_N], &v, &a);
+        w_t num = w_add(pv, w_mul(fv, v)), den = w_mul(b, a);
+        if (den.c == 0) {
+            if (num.c != 0) return E200_DEC_NO_SOLUTION;
+        } else {
+            res = w_negate(w_div(num, den));
+        }
+        break;
+    }
+    case E200_TVM_FV:
+        tvm_parts(r, x[E200_TVM_N], &v, &a);
+        if (v.c == 0) return E200_DEC_NO_SOLUTION;
+        res = w_negate(w_div(w_add(pv, w_mul(w_mul(b, pmt), a)), v));
+        break;
+    case E200_TVM_N:
+        if (r.c == 0) {
+            if (pmt.c == 0) return E200_DEC_NO_SOLUTION;
+            res = w_negate(w_div(w_add(pv, fv), pmt));
+        } else {
+            /* PV + k (1 - v) + FV v = 0 with k = b PMT / r. */
+            w_t k = w_div(w_mul(b, pmt), r);
+            w_t den = w_sub(fv, k);
+            if (den.c == 0) return E200_DEC_NO_SOLUTION;
+            /* v - 1 = -(PV + FV) / (FV - k), kept whole for a v near 1. */
+            w_t vm1 = w_div(w_negate(w_add(pv, fv)), den);
+            if (w_cmp(vm1, w_int(-1)) <= 0) return E200_DEC_NO_SOLUTION;
+            res = w_negate(w_div(w_lnp1(vm1), w_lnp1(r)));
+        }
+        break;
+    case E200_TVM_I: {
+        if (w_cmp(r, w_int(-1)) <= 0) r = zero;
+        w_t root;
+        if (!tvm_rate(x, t->begin, r, &root)) return E200_DEC_NO_SOLUTION;
+        res = w_mul(root, hundred_p);
+        break;
+    }
+    }
+    return w_out(res, &t->v[which]);
+}
+
+/* A rate as the fraction compounded continuously over a year, and back. */
+static bool rate_to_cont(w_t x, e200_rate from, w_t p, w_t *c)
+{
+    w_t base;
+    switch (from) {
+    case E200_RATE_NOM: base = w_div(x, w_mul_int(p, 100)); break;
+    case E200_RATE_EFF: base = w_div_int(x, 100); break;
+    case E200_RATE_PER: base = w_div_int(x, 100); break;
+    case E200_RATE_CONT: *c = w_div_int(x, 100); return true;
+    default: base = w_div_int(x, 36000); break;
+    }
+    if (w_cmp(base, w_int(-1)) <= 0) return false;
+    w_t l = w_lnp1(base);
+    if (from == E200_RATE_NOM || from == E200_RATE_PER) l = w_mul(l, p);
+    if (from == E200_RATE_360) l = w_mul_int(l, 365);
+    *c = l;
+    return true;
+}
+
+static w_t rate_from_cont(w_t c, e200_rate to, w_t p)
+{
+    switch (to) {
+    case E200_RATE_NOM: return w_mul(w_expm1(w_div(c, p)), w_mul_int(p, 100));
+    case E200_RATE_EFF: return w_mul_int(w_expm1(c), 100);
+    case E200_RATE_PER: return w_mul_int(w_expm1(w_div(c, p)), 100);
+    case E200_RATE_CONT: return w_mul_int(c, 100);
+    default: return w_mul_int(w_expm1(w_div_int(c, 365)), 36000);
+    }
+}
+
+e200_dec_status e200_dec_rate_pyr(e200_dec value, e200_rate from, e200_dec from_pyr, e200_rate to,
+                                  e200_dec to_pyr, e200_dec *out)
+{
+    w_t p1 = w_dec(from_pyr), p2 = w_dec(to_pyr), c;
+    if (p1.c == 0 || p1.neg || p2.c == 0 || p2.neg) return E200_DEC_BAD_PYR;
+    if (!rate_to_cont(w_dec(value), from, p1, &c)) return E200_DEC_BAD_INPUT;
+    if (w_cmp_mag(c, w_int(100000)) > 0) return exp_out_of_range(c.neg, out);
+    return w_out(rate_from_cont(c, to, p2), out);
+}
+
+e200_dec_status e200_dec_rate(e200_dec value, e200_rate from, e200_rate to, e200_dec pyr,
+                              e200_dec *out)
+{
+    return e200_dec_rate_pyr(value, from, pyr, to, pyr, out);
+}
+
+/* ---- Dates ----------------------------------------------------------------- */
+
+/* Days since 1970-01-01 in the Gregorian calendar (Howard Hinnant's). */
+static long days_from_civil(long y, int m, int d)
+{
+    y -= m <= 2;
+    long era = (y >= 0 ? y : y - 399) / 400;
+    long yoe = y - era * 400;
+    long doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1;
+    long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+static void civil_from_days(long z, int *y, int *m, int *d)
+{
+    z += 719468;
+    long era = (z >= 0 ? z : z - 146096) / 146097;
+    long doe = z - era * 146097;
+    long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    long mp = (5 * doy + 2) / 153;
+    *d = (int)(doy - (153 * mp + 2) / 5 + 1);
+    *m = (int)(mp < 10 ? mp + 3 : mp - 9);
+    *y = (int)(yoe + era * 400 + (*m <= 2));
+}
+
+static bool leap(int y)
+{
+    return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+}
+
+static int month_days(int y, int m)
+{
+    static const int len[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    return m == 2 && leap(y) ? 29 : len[m - 1];
+}
+
+static const long first_day = -141427;  /* 1582-10-15 */
+static const long last_day = 2932896;   /* 9999-12-31 */
+
+bool e200_dec_date_split(e200_dec dd, int *year, int *month, int *day)
+{
+    w_t x = w_dec(dd);
+    if (x.neg || x.c == 0 || x.e > 3) return false;
+    long y = w_floor(x);
+    w_t md = w_mul_int(w_sub(x, w_int(y)), 10000);
+    if (!w_is_int(md)) return false;
+    long mmdd = w_floor(md);
+    int m = (int)(mmdd / 100), d = (int)(mmdd % 100);
+    if (y < 1582 || y > 9999 || m < 1 || m > 12 || d < 1 || d > month_days((int)y, m))
+        return false;
+    long z = days_from_civil(y, m, d);
+    if (z < first_day) return false;
+    *year = (int)y;
+    *month = m;
+    *day = d;
+    return true;
+}
+
+e200_dec e200_dec_date_make(int year, int month, int day)
+{
+    e200_dec r;
+    e200_dec_make(false, (uint64_t)year * 10000u + (uint64_t)month * 100u + (uint64_t)day, -4, &r);
+    return r;
+}
+
+static bool date_days(e200_dec d, long *z)
+{
+    int y, m, dd;
+    if (!e200_dec_date_split(d, &y, &m, &dd)) return false;
+    *z = days_from_civil(y, m, dd);
+    return true;
+}
+
+e200_dec_status e200_dec_date_add(e200_dec d, e200_dec days, e200_dec *out)
+{
+    long z;
+    if (!date_days(d, &z)) return E200_DEC_BAD_DATE;
+    w_t n = w_dec(days);
+    if (w_cmp_mag(n, w_int(10000000)) > 0) return E200_DEC_BAD_DATE;
+    long k = w_floor(w_abs(n));
+    z += n.neg ? -k : k;
+    if (z < first_day || z > last_day) return E200_DEC_BAD_DATE;
+    int y, m, dd;
+    civil_from_days(z, &y, &m, &dd);
+    *out = e200_dec_date_make(y, m, dd);
+    return E200_DEC_OK;
+}
+
+/* February 29ths on or before day z. */
+static long leap_days_to(long z)
+{
+    int y, m, d;
+    civil_from_days(z, &y, &m, &d);
+    long n = y / 4 - y / 100 + y / 400;
+    if (leap(y) && m < 3) n--; /* this year's has not come yet... */
+    if (leap(y) && m == 2 && d == 29) n++; /* ...unless it is today */
+    return n;
+}
+
+e200_dec_status e200_dec_date_diff(e200_dec d1, e200_dec d2, int basis, e200_dec *out)
+{
+    int y1, m1, a1, y2, m2, a2;
+    if (!e200_dec_date_split(d1, &y1, &m1, &a1) || !e200_dec_date_split(d2, &y2, &m2, &a2))
+        return E200_DEC_BAD_DATE;
+    long z1 = days_from_civil(y1, m1, a1), z2 = days_from_civil(y2, m2, a2), n;
+    if (basis == 2) {
+        /* 30-day months: a 31st is the 30th; so is a 31st after a 30th. */
+        if (a1 == 31) a1 = 30;
+        if (a2 == 31 && a1 >= 30) a2 = 30;
+        n = (long)(y2 - y1) * 360 + (long)(m2 - m1) * 30 + (a2 - a1);
+    } else {
+        n = z2 - z1;
+        if (basis == 1) n -= leap_days_to(z2) - leap_days_to(z1);
+    }
+    *out = e200_dec_from_int(n);
+    return E200_DEC_OK;
+}
+
+int e200_dec_date_weekday(e200_dec d)
+{
+    long z;
+    if (!date_days(d, &z)) return -1;
+    long w = (z + 4) % 7; /* 1970-01-01 was a Thursday */
+    return (int)(w < 0 ? w + 7 : w);
 }
