@@ -204,6 +204,14 @@ e200_dec_status e200_dec_cflow(const e200_cflow *f, int n, e200_dec rate_pct, e2
  * TVM's I%YR is; NO_SOLUTION when there is none. */
 e200_dec_status e200_dec_irr(const e200_cflow *f, int n, e200_dec *out);
 
+/* v × (a / b) / (c / d), and a × b / c, rounded once (for units and
+ * currencies). */
+e200_dec_status e200_dec_ratio(e200_dec v, int64_t a, int64_t b, int64_t c, int64_t d, e200_dec *out);
+e200_dec_status e200_dec_muldiv(e200_dec a, e200_dec b, e200_dec c, e200_dec *out);
+/* (v + add) × a / b - sub, rounded once (for temperatures). */
+e200_dec_status e200_dec_affine(e200_dec v, e200_dec add, int64_t a, int64_t b, e200_dec sub,
+                                e200_dec *out);
+
 /* Interest rates in percent, as HP Calc's Interest Rate Conversion has
  * them, for `pyr` periods a year. */
 typedef enum {

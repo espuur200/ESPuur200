@@ -11,6 +11,7 @@
 #include "check.h"
 #include "e200/calc.h"
 #include "e200/calc_app.h"
+#include "e200/conv.h"
 #include "e200/dec.h"
 
 #define CHECK_STR(a, b)                                                          \
@@ -1528,9 +1529,9 @@ static void test_app_menus(void)
     CHECK_EQ(a.calc.angle, E200_DEC_RAD);
     CHECK(!a.calc.show_stack);
     CHECK(a.calc.show_regs);
-    /* Applications: Math, and Conversions cannot be chosen yet. */
+    /* Applications: Math, and Custom cannot be chosen yet. */
     calc_press(&a, E200_KEY_CHAR, 'a', E200_MOD_ALT);
-    calc_press(&a, E200_KEY_CHAR, 'o', 0);
+    calc_press(&a, E200_KEY_CHAR, 'u', 0);
     CHECK_EQ(a.calc.screen, E200_CALC_ARITH);
     calc_press(&a, E200_KEY_CHAR, 'm', 0);
     CHECK_EQ(a.calc.screen, E200_CALC_MATH);
@@ -1545,6 +1546,140 @@ static void test_app_menus(void)
     calc_press(&a, E200_KEY_MENU, 0, 0);
     e200_key_event q = {E200_KEY_CHAR, 'q', 0};
     CHECK_EQ(e200_calc_host_app.key(&a, &q), E200_HOST_EXIT);
+}
+
+/* Conversions: the units (all checked against exact fractions by
+ * tools/dec_check.py conv), the currencies, and the app's screens. */
+static const char *conv(e200_conv_kind k, int from, int to, const char *v)
+{
+    e200_dec r;
+    if (e200_dec_failed(e200_conv(k, from, to, num(v), &r))) return "fails";
+    return all(r);
+}
+
+static void test_conversions(void)
+{
+    CHECK_STR(conv(E200_CONV_LENGTH, 0, 5, "1"), "1609.344");       /* mile, the Guide's 16-4 */
+    CHECK_STR(conv(E200_CONV_LENGTH, 12, 2, "3937"), "3937.00787402"); /* US survey feet */
+    CHECK_STR(conv(E200_CONV_LENGTH, 8, 5, "1"), "1852");
+    CHECK_STR(conv(E200_CONV_AREA, 0, 8, "1"), "640");               /* acres in a square mile */
+    CHECK_STR(conv(E200_CONV_AREA, 5, 6, "1"), "10000");
+    CHECK_STR(conv(E200_CONV_VOLUME, 0, 3, "1"), "3.785411784");     /* gallon in liters */
+    CHECK_STR(conv(E200_CONV_VOLUME, 0, 9, "1"), "128");             /* fluid ounces */
+    CHECK_STR(conv(E200_CONV_VOLUME, 15, 14, "4"), "1");             /* pecks to a bushel */
+    CHECK_STR(conv(E200_CONV_MASS, 6, 0, "1"), "2000");              /* a ton in pounds */
+    CHECK_STR(conv(E200_CONV_MASS, 7, 6, "9.00614354909e-9"), "4.50307177455e-10"); /* a tie */
+    CHECK_STR(conv(E200_CONV_MASS, 2, 4, "1"), "31.1034768");
+    /* As HP Calc showed in DOSBox (7.40174e6): 3,357.375 metric tons. */
+    CHECK_STR(conv(E200_CONV_MASS, 8, 0, "3357.375"), "7401744.87503");
+    CHECK_STR(conv(E200_CONV_TEMP, 1, 0, "100"), "212");
+    CHECK_STR(conv(E200_CONV_TEMP, 0, 1, "-40"), "-40");
+    CHECK_STR(conv(E200_CONV_TEMP, 3, 0, "0"), "-459.67");
+    CHECK_STR(conv(E200_CONV_TEMP, 1, 2, "0"), "491.67");
+    CHECK_STR(conv(E200_CONV_TEMP, 1, 3, "0"), "273.15");
+    CHECK_STR(conv(E200_CONV_LENGTH, 0, 99, "1"), "fails");
+    CHECK_EQ(e200_conv_units(E200_CONV_LENGTH), 14);
+    CHECK_STR(e200_conv_unit(E200_CONV_VOLUME, 13)->name, "gal IMP");
+
+    e200_currency cur[E200_CURRENCIES];
+    e200_currency_defaults(cur);
+    CHECK_STR(cur[6].name, "Canadian $");
+    CHECK_STR(cur[15].name, "Rupee");
+    CHECK_STR(cur[16].name, "");
+    e200_dec r;
+    CHECK_EQ(e200_currency_convert(cur, 5, 0, num("20"), &r), E200_DEC_OK);
+    CHECK_STR(all(r), "31.1526479751"); /* 20 Pounds in Dollars */
+    e200_currency_convert(cur, 5, 1, num("20"), &r);
+    CHECK_STR(all(r), "3831.77570093");
+    CHECK_EQ(e200_currency_convert(cur, 0, 16, num("1"), &r), E200_DEC_DIV_ZERO);
+
+    /* The app: the Select Conversion box, a unit, RCL and a unit. */
+    static e200_calc_app a;
+    e200_display_profile p;
+    memset(&p, 0, sizeof p);
+    p.default_font_px = 16;
+    e200_calc_app_init(&a, &p);
+    calc_press(&a, E200_KEY_CHAR, 'o', E200_MOD_CTRL);
+    CHECK_EQ(a.mode, E200_CALC_APP_DIALOG);
+    CHECK_EQ(a.calc.screen, E200_CALC_ARITH);
+    calc_press(&a, E200_KEY_CHAR, 'l', 0);
+    calc_press(&a, E200_KEY_ENTER, 0, 0);
+    CHECK_EQ(a.calc.screen, E200_CALC_CONV);
+    CHECK_EQ(a.calc.conv_kind, E200_CONV_LENGTH);
+    app_keys(&a, "1");
+    fkey(&a, 2);
+    CHECK_STR(a.note, "mile = 1.00");
+    calc_press(&a, E200_KEY_CHAR, 'm', 0); /* RCL */
+    fkey(&a, 7);                            /* meter */
+    CHECK_STR(all(a.calc.x), "1609.344");
+    CHECK_STR(a.note, "meter = 1,609.34");
+    fkey(&a, 10); /* More: nautical miles first */
+    CHECK_EQ(a.calc.conv_page[E200_CONV_LENGTH], 1);
+    calc_press(&a, E200_KEY_CHAR, 'm', 0);
+    fkey(&a, 2);
+    CHECK_STR(fmt(a.calc.x, E200_DEC_FIX, 6), "0.868976");
+    /* Clear Data; Esc to the box, which Cancel leaves. */
+    calc_press(&a, E200_KEY_MENU, 0, 0);
+    calc_press(&a, E200_KEY_CHAR, 'c', 0);
+    calc_press(&a, E200_KEY_CHAR, 'd', 0);
+    CHECK(e200_dec_is_zero(a.calc.conv_val[E200_CONV_LENGTH]));
+    calc_press(&a, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(a.mode, E200_CALC_APP_DIALOG);
+    calc_press(&a, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(a.calc.screen, E200_CALC_CONV);
+    /* Currencies: a rate of 0 cannot be converted from, the Edit screen
+     * sets rates and names. */
+    calc_press(&a, E200_KEY_CHAR, 'o', E200_MOD_CTRL);
+    calc_press(&a, E200_KEY_CHAR, 'c', 0);
+    calc_press(&a, E200_KEY_ENTER, 0, 0);
+    app_keys(&a, "20");
+    fkey(&a, 8); /* Pound */
+    CHECK_STR(a.note, "Pound = 20.00");
+    fkey(&a, 10);
+    fkey(&a, 10);
+    app_keys(&a, "5");
+    fkey(&a, 6); /* an empty place */
+    CHECK_EQ(a.box, E200_CALC_BOX_ERROR);
+    CHECK_STR(a.box_text, "Currency rate can't equal 0");
+    calc_press(&a, E200_KEY_ENTER, 0, 0);
+    fkey(&a, 10); /* back to the first page */
+    fkey(&a, 2);  /* Edit */
+    CHECK(a.calc.cur_edit);
+    CHECK_EQ(a.calc.cur_row, 0);
+    calc_press(&a, E200_KEY_DOWN, 0, 0);
+    app_keys(&a, "0.9");
+    calc_press(&a, E200_KEY_ENTER, 0, 0);
+    CHECK_STR(all(a.calc.cur[1].rate), "0.9");
+    CHECK_EQ(a.calc.cur_row, 1);
+    fkey(&a, 2); /* Name */
+    CHECK_EQ(a.mode, E200_CALC_APP_DIALOG);
+    app_keys(&a, "euro"); /* app_keys takes E for Enter */
+    calc_press(&a, E200_KEY_ENTER, 0, 0);
+    CHECK_STR(a.calc.cur[1].name, "euro");
+    calc_press(&a, E200_KEY_ESC, 0, 0);
+    CHECK(!a.calc.cur_edit);
+    app_keys(&a, "10");
+    fkey(&a, 4); /* Euro */
+    e200_dec v;
+    e200_currency_convert(a.calc.cur, 1, 0, a.calc.conv_val[0], &v);
+    CHECK_STR(fmt(v, E200_DEC_FIX, 5), "11.11111");
+    /* Kept with the calculator. */
+    char path[] = "/tmp/e200-conv-XXXXXX";
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    if (fd >= 0) close(fd);
+    CHECK(e200_calc_save(&a.calc, path));
+    e200_calc back;
+    e200_calc_init(&back);
+    CHECK(e200_calc_load(&back, path));
+    CHECK_STR(back.cur[1].name, "euro");
+    CHECK_STR(back.cur[6].name, "Canadian $");
+    CHECK_STR(all(back.cur[1].rate), "0.9");
+    CHECK_EQ(back.conv_kind, E200_CONV_CURRENCY);
+    CHECK_EQ(back.conv_unit[0], 1);
+    CHECK_STR(all(back.conv_val[0]), "10");
+    CHECK_EQ(back.conv_page[E200_CONV_LENGTH], 1);
+    unlink(path);
 }
 
 int main(void)
@@ -1575,5 +1710,6 @@ int main(void)
     test_app_menus();
     test_app_math();
     test_app_business();
+    test_conversions();
     return check_report("calc");
 }

@@ -216,7 +216,8 @@ static const e200_help_page calc_pages[] = {
      "{The Solver|solver}: {Solve Catalog|solver}, {Solve Editor|solveedit}, "
      "{Writing equations|equations}, {Solve Calc|solvecalc}, {Plotting|plot}.\n"
      "\n"
-     "{Cash flows|cflow}, {List statistics|stat}, {Forecasts|forecast}.\n"
+     "{Cash flows|cflow}, {List statistics|stat}, {Forecasts|forecast}, "
+     "{Conversions|conv}.\n"
      "\n"
      "{Calculator modes|modes}.\n"
      "\n"
@@ -252,6 +253,7 @@ static const e200_help_page calc_pages[] = {
      "Ctrl+S      {The Solver|solver}\n"
      "Ctrl+F      {Cash flows|cflow}\n"
      "Ctrl+L      {List statistics|stat}\n"
+     "Ctrl+O      {Conversions|conv}\n"
      "Alt, Menu   The {menus|menus}\n"
      "Ctrl+Q      Close\n" SHARED_KEYS},
     {"math", "Math Functions",
@@ -423,6 +425,18 @@ static const e200_help_page calc_pages[] = {
      "\n"
      "F8 Sums: the sums of X, Y, XY, X squared and Y squared. F9 Plot: the data and the curve "
      "({plotting|plot}); Auto fits the graph to the data. Esc goes back."},
+    {"conv", "Conversions",
+     "Ctrl+O opens the Select Conversion box: Currency, Length, Area, Volume, Mass or "
+     "Temperature (the first letter, then Enter). Esc on a conversion screen opens it again.\n"
+     "\n"
+     "A number and a unit's key: the number in that unit, every unit showing it. RCL and a "
+     "unit's key: that unit's value into X. F10 More shows the further units. Clear, Data "
+     "sets the values to 0.\n"
+     "\n"
+     "Currency: a rate for each currency, how much of it a Dollar (the first) buys. F2 Edit "
+     "shows the rates: Up and Down choose one, a number and Enter is its rate, a number and a "
+     "currency's key that currency's, F2 Name renames it; Esc goes back. A rate of 0 leaves a "
+     "currency out; 21 places, five of them empty to start."},
     {"modes", "Calculator Modes",
      "Options, Calculator Modes:\n"
      "Degrees, Radians, Grads  How angles are measured. RAD or GRAD shows on the rule in "
@@ -463,8 +477,8 @@ static const e200_help_page calc_pages[] = {
      "\n"
      "File: Exit.\n"
      "Clear: Data (the application's values), Stack, Registers, Calc Line.\n"
-     "Applications: TVM, Cash Flows, Business%, Solver, List Stat, Math, Date Calcs, Arithmetic "
-     "(the others are to "
+     "Applications: TVM, Cash Flows, Business%, Solver, List Stat, Conversions, Math, Date "
+     "Calcs, Arithmetic (Custom is to "
      "come).\n"
      "Options: Number Format, Calculator Modes.\n"
      "Quit closes the calculator; Help is this."},

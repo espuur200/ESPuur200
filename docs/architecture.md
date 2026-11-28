@@ -1154,7 +1154,7 @@ Arithmetic Ctrl+A). Each keeps the stack, the calc line and the letter
 keys and has its own upper screen and F2-F10. Here the menu lists all ten;
 those built can be chosen (Arithmetic and Math since 9b, Business%, TVM and
 Date Calcs since 9c, the Solver since 9d, Cash Flows and List Stat since
-9e), the rest are greyed until their steps (9f, 9h). The status row names the one in front ("Calculator: Math
+9e, Conversions since 9f); Custom is greyed until 9h. The status row names the one in front ("Calculator: Math
 Functions", HP Calc's title-row words), and `calc.txt` keeps it.
 
 Math has four pages of keys, F10 More going round them, and remembers the
@@ -1454,6 +1454,60 @@ The values of the Guide's examples come out: 11.93, 4,774.63, 1,275.66,
 7,865.95, 2,762.43, 11.30, 6,728.63, 9.72, 182.30 for cash flows; 435.83,
 211.37, 0.90, 425.88, 376.25, 3,357.38 and the sums for statistics; and
 HP Calc's at P/YR 12 and for weighted data.
+
+### Conversions
+
+Step 9f, built 2026-11-28 after HP Calc's Conversions were tried in
+DOSBox the same day (every page of units, the currency Edit screen and
+its Name box) and chapter 16 of the Guide read. The units and currencies
+are `conv.c` (conv.h); the screens are value screens of `app_calc.c`,
+their rows and keys made at run time from the unit tables (`conv_rows`,
+`conv_fkey`).
+
+Ctrl+O, or Conversions in the menu, opens HP Calc's Select Conversion box
+(a choice of six, the first letter going to one); Esc on a conversion
+screen opens it again, and Cancel leaves the screen as it was. The units
+are the 200LX's, with its long labels and key names: length (miles to
+millimeters, then nautical and US survey miles, chains, rods, US survey
+feet and fathoms), area (square miles to square centimeters with
+hectares, then acres, square US survey feet and miles, square rods and
+chains), volume (US gallons, quarts, pints, liters and cubic yards, feet,
+inches and meters, then cups, fluid ounces, tablespoons, teaspoons,
+milliliters, imperial gallons, bushels and pecks), mass (pounds, ounces,
+troy ounces, kilograms, grams, milligrams, short tons, short
+hundredweight and metric tons, nine keys and no More) and temperature
+(°F, °C, °R, K). Each unit is an exact fraction of the SI unit, its
+numerator and denominator whole numbers; the international foot, pound,
+acre and nautical mile, the US survey foot (1200/3937 m) for the survey
+units with chains and rods of it, US liquid gallons, the US bushel of
+2150.42 cubic inches. A conversion cancels the fractions, then multiplies
+and divides at 18 digits and rounds once (`e200_dec_ratio`); a
+temperature is one step of (v + offset) × scale too (`e200_dec_affine`).
+`tools/dec_check.py conv` compares them with exact fractions: 20,000 of
+20,000 correctly rounded (before the fractions were cancelled, ties such
+as hundredweight to tons, exactly 1/20, rounded the wrong way; before the
+one step, temperatures lost digits through kelvins).
+
+Each kind keeps the number last converted and the unit it was in, so
+the unit typed always shows the number typed, and the others are worked
+out from it; a unit's key converts X, just typed or not, as HP Calc does.
+RCL and a unit's key brings that unit's value into X. Clear, Data sets the
+kind's value to 0.
+
+Currency has HP Calc's 21 places, three pages of seven: its sixteen
+currencies with the rates of its manual (Dollar 1, Yen 123 ... Rupee
+28.7) and five empty ("....."). The values start as one Dollar, so the
+screen shows the rates. A rate is what one of the first currency buys; a
+currency's value is the amount times its rate over the rate of the
+currency typed, rounded once (`e200_dec_muldiv`); a rate of 0 leaves a
+currency out, and its key says HP Calc's `Currency rate can't equal 0`.
+F2 Edit shows `Update currency conversion rates.` and each currency's
+Rate, with a highlight that Up and Down move (and the page with it); a
+number and Enter sets the highlighted rate, an arrow while a number is
+typed sets it and moves, a number and a currency's key sets that one's;
+F2 Name opens HP Calc's Edit Currency Name box. On a screen too narrow
+for the long labels the names stand in for "Rate". The names and rates
+are kept in `calc.txt`. Fetching rates from the net is 9g.
 
 ### The app
 

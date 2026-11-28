@@ -21,7 +21,9 @@ enum {
     CALC_DLG_SAVE,
     CALC_DLG_FIND,
     CALC_DLG_CLEAR_LIST,
-    CALC_DLG_MODEL
+    CALC_DLG_MODEL,
+    CALC_DLG_CONV,
+    CALC_DLG_CURNAME
 };
 
 /* app_solve.c */

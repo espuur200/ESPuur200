@@ -343,6 +343,48 @@ def mk_cases(rng):
     for basis in (0, 1, 2):
         cases[f"datediff{basis}"] = (lambda r: (rdate(r), rdate(r)),
                                      lambda d1, d2, basis=basis: diff_true(basis, d1, d2))
+
+    # Conversions (conv.h): each unit as an exact fraction of the SI unit,
+    # written out here again from the definitions; temperatures through
+    # kelvins.
+    units = {
+        1: [(1609344, 1000), (9144, 10**4), (3048, 10**4), (254, 10**4), (1000, 1), (1, 1),
+            (1, 100), (1, 1000), (1852, 1), (6336000, 3937), (79200, 3937), (19800, 3937),
+            (1200, 3937), (18288, 10**4)],
+        2: [(1609344**2, 10**6), (9144**2, 10**8), (3048**2, 10**8), (254**2, 10**8), (10**6, 1),
+            (10**4, 1), (1, 1), (1, 10**4), (40468564224, 10**7), (1200**2, 3937**2),
+            (6336000**2, 3937**2), (19800**2, 3937**2), (79200**2, 3937**2)],
+        3: [(3785411784, 10**12), (3785411784, 4 * 10**12), (3785411784, 8 * 10**12), (1, 1000),
+            (9144**3, 10**12), (3048**3, 10**12), (254**3, 10**12), (1, 1),
+            (3785411784, 16 * 10**12), (3785411784, 128 * 10**12), (3785411784, 256 * 10**12),
+            (3785411784, 768 * 10**12), (1, 10**6), (454609, 10**8),
+            (215042 * 254**3, 100 * 10**12), (215042 * 254**3, 400 * 10**12)],
+        4: [(45359237, 10**8), (45359237, 16 * 10**8), (311034768, 10**10), (1, 1), (1, 1000),
+            (1, 10**6), (2000 * 45359237, 10**8), (100 * 45359237, 10**8), (1000, 1)],
+    }
+
+    def to_k(i, v):
+        return [(v + Fraction(45967, 100)) * Fraction(5, 9), v + Fraction(27315, 100),
+                v * Fraction(5, 9), v][i]
+
+    def from_k(j, k):
+        return [k * Fraction(9, 5) - Fraction(45967, 100), k - Fraction(27315, 100),
+                k * Fraction(9, 5), k][j]
+
+    def conv_args(r):
+        k = r.randint(1, 5)
+        n = 4 if k == 5 else len(units[k])
+        v = num(r, -2, 3) if k == 5 else num(r, -20, 20, neg=False)
+        return (Decimal(k), Decimal(r.randrange(n)), Decimal(r.randrange(n)), v)
+
+    def conv_true(k, i, j, v):
+        k, i, j, v = int(k), int(i), int(j), Fraction(v)
+        if k == 5:
+            return v if i == j else from_k(j, to_k(i, v))
+        (a, b), (c, d) = units[k][i], units[k][j]
+        return v * Fraction(a, b) / Fraction(c, d)
+
+    cases["conv"] = (conv_args, conv_true)
     return cases
 
 
@@ -353,6 +395,8 @@ def line_for(name, argv):
         return f"tvm {which} {' '.join(text(a) for a in argv)}"
     if name.startswith("datediff"):
         return f"datediff {name[-1]} {' '.join(date_text(a) for a in argv)}"
+    if name == "conv":
+        return f"conv {' '.join(str(int(a)) for a in argv[:3])} {text(argv[3])}"
     if name == "dateadd":
         return f"dateadd {date_text(argv[0])} {text(argv[1])}"
     return f"{name} {' '.join(text(a) for a in argv)}"

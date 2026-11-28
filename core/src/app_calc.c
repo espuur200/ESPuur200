@@ -191,12 +191,11 @@ static unsigned calc_flags(const void *ctx, int cmd)
 {
     const e200_calc_app *a = ctx;
     switch (cmd) {
-    case CC_APP_CONV:
     case CC_APP_CUSTOM: return E200_MENU_DISABLED; /* not built yet */
     case CC_CLEAR_DATA: {
         e200_calc_screen s = a->calc.screen;
         bool data = s == E200_CALC_BUS || s == E200_CALC_TVM || s == E200_CALC_DATE ||
-                    s == E200_CALC_CFLOW || s == E200_CALC_STAT ||
+                    s == E200_CALC_CFLOW || s == E200_CALC_STAT || s == E200_CALC_CONV ||
                     (s == E200_CALC_SOLVER && (a->calc.solve_calc || a->calc.plot_open));
         return data ? 0u : E200_MENU_DISABLED;
     }
@@ -301,6 +300,9 @@ static void open_help(e200_calc_app *a, const char *page)
     a->mode = E200_CALC_APP_HELP;
 }
 
+static bool rcl_unit(e200_calc_app *a, const e200_key_event *ev);
+static void open_select(e200_calc_app *a);
+
 /* A prompt that waits for one more key (STO, RCL, Format, Clear). */
 static void key_prompt(e200_calc_app *a, const e200_key_event *ev)
 {
@@ -323,7 +325,9 @@ static void key_prompt(e200_calc_app *a, const e200_key_event *ev)
         }
         break;
     case E200_CALC_APP_RCL:
-        if (d >= 0) {
+        if (rcl_unit(a, ev)) {
+            a->mode = E200_CALC_APP_MAIN;
+        } else if (d >= 0) {
             report(a, e200_calc_recall(&a->calc, d));
             a->mode = E200_CALC_APP_MAIN;
             changed(a);
@@ -409,7 +413,11 @@ static e200_host_result run_cmd(e200_calc_app *a, int cmd)
         a->mode = E200_CALC_APP_MAIN;
         return E200_HOST_EXIT;
     case CC_CLEAR_DATA:
-        if (a->calc.screen == E200_CALC_SOLVER) e200_solve_ui_clear(a);
+        if (a->calc.screen == E200_CALC_CONV) {
+            /* The values shown to 0. */
+            a->calc.conv_val[a->calc.conv_kind] = e200_dec_zero;
+            changed(a);
+        } else if (a->calc.screen == E200_CALC_SOLVER) e200_solve_ui_clear(a);
         else if (a->calc.screen == E200_CALC_CFLOW || a->calc.screen == E200_CALC_STAT) {
             if (a->calc.plot_open) {
                 e200_plot_reset(&a->calc.plot);
@@ -438,6 +446,7 @@ static e200_host_result run_cmd(e200_calc_app *a, int cmd)
     case CC_APP_SOLVER: show_screen(a, E200_CALC_SOLVER); break;
     case CC_APP_CFLOWS: show_screen(a, E200_CALC_CFLOW); break;
     case CC_APP_STAT: show_screen(a, E200_CALC_STAT); break;
+    case CC_APP_CONV: open_select(a); break;
     case CC_HELP: open_help(a, NULL); break;
     case CC_HELP_KEYS: open_help(a, "keys"); break;
     case CC_HELP_HELP: open_help(a, "help"); break;
@@ -477,7 +486,12 @@ typedef enum {
     K_DEV,    /* Sample or Popul */
     K_SVIEW,  /* to a List Stat screen (e200_stat_view) */
     K_MODEL,  /* the forecast model's box */
-    K_LPLOT   /* Cash Flows' or List Stat's plot conditions */
+    K_LPLOT,  /* Cash Flows' or List Stat's plot conditions */
+    K_UNIT,   /* a unit or a currency: X converted */
+    K_UMORE,  /* the next page of units */
+    K_CEDIT,  /* the currencies' Edit screen */
+    K_CNAME,  /* a currency's name */
+    K_CRATE   /* a currency's rate */
 } key_kind;
 
 typedef struct {
@@ -506,6 +520,8 @@ typedef enum {
     V_STATS,
     V_FCAST,
     V_SUMS,
+    V_CONV,   /* Conversions: a page of units or currencies */
+    V_CUREDIT,
     V_COUNT
 } view;
 
@@ -524,6 +540,8 @@ static view view_of(const e200_calc *c)
     case E200_CALC_DATE: return V_DATE;
     case E200_CALC_SOLVER: return c->plot_open ? V_PLOT : V_SOLVER;
     case E200_CALC_CFLOW: return c->plot_open ? V_PLOT : V_LIST;
+    case E200_CALC_CONV:
+        return c->conv_kind == E200_CONV_CURRENCY && c->cur_edit ? V_CUREDIT : V_CONV;
     case E200_CALC_STAT:
         if (c->plot_open) return V_PLOT;
         switch (c->stat_view) {
@@ -637,6 +655,205 @@ void e200_calcapp_note_(e200_calc_app *a, const char *name, e200_dec v)
     note_value(a, name, v, AS_NUMBER);
 }
 
+/* ---- Conversions ------------------------------------------------------------ */
+
+static int conv_pages(int kind)
+{
+    int n = kind == E200_CONV_CURRENCY ? E200_CURRENCIES : e200_conv_units((e200_conv_kind)kind);
+    int per = e200_conv_per_page((e200_conv_kind)kind);
+    return (n + per - 1) / per;
+}
+
+static bool v_edit(const e200_calc *c)
+{
+    return c->conv_kind == E200_CONV_CURRENCY && c->cur_edit;
+}
+
+/* Unit (or currency) `u` of the kind shown: the number last converted, in
+ * it. */
+static e200_dec_status conv_value(const e200_calc *c, int u, e200_dec *out)
+{
+    int k = c->conv_kind;
+    if (k == E200_CONV_CURRENCY)
+        return e200_currency_convert(c->cur, c->conv_unit[k], u, c->conv_val[k], out);
+    return e200_conv((e200_conv_kind)k, c->conv_unit[k], u, c->conv_val[k], out);
+}
+
+/* A unit's key: X in that unit, the others showing it. */
+static e200_dec_status conv_key(e200_calc_app *a, int u, const char *name)
+{
+    e200_calc *c = &a->calc;
+    int k = c->conv_kind;
+    e200_calc_finish_(c);
+    if (k == E200_CONV_CURRENCY && e200_dec_is_zero(c->cur[u].rate)) {
+        a->box = E200_CALC_BOX_ERROR;
+        a->box_text = "Currency rate can't equal 0";
+        return E200_DEC_OK;
+    }
+    c->conv_val[k] = c->x;
+    c->conv_unit[k] = u;
+    c->fresh = false;
+    c->lift = true;
+    note_value(a, name, c->x, AS_NUMBER);
+    return E200_DEC_OK;
+}
+
+/* A currency's key on the Edit screen: a fresh X its rate, else its rate
+ * brought; the highlight goes to it. */
+static e200_dec_status rate_key(e200_calc_app *a, int i)
+{
+    e200_calc *c = &a->calc;
+    e200_calc_finish_(c);
+    bool store = c->fresh;
+    c->fresh = false;
+    c->cur_row = i;
+    if (store) {
+        if (c->x.neg) return E200_DEC_BAD_INPUT;
+        c->cur[i].rate = c->x;
+        c->lift = true;
+    } else {
+        e200_calc_bring_(c, c->cur[i].rate);
+    }
+    note_value(a, c->cur[i].name[0] ? c->cur[i].name : "Rate", c->cur[i].rate, AS_NUMBER);
+    return E200_DEC_OK;
+}
+
+/* F2-F10 of the Conversions screens, made for the page shown. */
+static const fkey_def *conv_fkey(const e200_calc *c, bool edit, int idx)
+{
+    static fkey_def keys[9];
+    static char labels[9][8];
+    int k = c->conv_kind, per = e200_conv_per_page((e200_conv_kind)k);
+    int first = c->conv_page[k] * per;
+    bool more = conv_pages(k) > 1;
+    keys[idx] = (fkey_def){K_NONE, 0, ""};
+    if (idx == 8 && more) {
+        keys[idx] = (fkey_def){K_UMORE, 0, "More"};
+        return &keys[idx];
+    }
+    if (k == E200_CONV_CURRENCY) {
+        if (idx == 0) {
+            keys[idx] = edit ? (fkey_def){K_CNAME, 0, "Name"} : (fkey_def){K_CEDIT, 0, "Edit"};
+            return &keys[idx];
+        }
+        int i = first + idx - 1;
+        if (idx > 7 || i >= E200_CURRENCIES) return &keys[idx];
+        snprintf(labels[idx], sizeof labels[idx], "%.7s", c->cur[i].name);
+        keys[idx] = (fkey_def){edit ? K_CRATE : K_UNIT, i, labels[idx]};
+        return &keys[idx];
+    }
+    const e200_unit *u = e200_conv_unit((e200_conv_kind)k, first + idx);
+    if (u && idx < per) keys[idx] = (fkey_def){K_UNIT, first + idx, u->name};
+    return &keys[idx];
+}
+
+static const fkey_def *fkey_at(const e200_calc_app *a, int v, int idx)
+{
+    if (v == V_CONV || v == V_CUREDIT) return conv_fkey(&a->calc, v == V_CUREDIT, idx);
+    return &fkeys[v][idx];
+}
+
+/* RCL and a unit's key: its value into X. True if the key was one. */
+static bool rcl_unit(e200_calc_app *a, const e200_key_event *ev)
+{
+    if (ev->key < E200_KEY_F2 || ev->key > E200_KEY_F10 || view_of(&a->calc) != V_CONV) return false;
+    const fkey_def *k = fkey_at(a, V_CONV, (int)(ev->key - E200_KEY_F2));
+    e200_dec v;
+    if (k->kind != K_UNIT || conv_value(&a->calc, k->which, &v) != E200_DEC_OK) return true;
+    e200_calc_finish_(&a->calc);
+    e200_calc_bring_(&a->calc, v);
+    a->calc.fresh = true;
+    note_value(a, fkey_label(k), v, AS_NUMBER);
+    changed(a);
+    return true;
+}
+
+/* HP Calc's Select Conversion box. */
+enum { SEL_OK = 1 };
+static const e200_dlg_control select_controls[] = {
+    {E200_DLG_RADIO, "&Currency", E200_KEY_NONE, 0},
+    {E200_DLG_RADIO, "&Length", E200_KEY_NONE, 0},
+    {E200_DLG_RADIO, "&Area", E200_KEY_NONE, 0},
+    {E200_DLG_RADIO, "&Volume", E200_KEY_NONE, 0},
+    {E200_DLG_RADIO, "&Mass", E200_KEY_NONE, 0},
+    {E200_DLG_RADIO, "&Temperature", E200_KEY_NONE, 0},
+    {E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL},
+    {E200_DLG_BUTTON, "OK", E200_KEY_NONE, SEL_OK},
+};
+static const e200_dlg_spec select_spec = {"Select Conversion", select_controls, 8, SEL_OK, false};
+
+static void open_select(e200_calc_app *a)
+{
+    e200_calcapp_open_dialog_(a, &select_spec, CALC_DLG_CONV);
+    int k = a->calc.conv_kind % E200_CONV_KINDS;
+    a->dlg.checked[k] = true;
+    a->dlg.focus = k;
+}
+
+static void key_select(e200_calc_app *a, const e200_key_event *ev)
+{
+    int cmd = e200_dialog_key(&a->dlg, ev);
+    if (cmd == 0) return;
+    a->mode = E200_CALC_APP_MAIN;
+    if (cmd != SEL_OK) return;
+    for (int i = 0; i < E200_CONV_KINDS; i++)
+        if (a->dlg.checked[i]) a->calc.conv_kind = i;
+    a->calc.cur_edit = false;
+    show_screen(a, E200_CALC_CONV);
+}
+
+/* HP Calc's Edit Currency Name box, for the highlighted currency. */
+enum { NAME_OK = 1 };
+static const e200_dlg_control curname_controls[] = {
+    {E200_DLG_FIELD, "&Name", E200_KEY_NONE, 0},
+    {E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL},
+    {E200_DLG_BUTTON, "OK", E200_KEY_NONE, NAME_OK},
+};
+static const e200_dlg_spec curname_spec = {"Edit Currency Name", curname_controls, 3, NAME_OK, false};
+
+static void open_curname(e200_calc_app *a)
+{
+    e200_calcapp_open_dialog_(a, &curname_spec, CALC_DLG_CURNAME);
+    e200_dialog_set_text(&a->dlg, 0, a->calc.cur[a->calc.cur_row].name);
+}
+
+static void key_curname(e200_calc_app *a, const e200_key_event *ev)
+{
+    int cmd = e200_dialog_key(&a->dlg, ev);
+    if (cmd == 0) return;
+    a->mode = E200_CALC_APP_MAIN;
+    if (cmd != NAME_OK) return;
+    e200_currency *cu = &a->calc.cur[a->calc.cur_row];
+    snprintf(cu->name, sizeof cu->name, "%s", e200_dialog_text(&a->dlg, 0));
+    changed(a);
+}
+
+/* Esc, the arrows and Enter on the Conversions screens: Esc goes from the
+ * Edit screen to the currencies and from there to the Select Conversion
+ * box; on the Edit screen Up and Down move the highlight and Enter (or an
+ * arrow while a number is typed) stores the rate. True if taken. */
+static bool conv_nav(e200_calc_app *a, const e200_key_event *ev)
+{
+    e200_calc *c = &a->calc;
+    if (ev->key == E200_KEY_ESC) {
+        if (v_edit(c)) c->cur_edit = false;
+        else open_select(a);
+        return true;
+    }
+    if (!v_edit(c)) return false;
+    int dir = ev->key == E200_KEY_UP ? -1 : ev->key == E200_KEY_DOWN || ev->key == E200_KEY_ENTER ? 1 : 0;
+    if (!dir) return false;
+    if (c->entering || ev->key == E200_KEY_ENTER) {
+        e200_dec_status s = rate_key(a, c->cur_row);
+        report(a, s);
+        if (e200_dec_failed(s)) return true;
+        if (ev->key == E200_KEY_ENTER) return true; /* HP Calc stays on the row */
+    }
+    c->cur_row = (c->cur_row + dir + E200_CURRENCIES) % E200_CURRENCIES;
+    c->conv_page[E200_CONV_CURRENCY] = c->cur_row / E200_CURRENCIES_PER_PAGE;
+    return true;
+}
+
 /* A plot condition's value. */
 static e200_dec *plot_cond(e200_calc *c, int which)
 {
@@ -678,7 +895,7 @@ static e200_dec_status plot_key(e200_calc_app *a, int which, const char *name)
 static e200_dec_status app_fkey(e200_calc_app *a, int f, bool shifted)
 {
     e200_calc *c = &a->calc;
-    const fkey_def *k = &fkeys[view_of(c)][f - 2];
+    const fkey_def *k = fkey_at(a, view_of(c), f - 2);
     const char *name = fkey_label(k);
     e200_dec_status s = E200_DEC_OK;
     e200_dec v;
@@ -758,6 +975,19 @@ static e200_dec_status app_fkey(e200_calc_app *a, int f, bool shifted)
     case K_SVIEW: c->stat_view = (e200_stat_view)k->which; break;
     case K_MODEL: e200_list_ui_model(a); break;
     case K_LPLOT: e200_list_ui_plot(a); break;
+    case K_UNIT: s = conv_key(a, k->which, name); break;
+    case K_UMORE: {
+        int k2 = c->conv_kind;
+        c->conv_page[k2] = (c->conv_page[k2] + 1) % conv_pages(k2);
+        if (c->cur_edit) c->cur_row = c->conv_page[k2] * E200_CURRENCIES_PER_PAGE;
+        break;
+    }
+    case K_CEDIT:
+        c->cur_edit = true;
+        c->cur_row = c->conv_page[E200_CONV_CURRENCY] * E200_CURRENCIES_PER_PAGE;
+        break;
+    case K_CNAME: open_curname(a); break;
+    case K_CRATE: s = rate_key(a, k->which); break;
     case K_PAUTO:
     case K_PDRAW: e200_plot_ui_open(a, k->kind == K_PAUTO); break;
     }
@@ -836,6 +1066,8 @@ static e200_host_result key(void *self, const e200_key_event *ev)
         else if (a->dialog_kind == CALC_DLG_FORMAT) key_format(a, ev);
         else if (a->dialog_kind == CALC_DLG_CLEAR_LIST || a->dialog_kind == CALC_DLG_MODEL)
             e200_list_ui_dialog_key(a, ev);
+        else if (a->dialog_kind == CALC_DLG_CONV) key_select(a, ev);
+        else if (a->dialog_kind == CALC_DLG_CURNAME) key_curname(a, ev);
         else e200_solve_ui_dialog_key(a, ev);
         return E200_HOST_STAY;
     }
@@ -868,6 +1100,10 @@ static e200_host_result key(void *self, const e200_key_event *ev)
         changed(a);
         return E200_HOST_STAY;
     }
+    if (plain && c->screen == E200_CALC_CONV && conv_nav(a, ev)) {
+        changed(a);
+        return E200_HOST_STAY;
+    }
     switch (ev->key) {
     case E200_KEY_CHAR:
         if (plain) {
@@ -883,6 +1119,7 @@ static e200_host_result key(void *self, const e200_key_event *ev)
             case 's': case 'S': run_cmd(a, CC_APP_SOLVER); break;
             case 'f': case 'F': run_cmd(a, CC_APP_CFLOWS); break;
             case 'l': case 'L': run_cmd(a, CC_APP_STAT); break;
+            case 'o': case 'O': run_cmd(a, CC_APP_CONV); break;
             default: break;
             }
         } else if ((ev->mods & E200_MOD_ALT) && !(ev->mods & E200_MOD_CTRL)) {
@@ -1107,7 +1344,8 @@ typedef enum {
     R_MODE,  /* BEGIN or END */
     R_DATE,  /* YYYY.MMDD */
     R_DAYS,  /* a whole number of days */
-    R_TEXT   /* words: the plot variable */
+    R_TEXT,  /* words: the plot variable */
+    R_NAME   /* a currency: its whole name, no label */
 } row_kind;
 
 typedef struct {
@@ -1249,12 +1487,48 @@ static const vrow sums_rows[] = {
 #undef BLANK
 #undef END_ROWS
 
+/* The rows of the page shown: the units with HP Calc's labels; the
+ * currencies by name; on the Edit screen each currency's Rate. */
+static const vrow *conv_rows(const e200_calc *c, bool edit)
+{
+    static vrow rows[16];
+    int k = c->conv_kind, per = e200_conv_per_page((e200_conv_kind)k);
+    int first = c->conv_page[k] * per, n = 0;
+    if (edit) {
+        rows[n++] = (vrow){"", "", R_HEAD, K_NONE, 5};
+        rows[n++] = (vrow){"", "", R_BLANK, K_NONE, 0};
+    }
+    for (int i = first; i < first + per; i++) {
+        if (k == E200_CONV_CURRENCY) {
+            if (i >= E200_CURRENCIES) break;
+            const char *nm = c->cur[i].name[0] ? c->cur[i].name : ".....";
+            rows[n++] = edit ? (vrow){nm, "Rate", R_NUM, K_CRATE, i}
+                             : (vrow){nm, nm, R_NAME, K_UNIT, i};
+        } else {
+            const e200_unit *u = e200_conv_unit((e200_conv_kind)k, i);
+            if (!u) break;
+            rows[n++] = (vrow){u->label, u->name, R_NUM, K_UNIT, i};
+        }
+    }
+    rows[n] = (vrow){NULL, NULL, R_BLANK, K_NONE, -1};
+    return rows;
+}
+
+/* The row highlighted: the Edit screen's currency. */
+static int rows_hl(const e200_calc *c, view v)
+{
+    if (v != V_CUREDIT) return -1;
+    return 2 + c->cur_row % E200_CURRENCIES_PER_PAGE;
+}
+
 static const vrow *rows_of(const e200_calc *c, view v)
 {
     switch (v) {
     case V_STATS: return c->stat_two ? stats2_rows : stats1_rows;
     case V_FCAST: return fcast_rows;
     case V_SUMS: return sums_rows;
+    case V_CONV:
+    case V_CUREDIT: return conv_rows(c, v == V_CUREDIT);
     case V_BUS0: return bus0_rows;
     case V_BUS1: return bus1_rows;
     case V_TVM: return tvm_rows;
@@ -1294,6 +1568,13 @@ static void row_text(const e200_calc_app *a, const vrow *row, char *out, size_t 
         return;
     }
     case K_FV: v = row->which ? c->stat_y : c->stat_x; break;
+    case K_UNIT:
+        if (conv_value(c, row->which, &v) != E200_DEC_OK) return; /* a currency left out */
+        break;
+    case K_CRATE:
+        if (e200_dec_is_zero(c->cur[row->which].rate)) return;
+        v = c->cur[row->which].rate;
+        break;
     case K_LV:
         if (e200_dec_failed(e200_list_ui_value(a, row->which, &v))) {
             snprintf(out, cap, "-");
@@ -1336,6 +1617,7 @@ static void head_text(const e200_calc *c, int which, char *out, size_t cap)
         break;
     case 1: snprintf(out, cap, "Payments per Group: %ld", am->per_group); break;
     case 2: snprintf(out, cap, "Compute adjusted I%%YR and/or PMT,"); break;
+    case 5: snprintf(out, cap, "Update currency conversion rates."); break;
     case 4: {
         if (c->screen != E200_CALC_SOLVER) {
             out[0] = '\0'; /* Cash Flows' and List Stat's plots name nothing */
@@ -1354,7 +1636,7 @@ static void head_text(const e200_calc *c, int which, char *out, size_t cap)
  * the label fits, else "NAME   = value". Blank rows go first when the
  * screen is short. */
 static void draw_rows(const e200_calc_app *a, const vrow *rows, const e200_grid *g, int top,
-                      int bottom, int left, int right)
+                      int bottom, int left, int right, int hl)
 {
     const e200_calc *c = &a->calc;
     int n = 0, blanks = 0;
@@ -1371,6 +1653,15 @@ static void draw_rows(const e200_calc_app *a, const vrow *rows, const e200_grid 
     int row = top;
     for (int i = 0; i < n && row < bottom; i++) {
         const vrow *rw = &rows[i];
+        /* A currency's Rate without room for its name in front: the name
+         * stands for it, as on the main currency screen. */
+        vrow named;
+        if (!labels && rw->of == K_CRATE) {
+            named = *rw;
+            named.kind = R_NAME;
+            named.name = rw->label;
+            rw = &named;
+        }
         if (rw->kind == R_BLANK) {
             if (drop > 0) {
                 drop--;
@@ -1386,6 +1677,22 @@ static void draw_rows(const e200_calc_app *a, const vrow *rows, const e200_grid 
             row++;
             continue;
         }
+        unsigned at = i == hl ? E200_ATTR_INVERSE : E200_ATTR_NORMAL;
+        if (i == hl) e200_grid_fill(g, left + 1, row, right - left, 1, at);
+        if (rw->kind == R_NAME) {
+            /* A currency: "Canadian $ =", its name ending before the "=". */
+            int eq = labels ? name_col + name_w : value_left - 3;
+            int w = e200_text_cells(g->font, rw->name), from = eq - 1 - w;
+            if (from < left + 1) from = left + 1;
+            e200_grid_put(g, from, row, rw->name, eq - 1 - from, at);
+            e200_grid_put(g, eq, row, "=", 1, at);
+            char v[E200_DEC_TEXT_MAX];
+            row_text(a, rw, v, sizeof v);
+            int vw = e200_text_cells(g->font, v);
+            e200_grid_put(g, right - vw + 1, row, v, vw, at);
+            row++;
+            continue;
+        }
         int col = labels ? name_col : left + 1;
         if (labels) {
             char lab[64];
@@ -1394,15 +1701,16 @@ static void draw_rows(const e200_calc_app *a, const vrow *rows, const e200_grid 
             int len = (int)strlen(rw->label);
             for (int k = 0; k < w; k++) lab[k] = k < len ? rw->label[k] : '.';
             lab[w] = '\0';
-            e200_grid_put(g, left + 1, row, lab, w, E200_ATTR_NORMAL);
+            e200_grid_put(g, left + 1, row, lab, w, at);
         }
-        char name[16];
-        snprintf(name, sizeof name, "%-*s=", name_w, rw->name);
-        e200_grid_put(g, col, row, name, name_w + 1, E200_ATTR_NORMAL);
+        /* The name, then "=" a cell after its column (names may hold ² and
+         * ³, two bytes a cell). */
+        e200_grid_put(g, col, row, rw->name, name_w, at);
+        e200_grid_put(g, col + name_w, row, "=", 1, at);
         char v[E200_DEC_TEXT_MAX];
         row_text(a, rw, v, sizeof v);
         int w = e200_text_cells(g->font, v);
-        e200_grid_put(g, right - w + 1, row, v, w, E200_ATTR_NORMAL);
+        e200_grid_put(g, right - w + 1, row, v, w, at);
         row++;
     }
     (void)blanks;
@@ -1433,6 +1741,14 @@ static void title_of(const e200_calc *c, bool brief, char *out, size_t cap)
     case V_DATE: snprintf(out, cap, "Date Arithmetic"); break;
     case V_SOLVER: snprintf(out, cap, "Solver"); break;
     case V_FCAST: snprintf(out, cap, "Forecast"); break;
+    case V_CONV:
+    case V_CUREDIT: {
+        static const char *const kinds[E200_CONV_KINDS] = {"Currency", "Length", "Area",
+                                                           "Volume",   "Mass",   "Temperature"};
+        snprintf(out, cap, "%s%s%s", kinds[c->conv_kind % E200_CONV_KINDS],
+                 brief ? "" : " Conversions", v_edit(c) ? " Edit" : "");
+        break;
+    }
     case V_SUMS: snprintf(out, cap, "Sums"); break;
     case V_PLOT:
         snprintf(out, cap, "%s", c->screen == E200_CALC_CFLOW ? (brief ? "NPV vs I%YR" : "NPV vs I%YR plotting")
@@ -1594,7 +1910,7 @@ static void render(void *self, e200_fb *fb)
         }
     }
 
-    if (rows) draw_rows(a, rows, &g, r.row, arow, left, right);
+    if (rows) draw_rows(a, rows, &g, r.row, arow, left, right, rows_hl(c, v));
     if (solver && !c->plot_open) e200_solve_ui_draw(a, &g, r.row, arow, left, right, solver_keys);
     if (v == V_LIST) e200_list_ui_draw(a, &g, r.row, arow, left, right, solver_keys);
 
@@ -1632,7 +1948,7 @@ static void render(void *self, e200_fb *fb)
         "Help", "TVM", "Clear", "Bus%", "Regs", "%", "\xE2\x86\x92M", "RM", "M+", "M-",
     };
     const char *app_keys[E200_KEYBAR_MAX_KEYS] = {"Help"};
-    for (int k = 0; k < 9; k++) app_keys[k + 1] = fkey_label(&fkeys[v][k]);
+    for (int k = 0; k < 9; k++) app_keys[k + 1] = fkey_label(fkey_at(a, v, k));
     if (v == V_STATS) {
         app_keys[8] = c->stat_popul ? "Sample" : "Popul";
         if (!c->stat_two) app_keys[6] = app_keys[7] = "";

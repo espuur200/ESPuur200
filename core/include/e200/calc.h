@@ -23,6 +23,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "e200/conv.h"
 #include "e200/dec.h"
 #include "e200/plot.h"
 
@@ -89,7 +90,8 @@ typedef enum {
     E200_CALC_DATE,      /* Date Arithmetic */
     E200_CALC_SOLVER,    /* the Solver: its catalog or Solve Calc */
     E200_CALC_CFLOW,     /* Cash Flows */
-    E200_CALC_STAT       /* List Stat */
+    E200_CALC_STAT,      /* List Stat */
+    E200_CALC_CONV       /* Conversions */
 } e200_calc_screen;
 
 /* List Stat's screens. */
@@ -214,6 +216,16 @@ typedef struct {
     int stat_model;        /* e200_fit_model */
     e200_stat_view stat_view;
     e200_dec stat_x, stat_y; /* XVALUE, YVALUE */
+    /* Conversions: the kind shown, and for each kind the number last
+     * converted, the unit it was in and the page of units shown; the
+     * currencies, and their Edit screen with its highlighted row. */
+    int conv_kind;
+    e200_dec conv_val[E200_CONV_KINDS];
+    int conv_unit[E200_CONV_KINDS];
+    int conv_page[E200_CONV_KINDS];
+    e200_currency cur[E200_CURRENCIES];
+    bool cur_edit;
+    int cur_row;
 } e200_calc;
 
 /* All zeros, shown with two places, as the 200LX starts. */

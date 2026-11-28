@@ -1198,6 +1198,49 @@ e200_dec_status e200_dec_irr(const e200_cflow *f, int n, e200_dec *out)
     return w_out(w_mul_int(root, 100), out);
 }
 
+/* ---- Ratios ------------------------------------------------------------------- */
+
+static int64_t gcd64(int64_t a, int64_t b)
+{
+    if (a < 0) a = -a;
+    if (b < 0) b = -b;
+    while (b) {
+        int64_t t = a % b;
+        a = b;
+        b = t;
+    }
+    return a ? a : 1;
+}
+
+e200_dec_status e200_dec_ratio(e200_dec v, int64_t a, int64_t b, int64_t c, int64_t d, e200_dec *out)
+{
+    if (b == 0 || c == 0) return E200_DEC_DIV_ZERO;
+    /* Cancelled first, so that a ratio like 1/20 is exact and a tie rounds
+     * as one. */
+    int64_t g = gcd64(a, c);
+    a /= g;
+    c /= g;
+    g = gcd64(d, b);
+    d /= g;
+    b /= g;
+    w_t t = w_mul(w_mul(w_dec(v), w_int(a)), w_int(d));
+    return w_out(w_div(t, w_mul(w_int(b), w_int(c))), out);
+}
+
+e200_dec_status e200_dec_affine(e200_dec v, e200_dec add, int64_t a, int64_t b, e200_dec sub,
+                                e200_dec *out)
+{
+    if (b == 0) return E200_DEC_DIV_ZERO;
+    w_t t = w_div(w_mul(w_add(w_dec(v), w_dec(add)), w_int(a)), w_int(b));
+    return w_out(w_sub(t, w_dec(sub)), out);
+}
+
+e200_dec_status e200_dec_muldiv(e200_dec a, e200_dec b, e200_dec c, e200_dec *out)
+{
+    if (e200_dec_is_zero(c)) return E200_DEC_DIV_ZERO;
+    return w_out(w_div(w_mul(w_dec(a), w_dec(b)), w_dec(c)), out);
+}
+
 /* A rate as the fraction compounded continuously over a year, and back. */
 static bool rate_to_cont(w_t x, e200_rate from, w_t p, w_t *c)
 {

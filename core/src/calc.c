@@ -30,6 +30,13 @@ void e200_calc_init(e200_calc *c)
     e200_plot_reset(&c->plot);
     c->cf_pyr = e200_dec_from_int(12);
     c->cf_i = c->stat_x = c->stat_y = e200_dec_zero;
+    /* A Dollar to start, so that the currencies show their rates, and 0
+     * degrees Celsius. */
+    for (int k = 0; k < E200_CONV_KINDS; k++) c->conv_val[k] = e200_dec_zero;
+    c->conv_val[E200_CONV_CURRENCY] = e200_dec_from_int(1);
+    c->conv_unit[E200_CONV_TEMP] = 1;
+    c->conv_kind = E200_CONV_LENGTH;
+    e200_currency_defaults(c->cur);
     c->show_stack = c->show_regs = true;
     for (int i = 0; i < E200_BUS_VARS; i++) c->bus[i] = e200_dec_zero;
     for (int k = 0; k < 2; k++) {
@@ -476,9 +483,9 @@ e200_dec_status e200_calc_var_key(e200_calc *c, e200_calc_var v)
 
 static const char *const style_names[] = {"fix", "sci", "eng", "all"};
 static const char *const angle_names[] = {"deg", "rad", "grad"};
-static const char *const screen_names[] = {"arith", "math", "bus",   "tvm",
-                                           "date",  "solver", "cflow", "stat"};
-#define SCREENS 8
+static const char *const screen_names[] = {"arith", "math", "bus",   "tvm",  "date",
+                                           "solver", "cflow", "stat", "conv"};
+#define SCREENS 9
 static const char *const model_names[] = {"linear", "log", "exp", "power"};
 static const char *const stat_views[] = {"edit", "stats", "fcast", "sums"};
 static const char *const bus_keys[E200_BUS_VARS] = {
@@ -567,6 +574,16 @@ bool e200_calc_save(const e200_calc *c, const char *path)
     for (size_t i = 0; i < sizeof more / sizeof more[0]; i++) {
         e200_dec_to_string(more[i].v, num, sizeof num);
         ok = ok && fprintf(f, "%s %s\n", more[i].name, num) > 0;
+    }
+    ok = ok && fprintf(f, "conv_kind %d\ncur_edit %s\ncur_row %d\n", c->conv_kind,
+                       c->cur_edit ? "on" : "off", c->cur_row) > 0;
+    for (int k = 0; k < E200_CONV_KINDS; k++) {
+        e200_dec_to_string(c->conv_val[k], num, sizeof num);
+        ok = ok && fprintf(f, "conv%d %s %d %d\n", k, num, c->conv_unit[k], c->conv_page[k]) > 0;
+    }
+    for (int i = 0; i < E200_CURRENCIES; i++) {
+        e200_dec_to_string(c->cur[i].rate, num, sizeof num);
+        ok = ok && fprintf(f, "cur%d %s %s\n", i, num, c->cur[i].name) > 0;
     }
     ok = ok && fprintf(f, "stat_vars %d\nstat_dev %s\nstat_model %s\nstat_view %s\n",
                        c->stat_two ? 2 : 1, c->stat_popul ? "popul" : "sample",
@@ -668,6 +685,42 @@ bool e200_calc_load(e200_calc *c, const char *path)
             in.stat_x = v;
         } else if (num && strcmp(key, "stat_y") == 0) {
             in.stat_y = v;
+        } else if (strcmp(key, "conv_kind") == 0) {
+            int k = atoi(val);
+            if (k >= 0 && k < E200_CONV_KINDS) in.conv_kind = k;
+        } else if (strcmp(key, "cur_edit") == 0) {
+            in.cur_edit = strcmp(val, "on") == 0;
+        } else if (strcmp(key, "cur_row") == 0) {
+            int r = atoi(val);
+            if (r >= 0 && r < E200_CURRENCIES) in.cur_row = r;
+        } else if (strncmp(key, "conv", 4) == 0 && key[4] >= '0' && key[4] < '0' + E200_CONV_KINDS &&
+                   key[5] == '\0') {
+            /* "VALUE UNIT PAGE" */
+            int k = key[4] - '0', unit = 0, page = 0;
+            char vs[E200_DEC_TEXT_MAX + 1];
+            e200_dec cv;
+            if (sscanf(val, "%32s %d %d", vs, &unit, &page) == 3 &&
+                !e200_dec_failed(e200_dec_parse(vs, &cv))) {
+                int n = k == E200_CONV_CURRENCY ? E200_CURRENCIES : e200_conv_units((e200_conv_kind)k);
+                in.conv_val[k] = cv;
+                if (unit >= 0 && unit < n) in.conv_unit[k] = unit;
+                if (page >= 0 && page < 3) in.conv_page[k] = page;
+            }
+        } else if (strncmp(key, "cur", 3) == 0 && key[3] >= '0' && key[3] <= '9') {
+            /* "RATE NAME" (the name may have spaces, or be none) */
+            int i = atoi(key + 3);
+            const char *gap = strchr(val, ' ');
+            char vs[E200_DEC_TEXT_MAX + 1];
+            size_t n = gap ? (size_t)(gap - val) : strlen(val);
+            e200_dec rate;
+            if (i >= 0 && i < E200_CURRENCIES && n < sizeof vs) {
+                memcpy(vs, val, n);
+                vs[n] = '\0';
+                if (!e200_dec_failed(e200_dec_parse(vs, &rate))) {
+                    in.cur[i].rate = rate;
+                    snprintf(in.cur[i].name, sizeof in.cur[i].name, "%s", gap ? gap + 1 : "");
+                }
+            }
         } else if (strcmp(key, "stat_vars") == 0) {
             in.stat_two = atoi(val) == 2;
         } else if (strcmp(key, "stat_dev") == 0) {

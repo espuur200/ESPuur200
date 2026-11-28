@@ -3,8 +3,10 @@
  * every digit, as e200_dec_to_string writes it; "-" when there is none).
  * Angles are in radians unless OP ends in "d" (degrees) or "g" (grads). */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "e200/conv.h"
 #include "e200/dec.h"
 
 typedef e200_dec_status (*fn1)(e200_dec, e200_dec *);
@@ -57,7 +59,7 @@ static e200_dec arg(const char *s)
 }
 
 /* tvm WHICH N I PV PMT FV PYR BEGIN, rate FROM TO VALUE PYR, dateadd D DAYS,
- * datediff BASIS D1 D2, weekday D. */
+ * datediff BASIS D1 D2, weekday D, conv KIND FROM TO VALUE. */
 static bool money_or_date(const char *line)
 {
     char op[16], a[9][40];
@@ -86,6 +88,10 @@ static bool money_or_date(const char *line)
     }
     if (strcmp(op, "datediff") == 0 && n == 4) {
         put(e200_dec_date_diff(arg(a[1]), arg(a[2]), a[0][0] - '0', &r), r);
+        return true;
+    }
+    if (strcmp(op, "conv") == 0 && n == 5) {
+        put(e200_conv((e200_conv_kind)atoi(a[0]), atoi(a[1]), atoi(a[2]), arg(a[3]), &r), r);
         return true;
     }
     if (strcmp(op, "weekday") == 0 && n == 2) {

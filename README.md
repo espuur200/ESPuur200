@@ -45,8 +45,9 @@ exists today:
   functions (logarithms, powers, trigonometry, conversions, factorials),
   Business%, time value of money with amortization and interest rate
   conversion, date arithmetic, cash flows (IRR, NPV), list statistics with
-  curve fitting and forecasts, and the Solver: your own equations, solved
-  for any of their variables and plotted.
+  curve fitting and forecasts, unit and currency conversions, and the
+  Solver: your own equations, solved for any of their variables and
+  plotted.
 - Filer, a file manager after the HP 200LX's: two windows on the card,
   copy, move, delete, rename and new directories, with files never left
   half written; one window can show a server over SSH, with copying and
@@ -59,7 +60,7 @@ using ESP-IDF with its integrated FreeRTOS. Storage recovery, input latency,
 memory use and sleep/resume come first, followed by completion and a minimal
 MicroLink test under combined load (run 2026-11-20: it works, with a relay
 gap and little memory to spare). The RPN calculator (HP Calc's
-conversions, Custom and the Solver's further functions still to come) and sync follow those hardware checks; the SSH
+Custom and the Solver's further functions still to come) and sync follow those hardware checks; the SSH
 terminal was built in the simulator ahead of them
 and has since logged in from the CoreS3-SE over the tailnet (2026-11-25).
 See [docs/architecture.md](docs/architecture.md).
@@ -789,11 +790,12 @@ financial calculators, with exponents to ±99 as on the 200LX, so
 0.1 + 0.2 is 0.3, 1/3 × 3 is 1, and each result is rounded once, half
 away from zero.
 
-Eight of HP Calc's applications are built, chosen from Applications in
-the menus or with their shortcuts: Arithmetic (Ctrl+A), Math Functions
-(Ctrl+M), Business Percentages (Ctrl+B), Time Value of Money (Ctrl+T),
-Date Arithmetic (Ctrl+D), the Solver (Ctrl+S), Cash Flows (Ctrl+F) and
-List Stat (Ctrl+L), the last three below. The status row names the one in front. All have
+Nine of HP Calc's ten applications are built, chosen from Applications
+in the menus or with their shortcuts: Arithmetic (Ctrl+A), Math
+Functions (Ctrl+M), Business Percentages (Ctrl+B), Time Value of Money
+(Ctrl+T), Date Arithmetic (Ctrl+D), the Solver (Ctrl+S), Cash Flows
+(Ctrl+F), List Stat (Ctrl+L) and Conversions (Ctrl+O), the last four
+below. The status row names the one in front. All have
 the calc line at the bottom, showing X or the number being typed.
 Arithmetic and Math show the stack's T, Z and Y above it, and Arithmetic
 the registers R0 to R9 where the screen has room (on the CoreS3-SE's
@@ -816,8 +818,8 @@ replaces X.
 | Backspace | Take back the last character typed, or clear X |
 | Del | Clear X |
 | F1 | Help: topics on the keys, the stack, the registers and the format |
-| Alt alone or Menu | HP Calc's menus: File (Exit), Clear (Data, Stack, Registers, Calc Line), Applications (the eight built; the others show but cannot be chosen yet), Options (Number Format, Calculator Modes), Quit, Help. Clear, Data clears the values of Business%, TVM's case, the dates or the equation in Solve Calc, and (after a box asking) Cash Flows' or List Stat's list. Number Format is HP Calc's dialog: Fixed Point, Scientific, Engineering or All, and the digits, 0-11 (two to start, as on the 200LX; Fixed shows at most 12 digits, and a number too small for its places with as many as its first digit needs, 0.001 in Fix 2). Calculator Modes chooses the angle mode (Degrees, Radians, Grads) and whether the stack and the registers show. |
-| Ctrl+A, M, B, T, D, S, F, L | Arithmetic, Math Functions, Business%, TVM, Date Arithmetic, the Solver, Cash Flows, List Stat |
+| Alt alone or Menu | HP Calc's menus: File (Exit), Clear (Data, Stack, Registers, Calc Line), Applications (the nine built; Custom shows but cannot be chosen yet), Options (Number Format, Calculator Modes), Quit, Help. Clear, Data clears the values of Business%, TVM's case, the dates or the equation in Solve Calc, and (after a box asking) Cash Flows' or List Stat's list. Number Format is HP Calc's dialog: Fixed Point, Scientific, Engineering or All, and the digits, 0-11 (two to start, as on the 200LX; Fixed shows at most 12 digits, and a number too small for its places with as many as its first digit needs, 0.001 in Fix 2). Calculator Modes chooses the angle mode (Degrees, Radians, Grads) and whether the stack and the registers show. |
+| Ctrl+A, M, B, T, D, S, F, L, O | Arithmetic, Math Functions, Business%, TVM, Date Arithmetic, the Solver, Cash Flows, List Stat, Conversions |
 | F2 | TVM (in Arithmetic) |
 | F3 | Cash Flows (in Arithmetic) |
 | F4 | Business% (in Arithmetic) |
@@ -925,6 +927,20 @@ The plots share the Solver's plot conditions and graph, as in HP Calc;
 Solve on Cash Flows' graph finds the IRR. A list too short for what is
 asked says `Insufficient data`, as on the 200LX.
 
+Conversions (Ctrl+O) opens HP Calc's Select Conversion box: Currency,
+Length, Area, Volume, Mass or Temperature, with the 200LX's units and
+labels (two pages of eight for length, area and volume; F10 More). A
+number and a unit's key converts it to every unit on the screen; RCL and
+a unit's key brings that unit's value into X; Esc goes back to the box.
+Each unit is an exact fraction of the SI unit (the US survey foot
+1200/3937 m, the international acre, US liquid gallons and the US
+bushel), and each conversion is correctly rounded to 12 digits
+(`tools/dec_check.py conv`). Currency has HP Calc's 21 places with its
+sixteen currencies and their rates of 1993 to start: F2 Edit shows the
+rates (Up and Down, a number and Enter, F2 Name), and a rate of 0 leaves
+a currency out (`Currency rate can't equal 0`). Fetching rates from the
+net is to come (step 9g).
+
 Esc, Backspace or F9 cancels a STO, RCL or clear that waits for
 its next key. A STO to a register the screen does not show shows it on
 the calc line (`R7 = 42.00`) until the next key. As on the 200LX,
@@ -938,7 +954,8 @@ without a message.
 
 The stack, the registers, the format, the angle mode, every
 application's values (both TVM cases, the Solver's variables, Cash Flows'
-P/YR and I%YR, List Stat's columns, model and forecasts) and pages,
+P/YR and I%YR, List Stat's columns, model and forecasts, each
+conversion's value and the currencies' names and rates) and pages,
 and the application in front are kept after each pause of
 2 seconds, at deep standby and on closing: in `calc.txt` in the device's
 flash, and beside the session file in the simulator
