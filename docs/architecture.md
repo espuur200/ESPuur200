@@ -1081,6 +1081,28 @@ layout (registers, then `Stack:` with T, Z, Y, the rule with `RPN` and
 lift are as here. We took the range, the formats, the boxes and the
 register note from it, and kept the 12 decimal digits.
 
+`tools/hpcalc_compare.py` (step 9k, 2026-11-28) types the same key
+scripts into HP Calc in DOSBox and into Calc's applications
+(`build/calc_oracle`, a fresh calculator a script), reads HP Calc's calc
+line in Scientific 11 from the window (its large font matched against
+glyphs learned from known numbers), and compares X to 10 digits. Its
+cases cover arithmetic, the Math pages, Business%, TVM, Date Arithmetic,
+Cash Flows, List Stat with forecasts, Conversions and the Solver (direct,
+searched, IF, SIGMA, the TVM and series functions, DDAYS and FLOW over
+the cash flow list): 75 cases, all agreeing to 10 digits, in about 15
+minutes. The first run found one real difference: HP Calc's
+365/YR counts February 29th as March 1st (from the 28th to the 29th is a
+day, from the 29th to March 1st none), where ours had left the 29th out
+of the count; ours now does as HP Calc. Typed decimals such as
+1.00000000001 are read exactly by HP Calc too (1.00000000001 − 1 and its
+logarithm agree), so the binary differences show only past the 10th
+digit (the Guide's leasing payment: 64.4541534499 there, 64.4541534501
+here). The script needs HP Calc's own keys where they differ: its dates
+are D.MMYYYY (the Setup's format in the Connectivity Pack), its lists
+CASH and STAT. HP Calc is slow to open an application (it reads the
+catalog or the list) and to redraw, and drops keys typed meanwhile, so
+the script waits after those keys.
+
 ### Stack and registers
 
 `calc.c` is the engine, without a screen: X, Y, Z, T, Last X, ten
@@ -1223,7 +1245,9 @@ arithmetic of money and dates is in `decmath.c` at 18 digits.
   18 digits).
 - **Date Arithmetic**: DATE1, DATE2, DDAYS, 360/YR (30-day months: a 31st
   is the 30th, and so is a closing 31st after an opening 30th or 31st, as
-  HP's), 365/YR (no February 29ths), TODAY. Dates run from 1582-10-15 to
+  HP's), 365/YR (every year 365 days, February 29th counted as March
+  1st: from the 28th to the 29th is a day, from the 29th to March 1st
+  none, as HP Calc counts in DOSBox), TODAY. Dates run from 1582-10-15 to
   9999-12-31 (`Invalid date` otherwise). HP Calc takes its date format
   from the 200LX's Setup; here it is YYYY.MMDD, its year-month-day form,
   as the launcher shows ISO dates. The calc line names the day

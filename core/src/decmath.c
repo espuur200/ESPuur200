@@ -1376,15 +1376,13 @@ e200_dec_status e200_dec_date_add(e200_dec d, e200_dec days, e200_dec *out)
     return E200_DEC_OK;
 }
 
-/* February 29ths on or before day z. */
-static long leap_days_to(long z)
+/* A day in the 365-day calendar: every year has 365 days, and February
+ * 29th is the same day as March 1st (HP Calc's 365/YR: from the 28th to the
+ * 29th is one day, from the 29th to March 1st none). */
+static long day365(int y, int m, int d)
 {
-    int y, m, d;
-    civil_from_days(z, &y, &m, &d);
-    long n = y / 4 - y / 100 + y / 400;
-    if (leap(y) && m < 3) n--; /* this year's has not come yet... */
-    if (leap(y) && m == 2 && d == 29) n++; /* ...unless it is today */
-    return n;
+    static const int before[12] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+    return (long)y * 365 + before[m - 1] + d;
 }
 
 e200_dec_status e200_dec_date_diff(e200_dec d1, e200_dec d2, int basis, e200_dec *out)
@@ -1392,15 +1390,16 @@ e200_dec_status e200_dec_date_diff(e200_dec d1, e200_dec d2, int basis, e200_dec
     int y1, m1, a1, y2, m2, a2;
     if (!e200_dec_date_split(d1, &y1, &m1, &a1) || !e200_dec_date_split(d2, &y2, &m2, &a2))
         return E200_DEC_BAD_DATE;
-    long z1 = days_from_civil(y1, m1, a1), z2 = days_from_civil(y2, m2, a2), n;
+    long n;
     if (basis == 2) {
         /* 30-day months: a 31st is the 30th; so is a 31st after a 30th. */
         if (a1 == 31) a1 = 30;
         if (a2 == 31 && a1 >= 30) a2 = 30;
         n = (long)(y2 - y1) * 360 + (long)(m2 - m1) * 30 + (a2 - a1);
+    } else if (basis == 1) {
+        n = day365(y2, m2, a2) - day365(y1, m1, a1);
     } else {
-        n = z2 - z1;
-        if (basis == 1) n -= leap_days_to(z2) - leap_days_to(z1);
+        n = days_from_civil(y2, m2, a2) - days_from_civil(y1, m1, a1);
     }
     *out = e200_dec_from_int(n);
     return E200_DEC_OK;

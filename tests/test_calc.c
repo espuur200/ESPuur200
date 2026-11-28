@@ -924,6 +924,24 @@ static void test_dates(void)
     CHECK_STR(x_of(&c), "439");
     e200_calc_date_key(&c, E200_D365);
     CHECK_STR(x_of(&c), "446");
+    /* 365/YR around a leap day, as HP Calc counts it (DOSBox, 2026-11-28):
+     * February 29th is March 1st. */
+    static const struct {
+        const char *d1, *d2, *days;
+    } leap[] = {
+        {"1992.0228", "1992.0229", "1"},
+        {"1992.0229", "1992.0301", "0"},
+        {"1992.0229", "1993.0612", "468"},
+        {"1992.0228", "1992.0301", "1"},
+        {"1991.0101", "1993.0101", "730"},
+    };
+    for (size_t i = 0; i < sizeof leap / sizeof leap[0]; i++) {
+        e200_dec d1, d2, n;
+        CHECK(!e200_dec_failed(e200_dec_parse(leap[i].d1, &d1)));
+        CHECK(!e200_dec_failed(e200_dec_parse(leap[i].d2, &d2)));
+        CHECK_EQ(e200_dec_date_diff(d1, d2, 1, &n), E200_DEC_OK);
+        CHECK_STR(all(n), leap[i].days);
+    }
     /* 90 days after, 180 before. */
     WITH(&c, "90", e200_calc_date_key(&c, E200_DDAYS));
     e200_calc_date_key(&c, E200_DATE2);

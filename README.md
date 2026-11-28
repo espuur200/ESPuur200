@@ -788,8 +788,8 @@ host's line out of the file. A `--screenshot` run never connects.
 Calc (Fn+3, or C in the launcher) follows the HP 200LX's Calculator in its
 RPN mode. Numbers are decimal, kept to 12 significant digits as on HP's
 financial calculators, with exponents to ±99 as on the 200LX, so
-0.1 + 0.2 is 0.3, 1/3 × 3 is 1, and each result is rounded once, half
-away from zero.
+0.1 + 0.2 is 0.3, and each result is rounded once, half away from zero
+(1/3 × 3 is 0.999999999999, as on HP's decimal calculators).
 
 All ten of HP Calc's applications are built, chosen from Applications
 in the menus or with their shortcuts: Arithmetic (Ctrl+A), Math
@@ -1263,6 +1263,7 @@ The images are binary PBM files, which most image viewers open.
 | `tools/device_power.py` | Puts the device into short idle, deep standby or off, wakes it and times the start. |
 | `tools/ppk2.py` | Powers the board from a Power Profiler Kit II, logs its current and restarts it by a power cut. |
 | `tools/test_sshd.sh` | Runs a private sshd on the dev machine's tailnet address, with a key made for it, for the board's Filer and terminal checks without a passphrase. |
+| `tools/hpcalc_compare.py` | Types the same key scripts into HP Calc (the Connectivity Pack's, in DOSBox) and into Calc (`build/calc_oracle`), and compares the answers to 10 digits. |
 | `tests/` | Unit tests and reference images. |
 | `third_party/shinonome/` | Shinonome bitmap fonts (public domain). |
 | `third_party/misaki/` | Misaki 8-dot bitmap font (free to use, change and distribute). |

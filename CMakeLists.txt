@@ -136,6 +136,10 @@ if(E200_BUILD_TESTS)
   add_executable(dec_oracle tests/dec_oracle.c)
   target_link_libraries(dec_oracle PRIVATE e200core)
   target_compile_options(dec_oracle PRIVATE ${E200_WARNINGS})
+  # Not a test: Calc's applications for tools/hpcalc_compare.py.
+  add_executable(calc_oracle tests/calc_oracle.c)
+  target_link_libraries(calc_oracle PRIVATE e200core)
+  target_compile_options(calc_oracle PRIVATE ${E200_WARNINGS})
 
   add_executable(test_editor tests/test_editor.c)
   target_link_libraries(test_editor PRIVATE e200core)
