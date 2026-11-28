@@ -85,8 +85,11 @@ typedef enum {
     E200_CALC_MATH,      /* Math Functions */
     E200_CALC_BUS,       /* Business Percentages */
     E200_CALC_TVM,       /* Time Value of Money, with its other screens */
-    E200_CALC_DATE       /* Date Arithmetic */
+    E200_CALC_DATE,      /* Date Arithmetic */
+    E200_CALC_SOLVER     /* the Solver: its catalog or Solve Calc */
 } e200_calc_screen;
+
+struct e200_solver;
 
 /* TVM's screens. */
 typedef enum {
@@ -186,6 +189,11 @@ typedef struct {
     e200_tvm_view tvm_view;
     e200_amort amort;
     e200_dec date[3]; /* DATE1, DATE2, DDAYS; zero dates until first shown */
+    /* The Solver (solver.h): its values, kept with the rest when set, and
+     * where it was: Solve Calc rather than the catalog, the row. */
+    struct e200_solver *solver;
+    bool solve_calc;
+    int solve_row;
 } e200_calc;
 
 /* All zeros, shown with two places, as the 200LX starts. */
@@ -286,7 +294,8 @@ void e200_calc_date_clear(e200_calc *c, e200_dec today);
 bool e200_calc_clear_data(e200_calc *c, e200_dec today);
 
 /* Keep the stack, Last X, the registers, the display style, the angle mode,
- * RAND's state, Math's values and how it is shown in `path`
+ * RAND's state, the applications' values (the Solver's when `solver` is
+ * set) and how it is shown in `path`
  * (through safefile.h), and read them back. A number being typed is kept
  * as X. A missing or unreadable file leaves `c` as it was and returns
  * false; a line not understood is skipped. */

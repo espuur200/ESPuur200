@@ -20,7 +20,7 @@ cmake -S . -B build                 # configure (RelWithDebInfo by default)
 cmake -S . -B build -DE200_WERROR=ON   # same, with warnings as errors
 cmake --build build -j
 ctest --test-dir build --output-on-failure        # all tests
-ctest --test-dir build --output-on-failure -R editor   # one suite: core, calc, editor, filer, term, ssh, ssh_live, vault, complete, ime, render, sim_smoke, sim_smoke_demo, sim_keys, sim_keys_bad
+ctest --test-dir build --output-on-failure -R editor   # one suite: core, calc, solve, editor, filer, term, ssh, ssh_live, vault, complete, ime, render, sim_smoke, sim_smoke_demo, sim_keys, sim_keys_bad
 ./build/test_editor                 # or run a test binary directly
 ./build/esp200-sim notes.md         # run the simulator (see README for flags)
 

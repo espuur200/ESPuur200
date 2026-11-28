@@ -2,17 +2,19 @@
  * the HP 200LX's Calculator in RPN mode (User's Guide, chapters 12 and
  * 20).
  *
- * Five of HP Calc's applications are built: Arithmetic, Math Functions,
+ * Six of HP Calc's applications are built: Arithmetic, Math Functions,
  * Business Percentages, Time Value of Money (with its amortization and
- * interest rate conversion screens) and Date Arithmetic (Applications in
- * the menus, Ctrl+A, M, B, T, D). All have the calc line (X, or the number
+ * interest rate conversion screens), Date Arithmetic and the Solver
+ * (Applications in the menus, Ctrl+A, M, B, T, D, S; app_solve.c has the
+ * Solver's screens). All have the calc line (X, or the number
  * being typed) at the bottom of the content and a rule above it with the
  * annunciators (RPN; RAD or GRAD in Math; STO or RCL while one waits for a
  * register). Arithmetic and Math show the stack above (T, Z, Y);
  * Arithmetic shows the registers beside or above it where there is room,
- * or on a narrow screen in its place (F5). Math shows its named values on
- * its third and fourth pages; the others show only theirs, with HP Calc's
- * long labels and dotted leaders where the screen is wide.
+ * or on a narrow screen in its place (Show Registers in Calculator
+ * Modes). Math shows its named values on its third and fourth pages;
+ * the others show only theirs, with HP Calc's long labels and dotted
+ * leaders where the screen is wide.
  *
  * Keys, the 200LX's where it has them (its letter keys stand for the
  * functions printed under them):
@@ -28,11 +30,11 @@
  *   Backspace    take back a character, or clear X
  *   Del          clear X
  *   F1 Help. In Arithmetic: F2 TVM, F3 Clear (the stack or the registers),
- *   F4 Business%, F5 the registers, F6 %, F7-F10 the M register (register
+ *   F4 Business%, F5 the Solver, F6 %, F7-F10 the M register (register
  *   0): ->M, RM, M+, M-. In the others, F2-F10 as HP Calc has them (More
  *   for the next page in Math and Business%); Esc goes back from TVM's
  *   other screens, and Right or Left changes TVM's case.
- *   Ctrl+A, M, B, T, D the applications, Ctrl+Q closes.
+ *   Ctrl+A, M, B, T, D, S the applications, Ctrl+Q closes.
  *   Alt alone or Menu: HP Calc's menu bar (File, Clear, Applications,
  *   Options with Number Format and Calculator Modes, Quit, Help). Clear,
  *   Data clears the application's values.
@@ -58,6 +60,7 @@
 #include "e200/hal.h"
 #include "e200/host.h"
 #include "e200/profile.h"
+#include "e200/solver.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -70,13 +73,16 @@ typedef enum {
     E200_CALC_APP_CLEAR,  /* waits for S (the stack) or R (the registers) */
     E200_CALC_APP_HELP,
     E200_CALC_APP_MENU,   /* the menu bar (Alt alone, Menu) */
-    E200_CALC_APP_DIALOG  /* Number Format or Calculator Modes */
+    E200_CALC_APP_DIALOG, /* a dialog box (dialog_kind) */
+    E200_CALC_APP_EDIT,   /* the Solve Editor */
+    E200_CALC_APP_NAME    /* typing a name in the Solve Catalog */
 } e200_calc_app_mode;
 
 typedef enum {
     E200_CALC_BOX_NONE,
     E200_CALC_BOX_INFO, /* any key closes it, then acts */
-    E200_CALC_BOX_ERROR /* Enter, Esc or F10 closes it; other keys wait */
+    E200_CALC_BOX_ERROR, /* Enter, Esc or F10 closes it; other keys wait */
+    E200_CALC_BOX_WARN   /* a Warning Message: any key closes it, and only that */
 } e200_calc_box;
 
 typedef struct {
@@ -85,7 +91,7 @@ typedef struct {
     int font_px;
     e200_calc_app_mode mode;
     char sto_op;                  /* 0 or + - * / while STO waits */
-    bool modes_dialog;            /* the dialog is Calculator Modes */
+    int dialog_kind;              /* which dialog is open (app_calc.c) */
     bool regs_fit;                /* the last screen drawn had room for the
                                      registers beside the stack */
     char msg[48];                 /* on the status line, until the next key */
@@ -102,6 +108,22 @@ typedef struct {
     e200_help help;
     e200_menu_state menu;
     e200_dialog dlg;
+    /* The Solver (solver.h) and its screens. */
+    e200_solver solver;
+    const char *eqn_file;         /* its catalog, or NULL */
+    int cat_top;                  /* the catalog's first row shown */
+    bool cat_name;                /* the name field is highlighted */
+    char name_buf[E200_SOLVER_ROW_NAME_MAX + 1];
+    char *ed;                     /* the Solve Editor's text, while it is open */
+    size_t ed_len, ed_cur;
+    int ed_top;                   /* its first screen row shown */
+    int ed_row;                   /* the row edited */
+    bool ed_new;                  /* a new row goes in before ed_row */
+    bool ed_changed;
+    int ed_aid, ed_page;          /* the typing aid shown (0 none), its page */
+    int calc_page;                /* Solve Calc's page of keys */
+    int calc_point;               /* its highlighted variable, or -1 */
+    char find_text[64];
 } e200_calc_app;
 
 void e200_calc_app_init(e200_calc_app *a, const e200_display_profile *profile);
@@ -109,6 +131,10 @@ void e200_calc_app_init(e200_calc_app *a, const e200_display_profile *profile);
 /* Keep it in `file` (NULL for nowhere; the string must outlive the app),
  * and read what the file has. */
 void e200_calc_app_set_file(e200_calc_app *a, const char *file);
+
+/* Keep the Solver's equations in `file` (NULL for nowhere; it must
+ * outlive the app), and read them. */
+void e200_calc_app_set_solver_file(e200_calc_app *a, const char *file);
 
 /* Write the file now if anything changed. False if it could not be
  * written. */

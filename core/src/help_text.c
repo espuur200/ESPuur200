@@ -241,6 +241,9 @@ static const e200_help_page calc_pages[] = {
      "{Math functions|math}, {Business percentages|business}, {Time value of money|tvm}, "
      "{Amortization|amort}, {Interest rates|iconv}, {Dates|dates}.\n"
      "\n"
+     "{The Solver|solver}: {Solve Catalog|solver}, {Solve Editor|solveedit}, "
+     "{Writing equations|equations}, {Solve Calc|solvecalc}.\n"
+     "\n"
      "{Calculator modes|modes}.\n"
      "\n"
      "{Menus|menus}. {How to use help|help}. {About Calc|about}."},
@@ -263,7 +266,7 @@ static const e200_help_page calc_pages[] = {
      "F2          {Time value of money|tvm}\n"
      "F3          Clear the stack or registers\n"
      "F4          {Business percentages|business}\n"
-     "F5          Registers\n"
+     "F5          {The Solver|solver}\n"
      "F6          X% of Y\n"
      "F7, F8      ->M, RM: register 0\n"
      "F9, F10     M+, M-: register 0\n"
@@ -272,6 +275,7 @@ static const e200_help_page calc_pages[] = {
      "Ctrl+B      {Business percentages|business}\n"
      "Ctrl+T      {Time value of money|tvm}\n"
      "Ctrl+D      {Dates|dates}\n"
+     "Ctrl+S      {The Solver|solver}\n"
      "Alt, Menu   The {menus|menus}\n"
      "Ctrl+Q      Close\n" SHARED_KEYS},
     {"math", "Math Functions",
@@ -332,6 +336,65 @@ static const e200_help_page calc_pages[] = {
      "DDAYS. DDAYS stores days, or is worked out as the days between. 360/YR and 365/YR "
      "count them in 30-day months and in years without February 29th. TODAY brings "
      "today's date into X. The calc line shows a date with its day of the week."},
+    {"solver", "Solve Catalog",
+     "The Solver keeps your equations and solves them for any of their variables. Ctrl+S or "
+     "F5 in Arithmetic opens its catalog: names at the left, equations at the right.\n"
+     "\n"
+     "Up, Down     Choose a row\n"
+     "Left, Right  The name field or the equation field\n"
+     "Typing       A new equation ({editor|solveedit}), or a name\n"
+     "F2 Insert    A blank row\n"
+     "F3 Delete    The name, a blank row, or the equation and/or its variables\n"
+     "F4 Find      Text in names and equations\n"
+     "F6 Edit      The name or the equation\n"
+     "F9, Enter    {Solve Calc|solvecalc} for the equation\n"
+     "\n"
+     "The equations are kept in calc/equations.txt on the card, one a line, a name before a "
+     "| when it has one (Carpet | PPSY*L*W/9=COST). Notes can edit it too."},
+    {"solveedit", "Solve Editor",
+     "Type the equation; it wraps on the screen. {The rules|equations}.\n"
+     "\n"
+     "F2-F5       Math, Trig, Conv, Prob: keys that put in a function, NAME( , ), "
+     "the cursor after the parenthesis; Esc goes back\n"
+     "F8 NUM->    The calc line's number in full\n"
+     "F9 Cancel   Leave without keeping it\n"
+     "F10 OK      Keep it\n"
+     "Esc         Leave; Save changes? if it changed\n"
+     "\n"
+     "An equation is checked when F9 Calc opens it: if it breaks the rules, the editor opens "
+     "with the cursor where it went wrong."},
+    {"equations", "Writing Equations",
+     "Numbers without separators (1.5, .02, 6.02e23); variables of up to 15 characters, "
+     "not starting with a digit, without spaces, brackets, braces, the bar, or "
+     "+ - * / ^ ( ) < > = : ; ! ,\n"
+     "\n"
+     "Functions first, then ^, then * and /, then + and -. No implied multiplication: "
+     "PS*(1-F), not PS(1-F). One =, or none for = 0. Comments go between two !.\n"
+     "\n"
+     "ABS ACOS ALOG ANGLE(x,y) ASIN ATAN COMB(x,y) COS DEG EXP EXPM1 FACT FP HMS HR "
+     "IDIV(x,y) INT INV IP LN LNP1 LOG MAX(x,y) MIN(x,y) MOD(x,y) PERM(x,y) PI RAD "
+     "RADIUS(x,y) RAN# RND(x,y) SGN SIN SQ SQRT TAN TRN(x,y) XCOORD(r,a) YCOORD(r,a). "
+     "Angles are in the {angle mode|modes}. A name followed by ( is a function; without it, "
+     "a variable."},
+    {"solvecalc", "Solve Calc",
+     "Each variable has a key (F10 More when there are more than nine).\n"
+     "\n"
+     "A number and the key stores it; the key alone solves for it, from the others. The "
+     "answer goes into X, and the calc line says NAME = value. Variables of the same name "
+     "share their value between equations.\n"
+     "\n"
+     "Guesses: a number, the key, and the key again starts from that number. Two numbers, "
+     "each with the key, then the key again search between them.\n"
+     "\n"
+     "A search shows its two last guesses and stops at any key (Interrupted); the key again "
+     "goes on. Left and Right are shown when the answer only makes them closest, or when "
+     "solving again changes nothing. Solution not found, and Try again. Bad guesses, are the "
+     "200LX's.\n"
+     "\n"
+     "Up, Down    Highlight a variable; a number typed is stored as you leave it\n"
+     "Space       Solve for the one highlighted\n"
+     "Clear Data  This equation's values to 0\n"
+     "Esc         Back to the catalog"},
     {"modes", "Calculator Modes",
      "Options, Calculator Modes:\n"
      "Degrees, Radians, Grads  How angles are measured. RAD or GRAD shows on the rule in "
@@ -356,7 +419,9 @@ static const e200_help_page calc_pages[] = {
      "\n"
      "F7 to F10 are the M register, register 0: ->M, RM, M+, M-.\n"
      "\n"
-     "F5 shows or hides them; Clear in the menus or F3 then R clears them."},
+     "Show Registers in {Calculator modes|modes} shows or hides them; where the screen is "
+     "narrow, Show Stack off shows them in the stack's place. Clear in the menus or F3 then R "
+     "clears them."},
     {"format", "Number Format",
      "Options, Number Format in the menus:\n"
      "Fixed       A number of places, 0 to 11\n"
@@ -365,27 +430,14 @@ static const e200_help_page calc_pages[] = {
      "All         Every digit\n"
      "\n"
      "The format changes only how numbers show; they are kept to 12 digits."},
-    {"connect", "A Server over SSH",
-     "F10 Connect lists the hosts of the SSH alias file. Up and Down choose one, or type "
-     "user@host (with :port if it is not 22); Enter connects, Esc does not.\n"
-     "\n"
-     "A new host's key is shown to be trusted, and a password or the key's passphrase asked "
-     "for, in boxes. If the terminal is connected to the same host, Filer joins it and nothing "
-     "is asked.\n"
-     "\n"
-     "The window then shows your home directory on the server, with Remote at its right and "
-     "the host before the path; the status row says Connected. Enter, Esc and Goto move about "
-     "as on the card. F6 takes the window back to the card, and F6 again to where it was on "
-     "the server. Only one window shows the server.\n"
-     "\n"
-     "F10 Disconnect, or a connection that breaks, brings the window back to the card. "
-     "Copying to and from the server is to come."},
     {"menus", "Menus",
      "Alt alone or the Menu key opens the bar.\n"
      "\n"
      "File: Exit.\n"
-     "Clear: Stack, Registers, Calc Line.\n"
-     "Options: Number Format, Show Registers.\n"
+     "Clear: Data (the application's values), Stack, Registers, Calc Line.\n"
+     "Applications: TVM, Business%, Solver, Math, Date Calcs, Arithmetic (the others are to "
+     "come).\n"
+     "Options: Number Format, Calculator Modes.\n"
      "Quit closes the calculator; Help is this."},
     {"help", "How to Use Help", USING_HELP},
     {"about", "About Calc",

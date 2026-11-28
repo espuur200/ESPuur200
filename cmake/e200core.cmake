@@ -23,6 +23,9 @@ set(E200_CORE_FILES
   buf.c
   calc.c
   calcapps.c
+  solve.c
+  solver.c
+  app_solve.c
   complete.c
   editor.c
   demo_render.c

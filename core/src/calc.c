@@ -1,5 +1,6 @@
 /* The RPN calculator (calc.h). */
 #include "e200/calc.h"
+#include "e200/solver.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -250,9 +251,9 @@ static e200_dec_status percent(e200_calc *c)
 }
 
 /* SplitMix64: the next of RAND's numbers, as 12 digits after the point. */
-static e200_dec next_random(e200_calc *c)
+e200_dec e200_calc_random_(uint64_t *state)
 {
-    uint64_t z = (c->rand_state += 0x9E3779B97F4A7C15ULL);
+    uint64_t z = (*state += 0x9E3779B97F4A7C15ULL);
     z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
     z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
     z ^= z >> 31;
@@ -338,7 +339,7 @@ e200_dec_status e200_calc_do(e200_calc *c, e200_calc_op op)
     case E200_CALC_RND:
     case E200_CALC_FACT: return unary(c, op);
     case E200_CALC_PI: bring(c, e200_dec_pi()); return E200_DEC_OK;
-    case E200_CALC_RAND: bring(c, next_random(c)); return E200_DEC_OK;
+    case E200_CALC_RAND: bring(c, e200_calc_random_(&c->rand_state)); return E200_DEC_OK;
     case E200_CALC_SEED:
         seed(c);
         c->lift = true;
@@ -472,7 +473,8 @@ e200_dec_status e200_calc_var_key(e200_calc *c, e200_calc_var v)
 
 static const char *const style_names[] = {"fix", "sci", "eng", "all"};
 static const char *const angle_names[] = {"deg", "rad", "grad"};
-static const char *const screen_names[] = {"arith", "math", "bus", "tvm", "date"};
+static const char *const screen_names[] = {"arith", "math", "bus", "tvm", "date", "solver"};
+#define SCREENS 6
 static const char *const bus_keys[E200_BUS_VARS] = {
     "old", "new", "chg", "total", "part", "ptotal", "cost", "price", "markup", "margin",
 };
@@ -514,7 +516,7 @@ bool e200_calc_save(const e200_calc *c, const char *path)
         e200_dec_to_string(c->var[i], num, sizeof num);
         ok = ok && fprintf(f, "%s %s\n", var_keys[i], num) > 0;
     }
-    unsigned sc = (unsigned)c->screen < 5 ? (unsigned)c->screen : 0;
+    unsigned sc = (unsigned)c->screen < SCREENS ? (unsigned)c->screen : 0;
     /* The amortization is not kept: TVM comes back on its main screen. */
     int view = c->tvm_view == E200_TVM_ICONV ? 1 : 0;
     ok = ok && fprintf(f, "screen %s\npage %d\nstack %s\nregs %s\nbuspage %d\ncase %d\nview %s\n",
@@ -537,6 +539,12 @@ bool e200_calc_save(const e200_calc *c, const char *path)
     for (int i = 0; i < 3; i++) {
         e200_dec_to_string(c->date[i], num, sizeof num);
         ok = ok && fprintf(f, "%s %s\n", date_keys[i], num) > 0;
+    }
+    ok = ok && fprintf(f, "solveview %s\nsolverow %d\n", c->solve_calc ? "calc" : "catalog",
+                       c->solve_row) > 0;
+    for (int i = 0; c->solver && i < e200_solver_values(c->solver); i++) {
+        e200_dec_to_string(e200_solver_value_get(c->solver, i), num, sizeof num);
+        ok = ok && fprintf(f, "sv %s %s\n", e200_solver_value_name(c->solver, i), num) > 0;
     }
     return e200_safe_finish(f, path, ok);
 }
@@ -583,7 +591,7 @@ bool e200_calc_load(e200_calc *c, const char *path)
             for (int i = 0; i < 3; i++)
                 if (strcmp(val, angle_names[i]) == 0) in.angle = (e200_dec_angle)i;
         } else if (strcmp(key, "screen") == 0) {
-            int k = name_index(screen_names, 5, val);
+            int k = name_index(screen_names, SCREENS, val);
             in.screen = k >= 0 ? (e200_calc_screen)k : E200_CALC_ARITH;
         } else if (strcmp(key, "buspage") == 0) {
             in.bus_page = atoi(val) == 1 ? 1 : 0;
@@ -610,6 +618,21 @@ bool e200_calc_load(e200_calc *c, const char *path)
             bool on = strcmp(val, "off") != 0;
             if (key[0] == 's') in.show_stack = on;
             else in.show_regs = on;
+        } else if (strcmp(key, "solveview") == 0) {
+            in.solve_calc = strcmp(val, "calc") == 0;
+        } else if (strcmp(key, "solverow") == 0) {
+            int r = atoi(val);
+            in.solve_row = r >= 0 ? r : 0;
+        } else if (strcmp(key, "sv") == 0 && c->solver) {
+            char name[E200_EQ_NAME_MAX + 2];
+            const char *gap = strchr(val, ' ');
+            e200_dec sv;
+            if (gap && (size_t)(gap - val) <= E200_EQ_NAME_MAX &&
+                !e200_dec_failed(e200_dec_parse(gap + 1, &sv))) {
+                memcpy(name, val, (size_t)(gap - val));
+                name[gap - val] = '\0';
+                e200_solver_set(c->solver, name, sv);
+            }
         } else if (strcmp(key, "rand") == 0) {
             char *end;
             unsigned long long rv = strtoull(val, &end, 16);

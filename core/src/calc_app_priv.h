@@ -1,0 +1,46 @@
+/* What app_calc.c and app_solve.c (the Solver's screens) share. */
+#ifndef E200_CALC_APP_PRIV_H
+#define E200_CALC_APP_PRIV_H
+
+#include "e200/calc_app.h"
+
+/* app_calc.c */
+void e200_calcapp_changed_(e200_calc_app *a);
+/* The calc line until the next key: "NAME = value" in the format. */
+void e200_calcapp_note_(e200_calc_app *a, const char *name, e200_dec v);
+void e200_calcapp_box_(e200_calc_app *a, e200_calc_box box, const char *text);
+void e200_calcapp_put_number_(const e200_grid *g, const e200_calc *c, e200_dec v, int right,
+                              int row);
+void e200_calcapp_open_dialog_(e200_calc_app *a, const e200_dlg_spec *spec, int kind);
+
+/* The dialogs' kinds. */
+enum { CALC_DLG_FORMAT, CALC_DLG_MODES, CALC_DLG_DELETE, CALC_DLG_SAVE, CALC_DLG_FIND };
+
+/* app_solve.c */
+/* The Solver comes to the front: its catalog read again if it changed,
+ * Solve Calc opened again if it was open. */
+void e200_solve_ui_show(e200_calc_app *a);
+/* A key in the Solver's screens; false when it is the calculator's (Solve
+ * Calc's numbers and operations). */
+bool e200_solve_ui_key(e200_calc_app *a, const e200_key_event *ev);
+void e200_solve_ui_dialog_key(e200_calc_app *a, const e200_key_event *ev);
+/* Clear Data in the Solver; false where it has none (the catalog). */
+bool e200_solve_ui_clear(e200_calc_app *a);
+/* The catalog and the editor fill the screen; Solve Calc has the calc
+ * line. */
+bool e200_solve_ui_full(const e200_calc_app *a);
+/* Draw the Solver's part of the content, from `top` to above `bottom`, and
+ * give the key labels (F1 to F10). */
+void e200_solve_ui_draw(e200_calc_app *a, const e200_grid *g, int top, int bottom, int left,
+                        int right, const char *keys[E200_KEYBAR_MAX_KEYS]);
+/* Solve Calc's calc line while it searches or after: true if it drew it. */
+bool e200_solve_ui_calc_line(const e200_calc_app *a, const e200_grid *g, int row, int left,
+                             int right);
+void e200_solve_ui_title(const e200_calc_app *a, char *out, size_t cap);
+/* Go on with a search; true when the screen changed. */
+bool e200_solve_ui_tick(e200_calc_app *a);
+bool e200_solve_ui_busy(const e200_calc_app *a);
+/* The search's evaluations for each tick. */
+#define E200_SOLVE_UI_EVALS 40
+
+#endif

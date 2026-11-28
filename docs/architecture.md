@@ -1152,8 +1152,9 @@ Flows Ctrl+F, Business% Ctrl+B, Solver Ctrl+S, List Stat Ctrl+L,
 Conversions Ctrl+O, Math Ctrl+M, Custom Ctrl+U, Date Calcs Ctrl+D,
 Arithmetic Ctrl+A). Each keeps the stack, the calc line and the letter
 keys and has its own upper screen and F2-F10. Here the menu lists all ten;
-Arithmetic and Math can be chosen, the rest are greyed until their steps
-(9c to 9h). The status row names the one in front ("Calculator: Math
+those built can be chosen (Arithmetic and Math since 9b, Business%, TVM and
+Date Calcs since 9c, the Solver since 9d), the rest are greyed until their
+steps (9e to 9h). The status row names the one in front ("Calculator: Math
 Functions", HP Calc's title-row words), and `calc.txt` keeps it.
 
 Math has four pages of keys, F10 More going round them, and remembers the
@@ -1175,13 +1176,13 @@ Options, Calculator Modes is HP Calc's dialog: Angle Mode (Degrees,
 Radians, Grads), Show Stack, Show Registers. Its Operation Mode is a line
 of text (RPN), as there is no algebraic mode. With Show Stack off,
 Arithmetic shows the ten registers in the stack's place, as HP Calc does;
-F5 is that switch where the registers do not fit beside the stack, and
-Show Registers where they do.
+on a screen too narrow for both (the CoreS3-SE's), that is the way to see
+them. Until 9d F5 was a switch for it; it opens the Solver now.
 
 Arithmetic's key bar in HP Calc is F2 TVM, F3 CFlows, F4 Bus%, F5 Solver,
 F6 %, then the M-register keys. F6 is % here, F2 and F4 open TVM and
-Business% since 9c; F3 and F5 keep the clear and registers keys of step 8
-until Cash Flows and the Solver exist. Step 8's F2 Format with its letters
+Business% since 9c, F5 the Solver since 9d; F3 keeps the clear key of step
+8 until Cash Flows exists. Step 8's F2 Format with its letters
 went with 9c; Number Format is in the Options menu, as in HP Calc.
 
 ### Business%, TVM and dates
@@ -1241,6 +1242,102 @@ balloon mortgage, savings, lease, discounted mortgage yield, APR with fees,
 Canadian mortgage, amortization of a mortgage, ARM and GPM, interest rate
 conversions, dates) give its answers; the tests have most of them.
 
+### The Solver
+
+Step 9d, built 2026-11-28 after HP Calc's Solver was tried in DOSBox the
+same day and chapter 19 of the User's Guide read. The language and its
+solving are `solve.c` (solve.h), the catalog and the values `solver.c`
+(solver.h), the three screens `app_solve.c`.
+
+**The language** is the 200LX's basic one (19-13 to 19-21): numbers,
+variables of up to 15 characters (case kept, ASCII here), `+ - * / ^` and
+parentheses with functions first, then `^` (left to right, its exponent may
+carry a sign), then `* /`, then `+ -`; a sign binds looser than `^`
+(`-X^2` is `-(X^2)`); no implied multiplication; one `=` or none (`= 0`);
+comments between two `!`. The functions are those of HP Calc's Math, Trig,
+Conv and Prob typing aids, all 9a's arithmetic, in any case; a name
+followed by `(` is a function and without it a variable, as the Guide's
+leasing example uses PMT, PV and N as variables. RND and TRN take places
+0-15, digits -1 to -16 and 16 for the display's places, as on the 200LX.
+IF, the comparisons and the logical words (S1), S, L, G and SIGMA (S2), the
+money and date functions (S3) and the list functions (S4) are the optional
+parts of step 9j; until then an equation using them is invalid. An
+equation is read into a tree of nodes; the reader's nesting and the tree's
+depth are limited (40 and 32) for the 16 KB task, and a run of `+ - * /`
+is evaluated in a loop so long sums cost no depth.
+
+**Solving.** When the unknown appears once, the operations around it are
+undone from the top (`+ - * /`, powers either way, the functions with an
+inverse: SQRT and SQ, EXP and LN, ALOG and LOG, EXPM1 and LNP1, INV, the
+trigonometric pairs in the angle mode, DEG and RAD, HR and HMS); if the
+result does not make Left equal Right to the digit, the search starts
+from it. Otherwise the search (`e200_solve_run`, a step at a time) starts
+from two guesses: secant steps, no step more than 64 times the last, a
+level stretch stepped along four times wider each time; when a step makes
+|Left - Right| worse, the lowest point of the parabola through the last
+three; once the sign changes, secant steps inside the bracket with halving
+when three of them have not halved it, until its ends are neighbouring
+12-digit numbers. The outcomes are the 200LX's four (19-11): an answer
+(Left = Right, a sign change between neighbours, or secant steps that
+have come to rest); an answer with Left and Right shown (a lowest point
+that is not 0, or solving again that changed nothing beyond the 12th
+digit, as the Guide's "additional information"); `Try again. Bad guesses`
+when there is no value at either guess nor between them; `Solution not
+found` when the guesses run off past 10^98 or 800 evaluations pass. What
+HP Calc gave in DOSBox: `X^2+1=0` from 0 `Solution not found`, where this
+gives the lowest point with Left 0 and Right 1; `X*X-2*X+2=0` from 2.2 the
+lowest point at 1 with Left and Right, as here; `INT(X)-1.5=0` 2, then
+Left and Right on solving again, as here; `1/(X-2)=0` `Solution not found`,
+and `LN(X)+X=5` from -1 and -2 `Try again. Bad guesses`, as here.
+
+**The catalog** (`calc/equations.txt` in the vault) is one row a line,
+`name | equation`, an equation alone, `name |`, or blank; the Guide's
+`{name|equation}` for files made on a PC (19-35) is read too. Blank rows at
+the end are dropped; a 16th character of a name and a line past 2,279
+characters are cut. It is written whole through `safefile.h` after each
+change, its folder made if need be, and read again when the Solver comes
+to the front if its time or size changed (Notes may have edited it).
+HP Calc's File menu for other lists (Open, New, Copy, Merge) is not built.
+
+**The values** are shared by name between the equations, as on the 200LX,
+in one list of up to 1,024, kept in `calc.txt` as `sv NAME value` lines
+(`e200_calc.solver` points at the list, so that `calc.c` keeps them).
+Opening an equation in Solve Calc gives each of its variables a place in
+the list, 0 when new. Delete (Variables or Both) forgets the row's names
+from the list, shared ones too, as HP Calc warns.
+
+**Keys.** A variable's key follows the rule of the other applications: a
+fresh X is stored, the key alone solves. A store that follows a store into
+the same variable makes the two values the two guesses (19-12: one guess
+is a number stored and the key again, two are both stored and the key
+again); otherwise the variable's value is the first guess and the second
+is 1.001 times it (0.001 from 0). The search runs for 40 evaluations at
+once and then 40 a tick, with `wants_tick` true; the screen shows its
+two last points with the sign of Left - Right and `Solving` on the calc
+line, as HP Calc's. Any key stops it (`Interrupted`), the best point into
+the variable and X, and does nothing more; the key again goes on from
+the last two points. Up and Down highlight a variable, storing a number
+being typed into the one left, and Space solves for it: the Guide's
+point-and-shoot (19-4).
+
+**Screens** after HP Calc's: the catalog with a name field (16 cells, 10 on
+40 columns) and the equation field, the highlight in one of them and the
+catalog's own empty row at the end; typing starts a name or an equation
+(on a row with an equation, a new one goes in before it); F2 Insert, F3
+Delete (a name, a blank row, or HP Calc's Delete Equation box: Equation,
+Variables, Both, Both first), F4 Find (with Case Sensitive, Prev and Next),
+F6 Edit, F9 Calc and Enter; F10 Plot waits for 9i. Calc on an equation
+that breaks the rules says `Invalid equation` in a Warning Message box and
+opens the editor with the cursor at the fault. The editor wraps the
+equation over the screen; F2-F5 open the typing aids, the 200LX's pages
+less the functions not built (Fin and Other wait for S1-S3), each putting
+in `NAME(,)` with the cursor after the parenthesis and the page kept; F8
+NUM→ puts in X in full; F9 Cancel; F10 OK; Esc asks HP Calc's Save
+changes? (Yes, No, Cancel) when the text changed. Solve Calc has the
+equation on top (`Carpet: PPSY*L*W/9=COST`), the variables of the page on
+the right (eight and F10 More when there are more than nine, as HP Calc),
+the rule and the calc line; Esc goes back to the catalog.
+
 ### The app
 
 `app_calc.c` puts it on the app host as "Calc", third in the launcher
@@ -1248,9 +1345,9 @@ conversions, dates) give its answers; the tests have most of them.
 Calculator redefines the bottom row of letters (Z √x, X 1/x, C x⇄y,
 V R↓, B LAST, N STO, M RCL, L +/-), and F7-F10 are its Arithmetic app's
 M-register keys (→M, RM, M+, M-). The 200LX's Menu commands for the
-format and for clearing are on F2 and F3 too, each asking for one more key
-on the rule above the calc line; F5 shows or hides the registers, the
-200LX's "Show Registers" option. Since step 18e the menu bar has them as
+format and for clearing were on F2 and F3 too, each asking for one more
+key on the rule above the calc line; F3 still is (F2 opens TVM since 9c,
+F5 the Solver since 9d, and the registers' switch is Calculator Modes'). Since step 18e the menu bar has them as
 well ("Menus in the other apps"). Departures from the 200LX: RPN only
 (its algebraic mode is out of scope), no ZOOM, and Ctrl+Q closes, as in
 the editor (F8 is RM here).

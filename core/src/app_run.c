@@ -113,6 +113,10 @@ int e200_app_run(const char *path)
     e200_host_add(&host, &e200_term_host_app, &term_app);
     e200_calc_app_init(&calc_app, profile);
     e200_calc_app_set_file(&calc_app, e200_hal_calc_file());
+    /* The Solver's equations, on the card where Notes can open them. */
+    static char eqn_file[E200_PATH_MAX];
+    if (root && e200_path_join(eqn_file, sizeof eqn_file, root, "calc/equations.txt"))
+        e200_calc_app_set_solver_file(&calc_app, eqn_file);
     e200_host_add(&host, &e200_calc_host_app, &calc_app);
     e200_fs_local_free = e200_hal_storage_free;
     e200_filer_app_init(&filer_app, profile, &host, root);

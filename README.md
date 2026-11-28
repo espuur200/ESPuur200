@@ -44,7 +44,8 @@ exists today:
   digits: a four-level stack, Last X and ten registers, and HP Calc's Math
   functions (logarithms, powers, trigonometry, conversions, factorials),
   Business%, time value of money with amortization and interest rate
-  conversion, and date arithmetic.
+  conversion, date arithmetic, and the Solver: your own equations, solved
+  for any of their variables.
 - Filer, a file manager after the HP 200LX's: two windows on the card,
   copy, move, delete, rename and new directories, with files never left
   half written; one window can show a server over SSH, with copying and
@@ -57,7 +58,7 @@ using ESP-IDF with its integrated FreeRTOS. Storage recovery, input latency,
 memory use and sleep/resume come first, followed by completion and a minimal
 MicroLink test under combined load (run 2026-11-20: it works, with a relay
 gap and little memory to spare). The RPN calculator (HP Calc's
-Solver, lists and conversions still to come) and sync follow those hardware checks; the SSH
+lists, conversions, plotting and the Solver's further functions still to come) and sync follow those hardware checks; the SSH
 terminal was built in the simulator ahead of them
 and has since logged in from the CoreS3-SE over the tailnet (2026-11-25).
 See [docs/architecture.md](docs/architecture.md).
@@ -787,14 +788,14 @@ financial calculators, with exponents to ±99 as on the 200LX, so
 0.1 + 0.2 is 0.3, 1/3 × 3 is 1, and each result is rounded once, half
 away from zero.
 
-Five of HP Calc's applications are built, chosen from Applications in the
+Six of HP Calc's applications are built, chosen from Applications in the
 menus or with their shortcuts: Arithmetic (Ctrl+A), Math Functions
-(Ctrl+M), Business Percentages (Ctrl+B), Time Value of Money (Ctrl+T) and
-Date Arithmetic (Ctrl+D). The status row names the one in front. All have
+(Ctrl+M), Business Percentages (Ctrl+B), Time Value of Money (Ctrl+T),
+Date Arithmetic (Ctrl+D) and the Solver (Ctrl+S, below). The status row names the one in front. All have
 the calc line at the bottom, showing X or the number being typed.
 Arithmetic and Math show the stack's T, Z and Y above it, and Arithmetic
 the registers R0 to R9 where the screen has room (on the CoreS3-SE's
-320×240, F5 shows them in place of the stack); the others show their
+320×240, with Show Stack off in Calculator Modes they show in its place); the others show their
 values, with HP Calc's long labels and dotted leaders on a wide screen. The stack lifts as on HP's RPN calculators: a number typed after
 an operation pushes the stack, one typed after Enter or a cleared X
 replaces X.
@@ -813,18 +814,18 @@ replaces X.
 | Backspace | Take back the last character typed, or clear X |
 | Del | Clear X |
 | F1 | Help: topics on the keys, the stack, the registers and the format |
-| Alt alone or Menu | HP Calc's menus: File (Exit), Clear (Data, Stack, Registers, Calc Line), Applications (the five built; the others show but cannot be chosen yet), Options (Number Format, Calculator Modes), Quit, Help. Clear, Data clears the values of Business%, TVM's case or the dates. Number Format is HP Calc's dialog: Fixed Point, Scientific, Engineering or All, and the digits, 0-11 (two to start, as on the 200LX; Fixed shows at most 12 digits, and a number too small for its places with as many as its first digit needs, 0.001 in Fix 2). Calculator Modes chooses the angle mode (Degrees, Radians, Grads) and whether the stack and the registers show. |
-| Ctrl+A, M, B, T, D | Arithmetic, Math Functions, Business%, TVM, Date Arithmetic |
+| Alt alone or Menu | HP Calc's menus: File (Exit), Clear (Data, Stack, Registers, Calc Line), Applications (the six built; the others show but cannot be chosen yet), Options (Number Format, Calculator Modes), Quit, Help. Clear, Data clears the values of Business%, TVM's case, the dates or the equation in Solve Calc. Number Format is HP Calc's dialog: Fixed Point, Scientific, Engineering or All, and the digits, 0-11 (two to start, as on the 200LX; Fixed shows at most 12 digits, and a number too small for its places with as many as its first digit needs, 0.001 in Fix 2). Calculator Modes chooses the angle mode (Degrees, Radians, Grads) and whether the stack and the registers show. |
+| Ctrl+A, M, B, T, D, S | Arithmetic, Math Functions, Business%, TVM, Date Arithmetic, the Solver |
 | F2 | TVM (in Arithmetic) |
 | F3 | Clear: S the stack, R the registers |
 | F4 | Business% (in Arithmetic) |
-| F5 | Registers shown or not |
+| F5 | The Solver (in Arithmetic) |
 | F6 | % |
 | F7, F8, F9, F10 | →M, RM, M+, M-: register 0, as in the 200LX's Arithmetic app |
 | Ctrl+Q | Close |
 
-Arithmetic's F3 and F5 are HP Calc's keys for Cash Flows and the Solver;
-until those are built they keep the clear and registers keys above.
+Arithmetic's F3 is HP Calc's key for Cash Flows; until that is built it
+keeps the clear key above.
 
 In Math, F2-F9 are the functions of the page shown and F10 (More) goes
 to the next of four pages, as in HP Calc; the letter keys, `^` and F1 stay
@@ -866,6 +867,35 @@ are YYYY.MMDD (1996.0704), HP's year-month-day format, matching the ISO
 dates elsewhere on the device; the calc line names the day
 (`DATE1 = Thu 1996-07-04`). Date Arithmetic starts at today's date.
 
+The Solver keeps equations and solves each for any of its variables, as
+HP Calc's does (User's Guide, chapter 19). Its catalog lists them with
+their optional names; the equations are kept in `calc/equations.txt` in
+the vault, one a line, a name before a `|` when there is one
+(`Carpet | PPSY*L*W/9=COST`), so Notes can edit them too.
+
+| Screen | Keys |
+|---|---|
+| Solve Catalog | Up, Down: a row. Left, Right: the name or the equation field. Typing: a new equation, or a name (Enter keeps it). F2 Insert (a blank row), F3 Delete (the name, a blank row, or in a box the equation, its variables or both), F4 Find, F6 Edit, F9 Calc or Enter |
+| Solve Editor | The equation's characters. F2-F5: Math, Trig, Conv, Prob, keys that put in a function with its parentheses and commas (Esc back); F8 NUM→ (the calc line's number in full), F9 Cancel, F10 OK, Esc (Save changes? if it changed) |
+| Solve Calc | F2-F10: the variables, F10 More past nine. A number and the key stores it; the key alone solves for it. Up, Down: highlight a variable (a number typed is stored as the highlight leaves it), Space: solve for it. Esc: the catalog |
+
+Equations use numbers, variables (up to 15 characters, case kept),
+`+ - * / ^`, parentheses, one `=` (none means `= 0`), comments between two
+`!`, and the functions of HP Calc's Math, Trig, Conv and Prob groups; a
+name followed by `(` is a function, otherwise a variable. F9 Calc checks
+the equation and, if it breaks the rules, opens the editor at the fault
+with `Invalid equation`. Variables of the same name share one value across
+the equations, as on the 200LX.
+
+An unknown that appears once is solved directly, by undoing the
+operations around it; otherwise the Solver searches, showing its two last
+guesses with the sign of Left − Right, and any key stops it (`Interrupted`;
+the key again goes on). A number stored and the key again is a guess; two
+numbers stored in turn, then the key, search between them. As on the
+200LX there are four outcomes: an answer; an answer with Left and Right
+shown, when it only brings them closest (or when solving again changes
+nothing); `Try again. Bad guesses`; and `Solution not found`.
+
 Esc, Backspace or F9 cancels a STO, RCL or clear that waits for
 its next key. A STO to a register the screen does not show shows it on
 the calc line (`R7 = 42.00`) until the next key. As on the 200LX,
@@ -878,12 +908,12 @@ any key closes before doing its work. A result too small is zero,
 without a message.
 
 The stack, the registers, the format, the angle mode, every
-application's values (both TVM cases) and pages, and the application in
-front are kept after each pause of
+application's values (both TVM cases, the Solver's variables) and pages,
+and the application in front are kept after each pause of
 2 seconds, at deep standby and on closing: in `calc.txt` in the device's
 flash, and beside the session file in the simulator
 (`session-…-calc.txt`). A `--screenshot` run starts empty and keeps
-nothing.
+nothing but the Solver's equations, which are a file of the vault.
 
 ### Filer
 
@@ -1079,6 +1109,10 @@ ctest --test-dir build --output-on-failure
   module), the math functions (values from mpmath; `tools/dec_check.py`
   compares many more), number formats and parsing, and the calculator's
   stack lift, typing, registers, its applications, menus and its file.
+- `solve` checks the Solver: its language and functions, direct solving and
+  the search's outcomes on the User's Guide's examples (values from
+  mpmath), the catalog file, shared values with guesses and stopping, and
+  its screens' keys.
 - `ime` checks romaji to kana, the dictionary file, conversion, candidates,
   phrase lengths, learning and its file, the input method's keys, and the
   editor with Japanese input on. It uses a small dictionary built from

@@ -47,7 +47,11 @@ typedef enum {
     SCREEN_LAUNCHER_MENU, SCREEN_FILER, SCREEN_FILER_COPY, SCREEN_FILER_VIEW, SCREEN_FILER_TREE,
     SCREEN_FILER_RESULTS, SCREEN_FILER_BACKUP, SCREEN_FILER_CONNECT, SCREEN_CALC_MATH,
     SCREEN_CALC_MODES, SCREEN_CALC_BUS, SCREEN_CALC_TVM, SCREEN_CALC_AMORT, SCREEN_CALC_ICONV,
-    SCREEN_CALC_DATE
+    SCREEN_CALC_DATE,
+    SCREEN_SOLVE_CATALOG,
+    SCREEN_SOLVE_CALC,
+    SCREEN_SOLVE_EDIT,
+    SCREEN_SOLVE_SIDES
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -566,7 +570,8 @@ static int64_t calc_clock(void)
 
 /* The calculator after `keys`: E is Enter, F is F5, ! the menu key, # is
  * Ctrl+M (Math), $ Ctrl+T (TVM), & Ctrl+B (Business%), ~ Ctrl+D (dates),
- * @ and a digit a function key (@0 is F10), a blank is nothing, anything
+ * ` Ctrl+S (the Solver), [ and ] Up and Down, < and > Left and Right, @
+ * and a digit a function key (@0 is F10), a blank is nothing, anything
  * else is that character. */
 static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px, const char *keys)
 {
@@ -586,6 +591,11 @@ static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px,
         if (*k == '$') ev = (e200_key_event){E200_KEY_CHAR, 't', E200_MOD_CTRL};
         if (*k == '&') ev = (e200_key_event){E200_KEY_CHAR, 'b', E200_MOD_CTRL};
         if (*k == '~') ev = (e200_key_event){E200_KEY_CHAR, 'd', E200_MOD_CTRL};
+        if (*k == '`') ev = (e200_key_event){E200_KEY_CHAR, 's', E200_MOD_CTRL};
+        if (*k == '[') ev = (e200_key_event){E200_KEY_UP, 0, 0};
+        if (*k == ']') ev = (e200_key_event){E200_KEY_DOWN, 0, 0};
+        if (*k == '<') ev = (e200_key_event){E200_KEY_LEFT, 0, 0};
+        if (*k == '>') ev = (e200_key_event){E200_KEY_RIGHT, 0, 0};
         if (*k == '@' && k[1] >= '0' && k[1] <= '9') {
             int f = k[1] == '0' ? 10 : k[1] - '0';
             ev = (e200_key_event){(e200_key)(E200_KEY_F1 + f - 1), 0, 0};
@@ -598,6 +608,8 @@ static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px,
 }
 
 #define CALC_KEYS "1623N3 2E1.25/ 85.3E27%N+2 1.5eL3"
+/* The Solver's catalog with a named equation and another. */
+#define SOLVE_KEYS "`PPSY*L*W/9=COST@0<CarpetE>]V=L*W*H@0"
 
 /* The network states the icons are drawn in, by number; 0 is none. */
 static const struct {
@@ -656,7 +668,7 @@ static size_t render(screen kind, const char *display, int font_px, int net)
     } else if (kind == SCREEN_CALC) {
         render_calc(&fb, &p, font_px, CALC_KEYS);
     } else if (kind == SCREEN_CALC_REGS) {
-        render_calc(&fb, &p, font_px, CALC_KEYS " Fn+");
+        render_calc(&fb, &p, font_px, CALC_KEYS " !omtEn+"); /* no Show Stack */
     } else if (kind == SCREEN_CALC_ERROR) {
         render_calc(&fb, &p, font_px, CALC_KEYS " E2Lz");
     } else if (kind == SCREEN_CALC_INFO) {
@@ -675,6 +687,14 @@ static size_t render(screen kind, const char *display, int font_px, int net)
         render_calc(&fb, &p, font_px, CALC_KEYS " E$@3 365@3 13.6@4");
     } else if (kind == SCREEN_CALC_DATE) {
         render_calc(&fb, &p, font_px, CALC_KEYS " E~1996.0704@3 1997.0923@4 @5");
+    } else if (kind == SCREEN_SOLVE_CATALOG) {
+        render_calc(&fb, &p, font_px, SOLVE_KEYS);
+    } else if (kind == SCREEN_SOLVE_CALC) { /* the Guide's carpet */
+        render_calc(&fb, &p, font_px, SOLVE_KEYS "[@9 22.5@2 12@3 9@4 @5");
+    } else if (kind == SCREEN_SOLVE_EDIT) {
+        render_calc(&fb, &p, font_px, SOLVE_KEYS "]Y=@2@2X");
+    } else if (kind == SCREEN_SOLVE_SIDES) { /* least, not 0 */
+        render_calc(&fb, &p, font_px, SOLVE_KEYS "]B=X*X-2*X+2@0@9 0@2 2.2@3 @3");
     } else if (kind == SCREEN_CALC_MODES) {
         render_calc(&fb, &p, font_px, CALC_KEYS " #!om");
     } else if (kind == SCREEN_CALC_TYPING) {
@@ -780,11 +800,15 @@ int main(void)
         {SCREEN_CALC_AMORT, "320x240", 16, 0}, {SCREEN_CALC_AMORT, "800x480", 16, 0},
         {SCREEN_CALC_ICONV, "320x240", 16, 0}, {SCREEN_CALC_DATE, "320x240", 16, 0},
         {SCREEN_CALC_DATE, "640x200", 16, 0},
+        {SCREEN_SOLVE_CATALOG, "320x240", 16, 0}, {SCREEN_SOLVE_CATALOG, "640x200", 16, 0},
+        {SCREEN_SOLVE_CALC, "320x240", 16, 0}, {SCREEN_SOLVE_CALC, "640x200", 16, 0},
+        {SCREEN_SOLVE_CALC, "800x480", 16, 0}, {SCREEN_SOLVE_EDIT, "320x240", 16, 0},
+        {SCREEN_SOLVE_SIDES, "320x240", 16, 0},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
                                            "termhelp", "calc", "calcregs", "calcerror",
-                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes", "calcbus", "calctvm", "calcamort", "calciconv", "calcdate"};
+                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes", "calcbus", "calctvm", "calcamort", "calciconv", "calcdate", "solvecat", "solvecalc", "solveedit", "solvesides"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

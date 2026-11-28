@@ -1,6 +1,7 @@
 /* The calculator app (calc_app.h). */
 #define _POSIX_C_SOURCE 200809L /* localtime_r */
 #include "e200/calc_app.h"
+#include "calc_app_priv.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +26,9 @@ void e200_calc_app_init(e200_calc_app *a, const e200_display_profile *profile)
     a->profile = *profile;
     a->font_px = e200_font_by_px(profile->default_font_px) ? profile->default_font_px : 16;
     a->note_reg = -1;
+    a->calc_point = -1;
+    e200_solver_init(&a->solver);
+    a->calc.solver = &a->solver;
 }
 
 void e200_calc_app_set_file(e200_calc_app *a, const char *file)
@@ -32,6 +36,13 @@ void e200_calc_app_set_file(e200_calc_app *a, const char *file)
     a->file = file;
     if (file) e200_calc_load(&a->calc, file);
     a->dirty = false;
+}
+
+void e200_calc_app_set_solver_file(e200_calc_app *a, const char *file)
+{
+    a->eqn_file = file;
+    if (file) e200_solver_load(&a->solver, file);
+    if (a->calc.screen == E200_CALC_SOLVER) e200_solve_ui_show(a);
 }
 
 bool e200_calc_app_save(e200_calc_app *a)
@@ -46,6 +57,24 @@ static void changed(e200_calc_app *a)
 {
     a->dirty = true;
     a->stamp = true;
+}
+
+void e200_calcapp_changed_(e200_calc_app *a)
+{
+    changed(a);
+}
+
+void e200_calcapp_box_(e200_calc_app *a, e200_calc_box box, const char *text)
+{
+    a->box = box;
+    a->box_text = text;
+}
+
+void e200_calcapp_open_dialog_(e200_calc_app *a, const e200_dlg_spec *spec, int kind)
+{
+    e200_dialog_open(&a->dlg, spec);
+    a->dialog_kind = kind;
+    a->mode = E200_CALC_APP_DIALOG;
 }
 
 /* The 200LX's boxes and words: an overflow is an Information Message, a
@@ -144,7 +173,7 @@ static const e200_menu_item app_items[] = {
     {"&Arithmetic", "Ctrl+A", CC_APP_ARITH},
 };
 static const e200_menu_item options_items[] = {
-    {"&Number Format...", "F2", CC_FORMAT},
+    {"&Number Format...", NULL, CC_FORMAT},
     {"Calculator &Modes...", NULL, CC_MODES},
 };
 static const e200_menu_item help_items[] = {
@@ -171,13 +200,13 @@ static unsigned calc_flags(const void *ctx, int cmd)
     const e200_calc_app *a = ctx;
     switch (cmd) {
     case CC_APP_CFLOWS:
-    case CC_APP_SOLVER:
     case CC_APP_STAT:
     case CC_APP_CONV:
     case CC_APP_CUSTOM: return E200_MENU_DISABLED; /* not built yet */
     case CC_CLEAR_DATA: {
         e200_calc_screen s = a->calc.screen;
-        bool data = s == E200_CALC_BUS || s == E200_CALC_TVM || s == E200_CALC_DATE;
+        bool data = s == E200_CALC_BUS || s == E200_CALC_TVM || s == E200_CALC_DATE ||
+                    (s == E200_CALC_SOLVER && a->calc.solve_calc);
         return data ? 0u : E200_MENU_DISABLED;
     }
     default: return 0u;
@@ -208,7 +237,7 @@ static const e200_dec_style format_styles[4] = {E200_DEC_FIX, E200_DEC_SCI, E200
 
 static void open_format(e200_calc_app *a)
 {
-    e200_dialog_open(&a->dlg, &format_spec);
+    e200_calcapp_open_dialog_(a, &format_spec, CALC_DLG_FORMAT);
     for (int i = 0; i < 4; i++) {
         a->dlg.checked[i] = a->calc.style == format_styles[i];
         if (a->dlg.checked[i]) a->dlg.focus = i;
@@ -216,8 +245,6 @@ static void open_format(e200_calc_app *a)
     char places[8];
     snprintf(places, sizeof places, "%d", a->calc.places);
     e200_dialog_set_text(&a->dlg, 4, places);
-    a->modes_dialog = false;
-    a->mode = E200_CALC_APP_DIALOG;
 }
 
 /* HP Calc's Calculator Modes. Its Operation Mode is RPN only here, so it
@@ -238,7 +265,7 @@ static const e200_dlg_spec modes_spec = {"Calculator Modes", modes_controls, 8, 
 
 static void open_modes(e200_calc_app *a)
 {
-    e200_dialog_open(&a->dlg, &modes_spec);
+    e200_calcapp_open_dialog_(a, &modes_spec, CALC_DLG_MODES);
     int angle = a->calc.angle == E200_DEC_RAD ? MODES_RAD
                 : a->calc.angle == E200_DEC_GRAD ? MODES_GRAD
                                                  : MODES_DEG;
@@ -246,8 +273,6 @@ static void open_modes(e200_calc_app *a)
     a->dlg.focus = angle;
     a->dlg.checked[MODES_STACK] = a->calc.show_stack;
     a->dlg.checked[MODES_REGS] = a->calc.show_regs;
-    a->modes_dialog = true;
-    a->mode = E200_CALC_APP_DIALOG;
 }
 
 static void changed(e200_calc_app *a);
@@ -382,6 +407,7 @@ static void show_screen(e200_calc_app *a, e200_calc_screen s)
         e200_calc_date_clear(c, today(a));
     if (s == E200_CALC_TVM && (c->tvm_view == E200_TVM_AMORT || c->tvm_view == E200_TVM_ADJUST))
         e200_calc_amort_start(c);
+    if (s == E200_CALC_SOLVER) e200_solve_ui_show(a);
     changed(a);
 }
 
@@ -394,7 +420,8 @@ static e200_host_result run_cmd(e200_calc_app *a, int cmd)
         a->mode = E200_CALC_APP_MAIN;
         return E200_HOST_EXIT;
     case CC_CLEAR_DATA:
-        if (e200_calc_clear_data(&a->calc, today(a))) changed(a);
+        if (a->calc.screen == E200_CALC_SOLVER) e200_solve_ui_clear(a);
+        else if (e200_calc_clear_data(&a->calc, today(a))) changed(a);
         break;
     case CC_CLEAR_STACK:
     case CC_CLEAR_REGS:
@@ -411,6 +438,7 @@ static e200_host_result run_cmd(e200_calc_app *a, int cmd)
     case CC_APP_BUS: show_screen(a, E200_CALC_BUS); break;
     case CC_APP_TVM: show_screen(a, E200_CALC_TVM); break;
     case CC_APP_DATE: show_screen(a, E200_CALC_DATE); break;
+    case CC_APP_SOLVER: show_screen(a, E200_CALC_SOLVER); break;
     case CC_HELP: open_help(a, NULL); break;
     case CC_HELP_KEYS: open_help(a, "keys"); break;
     case CC_HELP_HELP: open_help(a, "help"); break;
@@ -463,6 +491,7 @@ typedef enum {
     V_ADJUST,
     V_ICONV,
     V_DATE,
+    V_SOLVER, /* its keys are its own (app_solve.c) */
     V_COUNT
 } view;
 
@@ -479,6 +508,7 @@ static view view_of(const e200_calc *c)
         default: return V_TVM;
         }
     case E200_CALC_DATE: return V_DATE;
+    case E200_CALC_SOLVER: return V_SOLVER;
     default: return V_ARITH;
     }
 }
@@ -565,6 +595,11 @@ static void note_value(e200_calc_app *a, const char *name, e200_dec v, note_as a
     snprintf(a->note, sizeof a->note, "%.8s = %s", name, num);
 }
 
+void e200_calcapp_note_(e200_calc_app *a, const char *name, e200_dec v)
+{
+    note_value(a, name, v, AS_NUMBER);
+}
+
 /* F2-F10 on a screen other than Arithmetic. */
 static e200_dec_status app_fkey(e200_calc_app *a, int f, bool shifted)
 {
@@ -630,21 +665,6 @@ static e200_dec_status app_fkey(e200_calc_app *a, int f, bool shifted)
     return s;
 }
 
-/* F5 in Arithmetic: the registers beside the stack where there is room,
- * otherwise in its place (F5 again for the stack). */
-static void toggle_regs(e200_calc_app *a, bool room)
-{
-    e200_calc *c = &a->calc;
-    if (room) {
-        c->show_regs = !c->show_regs;
-    } else if (c->show_stack) {
-        c->show_stack = false;
-        c->show_regs = true;
-    } else {
-        c->show_stack = true;
-    }
-}
-
 /* Esc and the arrows on TVM's screens: back to the screen before, and the
  * other case. True if the key was taken. */
 static bool tvm_nav(e200_calc_app *a, const e200_key_event *ev)
@@ -680,6 +700,14 @@ static e200_host_result key(void *self, const e200_key_event *ev)
             a->box = E200_CALC_BOX_NONE;
         return E200_HOST_STAY;
     }
+    if (a->box == E200_CALC_BOX_WARN) {
+        a->box = E200_CALC_BOX_NONE;
+        return E200_HOST_STAY;
+    }
+    if (a->solver.searching) {
+        e200_solve_ui_key(a, ev); /* stops it */
+        return E200_HOST_STAY;
+    }
     a->box = E200_CALC_BOX_NONE; /* an information box: the key goes on */
     a->msg[0] = '\0';
     a->note_reg = -1;
@@ -689,8 +717,13 @@ static e200_host_result key(void *self, const e200_key_event *ev)
         return E200_HOST_STAY;
     }
     if (a->mode == E200_CALC_APP_DIALOG) {
-        if (a->modes_dialog) key_modes(a, ev);
-        else key_format(a, ev);
+        if (a->dialog_kind == CALC_DLG_MODES) key_modes(a, ev);
+        else if (a->dialog_kind == CALC_DLG_FORMAT) key_format(a, ev);
+        else e200_solve_ui_dialog_key(a, ev);
+        return E200_HOST_STAY;
+    }
+    if (a->mode == E200_CALC_APP_EDIT || a->mode == E200_CALC_APP_NAME) {
+        e200_solve_ui_key(a, ev);
         return E200_HOST_STAY;
     }
     if (a->mode == E200_CALC_APP_MENU) {
@@ -706,6 +739,11 @@ static e200_host_result key(void *self, const e200_key_event *ev)
     bool plain = is_plain(ev);
     e200_calc *c = &a->calc;
     e200_dec_status s = E200_DEC_OK;
+    if (c->screen == E200_CALC_SOLVER && ev->key != E200_KEY_F1 && ev->key != E200_KEY_MENU &&
+        e200_solve_ui_key(a, ev)) {
+        report(a, s);
+        return E200_HOST_STAY;
+    }
     switch (ev->key) {
     case E200_KEY_CHAR:
         if (plain) {
@@ -718,6 +756,7 @@ static e200_host_result key(void *self, const e200_key_event *ev)
             case 'b': case 'B': run_cmd(a, CC_APP_BUS); break;
             case 't': case 'T': run_cmd(a, CC_APP_TVM); break;
             case 'd': case 'D': run_cmd(a, CC_APP_DATE); break;
+            case 's': case 'S': run_cmd(a, CC_APP_SOLVER); break;
             default: break;
             }
         } else if ((ev->mods & E200_MOD_ALT) && !(ev->mods & E200_MOD_CTRL)) {
@@ -761,9 +800,7 @@ static e200_host_result key(void *self, const e200_key_event *ev)
         if (plain) run_cmd(a, CC_APP_BUS);
         return E200_HOST_STAY;
     case E200_KEY_F5:
-        if (!plain) return E200_HOST_STAY;
-        toggle_regs(a, a->regs_fit);
-        changed(a);
+        if (plain) run_cmd(a, CC_APP_SOLVER);
         return E200_HOST_STAY;
     case E200_KEY_F6:
         if (!plain) return E200_HOST_STAY;
@@ -810,6 +847,12 @@ static void put_number(const e200_grid *g, const e200_calc *c, e200_dec v, int r
     e200_dec_format(v, c->style, c->places, true, s, sizeof s);
     int w = e200_text_cells(g->font, s);
     e200_grid_put(g, right - w + 1, row, s, w, E200_ATTR_NORMAL);
+}
+
+void e200_calcapp_put_number_(const e200_grid *g, const e200_calc *c, e200_dec v, int right,
+                              int row)
+{
+    put_number(g, c, v, right, row);
 }
 
 /* The number being typed, with commas in its whole part. */
@@ -876,7 +919,9 @@ static void draw_box(const e200_calc_app *a, const e200_grid *g, const e200_layo
 {
     const e200_region r = l->content;
     bool error = a->box == E200_CALC_BOX_ERROR;
-    const char *title = error ? "Error Message" : "Information Message";
+    const char *title = error                         ? "Error Message"
+                        : a->box == E200_CALC_BOX_WARN ? "Warning Message"
+                                                       : "Information Message";
     char lines[3][48];
     int tw = (int)strlen(title);
     int n = wrap(a->box_text ? a->box_text : "", r.cols - 8, lines, 3);
@@ -1170,6 +1215,7 @@ static void title_of(const e200_calc *c, bool brief, char *out, size_t cap)
         snprintf(out, cap, brief ? "Iconv - case %d" : "Interest Rate Conversion - case %d", k);
         break;
     case V_DATE: snprintf(out, cap, "Date Arithmetic"); break;
+    case V_SOLVER: snprintf(out, cap, "Solver"); break;
     default: snprintf(out, cap, "Arithmetic"); break;
     }
 }
@@ -1198,17 +1244,41 @@ static void render(void *self, e200_fb *fb)
     const vrow *rows = rows_of(v);
     char info[24], title[64], full[80];
     style_text(c, info, sizeof info);
+    bool solver = c->screen == E200_CALC_SOLVER;
     /* HP Calc's title with "Calculator: " where it fits beside the format
      * and the icons, else the title alone, else a shorter one. */
     const int spare = 8;
-    title_of(c, false, title, sizeof title);
+    if (solver) e200_solve_ui_title(a, title, sizeof title);
+    else title_of(c, false, title, sizeof title);
     snprintf(full, sizeof full, "Calculator: %s", title);
     if ((int)(strlen(full) + strlen(info)) + spare > g.cols) {
         snprintf(full, sizeof full, "%s", title);
-        if ((int)(strlen(full) + strlen(info)) + spare > g.cols)
+        if ((int)(strlen(full) + strlen(info)) + spare > g.cols && !solver)
             title_of(c, true, full, sizeof full);
     }
     e200_status_draw(&g, &lay, full, a->msg[0] ? a->msg : info);
+    const char *solver_keys[E200_KEYBAR_MAX_KEYS] = {NULL};
+    static const char *const box_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "", "OK",
+    };
+    static const char *const ok_cancel_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "Cancel", "OK",
+    };
+    if (solver && e200_solve_ui_full(a)) {
+        /* The catalog and the editor: the whole content is theirs. */
+        e200_solve_ui_draw(a, &g, r.row, r.row + r.rows, r.col, r.col + r.cols - 2, solver_keys);
+        if (a->box != E200_CALC_BOX_NONE) draw_box(a, &g, &lay);
+        bool over_s = a->mode == E200_CALC_APP_MENU || a->mode == E200_CALC_APP_DIALOG;
+        e200_keybar_draw(&g, &lay, over_s ? ok_cancel_keys
+                                   : a->box == E200_CALC_BOX_ERROR ? box_keys
+                                                                   : solver_keys);
+        if (a->mode == E200_CALC_APP_MENU) {
+            e200_menu_bar bar = calc_bar(a);
+            e200_menu_draw(&bar, &a->menu, &g, 0, lay.keys.rows ? lay.keys.row : g.rows);
+        }
+        if (a->mode == E200_CALC_APP_DIALOG) e200_dialog_draw(&a->dlg, &g, &lay, NULL, NULL);
+        return;
+    }
 
     /* Where the registers go in Arithmetic: above the stack in two columns
      * of five on a wide screen, in one of ten on a tall one, otherwise in
@@ -1218,7 +1288,7 @@ static void render(void *self, e200_fb *fb)
     bool column = !pairs && r.rows >= 2 + 3 + E200_CALC_REGS;
     bool room = pairs || column;
     a->regs_fit = room;
-    bool stack = c->show_stack && !rows;
+    bool stack = c->show_stack && !rows && !solver;
     bool regs = c->screen == E200_CALC_ARITH && c->show_regs && (room || !stack);
     if (!room && regs) stack = false;
     int right = r.col + r.cols - 2; /* the last cell of a number */
@@ -1287,10 +1357,13 @@ static void render(void *self, e200_fb *fb)
     }
 
     if (rows) draw_rows(c, rows, &g, r.row, arow, left, right);
+    if (solver) e200_solve_ui_draw(a, &g, r.row, arow, left, right, solver_keys);
 
     /* The calc line: X, the number being typed, or a register or value
      * just stored or worked out. */
-    if (c->entering) {
+    if (solver && e200_solve_ui_calc_line(a, &g, xrow, left, right)) {
+        /* "Solving" */
+    } else if (c->entering) {
         char e[E200_CALC_ENTRY_MAX + 8];
         entry_text(c->entry, e, sizeof e);
         int w = e200_text_cells(font, e);
@@ -1321,15 +1394,9 @@ static void render(void *self, e200_fb *fb)
     };
     const char *app_keys[E200_KEYBAR_MAX_KEYS] = {"Help"};
     for (int k = 0; k < 9; k++) app_keys[k + 1] = fkey_label(&fkeys[v][k]);
-    const char *const *idle_keys = v == V_ARITH ? main_keys : app_keys;
+    const char *const *idle_keys = v == V_ARITH ? main_keys : solver ? solver_keys : app_keys;
     static const char *const prompt_keys[E200_KEYBAR_MAX_KEYS] = {
         "", "", "", "", "", "", "", "", "Cancel", "",
-    };
-    static const char *const box_keys[E200_KEYBAR_MAX_KEYS] = {
-        "", "", "", "", "", "", "", "", "", "OK",
-    };
-    static const char *const ok_cancel_keys[E200_KEYBAR_MAX_KEYS] = {
-        "", "", "", "", "", "", "", "", "Cancel", "OK",
     };
     if (a->box != E200_CALC_BOX_NONE) draw_box(a, &g, &lay);
     bool over = a->mode == E200_CALC_APP_MENU || a->mode == E200_CALC_APP_DIALOG;
@@ -1351,6 +1418,7 @@ static bool tick(void *self, uint64_t now_ms, bool online)
 {
     e200_calc_app *a = self;
     (void)online;
+    bool redraw = e200_solve_ui_tick(a);
     if (a->stamp) {
         a->changed_ms = now_ms;
         a->stamp = false;
@@ -1361,13 +1429,12 @@ static bool tick(void *self, uint64_t now_ms, bool online)
         snprintf(a->msg, sizeof a->msg, "Cannot keep the stack");
         return true;
     }
-    return false;
+    return redraw;
 }
 
 static bool wants_tick(const void *self)
 {
-    (void)self;
-    return false;
+    return e200_solve_ui_busy(self);
 }
 
 static bool checkpoint(void *self)

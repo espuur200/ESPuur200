@@ -14,6 +14,7 @@
 #include "e200/indicator.h"
 #include "e200/kkc.h"
 #include "e200/calc_app.h"
+#include "e200/vault.h"
 #include "e200/filer_app.h"
 #include "e200/launcher.h"
 #include "e200/net.h"
@@ -358,6 +359,10 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         /* The calculator starts empty and is never kept in a screenshot. */
         static e200_calc_app calc_app;
         e200_calc_app_init(&calc_app, &cfg->profile);
+        /* The Solver's equations are a file of the vault, as notes are. */
+        static char eqn_file[E200_PATH_MAX];
+        if (e200_path_join(eqn_file, sizeof eqn_file, cfg->root, "calc/equations.txt"))
+            e200_calc_app_set_solver_file(&calc_app, eqn_file);
         e200_host_add(&host, &e200_calc_host_app, &calc_app);
         /* Filer on the root given; the room left is not shown, so that a
          * screenshot does not depend on the disk. */
