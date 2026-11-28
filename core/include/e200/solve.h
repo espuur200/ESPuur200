@@ -102,6 +102,8 @@ typedef enum {
 typedef struct {
     const e200_eq *eq;
     e200_dec *vals; /* the caller's, with the unknown changed as it goes */
+    bool (*fn)(void *ctx, e200_dec x, e200_dec *f); /* or a function's zero */
+    void *ctx;
     e200_eq_env env;
     int unknown;
     int phase, evals, stall, fixes, shrink_steps;
@@ -118,6 +120,11 @@ typedef struct {
  * makes the second). `vals` must stay until the search ends. */
 void e200_solve_start(e200_solve *s, const e200_eq *eq, e200_dec *vals, const e200_eq_env *env,
                       int unknown, e200_dec g1, e200_dec g2);
+
+/* The same for a zero of fn (false where it has no value) rather than an
+ * equation. */
+void e200_solve_start_fn(e200_solve *s, bool (*fn)(void *ctx, e200_dec x, e200_dec *f), void *ctx,
+                         e200_dec g1, e200_dec g2);
 
 /* Go on for at most `evals` evaluations. RUNNING until it ends; then the
  * answer (for ROOT and EXTREMUM) is in `answer` and in vals[unknown]. */

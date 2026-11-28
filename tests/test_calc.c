@@ -1528,9 +1528,9 @@ static void test_app_menus(void)
     CHECK_EQ(a.calc.angle, E200_DEC_RAD);
     CHECK(!a.calc.show_stack);
     CHECK(a.calc.show_regs);
-    /* Applications: Math, and Cash Flows cannot be chosen yet. */
+    /* Applications: Math, and Conversions cannot be chosen yet. */
     calc_press(&a, E200_KEY_CHAR, 'a', E200_MOD_ALT);
-    calc_press(&a, E200_KEY_CHAR, 'f', 0);
+    calc_press(&a, E200_KEY_CHAR, 'o', 0);
     CHECK_EQ(a.calc.screen, E200_CALC_ARITH);
     calc_press(&a, E200_KEY_CHAR, 'm', 0);
     CHECK_EQ(a.calc.screen, E200_CALC_MATH);

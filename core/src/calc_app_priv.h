@@ -14,7 +14,15 @@ void e200_calcapp_put_number_(const e200_grid *g, const e200_calc *c, e200_dec v
 void e200_calcapp_open_dialog_(e200_calc_app *a, const e200_dlg_spec *spec, int kind);
 
 /* The dialogs' kinds. */
-enum { CALC_DLG_FORMAT, CALC_DLG_MODES, CALC_DLG_DELETE, CALC_DLG_SAVE, CALC_DLG_FIND };
+enum {
+    CALC_DLG_FORMAT,
+    CALC_DLG_MODES,
+    CALC_DLG_DELETE,
+    CALC_DLG_SAVE,
+    CALC_DLG_FIND,
+    CALC_DLG_CLEAR_LIST,
+    CALC_DLG_MODEL
+};
 
 /* app_solve.c */
 /* The Solver comes to the front: its catalog read again if it changed,
@@ -50,6 +58,40 @@ void e200_plot_ui_draw(e200_calc_app *a, const e200_grid *g, int col, int row, i
                        const char *keys[E200_KEYBAR_MAX_KEYS]);
 /* The plot conditions for the open equation: XVAR named. */
 void e200_solve_ui_plot_xvar(e200_calc_app *a, int step);
+
+/* app_lists.c: Cash Flows and List Stat. Their lists read again when they
+ * come to the front; the keys of the list screens (false for those that
+ * are the calculator's); their drawing, title, values, Clear Data box,
+ * the model box and its keys, XVALUE and YVALUE, and the plot made ready
+ * (false, with a message box, when there is nothing to plot). */
+void e200_list_ui_show(e200_calc_app *a);
+bool e200_list_ui_key(e200_calc_app *a, const e200_key_event *ev);
+void e200_list_ui_draw(e200_calc_app *a, const e200_grid *g, int top, int bottom, int left,
+                       int right, const char *keys[E200_KEYBAR_MAX_KEYS]);
+void e200_list_ui_title(const e200_calc_app *a, char *out, size_t cap);
+enum {
+    LV_MEAN,
+    LV_STDEV,
+    LV_MIN,
+    LV_MEDIAN,
+    LV_MAX,
+    LV_WMEAN,
+    LV_GSTDEV,
+    LV_CORR,
+    LV_SLOPE,
+    LV_INTRCPT,
+    LV_SUMX,
+    LV_SUMY,
+    LV_SUMXY,
+    LV_SUMX2,
+    LV_SUMY2
+};
+e200_dec_status e200_list_ui_value(const e200_calc_app *a, int what, e200_dec *out);
+void e200_list_ui_clear(e200_calc_app *a);
+void e200_list_ui_model(e200_calc_app *a);
+void e200_list_ui_dialog_key(e200_calc_app *a, const e200_key_event *ev);
+e200_dec_status e200_list_ui_forecast(e200_calc_app *a, int which);
+bool e200_list_ui_plot(e200_calc_app *a);
 
 /* The search's evaluations for each tick. */
 #define E200_SOLVE_UI_EVALS 40

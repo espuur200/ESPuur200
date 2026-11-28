@@ -680,7 +680,8 @@ static void test_plot(void)
     CHECK_EQ(e200_plot_xvar(y, "Y"), 0);
     CHECK_EQ(e200_plot_xvar(e, "nothing"), 0);
     e200_dec yv[2] = {num("7"), e200_dec_zero}, ev[1] = {e200_dec_zero}, v;
-    e200_plot_fn fy = {y, yv, 1, 0, deg}, fe = {e, ev, 0, -1, deg};
+    e200_plot_eq qy = {y, yv, 1, 0, deg}, qe = {e, ev, 0, -1, deg};
+    e200_plot_fn fy = {e200_plot_eq_value, &qy}, fe = {e200_plot_eq_value, &qe};
     CHECK(e200_plot_value(&fy, num("2"), &v));
     CHECK_STR(all(v), "5"); /* X^2+1, Y's 7 aside */
     CHECK(e200_plot_value(&fe, num("2"), &v));
@@ -745,7 +746,7 @@ static void test_app_plot(void)
     for (const char *t = "x^2+10*x=75"; *t; t++) KEY(E200_KEY_CHAR, (uint32_t)*t, 0);
     KEY(E200_KEY_F10, 0, 0); /* OK */
     KEY(E200_KEY_F10, 0, 0); /* Plot */
-    CHECK(pa.calc.solve_plot);
+    CHECK(pa.calc.plot_open);
     CHECK_STR(pa.calc.plot.xvar, "x");
     KEY(E200_KEY_F3, 0, 0); /* Auto */
     CHECK(pa.graph);
@@ -809,12 +810,12 @@ static void test_app_plot(void)
     e200_calc back;
     e200_calc_init(&back);
     CHECK(e200_calc_load(&back, path));
-    CHECK(back.solve_plot);
+    CHECK(back.plot_open);
     CHECK_STR(all(back.plot.ymax), "42");
     CHECK_STR(back.plot.xvar, "x");
     /* Esc: the catalog. */
     KEY(E200_KEY_ESC, 0, 0);
-    CHECK(!pa.calc.solve_plot);
+    CHECK(!pa.calc.plot_open);
 #undef KEY
 }
 

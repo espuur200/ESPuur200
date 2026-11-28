@@ -28,6 +28,8 @@ void e200_calc_init(e200_calc *c)
     c->fresh = true;
     c->screen = E200_CALC_ARITH;
     e200_plot_reset(&c->plot);
+    c->cf_pyr = e200_dec_from_int(12);
+    c->cf_i = c->stat_x = c->stat_y = e200_dec_zero;
     c->show_stack = c->show_regs = true;
     for (int i = 0; i < E200_BUS_VARS; i++) c->bus[i] = e200_dec_zero;
     for (int k = 0; k < 2; k++) {
@@ -474,8 +476,11 @@ e200_dec_status e200_calc_var_key(e200_calc *c, e200_calc_var v)
 
 static const char *const style_names[] = {"fix", "sci", "eng", "all"};
 static const char *const angle_names[] = {"deg", "rad", "grad"};
-static const char *const screen_names[] = {"arith", "math", "bus", "tvm", "date", "solver"};
-#define SCREENS 6
+static const char *const screen_names[] = {"arith", "math", "bus",   "tvm",
+                                           "date",  "solver", "cflow", "stat"};
+#define SCREENS 8
+static const char *const model_names[] = {"linear", "log", "exp", "power"};
+static const char *const stat_views[] = {"edit", "stats", "fcast", "sums"};
 static const char *const bus_keys[E200_BUS_VARS] = {
     "old", "new", "chg", "total", "part", "ptotal", "cost", "price", "markup", "margin",
 };
@@ -542,7 +547,7 @@ bool e200_calc_save(const e200_calc *c, const char *path)
         ok = ok && fprintf(f, "%s %s\n", date_keys[i], num) > 0;
     }
     ok = ok && fprintf(f, "solveview %s\nsolverow %d\n",
-                       c->solve_calc ? "calc" : c->solve_plot ? "plot" : "catalog",
+                       c->solve_calc ? "calc" : c->plot_open ? "plot" : "catalog",
                        c->solve_row) > 0;
     const struct {
         const char *name;
@@ -554,6 +559,19 @@ bool e200_calc_save(const e200_calc *c, const char *path)
         ok = ok && fprintf(f, "%s %s\n", plot[i].name, num) > 0;
     }
     ok = ok && fprintf(f, "plot_res %d\n", c->plot.res) > 0;
+    const struct {
+        const char *name;
+        e200_dec v;
+    } more[] = {{"cf_pyr", c->cf_pyr}, {"cf_i", c->cf_i}, {"stat_x", c->stat_x},
+                {"stat_y", c->stat_y}};
+    for (size_t i = 0; i < sizeof more / sizeof more[0]; i++) {
+        e200_dec_to_string(more[i].v, num, sizeof num);
+        ok = ok && fprintf(f, "%s %s\n", more[i].name, num) > 0;
+    }
+    ok = ok && fprintf(f, "stat_vars %d\nstat_dev %s\nstat_model %s\nstat_view %s\n",
+                       c->stat_two ? 2 : 1, c->stat_popul ? "popul" : "sample",
+                       model_names[(unsigned)c->stat_model < 4 ? c->stat_model : 0],
+                       stat_views[(unsigned)c->stat_view < 4 ? c->stat_view : 0]) > 0;
     if (c->plot.xvar[0]) ok = ok && fprintf(f, "plot_xvar %s\n", c->plot.xvar) > 0;
     for (int i = 0; c->solver && i < e200_solver_values(c->solver); i++) {
         e200_dec_to_string(e200_solver_value_get(c->solver, i), num, sizeof num);
@@ -633,7 +651,7 @@ bool e200_calc_load(e200_calc *c, const char *path)
             else in.show_regs = on;
         } else if (strcmp(key, "solveview") == 0) {
             in.solve_calc = strcmp(val, "calc") == 0;
-            in.solve_plot = strcmp(val, "plot") == 0;
+            in.plot_open = strcmp(val, "plot") == 0;
         } else if (num && strcmp(key, "plot_xmin") == 0) {
             in.plot.xmin = v;
         } else if (num && strcmp(key, "plot_xmax") == 0) {
@@ -642,6 +660,24 @@ bool e200_calc_load(e200_calc *c, const char *path)
             in.plot.ymin = v;
         } else if (num && strcmp(key, "plot_ymax") == 0) {
             in.plot.ymax = v;
+        } else if (num && strcmp(key, "cf_pyr") == 0) {
+            in.cf_pyr = v;
+        } else if (num && strcmp(key, "cf_i") == 0) {
+            in.cf_i = v;
+        } else if (num && strcmp(key, "stat_x") == 0) {
+            in.stat_x = v;
+        } else if (num && strcmp(key, "stat_y") == 0) {
+            in.stat_y = v;
+        } else if (strcmp(key, "stat_vars") == 0) {
+            in.stat_two = atoi(val) == 2;
+        } else if (strcmp(key, "stat_dev") == 0) {
+            in.stat_popul = strcmp(val, "popul") == 0;
+        } else if (strcmp(key, "stat_model") == 0) {
+            int k = name_index(model_names, 4, val);
+            if (k >= 0) in.stat_model = k;
+        } else if (strcmp(key, "stat_view") == 0) {
+            int k = name_index(stat_views, 4, val);
+            if (k >= 0) in.stat_view = (e200_stat_view)k;
         } else if (strcmp(key, "plot_res") == 0) {
             int r = atoi(val);
             if (r >= 1 && r <= E200_PLOT_RES_MAX) in.plot.res = r;

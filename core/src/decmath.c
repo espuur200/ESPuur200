@@ -929,6 +929,15 @@ static void tvm_parts(w_t r, w_t n, w_t *v, w_t *a)
     *a = w_div(w_negate(w_expm1(l)), r);
 }
 
+/* A function of a periodic rate whose zero is searched for: the TVM
+ * equation, or a list of cash flows' net present value. */
+typedef w_t (*rate_fn)(const void *ctx, w_t r);
+
+typedef struct {
+    const w_t *x;
+    bool begin;
+} tvm_ctx;
+
 /* The TVM equation's value at periodic rate r: zero at the answer. */
 static w_t tvm_f(const w_t x[5], bool begin, w_t r)
 {
@@ -939,6 +948,12 @@ static w_t tvm_f(const w_t x[5], bool begin, w_t r)
     return w_add(w_add(x[E200_TVM_PV], pay), w_mul(x[E200_TVM_FV], v));
 }
 
+static w_t tvm_at(const void *ctx, w_t r)
+{
+    const tvm_ctx *t = ctx;
+    return tvm_f(t->x, t->begin, r);
+}
+
 static int w_sign(w_t a)
 {
     return a.c == 0 ? 0 : a.neg ? -1 : 1;
@@ -946,7 +961,7 @@ static int w_sign(w_t a)
 
 /* Secant steps from `guess`, as HP's calculators search from the rate
  * held: the root they find is the one a user expects when there are two. */
-static bool tvm_secant(const w_t x[5], bool begin, w_t guess, w_t *out)
+static bool rate_secant(rate_fn fn, const void *ctx, w_t guess, w_t *out)
 {
     w_t minus_one = w_int(-1);
     w_t r0 = guess, step = w_abs(guess);
@@ -954,7 +969,7 @@ static bool tvm_secant(const w_t x[5], bool begin, w_t guess, w_t *out)
     w_t tiny = w_make(false, 1, -6);
     if (w_cmp(step, tiny) < 0) step = tiny;
     w_t r1 = w_add(r0, step);
-    w_t f0 = tvm_f(x, begin, r0), f1 = tvm_f(x, begin, r1);
+    w_t f0 = fn(ctx, r0), f1 = fn(ctx, r1);
     if (f0.c == 0) {
         *out = r0;
         return true;
@@ -977,7 +992,7 @@ static bool tvm_secant(const w_t x[5], bool begin, w_t guess, w_t *out)
         r0 = r1;
         f0 = f1;
         r1 = r2;
-        f1 = tvm_f(x, begin, r1);
+        f1 = fn(ctx, r1);
     }
     return false;
 }
@@ -986,9 +1001,9 @@ static bool tvm_secant(const w_t x[5], bool begin, w_t guess, w_t *out)
  * secant steps, or else the bracket nearest it on a grid of rates from -99%
  * to 10,000% a period (four a decade each way), narrowed by false
  * position (the Illinois way, which never stalls on one side). */
-static bool tvm_rate(const w_t x[5], bool begin, w_t guess, w_t *out)
+static bool rate_search(rate_fn fn, const void *ctx, w_t guess, w_t *out)
 {
-    if (tvm_secant(x, begin, guess, out)) return true;
+    if (rate_secant(fn, ctx, guess, out)) return true;
     enum { COUNT = 1 + 24 + 1 + 33 };
     w_t r[COUNT], f[COUNT];
     int count = 0;
@@ -999,7 +1014,7 @@ static bool tvm_rate(const w_t x[5], bool begin, w_t guess, w_t *out)
         r[count++] = w_negate(w_exp(w_mul(w_div_int(w_int(-j), 4), W_LN10)));
     r[count++] = w_int(0);
     for (int j = -24; j <= 8; j++) r[count++] = w_exp(w_mul(w_div_int(w_int(j), 4), W_LN10));
-    for (int k = 0; k < count; k++) f[k] = tvm_f(x, begin, r[k]);
+    for (int k = 0; k < count; k++) f[k] = fn(ctx, r[k]);
     int best = -1; /* k for the bracket from r[k], or -2 - k for a root at r[k] */
     bool found = false;
     w_t best_dist = {0, 0, false};
@@ -1032,7 +1047,7 @@ static bool tvm_rate(const w_t x[5], bool begin, w_t guess, w_t *out)
             c_new = w_div_int(w_add(lo, hi), 2);
         if (it > 0 && w_cmp(c_new, c) == 0) break;
         c = c_new;
-        w_t fc = tvm_f(x, begin, c);
+        w_t fc = fn(ctx, c);
         if (fc.c == 0) break;
         if (w_sign(fc) == w_sign(fhi)) {
             hi = c;
@@ -1104,12 +1119,83 @@ e200_dec_status e200_dec_tvm(e200_tvm *t, e200_tvm_var which)
     case E200_TVM_I: {
         if (w_cmp(r, w_int(-1)) <= 0) r = zero;
         w_t root;
-        if (!tvm_rate(x, t->begin, r, &root)) return E200_DEC_NO_SOLUTION;
+        tvm_ctx ctx = {x, t->begin};
+        if (!rate_search(tvm_at, &ctx, r, &root)) return E200_DEC_NO_SOLUTION;
         res = w_mul(root, hundred_p);
         break;
     }
     }
     return w_out(res, &t->v[which]);
+}
+
+/* ---- Cash flows -------------------------------------------------------------- */
+
+typedef struct {
+    const e200_cflow *f;
+    int n;
+} cflow_ctx;
+
+/* The net present value at periodic rate r, and the periods in all. Each
+ * group of k equal flows after t periods is CF (1 + r)^-t a(k). */
+static w_t npv_at(const e200_cflow *f, int n, w_t r, w_t *periods)
+{
+    w_t sum = w_dec(f[0].amount), disc = W_ONE, t = {0, 0, false};
+    for (int j = 1; j < n; j++) {
+        w_t k = w_dec(f[j].count), v, a;
+        tvm_parts(r, k, &v, &a);
+        sum = w_add(sum, w_mul(w_mul(w_dec(f[j].amount), disc), a));
+        disc = w_mul(disc, v);
+        t = w_add(t, k);
+    }
+    if (periods) *periods = t;
+    return sum;
+}
+
+static w_t npv_fn(const void *ctx, w_t r)
+{
+    const cflow_ctx *c = ctx;
+    return npv_at(c->f, c->n, r, NULL);
+}
+
+/* Counts must be whole numbers from 1. */
+static bool counts_ok(const e200_cflow *f, int n)
+{
+    for (int j = 1; j < n; j++) {
+        w_t k = w_dec(f[j].count);
+        if (!w_is_int(k) || k.neg || k.c == 0) return false;
+    }
+    return n >= 1;
+}
+
+e200_dec_status e200_dec_cflow(const e200_cflow *f, int n, e200_dec rate_pct, e200_cflow_value which,
+                               e200_dec *out)
+{
+    if (!counts_ok(f, n)) return E200_DEC_BAD_INPUT;
+    w_t r = w_div_int(w_dec(rate_pct), 100);
+    if (w_cmp(r, w_int(-1)) <= 0) return E200_DEC_NO_SOLUTION;
+    w_t periods;
+    w_t npv = npv_at(f, n, r, &periods);
+    w_t v, a;
+    tvm_parts(r, periods, &v, &a);
+    switch (which) {
+    case E200_CFLOW_NUS:
+        if (a.c == 0) return E200_DEC_NO_SOLUTION;
+        return w_out(w_div(npv, a), out); /* the payment whose present value is NPV */
+    case E200_CFLOW_NFV:
+        if (v.c == 0) return E200_DEC_NO_SOLUTION;
+        return w_out(w_div(npv, v), out);
+    default: return w_out(npv, out);
+    }
+}
+
+e200_dec_status e200_dec_irr(const e200_cflow *f, int n, e200_dec *out)
+{
+    if (!counts_ok(f, n) || n < 2) return E200_DEC_BAD_INPUT;
+    cflow_ctx ctx = {f, n};
+    w_t root;
+    w_t guess = w_make(false, 1, -2); /* 1% a period */
+    if (!rate_search(npv_fn, &ctx, guess, &root)) return E200_DEC_NO_SOLUTION;
+    return w_out(w_mul_int(root, 100), out);
 }
 
 /* A rate as the fraction compounded continuously over a year, and back. */

@@ -40,9 +40,46 @@ static e200_eq_env env_of(e200_calc *c)
     return env;
 }
 
-/* The function plotted, its values from the Solver's. */
+/* What the graph is of: the application in front. */
+typedef enum { SRC_SOLVER, SRC_CFLOW, SRC_STAT } source;
+
+static source source_of(const e200_calc_app *a)
+{
+    return a->calc.screen == E200_CALC_CFLOW ? SRC_CFLOW
+           : a->calc.screen == E200_CALC_STAT ? SRC_STAT
+                                              : SRC_SOLVER;
+}
+
+/* NPV at an annual rate in percent (x), over P/YR. */
+static bool npv_value(void *ctx, e200_dec x, e200_dec *y)
+{
+    e200_calc_app *a = ctx;
+    e200_dec per;
+    if (e200_dec_failed(e200_dec_div(x, a->calc.cf_pyr, &per))) return false;
+    return !e200_dec_failed(e200_dec_cflow(a->cf_flows, a->cf_n, per, E200_CFLOW_NPV, y));
+}
+
+static bool fit_value(void *ctx, e200_dec x, e200_dec *y)
+{
+    e200_calc_app *a = ctx;
+    return !e200_dec_failed(e200_fit_y(&a->stat_fit, x, y));
+}
+
+/* The function plotted: the Solver's equation with its values, Cash
+ * Flows' NPV, or List Stat's curve, as made ready by e200_plot_ui_ready. */
 static bool plot_fn(e200_calc_app *a, e200_plot_fn *f)
 {
+    switch (source_of(a)) {
+    case SRC_CFLOW:
+        f->value = npv_value;
+        f->ctx = a;
+        return a->cf_n > 0;
+    case SRC_STAT:
+        f->value = fit_value;
+        f->ctx = a;
+        return true;
+    default: break;
+    }
     e200_solver *s = &a->solver;
     int n = e200_solver_vars(s);
     if (!s->eq || n == 0) return false;
@@ -53,12 +90,15 @@ static bool plot_fn(e200_calc_app *a, e200_plot_fn *f)
         a->plot_nvals = n;
     }
     for (int i = 0; i < n; i++) a->plot_vals[i] = e200_solver_var_value(s, i);
-    f->eq = s->eq;
-    f->vals = a->plot_vals;
-    f->xvar = e200_plot_xvar(s->eq, a->calc.plot.xvar);
-    f->lone = e200_plot_lone(s->eq);
-    f->env = env_of(&a->calc);
-    return f->xvar >= 0;
+    e200_plot_eq *q = &a->plot_eq;
+    q->eq = s->eq;
+    q->vals = a->plot_vals;
+    q->xvar = e200_plot_xvar(s->eq, a->calc.plot.xvar);
+    q->lone = e200_plot_lone(s->eq);
+    q->env = env_of(&a->calc);
+    f->value = e200_plot_eq_value;
+    f->ctx = q;
+    return q->xvar >= 0;
 }
 
 static e200_dec mid_of(e200_dec lo, e200_dec hi)
@@ -68,12 +108,51 @@ static e200_dec mid_of(e200_dec lo, e200_dec hi)
     return r;
 }
 
-void e200_plot_ui_open(e200_calc_app *a, bool autoscale)
+/* lo to hi with a twentieth of their spread to spare (or 1 about a single
+ * value). */
+static void spread(e200_dec lo, e200_dec hi, e200_dec *a, e200_dec *b)
+{
+    e200_dec spare = e200_dec_cmp(lo, hi) == 0 ? e200_dec_from_int(1) : e200_plot_part(lo, hi, 20);
+    e200_dec_sub(lo, spare, a);
+    e200_dec_add(hi, spare, b);
+}
+
+/* List Stat's Auto: both ranges from the data, as HP Calc's. */
+static void data_scale(e200_calc_app *a)
+{
+    e200_plot_conds *p = &a->calc.plot;
+    bool any = false;
+    e200_dec x0 = e200_dec_zero, x1 = x0, y0 = x0, y1 = x0;
+    for (int i = 0; i < a->stat.n; i++) {
+        const e200_list_row *r = &a->stat.rows[i];
+        if ((r->has & 3) != 3) continue;
+        if (!any || e200_dec_cmp(r->v[0], x0) < 0) x0 = r->v[0];
+        if (!any || e200_dec_cmp(r->v[0], x1) > 0) x1 = r->v[0];
+        if (!any || e200_dec_cmp(r->v[1], y0) < 0) y0 = r->v[1];
+        if (!any || e200_dec_cmp(r->v[1], y1) > 0) y1 = r->v[1];
+        any = true;
+    }
+    if (!any) return;
+    spread(x0, x1, &p->xmin, &p->xmax);
+    spread(y0, y1, &p->ymin, &p->ymax);
+}
+
+static void autoscale(e200_calc_app *a)
+{
+    if (source_of(a) == SRC_STAT) {
+        data_scale(a);
+        return;
+    }
+    e200_plot_fn f;
+    if (plot_fn(a, &f)) e200_plot_autoscale(&a->calc.plot, &f);
+}
+
+void e200_plot_ui_open(e200_calc_app *a, bool autoscale_y)
 {
     e200_plot_conds *p = &a->calc.plot;
     e200_plot_fn f;
     if (!plot_fn(a, &f)) return;
-    if (autoscale) e200_plot_autoscale(p, &f);
+    if (autoscale_y) autoscale(a);
     if (!e200_plot_valid(p)) {
         e200_calcapp_box_(a, E200_CALC_BOX_ERROR, "XMIN must be below XMAX, YMIN below YMAX");
         return;
@@ -97,12 +176,6 @@ static void onto_curve(e200_calc_app *a)
     if (a->trace_ok) a->cur_y = y;
 }
 
-static void autoscale(e200_calc_app *a)
-{
-    e200_plot_fn f;
-    if (plot_fn(a, &f)) e200_plot_autoscale(&a->calc.plot, &f);
-}
-
 static void move(e200_calc_app *a, int dx, int dy, bool pixel)
 {
     e200_plot_conds *p = &a->calc.plot;
@@ -124,22 +197,24 @@ static void move(e200_calc_app *a, int dx, int dy, bool pixel)
     }
 }
 
-/* Solve on the graph: a root of what is plotted, from the cursor's X (and
- * the mark's). */
+static bool plotted(void *ctx, e200_dec x, e200_dec *y)
+{
+    return e200_plot_value(ctx, x, y);
+}
+
+/* Solve on the graph: a root of what is plotted (for Y=f(X), of f), from
+ * the cursor's X (and the mark's). */
 static void solve_here(e200_calc_app *a)
 {
     e200_plot_fn f;
     if (!plot_fn(a, &f)) return;
-    /* The roots of the right side alone, with the lone variable at 0. */
-    if (f.lone >= 0 && f.lone != f.xvar) f.vals[f.lone] = e200_dec_zero;
     e200_dec g1 = a->graph_mark ? a->mark_x : a->cur_x, g2 = a->cur_x;
     e200_solve s;
-    e200_solve_start(&s, f.eq, f.vals, &f.env, f.xvar, g1, g2);
+    e200_solve_start_fn(&s, plotted, &f, g1, g2);
     e200_solve_result r = e200_solve_run(&s, E200_SOLVE_MAX_EVALS + 4);
     a->graph_mark = false;
     if (r == E200_SOLVE_ROOT || r == E200_SOLVE_EXTREMUM) {
         a->cur_x = s.answer;
-        plot_fn(a, &f);
         e200_dec y = e200_dec_zero;
         bool has = e200_plot_value(&f, a->cur_x, &y);
         if (has) a->cur_y = y;
@@ -475,6 +550,23 @@ void e200_plot_ui_draw(e200_calc_app *a, const e200_grid *g, int col, int row, i
             continue;
         }
         line(&ar, pt[2 * i], pt[2 * i + 1], pt[2 * i + 2], pt[2 * i + 3]);
+    }
+    /* List Stat's data, each a small diamond. */
+    if (source_of(a) == SRC_STAT) {
+        for (int i = 0; i < a->stat.n; i++) {
+            const e200_list_row *r = &a->stat.rows[i];
+            if ((r->has & 3) != 3) continue;
+            long dx = e200_plot_pixel(r->v[0], p->xmin, p->xmax, ar.w);
+            long dy = (ar.h - 1) - e200_plot_pixel(r->v[1], p->ymin, p->ymax, ar.h);
+            dot(&ar, dx, dy - 2);
+            dot(&ar, dx - 1, dy - 1);
+            dot(&ar, dx + 1, dy - 1);
+            dot(&ar, dx - 2, dy);
+            dot(&ar, dx + 2, dy);
+            dot(&ar, dx - 1, dy + 1);
+            dot(&ar, dx + 1, dy + 1);
+            dot(&ar, dx, dy + 2);
+        }
     }
     /* The mark (x) and the cursor (+, or a tick on the curve). */
     long cx = e200_plot_pixel(a->cur_x, p->xmin, p->xmax, ar.w);

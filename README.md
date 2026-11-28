@@ -44,7 +44,8 @@ exists today:
   digits: a four-level stack, Last X and ten registers, and HP Calc's Math
   functions (logarithms, powers, trigonometry, conversions, factorials),
   Business%, time value of money with amortization and interest rate
-  conversion, date arithmetic, and the Solver: your own equations, solved
+  conversion, date arithmetic, cash flows (IRR, NPV), list statistics with
+  curve fitting and forecasts, and the Solver: your own equations, solved
   for any of their variables and plotted.
 - Filer, a file manager after the HP 200LX's: two windows on the card,
   copy, move, delete, rename and new directories, with files never left
@@ -58,7 +59,7 @@ using ESP-IDF with its integrated FreeRTOS. Storage recovery, input latency,
 memory use and sleep/resume come first, followed by completion and a minimal
 MicroLink test under combined load (run 2026-11-20: it works, with a relay
 gap and little memory to spare). The RPN calculator (HP Calc's
-lists, conversions and the Solver's further functions still to come) and sync follow those hardware checks; the SSH
+conversions, Custom and the Solver's further functions still to come) and sync follow those hardware checks; the SSH
 terminal was built in the simulator ahead of them
 and has since logged in from the CoreS3-SE over the tailnet (2026-11-25).
 See [docs/architecture.md](docs/architecture.md).
@@ -788,10 +789,11 @@ financial calculators, with exponents to ±99 as on the 200LX, so
 0.1 + 0.2 is 0.3, 1/3 × 3 is 1, and each result is rounded once, half
 away from zero.
 
-Six of HP Calc's applications are built, chosen from Applications in the
-menus or with their shortcuts: Arithmetic (Ctrl+A), Math Functions
+Eight of HP Calc's applications are built, chosen from Applications in
+the menus or with their shortcuts: Arithmetic (Ctrl+A), Math Functions
 (Ctrl+M), Business Percentages (Ctrl+B), Time Value of Money (Ctrl+T),
-Date Arithmetic (Ctrl+D) and the Solver (Ctrl+S, below). The status row names the one in front. All have
+Date Arithmetic (Ctrl+D), the Solver (Ctrl+S), Cash Flows (Ctrl+F) and
+List Stat (Ctrl+L), the last three below. The status row names the one in front. All have
 the calc line at the bottom, showing X or the number being typed.
 Arithmetic and Math show the stack's T, Z and Y above it, and Arithmetic
 the registers R0 to R9 where the screen has room (on the CoreS3-SE's
@@ -814,18 +816,18 @@ replaces X.
 | Backspace | Take back the last character typed, or clear X |
 | Del | Clear X |
 | F1 | Help: topics on the keys, the stack, the registers and the format |
-| Alt alone or Menu | HP Calc's menus: File (Exit), Clear (Data, Stack, Registers, Calc Line), Applications (the six built; the others show but cannot be chosen yet), Options (Number Format, Calculator Modes), Quit, Help. Clear, Data clears the values of Business%, TVM's case, the dates or the equation in Solve Calc. Number Format is HP Calc's dialog: Fixed Point, Scientific, Engineering or All, and the digits, 0-11 (two to start, as on the 200LX; Fixed shows at most 12 digits, and a number too small for its places with as many as its first digit needs, 0.001 in Fix 2). Calculator Modes chooses the angle mode (Degrees, Radians, Grads) and whether the stack and the registers show. |
-| Ctrl+A, M, B, T, D, S | Arithmetic, Math Functions, Business%, TVM, Date Arithmetic, the Solver |
+| Alt alone or Menu | HP Calc's menus: File (Exit), Clear (Data, Stack, Registers, Calc Line), Applications (the eight built; the others show but cannot be chosen yet), Options (Number Format, Calculator Modes), Quit, Help. Clear, Data clears the values of Business%, TVM's case, the dates or the equation in Solve Calc, and (after a box asking) Cash Flows' or List Stat's list. Number Format is HP Calc's dialog: Fixed Point, Scientific, Engineering or All, and the digits, 0-11 (two to start, as on the 200LX; Fixed shows at most 12 digits, and a number too small for its places with as many as its first digit needs, 0.001 in Fix 2). Calculator Modes chooses the angle mode (Degrees, Radians, Grads) and whether the stack and the registers show. |
+| Ctrl+A, M, B, T, D, S, F, L | Arithmetic, Math Functions, Business%, TVM, Date Arithmetic, the Solver, Cash Flows, List Stat |
 | F2 | TVM (in Arithmetic) |
-| F3 | Clear: S the stack, R the registers |
+| F3 | Cash Flows (in Arithmetic) |
 | F4 | Business% (in Arithmetic) |
 | F5 | The Solver (in Arithmetic) |
 | F6 | % |
 | F7, F8, F9, F10 | →M, RM, M+, M-: register 0, as in the 200LX's Arithmetic app |
 | Ctrl+Q | Close |
 
-Arithmetic's F3 is HP Calc's key for Cash Flows; until that is built it
-keeps the clear key above.
+Arithmetic's F2-F5 are HP Calc's: TVM, Cash Flows, Business%, the
+Solver. The stack and the registers are cleared from the Clear menu.
 
 In Math, F2-F9 are the functions of the page shown and F10 (More) goes
 to the next of four pages, as in HP Calc; the letter keys, `^` and F1 stay
@@ -904,6 +906,25 @@ its right, RES + 1 points joined by lines, with ticks, labels and dotted
 lines at 0. The coordinates, the trace and a root found show on the
 graph's top row.
 
+Cash Flows and List Stat keep a list each, after HP Calc's (User's
+Guide, chapters 15 and 17): a number typed and Enter stores it in the
+highlighted cell and moves on, and the arrows move (storing a number
+being typed). The lists are files in the vault, `calc/cashflow.txt` (a
+flow and its count a line) and `calc/stat.txt` (X, or X and Y, a line),
+so Notes can edit them too; Clear, Data empties one after asking.
+
+| Screen | Keys |
+|---|---|
+| Cash Flows | The initial flow, then flows with their counts (1 unless one is stored; Right for the count). F2 Insert, F3 Delete, F4 IRR%/YR, F5 NPV, F6 NUS, F7 NFV, F8 I%YR, F9 P/YR (a number and the key stores them), F10 Plot (NPV against I%YR). Clear, Data also sets P/YR to 12 |
+| List Stat | X, or X and Y with 2-Var (Enter goes across, then down). F2 Insert, F3 Delete, F4 1-Var or 2-Var, F5 SwapVar, F6 Sort (by the highlighted column, pairs kept), F7 SUM, F8 Frcast (two columns), F9 Stats. A Sum row shows at the foot |
+| Stats | F2-F6 MEAN, STDEV, MIN, MEDIAN, MAX of the highlighted column, with two columns F7 W.MEAN and F8 G.STDEV (X weighted by Y); F9 Sample or Popul for the deviations; F10 or Esc: the list |
+| Forecast | F2 XVALUE, F3 YVALUE (a number and the key stores it; the key alone works it out from the other through the curve), F4 CORR, F5 SLOPE, F6 INTRCPT, F7 Model (Linear, Log, Exp, Power), F8 Sums, F9 Plot (the data and the curve; Auto fits both ranges to the data), F10 or Esc: the list |
+| Sums | Sum X, Sum Y, Sum XY, Sum X², Sum Y²; F10 or Esc: Forecast |
+
+The plots share the Solver's plot conditions and graph, as in HP Calc;
+Solve on Cash Flows' graph finds the IRR. A list too short for what is
+asked says `Insufficient data`, as on the 200LX.
+
 Esc, Backspace or F9 cancels a STO, RCL or clear that waits for
 its next key. A STO to a register the screen does not show shows it on
 the calc line (`R7 = 42.00`) until the next key. As on the 200LX,
@@ -916,12 +937,14 @@ any key closes before doing its work. A result too small is zero,
 without a message.
 
 The stack, the registers, the format, the angle mode, every
-application's values (both TVM cases, the Solver's variables) and pages,
+application's values (both TVM cases, the Solver's variables, Cash Flows'
+P/YR and I%YR, List Stat's columns, model and forecasts) and pages,
 and the application in front are kept after each pause of
 2 seconds, at deep standby and on closing: in `calc.txt` in the device's
 flash, and beside the session file in the simulator
 (`session-…-calc.txt`). A `--screenshot` run starts empty and keeps
-nothing but the Solver's equations, which are a file of the vault.
+nothing but the Solver's equations and the lists, which are files of the
+vault.
 
 ### Filer
 
@@ -1122,6 +1145,10 @@ ctest --test-dir build --output-on-failure
   mpmath), the catalog file, shared values with guesses and stopping, its
   screens' keys, and plotting (Auto, zoom, ticks, the Guide's roots found
   on the graph).
+- `lists` checks Cash Flows and List Stat: IRR, NPV, NUS and NFV and the
+  statistics and curves on the User's Guide's examples and HP Calc's
+  results in DOSBox, the list files, and both applications' keys and
+  plots.
 - `ime` checks romaji to kana, the dictionary file, conversion, candidates,
   phrase lengths, learning and its file, the input method's keys, and the
   editor with Japanese input on. It uses a small dictionary built from

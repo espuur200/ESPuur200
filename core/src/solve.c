@@ -820,6 +820,7 @@ static bool huge(e200_dec a)
 static bool eval_at(e200_solve *s, e200_dec x, e200_dec *f)
 {
     s->evals++;
+    if (s->fn) return s->fn(s->ctx, x, f);
     s->vals[s->unknown] = x;
     e200_dec l, r;
     if (e200_dec_failed(e200_eq_eval(s->eq, s->vals, &s->env, &l, &r))) return false;
@@ -830,13 +831,8 @@ static void finish(e200_solve *s, e200_solve_result r, e200_dec x)
 {
     s->result = r;
     s->phase = P_DONE;
-    if (r == E200_SOLVE_ROOT || r == E200_SOLVE_EXTREMUM) {
-        s->answer = x;
-        s->vals[s->unknown] = x;
-    } else {
-        s->answer = s->g1;
-        s->vals[s->unknown] = s->g1;
-    }
+    s->answer = r == E200_SOLVE_ROOT || r == E200_SOLVE_EXTREMUM ? x : s->g1;
+    if (s->vals) s->vals[s->unknown] = s->answer;
 }
 
 /* The secant step from (a, fa) and (b, fb): where their line meets 0. In
@@ -1082,6 +1078,15 @@ void e200_solve_start(e200_solve *s, const e200_eq *eq, e200_dec *vals, const e2
     s->g2 = g2;
     s->phase = P_INIT_A;
     s->result = E200_SOLVE_RUNNING;
+}
+
+void e200_solve_start_fn(e200_solve *s, bool (*fn)(void *ctx, e200_dec x, e200_dec *f), void *ctx,
+                         e200_dec g1, e200_dec g2)
+{
+    e200_eq_env none = {E200_DEC_DEG, NULL, E200_DEC_FIX, 2};
+    e200_solve_start(s, NULL, NULL, &none, 0, g1, g2);
+    s->fn = fn;
+    s->ctx = ctx;
 }
 
 e200_solve_result e200_solve_run(e200_solve *s, int evals)

@@ -60,7 +60,9 @@
 #include "e200/hal.h"
 #include "e200/host.h"
 #include "e200/profile.h"
+#include "e200/lists.h"
 #include "e200/solver.h"
+#include "e200/stats.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -70,7 +72,6 @@ typedef enum {
     E200_CALC_APP_MAIN,
     E200_CALC_APP_STO,    /* waits for a register (or + - * / first) */
     E200_CALC_APP_RCL,    /* waits for a register */
-    E200_CALC_APP_CLEAR,  /* waits for S (the stack) or R (the registers) */
     E200_CALC_APP_HELP,
     E200_CALC_APP_MENU,   /* the menu bar (Alt alone, Menu) */
     E200_CALC_APP_DIALOG, /* a dialog box (dialog_kind) */
@@ -137,6 +138,15 @@ typedef struct {
     long *plot_px;                /* the curve's points in pixels, x and y */
     int plot_n, plot_w, plot_h;
     bool plot_dirty;              /* the points must be worked out again */
+    e200_plot_eq plot_eq;         /* the Solver's equation while plotting */
+    /* Cash Flows and List Stat (app_lists.c): their lists and files, the
+     * highlight, and what their plots draw. */
+    e200_list cflow, stat;
+    const char *cflow_file, *stat_file;
+    int list_row, list_col, list_top;
+    e200_cflow *cf_flows;
+    int cf_n;
+    e200_fit stat_fit;
 } e200_calc_app;
 
 void e200_calc_app_init(e200_calc_app *a, const e200_display_profile *profile);
@@ -148,6 +158,10 @@ void e200_calc_app_set_file(e200_calc_app *a, const char *file);
 /* Keep the Solver's equations in `file` (NULL for nowhere; it must
  * outlive the app), and read them. */
 void e200_calc_app_set_solver_file(e200_calc_app *a, const char *file);
+
+/* Keep Cash Flows' and List Stat's lists in these files (NULL for nowhere;
+ * they must outlive the app), and read them. */
+void e200_calc_app_set_list_files(e200_calc_app *a, const char *cflow, const char *stat);
 
 /* Write the file now if anything changed. False if it could not be
  * written. */

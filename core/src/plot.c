@@ -37,6 +37,12 @@ int e200_plot_xvar(const e200_eq *eq, const char *name)
 
 bool e200_plot_value(const e200_plot_fn *f, e200_dec x, e200_dec *y)
 {
+    return f->value && f->value(f->ctx, x, y);
+}
+
+bool e200_plot_eq_value(void *ctx, e200_dec x, e200_dec *y)
+{
+    const e200_plot_eq *f = ctx;
     if (!f->eq || f->xvar < 0) return false;
     f->vals[f->xvar] = x;
     e200_dec l, r;

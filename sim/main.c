@@ -363,6 +363,10 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         static char eqn_file[E200_PATH_MAX];
         if (e200_path_join(eqn_file, sizeof eqn_file, cfg->root, "calc/equations.txt"))
             e200_calc_app_set_solver_file(&calc_app, eqn_file);
+        static char cflow_file[E200_PATH_MAX], stat_file[E200_PATH_MAX];
+        if (e200_path_join(cflow_file, sizeof cflow_file, cfg->root, "calc/cashflow.txt") &&
+            e200_path_join(stat_file, sizeof stat_file, cfg->root, "calc/stat.txt"))
+            e200_calc_app_set_list_files(&calc_app, cflow_file, stat_file);
         e200_host_add(&host, &e200_calc_host_app, &calc_app);
         /* Filer on the root given; the room left is not shown, so that a
          * screenshot does not depend on the disk. */

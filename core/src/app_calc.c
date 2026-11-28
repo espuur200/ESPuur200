@@ -111,15 +111,6 @@ static int digit_of(const e200_key_event *ev)
     return (int)(ev->ch - '0');
 }
 
-/* The letter of a plain character key, lower case, or 0. */
-static char letter_of(const e200_key_event *ev)
-{
-    if (ev->key != E200_KEY_CHAR || !is_plain(ev) || ev->ch > 0x7F) return 0;
-    char c = (char)ev->ch;
-    if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
-    return c >= 'a' && c <= 'z' ? c : 0;
-}
-
 static bool is_cancel(const e200_key_event *ev)
 {
     return ev->key == E200_KEY_ESC || ev->key == E200_KEY_BACKSPACE ||
@@ -200,14 +191,13 @@ static unsigned calc_flags(const void *ctx, int cmd)
 {
     const e200_calc_app *a = ctx;
     switch (cmd) {
-    case CC_APP_CFLOWS:
-    case CC_APP_STAT:
     case CC_APP_CONV:
     case CC_APP_CUSTOM: return E200_MENU_DISABLED; /* not built yet */
     case CC_CLEAR_DATA: {
         e200_calc_screen s = a->calc.screen;
         bool data = s == E200_CALC_BUS || s == E200_CALC_TVM || s == E200_CALC_DATE ||
-                    (s == E200_CALC_SOLVER && (a->calc.solve_calc || a->calc.solve_plot));
+                    s == E200_CALC_CFLOW || s == E200_CALC_STAT ||
+                    (s == E200_CALC_SOLVER && (a->calc.solve_calc || a->calc.plot_open));
         return data ? 0u : E200_MENU_DISABLED;
     }
     default: return 0u;
@@ -320,7 +310,6 @@ static void key_prompt(e200_calc_app *a, const e200_key_event *ev)
         return;
     }
     int d = digit_of(ev);
-    char l = letter_of(ev);
     switch (a->mode) {
     case E200_CALC_APP_STO:
         if (ev->key == E200_KEY_CHAR && is_plain(ev) &&
@@ -336,13 +325,6 @@ static void key_prompt(e200_calc_app *a, const e200_key_event *ev)
     case E200_CALC_APP_RCL:
         if (d >= 0) {
             report(a, e200_calc_recall(&a->calc, d));
-            a->mode = E200_CALC_APP_MAIN;
-            changed(a);
-        }
-        break;
-    case E200_CALC_APP_CLEAR:
-        if (l == 's' || l == 'r') {
-            e200_calc_do(&a->calc, l == 's' ? E200_CALC_CLEAR_STACK : E200_CALC_CLEAR_REGS);
             a->mode = E200_CALC_APP_MAIN;
             changed(a);
         }
@@ -402,7 +384,13 @@ static e200_dec today(const e200_calc_app *a)
 static void show_screen(e200_calc_app *a, e200_calc_screen s)
 {
     e200_calc *c = &a->calc;
+    if (c->screen != s) {
+        /* The plot belongs to the application it was opened from. */
+        c->plot_open = false;
+        a->graph = false;
+    }
     c->screen = s;
+    if (s == E200_CALC_CFLOW || s == E200_CALC_STAT) e200_list_ui_show(a);
     if (s == E200_CALC_DATE && e200_dec_is_zero(c->date[E200_DATE1]) &&
         e200_dec_is_zero(c->date[E200_DATE2]))
         e200_calc_date_clear(c, today(a));
@@ -422,6 +410,14 @@ static e200_host_result run_cmd(e200_calc_app *a, int cmd)
         return E200_HOST_EXIT;
     case CC_CLEAR_DATA:
         if (a->calc.screen == E200_CALC_SOLVER) e200_solve_ui_clear(a);
+        else if (a->calc.screen == E200_CALC_CFLOW || a->calc.screen == E200_CALC_STAT) {
+            if (a->calc.plot_open) {
+                e200_plot_reset(&a->calc.plot);
+                changed(a);
+            } else {
+                e200_list_ui_clear(a);
+            }
+        }
         else if (e200_calc_clear_data(&a->calc, today(a))) changed(a);
         break;
     case CC_CLEAR_STACK:
@@ -440,6 +436,8 @@ static e200_host_result run_cmd(e200_calc_app *a, int cmd)
     case CC_APP_TVM: show_screen(a, E200_CALC_TVM); break;
     case CC_APP_DATE: show_screen(a, E200_CALC_DATE); break;
     case CC_APP_SOLVER: show_screen(a, E200_CALC_SOLVER); break;
+    case CC_APP_CFLOWS: show_screen(a, E200_CALC_CFLOW); break;
+    case CC_APP_STAT: show_screen(a, E200_CALC_STAT); break;
     case CC_HELP: open_help(a, NULL); break;
     case CC_HELP_KEYS: open_help(a, "keys"); break;
     case CC_HELP_HELP: open_help(a, "help"); break;
@@ -473,7 +471,13 @@ typedef enum {
     K_PLOT,   /* a plot condition: XMIN, XMAX, YMIN, YMAX, RES */
     K_XVAR,   /* the plot variable, round the equation's */
     K_PAUTO,  /* Auto: Y scaled to the curve, then the graph */
-    K_PDRAW   /* Draw: the graph */
+    K_PDRAW,  /* Draw: the graph */
+    K_LV,     /* a List Stat value worked out (LV_...) */
+    K_FV,     /* XVALUE or YVALUE */
+    K_DEV,    /* Sample or Popul */
+    K_SVIEW,  /* to a List Stat screen (e200_stat_view) */
+    K_MODEL,  /* the forecast model's box */
+    K_LPLOT   /* Cash Flows' or List Stat's plot conditions */
 } key_kind;
 
 typedef struct {
@@ -497,7 +501,11 @@ typedef enum {
     V_ICONV,
     V_DATE,
     V_SOLVER, /* its keys are its own (app_solve.c) */
-    V_PLOT,   /* the Solver's plot conditions */
+    V_PLOT,   /* the plot conditions */
+    V_LIST,   /* Cash Flows and List Stat's list (app_lists.c) */
+    V_STATS,
+    V_FCAST,
+    V_SUMS,
     V_COUNT
 } view;
 
@@ -514,7 +522,16 @@ static view view_of(const e200_calc *c)
         default: return V_TVM;
         }
     case E200_CALC_DATE: return V_DATE;
-    case E200_CALC_SOLVER: return c->solve_plot ? V_PLOT : V_SOLVER;
+    case E200_CALC_SOLVER: return c->plot_open ? V_PLOT : V_SOLVER;
+    case E200_CALC_CFLOW: return c->plot_open ? V_PLOT : V_LIST;
+    case E200_CALC_STAT:
+        if (c->plot_open) return V_PLOT;
+        switch (c->stat_view) {
+        case E200_STAT_STATS: return V_STATS;
+        case E200_STAT_FCAST: return V_FCAST;
+        case E200_STAT_SUMS: return V_SUMS;
+        default: return V_LIST;
+        }
     default: return V_ARITH;
     }
 }
@@ -561,6 +578,17 @@ static const fkey_def fkeys[V_COUNT][9] = {
     [V_PLOT] = {NO, {K_PAUTO, 0, "Auto"}, {K_PDRAW, 0, "Draw"}, {K_PLOT, 0, "XMIN"},
                 {K_PLOT, 1, "XMAX"}, {K_PLOT, 2, "YMIN"}, {K_PLOT, 3, "YMAX"},
                 {K_XVAR, 0, "XVAR"}, {K_PLOT, 4, "RES"}},
+    [V_STATS] = {{K_LV, LV_MEAN, "MEAN"}, {K_LV, LV_STDEV, "STDEV"}, {K_LV, LV_MIN, "MIN"},
+                 {K_LV, LV_MEDIAN, "MEDIAN"}, {K_LV, LV_MAX, "MAX"}, {K_LV, LV_WMEAN, "W.MEAN"},
+                 {K_LV, LV_GSTDEV, "G.STDEV"}, {K_DEV, 0, "Popul"},
+                 {K_SVIEW, E200_STAT_EDIT, "Edit"}},
+    [V_FCAST] = {{K_FV, 0, "XVALUE"}, {K_FV, 1, "YVALUE"}, {K_LV, LV_CORR, "CORR"},
+                 {K_LV, LV_SLOPE, "SLOPE"}, {K_LV, LV_INTRCPT, "INTRCPT"}, {K_MODEL, 0, "Model"},
+                 {K_SVIEW, E200_STAT_SUMS, "Sums"}, {K_LPLOT, 0, "Plot"},
+                 {K_SVIEW, E200_STAT_EDIT, "Edit"}},
+    [V_SUMS] = {{K_LV, LV_SUMX, "Sum X"}, {K_LV, LV_SUMY, "Sum Y"}, NO, {K_LV, LV_SUMXY, "Sum XY"},
+                NO, {K_LV, LV_SUMX2, "Sum X\xC2\xB2"}, {K_LV, LV_SUMY2, "Sum Y\xC2\xB2"}, NO,
+                {K_SVIEW, E200_STAT_FCAST, "Frcast"}},
 };
 #undef NO
 #undef OPK
@@ -708,7 +736,28 @@ static e200_dec_status app_fkey(e200_calc_app *a, int f, bool shifted)
         note_value(a, name, c->x, AS_DATE);
         break;
     case K_PLOT: s = plot_key(a, k->which, name); break;
-    case K_XVAR: e200_solve_ui_plot_xvar(a, 1); break;
+    case K_XVAR:
+        if (c->screen == E200_CALC_SOLVER) e200_solve_ui_plot_xvar(a, 1);
+        break;
+    case K_LV:
+        if (k->which == LV_WMEAN || k->which == LV_GSTDEV) {
+            if (!c->stat_two) break;
+        }
+        s = e200_list_ui_value(a, k->which, &v);
+        if (e200_dec_failed(s)) break;
+        e200_calc_finish_(c);
+        c->fresh = false;
+        e200_calc_bring_(c, v);
+        note_value(a, name, v, AS_NUMBER);
+        break;
+    case K_FV:
+        s = e200_list_ui_forecast(a, k->which);
+        if (!e200_dec_failed(s)) note_value(a, name, k->which ? c->stat_y : c->stat_x, AS_NUMBER);
+        break;
+    case K_DEV: c->stat_popul = !c->stat_popul; break;
+    case K_SVIEW: c->stat_view = (e200_stat_view)k->which; break;
+    case K_MODEL: e200_list_ui_model(a); break;
+    case K_LPLOT: e200_list_ui_plot(a); break;
     case K_PAUTO:
     case K_PDRAW: e200_plot_ui_open(a, k->kind == K_PAUTO); break;
     }
@@ -732,6 +781,22 @@ static bool tvm_nav(e200_calc_app *a, const e200_key_event *ev)
         return true;
     }
     return false;
+}
+
+/* Esc in Cash Flows' and List Stat's other screens: back toward the list
+ * (Sums to Forecast to the list; the plot conditions to where Plot was).
+ * True if the key was taken. */
+static bool list_back(e200_calc_app *a)
+{
+    e200_calc *c = &a->calc;
+    if (c->screen != E200_CALC_CFLOW && c->screen != E200_CALC_STAT) return false;
+    if (c->plot_open) {
+        c->plot_open = false;
+        return true;
+    }
+    if (c->screen != E200_CALC_STAT || c->stat_view == E200_STAT_EDIT) return false;
+    c->stat_view = c->stat_view == E200_STAT_SUMS ? E200_STAT_FCAST : E200_STAT_EDIT;
+    return true;
 }
 
 static e200_host_result key(void *self, const e200_key_event *ev)
@@ -769,6 +834,8 @@ static e200_host_result key(void *self, const e200_key_event *ev)
     if (a->mode == E200_CALC_APP_DIALOG) {
         if (a->dialog_kind == CALC_DLG_MODES) key_modes(a, ev);
         else if (a->dialog_kind == CALC_DLG_FORMAT) key_format(a, ev);
+        else if (a->dialog_kind == CALC_DLG_CLEAR_LIST || a->dialog_kind == CALC_DLG_MODEL)
+            e200_list_ui_dialog_key(a, ev);
         else e200_solve_ui_dialog_key(a, ev);
         return E200_HOST_STAY;
     }
@@ -789,9 +856,16 @@ static e200_host_result key(void *self, const e200_key_event *ev)
     bool plain = is_plain(ev);
     e200_calc *c = &a->calc;
     e200_dec_status s = E200_DEC_OK;
-    if (c->screen == E200_CALC_SOLVER && ev->key != E200_KEY_F1 && ev->key != E200_KEY_MENU &&
-        e200_solve_ui_key(a, ev)) {
+    bool own = ev->key != E200_KEY_F1 && ev->key != E200_KEY_MENU;
+    if (own && a->graph && c->screen != E200_CALC_SOLVER && e200_plot_ui_key(a, ev))
+        return E200_HOST_STAY;
+    if (own && c->screen == E200_CALC_SOLVER && e200_solve_ui_key(a, ev)) {
         report(a, s);
+        return E200_HOST_STAY;
+    }
+    if (own && view_of(c) == V_LIST && e200_list_ui_key(a, ev)) return E200_HOST_STAY;
+    if (plain && ev->key == E200_KEY_ESC && list_back(a)) {
+        changed(a);
         return E200_HOST_STAY;
     }
     switch (ev->key) {
@@ -807,6 +881,8 @@ static e200_host_result key(void *self, const e200_key_event *ev)
             case 't': case 'T': run_cmd(a, CC_APP_TVM); break;
             case 'd': case 'D': run_cmd(a, CC_APP_DATE); break;
             case 's': case 'S': run_cmd(a, CC_APP_SOLVER); break;
+            case 'f': case 'F': run_cmd(a, CC_APP_CFLOWS); break;
+            case 'l': case 'L': run_cmd(a, CC_APP_STAT); break;
             default: break;
             }
         } else if ((ev->mods & E200_MOD_ALT) && !(ev->mods & E200_MOD_CTRL)) {
@@ -844,7 +920,7 @@ static e200_host_result key(void *self, const e200_key_event *ev)
         if (plain) run_cmd(a, CC_APP_TVM);
         return E200_HOST_STAY;
     case E200_KEY_F3:
-        if (plain) a->mode = E200_CALC_APP_CLEAR;
+        if (plain) run_cmd(a, CC_APP_CFLOWS);
         return E200_HOST_STAY;
     case E200_KEY_F4:
         if (plain) run_cmd(a, CC_APP_BUS);
@@ -1016,7 +1092,6 @@ static const char *prompt_text(const e200_calc_app *a)
         default: return "STO 0-9";
         }
     case E200_CALC_APP_RCL: return "RCL 0-9";
-    case E200_CALC_APP_CLEAR: return "Clear: S stack, R regs";
     default: return NULL;
     }
 }
@@ -1129,12 +1204,57 @@ static const vrow plot_rows[] = {
     {"Resolution", "RES", R_PYR, K_PLOT, 4},
     END_ROWS,
 };
+static const vrow stats1_rows[] = {
+    {"Mean Value", "MEAN", R_NUM, K_LV, LV_MEAN},
+    {"Standard Deviation", "STDEV", R_NUM, K_LV, LV_STDEV},
+    BLANK,
+    {"Minimum Value", "MIN", R_NUM, K_LV, LV_MIN},
+    {"Median Value", "MEDIAN", R_NUM, K_LV, LV_MEDIAN},
+    {"Maximum Value", "MAX", R_NUM, K_LV, LV_MAX},
+    END_ROWS,
+};
+static const vrow stats2_rows[] = {
+    {"Mean Value", "MEAN", R_NUM, K_LV, LV_MEAN},
+    {"Standard Deviation", "STDEV", R_NUM, K_LV, LV_STDEV},
+    BLANK,
+    {"Minimum Value", "MIN", R_NUM, K_LV, LV_MIN},
+    {"Median Value", "MEDIAN", R_NUM, K_LV, LV_MEDIAN},
+    {"Maximum Value", "MAX", R_NUM, K_LV, LV_MAX},
+    BLANK,
+    {"Weighted Mean", "W.MEAN", R_NUM, K_LV, LV_WMEAN},
+    {"Group Standard Deviation", "G.STDEV", R_NUM, K_LV, LV_GSTDEV},
+    END_ROWS,
+};
+static const vrow fcast_rows[] = {
+    {"X Value", "XVALUE", R_NUM, K_FV, 0},
+    {"Y Value", "YVALUE", R_NUM, K_FV, 1},
+    BLANK,
+    {"Correlation", "CORR", R_NUM, K_LV, LV_CORR},
+    {"Slope", "SLOPE", R_NUM, K_LV, LV_SLOPE},
+    {"Intercept", "INTRCPT", R_NUM, K_LV, LV_INTRCPT},
+    BLANK,
+    {"Forecast model", "Model", R_TEXT, K_MODEL, 0},
+    END_ROWS,
+};
+static const vrow sums_rows[] = {
+    {"Sum X", "Sum X", R_NUM, K_LV, LV_SUMX},
+    {"Sum Y", "Sum Y", R_NUM, K_LV, LV_SUMY},
+    BLANK,
+    {"Sum X*Y", "Sum XY", R_NUM, K_LV, LV_SUMXY},
+    BLANK,
+    {"Sum X\xC2\xB2", "Sum X\xC2\xB2", R_NUM, K_LV, LV_SUMX2},
+    {"Sum Y\xC2\xB2", "Sum Y\xC2\xB2", R_NUM, K_LV, LV_SUMY2},
+    END_ROWS,
+};
 #undef BLANK
 #undef END_ROWS
 
-static const vrow *rows_of(view v)
+static const vrow *rows_of(const e200_calc *c, view v)
 {
     switch (v) {
+    case V_STATS: return c->stat_two ? stats2_rows : stats1_rows;
+    case V_FCAST: return fcast_rows;
+    case V_SUMS: return sums_rows;
     case V_BUS0: return bus0_rows;
     case V_BUS1: return bus1_rows;
     case V_TVM: return tvm_rows;
@@ -1148,8 +1268,9 @@ static const vrow *rows_of(view v)
 }
 
 /* A row's value as it shows. */
-static void row_text(const e200_calc *c, const vrow *row, char *out, size_t cap)
+static void row_text(const e200_calc_app *a, const vrow *row, char *out, size_t cap)
 {
+    const e200_calc *c = &a->calc;
     const e200_tvm *t = &c->tvm[c->tvm_case == 1 ? 1 : 0];
     e200_dec v = e200_dec_zero;
     out[0] = '\0';
@@ -1162,7 +1283,23 @@ static void row_text(const e200_calc *c, const vrow *row, char *out, size_t cap)
     case K_PLOT:
         v = row->which < 4 ? *plot_cond((e200_calc *)c, row->which) : e200_dec_from_int(c->plot.res);
         break;
-    case K_XVAR: snprintf(out, cap, "%s", c->plot.xvar); return;
+    case K_XVAR:
+        snprintf(out, cap, "%s", c->screen == E200_CALC_CFLOW ? "I%YR"
+                                 : c->screen == E200_CALC_STAT ? "X"
+                                                               : c->plot.xvar);
+        return;
+    case K_MODEL: {
+        static const char *const models[4] = {"LINEAR", "LOG", "EXP", "POWER"};
+        snprintf(out, cap, "%s", models[c->stat_model & 3]);
+        return;
+    }
+    case K_FV: v = row->which ? c->stat_y : c->stat_x; break;
+    case K_LV:
+        if (e200_dec_failed(e200_list_ui_value(a, row->which, &v))) {
+            snprintf(out, cap, "-");
+            return;
+        }
+        break;
     case K_RATE:
         if (e200_dec_failed(e200_calc_rate_value(c, (e200_rate)row->which, &v))) {
             snprintf(out, cap, "-");
@@ -1200,6 +1337,10 @@ static void head_text(const e200_calc *c, int which, char *out, size_t cap)
     case 1: snprintf(out, cap, "Payments per Group: %ld", am->per_group); break;
     case 2: snprintf(out, cap, "Compute adjusted I%%YR and/or PMT,"); break;
     case 4: {
+        if (c->screen != E200_CALC_SOLVER) {
+            out[0] = '\0'; /* Cash Flows' and List Stat's plots name nothing */
+            break;
+        }
         const char *name = e200_solver_row_name(c->solver, c->solve_row);
         snprintf(out, cap, "%s: %s", name[0] ? name : "Equation",
                  e200_solver_row_text(c->solver, c->solve_row));
@@ -1212,9 +1353,10 @@ static void head_text(const e200_calc *c, int which, char *out, size_t cap)
 /* The rows from the top of the content: "label..... NAME   = value" where
  * the label fits, else "NAME   = value". Blank rows go first when the
  * screen is short. */
-static void draw_rows(const e200_calc *c, const vrow *rows, const e200_grid *g, int top,
+static void draw_rows(const e200_calc_app *a, const vrow *rows, const e200_grid *g, int top,
                       int bottom, int left, int right)
 {
+    const e200_calc *c = &a->calc;
     int n = 0, blanks = 0;
     while (rows[n].label) {
         if (rows[n].kind == R_BLANK) blanks++;
@@ -1258,7 +1400,7 @@ static void draw_rows(const e200_calc *c, const vrow *rows, const e200_grid *g, 
         snprintf(name, sizeof name, "%-*s=", name_w, rw->name);
         e200_grid_put(g, col, row, name, name_w + 1, E200_ATTR_NORMAL);
         char v[E200_DEC_TEXT_MAX];
-        row_text(c, rw, v, sizeof v);
+        row_text(a, rw, v, sizeof v);
         int w = e200_text_cells(g->font, v);
         e200_grid_put(g, right - w + 1, row, v, w, E200_ATTR_NORMAL);
         row++;
@@ -1290,6 +1432,13 @@ static void title_of(const e200_calc *c, bool brief, char *out, size_t cap)
         break;
     case V_DATE: snprintf(out, cap, "Date Arithmetic"); break;
     case V_SOLVER: snprintf(out, cap, "Solver"); break;
+    case V_FCAST: snprintf(out, cap, "Forecast"); break;
+    case V_SUMS: snprintf(out, cap, "Sums"); break;
+    case V_PLOT:
+        snprintf(out, cap, "%s", c->screen == E200_CALC_CFLOW ? (brief ? "NPV vs I%YR" : "NPV vs I%YR plotting")
+                                 : c->screen == E200_CALC_STAT ? "List plotting"
+                                                               : "Function Plotting");
+        break;
     default: snprintf(out, cap, "Arithmetic"); break;
     }
 }
@@ -1315,7 +1464,7 @@ static void render(void *self, e200_fb *fb)
     const e200_region r = lay.content;
     bool math = c->screen == E200_CALC_MATH;
     view v = view_of(c);
-    const vrow *rows = rows_of(v);
+    const vrow *rows = rows_of(c, v);
     char info[24], title[64], full[80];
     style_text(c, info, sizeof info);
     bool solver = c->screen == E200_CALC_SOLVER;
@@ -1323,11 +1472,15 @@ static void render(void *self, e200_fb *fb)
      * and the icons, else the title alone, else a shorter one. */
     const int spare = 8;
     if (solver) e200_solve_ui_title(a, title, sizeof title);
+    else if (v == V_LIST) e200_list_ui_title(a, title, sizeof title);
+    else if (v == V_STATS)
+        snprintf(title, sizeof title, "Statistics: %c", c->stat_two && a->list_col ? 'Y' : 'X');
     else title_of(c, false, title, sizeof title);
     snprintf(full, sizeof full, "Calculator: %s", title);
     if ((int)(strlen(full) + strlen(info)) + spare > g.cols) {
         snprintf(full, sizeof full, "%s", title);
-        if ((int)(strlen(full) + strlen(info)) + spare > g.cols && !solver)
+        if ((int)(strlen(full) + strlen(info)) + spare > g.cols && !solver && v != V_LIST &&
+            v != V_STATS)
             title_of(c, true, full, sizeof full);
     }
     e200_status_draw(&g, &lay, full, a->msg[0] ? a->msg : info);
@@ -1338,7 +1491,7 @@ static void render(void *self, e200_fb *fb)
     static const char *const ok_cancel_keys[E200_KEYBAR_MAX_KEYS] = {
         "", "", "", "", "", "", "", "", "Cancel", "OK",
     };
-    if (solver && e200_solve_ui_full(a)) {
+    if ((solver && e200_solve_ui_full(a)) || a->graph) {
         /* The catalog and the editor: the whole content is theirs. */
         if (a->graph) e200_plot_ui_draw(a, &g, r.col, r.row, r.cols, r.rows, solver_keys);
         else e200_solve_ui_draw(a, &g, r.row, r.row + r.rows, r.col, r.col + r.cols - 2, solver_keys);
@@ -1363,7 +1516,7 @@ static void render(void *self, e200_fb *fb)
     bool column = !pairs && r.rows >= 2 + 3 + E200_CALC_REGS;
     bool room = pairs || column;
     a->regs_fit = room;
-    bool stack = c->show_stack && !rows && !solver;
+    bool stack = c->show_stack && !rows && !solver && v != V_LIST;
     bool regs = c->screen == E200_CALC_ARITH && c->show_regs && (room || !stack);
     if (!room && regs) stack = false;
     int right = r.col + r.cols - 2; /* the last cell of a number */
@@ -1380,6 +1533,16 @@ static void render(void *self, e200_fb *fb)
         int w = (int)strlen(mode);
         e200_grid_put_field(&g, ann, arow, w, mode, E200_ATTR_NORMAL);
         ann += w + 1;
+    }
+    /* List Stat's: the columns, and Sample or Popul on Stats. */
+    if (c->screen == E200_CALC_STAT && !c->plot_open) {
+        const char *marks[2] = {c->stat_two ? " 2-Var " : " 1-Var ",
+                                c->stat_popul ? " Popul " : " Sample "};
+        for (int i = 0; i < (v == V_STATS ? 2 : 1); i++) {
+            int w = (int)strlen(marks[i]);
+            e200_grid_put_field(&g, ann, arow, w, marks[i], E200_ATTR_NORMAL);
+            ann += w + 1;
+        }
     }
     const char *prompt = prompt_text(a);
     if (prompt) {
@@ -1431,8 +1594,9 @@ static void render(void *self, e200_fb *fb)
         }
     }
 
-    if (rows) draw_rows(c, rows, &g, r.row, arow, left, right);
-    if (solver && !c->solve_plot) e200_solve_ui_draw(a, &g, r.row, arow, left, right, solver_keys);
+    if (rows) draw_rows(a, rows, &g, r.row, arow, left, right);
+    if (solver && !c->plot_open) e200_solve_ui_draw(a, &g, r.row, arow, left, right, solver_keys);
+    if (v == V_LIST) e200_list_ui_draw(a, &g, r.row, arow, left, right, solver_keys);
 
     /* The calc line: X, the number being typed, or a register or value
      * just stored or worked out. */
@@ -1469,9 +1633,14 @@ static void render(void *self, e200_fb *fb)
     };
     const char *app_keys[E200_KEYBAR_MAX_KEYS] = {"Help"};
     for (int k = 0; k < 9; k++) app_keys[k + 1] = fkey_label(&fkeys[v][k]);
-    const char *const *idle_keys = v == V_ARITH                   ? main_keys
-                                   : solver && !c->solve_plot ? solver_keys
-                                                              : app_keys;
+    if (v == V_STATS) {
+        app_keys[8] = c->stat_popul ? "Sample" : "Popul";
+        if (!c->stat_two) app_keys[6] = app_keys[7] = "";
+    }
+    if (v == V_PLOT && !solver) app_keys[8] = ""; /* XVAR is the Solver's */
+    const char *const *idle_keys = v == V_ARITH                                  ? main_keys
+                                   : (solver && !c->plot_open) || v == V_LIST ? solver_keys
+                                                                               : app_keys;
     static const char *const prompt_keys[E200_KEYBAR_MAX_KEYS] = {
         "", "", "", "", "", "", "", "", "Cancel", "",
     };

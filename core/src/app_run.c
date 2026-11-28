@@ -117,6 +117,11 @@ int e200_app_run(const char *path)
     static char eqn_file[E200_PATH_MAX];
     if (root && e200_path_join(eqn_file, sizeof eqn_file, root, "calc/equations.txt"))
         e200_calc_app_set_solver_file(&calc_app, eqn_file);
+    /* Cash Flows' and List Stat's lists, there too. */
+    static char cflow_file[E200_PATH_MAX], stat_file[E200_PATH_MAX];
+    if (root && e200_path_join(cflow_file, sizeof cflow_file, root, "calc/cashflow.txt") &&
+        e200_path_join(stat_file, sizeof stat_file, root, "calc/stat.txt"))
+        e200_calc_app_set_list_files(&calc_app, cflow_file, stat_file);
     e200_host_add(&host, &e200_calc_host_app, &calc_app);
     e200_fs_local_free = e200_hal_storage_free;
     e200_filer_app_init(&filer_app, profile, &host, root);

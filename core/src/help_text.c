@@ -216,6 +216,8 @@ static const e200_help_page calc_pages[] = {
      "{The Solver|solver}: {Solve Catalog|solver}, {Solve Editor|solveedit}, "
      "{Writing equations|equations}, {Solve Calc|solvecalc}, {Plotting|plot}.\n"
      "\n"
+     "{Cash flows|cflow}, {List statistics|stat}, {Forecasts|forecast}.\n"
+     "\n"
      "{Calculator modes|modes}.\n"
      "\n"
      "{Menus|menus}. {How to use help|help}. {About Calc|about}."},
@@ -236,7 +238,7 @@ static const e200_help_page calc_pages[] = {
      "Backspace   Take back, or clear X\n"
      "Del         Clear X\n"
      "F2          {Time value of money|tvm}\n"
-     "F3          Clear the stack or registers\n"
+     "F3          {Cash flows|cflow}\n"
      "F4          {Business percentages|business}\n"
      "F5          {The Solver|solver}\n"
      "F6          X% of Y\n"
@@ -248,6 +250,8 @@ static const e200_help_page calc_pages[] = {
      "Ctrl+T      {Time value of money|tvm}\n"
      "Ctrl+D      {Dates|dates}\n"
      "Ctrl+S      {The Solver|solver}\n"
+     "Ctrl+F      {Cash flows|cflow}\n"
+     "Ctrl+L      {List statistics|stat}\n"
      "Alt, Menu   The {menus|menus}\n"
      "Ctrl+Q      Close\n" SHARED_KEYS},
     {"math", "Math Functions",
@@ -385,6 +389,40 @@ static const e200_help_page calc_pages[] = {
      "F9, Space    Solve: a root near the cursor, or between the mark and it\n"
      "X Enter      The cursor's X to the calc line; Y Enter its Y\n"
      "Esc          Back to the plot conditions"},
+    {"cflow", "Cash Flows",
+     "Ctrl+F, or F3 in Arithmetic. The initial flow, then flows each with a count of the "
+     "times it comes (1 to start), one a period; money you pay out is negative.\n"
+     "\n"
+     "A number and Enter      Into the cell, then down\n"
+     "Arrows                  Move (a number typed is stored)\n"
+     "F2 Insert, F3 Delete    A row\n"
+     "F4 IRR%/YR              The yearly rate at which NPV is 0\n"
+     "F5 NPV, F6 NUS, F7 NFV  Net present value, the even payment of the same value, its "
+     "value at the end\n"
+     "F8 I%YR, F9 P/YR        A number and the key stores it\n"
+     "F10 Plot                NPV against I%YR ({plotting|plot})\n"
+     "\n"
+     "Clear, Data empties the list and sets P/YR to 12. The list is kept in "
+     "calc/cashflow.txt on the card, a flow and its count a line."},
+    {"stat", "List Statistics",
+     "Ctrl+L. A column of numbers, or two (X and Y) with 2-Var.\n"
+     "\n"
+     "A number and Enter  Into the cell, then on\n"
+     "F2 Insert, F3 Delete, F4 1-Var or 2-Var, F5 SwapVar (X and Y), F6 Sort (by the "
+     "highlighted column), F7 SUM (of it), F8 {Frcast|forecast} (two columns), F9 Stats\n"
+     "\n"
+     "Stats: MEAN, STDEV, MIN, MEDIAN, MAX of the highlighted column; with two columns "
+     "W.MEAN and G.STDEV, X weighted by Y. F9 switches between a sample's deviation and a "
+     "population's. F10 or Esc: the list.\n"
+     "\n"
+     "Clear, Data empties the list. It is kept in calc/stat.txt on the card, X and Y a line."},
+    {"forecast", "Forecasts",
+     "F8 in a list of two columns. XVALUE and YVALUE: a number and the key stores it; the "
+     "key alone works it out from the other through the curve. CORR, SLOPE and INTRCPT "
+     "describe the curve; F7 Model chooses Linear, Log, Exp or Power.\n"
+     "\n"
+     "F8 Sums: the sums of X, Y, XY, X squared and Y squared. F9 Plot: the data and the curve "
+     "({plotting|plot}); Auto fits the graph to the data. Esc goes back."},
     {"modes", "Calculator Modes",
      "Options, Calculator Modes:\n"
      "Degrees, Radians, Grads  How angles are measured. RAD or GRAD shows on the rule in "
@@ -410,7 +448,7 @@ static const e200_help_page calc_pages[] = {
      "F7 to F10 are the M register, register 0: ->M, RM, M+, M-.\n"
      "\n"
      "Show Registers in {Calculator modes|modes} shows or hides them; where the screen is "
-     "narrow, Show Stack off shows them in the stack's place. Clear in the menus or F3 then R "
+     "narrow, Show Stack off shows them in the stack's place. Clear, Registers in the menus "
      "clears them."},
     {"format", "Number Format",
      "Options, Number Format in the menus:\n"
@@ -425,7 +463,8 @@ static const e200_help_page calc_pages[] = {
      "\n"
      "File: Exit.\n"
      "Clear: Data (the application's values), Stack, Registers, Calc Line.\n"
-     "Applications: TVM, Business%, Solver, Math, Date Calcs, Arithmetic (the others are to "
+     "Applications: TVM, Cash Flows, Business%, Solver, List Stat, Math, Date Calcs, Arithmetic "
+     "(the others are to "
      "come).\n"
      "Options: Number Format, Calculator Modes.\n"
      "Quit closes the calculator; Help is this."},

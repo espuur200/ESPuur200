@@ -1153,8 +1153,8 @@ Conversions Ctrl+O, Math Ctrl+M, Custom Ctrl+U, Date Calcs Ctrl+D,
 Arithmetic Ctrl+A). Each keeps the stack, the calc line and the letter
 keys and has its own upper screen and F2-F10. Here the menu lists all ten;
 those built can be chosen (Arithmetic and Math since 9b, Business%, TVM and
-Date Calcs since 9c, the Solver since 9d), the rest are greyed until their
-steps (9e to 9h). The status row names the one in front ("Calculator: Math
+Date Calcs since 9c, the Solver since 9d, Cash Flows and List Stat since
+9e), the rest are greyed until their steps (9f, 9h). The status row names the one in front ("Calculator: Math
 Functions", HP Calc's title-row words), and `calc.txt` keeps it.
 
 Math has four pages of keys, F10 More going round them, and remembers the
@@ -1181,8 +1181,8 @@ them. Until 9d F5 was a switch for it; it opens the Solver now.
 
 Arithmetic's key bar in HP Calc is F2 TVM, F3 CFlows, F4 Bus%, F5 Solver,
 F6 %, then the M-register keys. F6 is % here, F2 and F4 open TVM and
-Business% since 9c, F5 the Solver since 9d; F3 keeps the clear key of step
-8 until Cash Flows exists. Step 8's F2 Format with its letters
+Business% since 9c, F5 the Solver since 9d, F3 Cash Flows since 9e, so all
+are HP Calc's. Step 8's F2 Format with its letters
 went with 9c; Number Format is in the Options menu, as in HP Calc.
 
 ### Business%, TVM and dates
@@ -1392,8 +1392,68 @@ brings the cursor's X to the calc line as RCL does, Y Enter its Y, so X
 Enter then Y Enter leaves X in Y and Y in X (19-46). Esc goes back to the
 conditions.
 
-Not built: Cash Flows' plot and List Stat's curve, which come with their
-applications (9e) on this code.
+Cash Flows' and List Stat's plots (9e) are this graph and these
+conditions too, one set of conditions for all three as on the 200LX: the
+graph's function is a callback (`e200_plot_fn`), and Solve searches with
+`e200_solve_start_fn` for a zero of whatever is drawn.
+
+### Cash Flows and List Stat
+
+Step 9e, built 2026-11-28 after both were tried in DOSBox and chapters 15
+and 17 of the Guide read. The arithmetic is `decmath.c` (cash flows, at 18
+digits) and `stats.c`; the lists `lists.c`; the screens `app_lists.c`,
+with Stats, Forecast and Sums as value screens of `app_calc.c`.
+
+**The lists** are rows of one or two numbers, either of which may be
+blank while it is typed in, kept as files in the vault:
+`calc/cashflow.txt` (a flow and its count a line) and `calc/stat.txt` (X,
+or X and Y, a line; "- Y" for a blank X; `#` starts a comment), written
+whole after each change and read again when the application comes to the
+front if they changed. HP Calc's .CFL and .STA files and its File menu
+for other lists are not built. A list shows a row a line with HP Calc's
+labels (`Init Flow:`, `Flow#  1)`, `Item  1)`), the highlighted cell, and
+an empty row at the end. A number typed and Enter stores it in the cell
+and moves on (down; across, then down, with two columns), and so does an
+arrow while a number is typed; Enter here does not push the stack. A
+flow's count is 1 unless another is stored, and must be a whole number
+from 1 (`Invalid Input`).
+
+**Cash Flows** (Ctrl+F; F3 in Arithmetic): F2 Insert, F3 Delete, F4
+IRR%/YR, F5 NPV, F6 NUS, F7 NFV, F8 I%YR, F9 P/YR, F10 Plot, as HP Calc's.
+P/YR and I%YR are shown in a framed box at the left where the screen is
+wide, else on a line on top, and follow the rule of stored values. NPV
+sums each group of k equal flows after t periods as CF (1 + i)^-t a(k),
+with TVM's (1 + i)^-k and a(k) through ln(1 + i); NUS is NPV over a(N),
+NFV NPV times (1 + i)^N, N the periods in all. IRR shares I%YR's search
+in TVM (the rate search took a function of the rate for it), from 1% a
+period; `No solution` when NPV never reaches 0. IRR does not change
+I%YR, as in DOSBox. Clear, Data asks HP Calc's `Delete cash flow list?`
+and sets P/YR to 12 (15-7). The plot is NPV against I%YR (the conditions'
+XVAR row says I%YR and has no key), and Solve on it finds the IRR.
+
+**List Stat** (Ctrl+L): the list with F2 Insert, F3 Delete, F4 1-Var or
+2-Var, F5 SwapVar, F6 Sort (by the highlighted column, pairs kept, blanks
+last), F7 SUM, F8 Frcast (two columns), F9 Stats, and a framed Sum row at
+the foot. The title says the column (`Statistics: Edit X`) and the rule
+`1-Var` or `2-Var`. Stats shows MEAN, STDEV, MIN, MEDIAN, MAX of the
+highlighted column and, with two columns, W.MEAN and G.STDEV (X weighted
+by Y); F9 switches Sample and Popul (on the rule), F10 or Esc goes back.
+Deviations are taken about the mean in two passes. Forecast fits the four
+models (Linear, Log, Exp, Power, chosen in HP Calc's Select Forecast
+Model box) from the sums, as the 200LX keeps them, which is exact for
+whole numbers where centring on a mean like 3.333 would round; CORR,
+SLOPE and INTRCPT are of the straightened data (INTRCPT is B for Exp and
+Power), XVALUE and YVALUE store a fresh X or work themselves out from the
+other through the curve. Sums shows the five sums. List Stat's plot draws
+each pair as a small diamond and the curve, and its Auto fits both ranges
+to the data with a twentieth to spare (0.8 to 5.2 and 821.5 to 2,988.5 for
+the Guide's pet store, as in DOSBox). Too few numbers say `Insufficient
+data`, HP Calc's words.
+
+The values of the Guide's examples come out: 11.93, 4,774.63, 1,275.66,
+7,865.95, 2,762.43, 11.30, 6,728.63, 9.72, 182.30 for cash flows; 435.83,
+211.37, 0.90, 425.88, 376.25, 3,357.38 and the sums for statistics; and
+HP Calc's at P/YR 12 and for weighted data.
 
 ### The app
 
@@ -1403,8 +1463,9 @@ Calculator redefines the bottom row of letters (Z √x, X 1/x, C x⇄y,
 V R↓, B LAST, N STO, M RCL, L +/-), and F7-F10 are its Arithmetic app's
 M-register keys (→M, RM, M+, M-). The 200LX's Menu commands for the
 format and for clearing were on F2 and F3 too, each asking for one more
-key on the rule above the calc line; F3 still is (F2 opens TVM since 9c,
-F5 the Solver since 9d, and the registers' switch is Calculator Modes'). Since step 18e the menu bar has them as
+key on the rule above the calc line; since 9e all of F2-F5 open HP Calc's
+applications, clearing is in the Clear menu, and the registers' switch is
+Calculator Modes'. Since step 18e the menu bar has them as
 well ("Menus in the other apps"). Departures from the 200LX: RPN only
 (its algebraic mode is out of scope), no ZOOM, and Ctrl+Q closes, as in
 the editor (F8 is RM here).

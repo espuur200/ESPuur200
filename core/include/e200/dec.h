@@ -51,7 +51,8 @@ typedef enum {
     E200_DEC_BAD_INPUT,     /* outside the function's domain (asin 2, tan 90°) */
     E200_DEC_NO_SOLUTION,   /* TVM: no value makes the others balance */
     E200_DEC_BAD_PYR,       /* TVM: P/YR not a whole number from 1 to 999 */
-    E200_DEC_BAD_DATE       /* not a date of the calendar, 1582-10-15 to 9999-12-31 */
+    E200_DEC_BAD_DATE,      /* not a date of the calendar, 1582-10-15 to 9999-12-31 */
+    E200_DEC_NO_DATA        /* too few numbers in a list for the statistic */
 } e200_dec_status;
 
 /* Whether `s` means there was no result. */
@@ -185,6 +186,23 @@ typedef struct {
  * found by search (the root nearest the I%YR held); no root, or none for
  * N, PMT or FV, is E200_DEC_NO_SOLUTION. */
 e200_dec_status e200_dec_tvm(e200_tvm *t, e200_tvm_var which);
+
+/* Cash flows: the first flow at the start (its count is not used), then
+ * groups of `count` equal flows (a whole number from 1), one a period.
+ * NPV is their value now at periodic rate `rate_pct` (percent), NUS the
+ * equal payment over all the periods with that value, NFV its value after
+ * them. BAD_INPUT for a count not whole or below 1; NO_SOLUTION for a rate
+ * at or below -100%. */
+typedef struct {
+    e200_dec amount;
+    e200_dec count;
+} e200_cflow;
+typedef enum { E200_CFLOW_NPV, E200_CFLOW_NUS, E200_CFLOW_NFV } e200_cflow_value;
+e200_dec_status e200_dec_cflow(const e200_cflow *f, int n, e200_dec rate_pct, e200_cflow_value which,
+                               e200_dec *out);
+/* The periodic rate (percent) at which NPV is 0: searched for from 1% as
+ * TVM's I%YR is; NO_SOLUTION when there is none. */
+e200_dec_status e200_dec_irr(const e200_cflow *f, int n, e200_dec *out);
 
 /* Interest rates in percent, as HP Calc's Interest Rate Conversion has
  * them, for `pyr` periods a year. */

@@ -65,14 +65,14 @@ void e200_solve_ui_show(e200_calc_app *a)
     if (a->eqn_file && !e200_solver_reload(&a->solver, a->eqn_file))
         snprintf(a->msg, sizeof a->msg, "Cannot read the equations");
     c->solve_row = highlighted(a);
-    bool open = c->solve_calc || c->solve_plot;
+    bool open = c->solve_calc || c->plot_open;
     if (open && a->solver.eq_row != c->solve_row) {
-        if (!e200_solver_open(&a->solver, c->solve_row, NULL)) c->solve_calc = c->solve_plot = false;
+        if (!e200_solver_open(&a->solver, c->solve_row, NULL)) c->solve_calc = c->plot_open = false;
         a->calc_page = 0;
         a->calc_point = -1;
     }
-    if (c->solve_plot) e200_solve_ui_plot_xvar(a, 0);
-    if (!c->solve_calc && !c->solve_plot) {
+    if (c->plot_open) e200_solve_ui_plot_xvar(a, 0);
+    if (!c->solve_calc && !c->plot_open) {
         e200_solver_close(&a->solver);
         a->graph = false;
     }
@@ -92,7 +92,7 @@ void e200_solve_ui_plot_xvar(e200_calc_app *a, int step)
 bool e200_solve_ui_full(const e200_calc_app *a)
 {
     if (a->graph) return true;
-    return a->mode == E200_CALC_APP_EDIT || (!a->calc.solve_calc && !a->calc.solve_plot);
+    return a->mode == E200_CALC_APP_EDIT || (!a->calc.solve_calc && !a->calc.plot_open);
 }
 
 bool e200_solve_ui_busy(const e200_calc_app *a)
@@ -102,7 +102,7 @@ bool e200_solve_ui_busy(const e200_calc_app *a)
 
 void e200_solve_ui_title(const e200_calc_app *a, char *out, size_t cap)
 {
-    if (a->graph || (a->calc.solve_plot && a->mode != E200_CALC_APP_EDIT)) {
+    if (a->graph || (a->calc.plot_open && a->mode != E200_CALC_APP_EDIT)) {
         snprintf(out, cap, "Function Plotting");
         return;
     }
@@ -227,7 +227,7 @@ bool e200_solve_ui_tick(e200_calc_app *a)
 
 bool e200_solve_ui_clear(e200_calc_app *a)
 {
-    if (a->calc.solve_plot && a->solver.eq) {
+    if (a->calc.plot_open && a->solver.eq) {
         /* The 200LX's first conditions (19-36), XVAR the first again. */
         e200_plot_reset(&a->calc.plot);
         e200_solve_ui_plot_xvar(a, 0);
@@ -457,7 +457,7 @@ static void calc_row(e200_calc_app *a, bool plot)
     size_t at = 0;
     if (e200_solver_open(&a->solver, row, &at)) {
         c->solve_calc = !plot;
-        c->solve_plot = plot;
+        c->plot_open = plot;
         a->calc_page = 0;
         a->calc_point = -1;
         if (plot) e200_solve_ui_plot_xvar(a, 0);
@@ -606,11 +606,11 @@ bool e200_solve_ui_key(e200_calc_app *a, const e200_key_event *ev)
         return true;
     }
     if (a->calc.solve_calc) return calc_key(a, ev);
-    if (a->calc.solve_plot) {
+    if (a->calc.plot_open) {
         /* The plot conditions are a value screen of the app's own; Esc
          * goes back to the catalog. */
         if (ev->key != E200_KEY_ESC || !plain(ev)) return false;
-        a->calc.solve_plot = false;
+        a->calc.plot_open = false;
         e200_solver_close(&a->solver);
         e200_calcapp_changed_(a);
         return true;

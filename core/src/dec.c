@@ -112,6 +112,7 @@ const char *e200_dec_message(e200_dec_status s)
     case E200_DEC_NO_SOLUTION: return "No solution";
     case E200_DEC_BAD_PYR: return "Invalid P/YR";
     case E200_DEC_BAD_DATE: return "Invalid date";
+    case E200_DEC_NO_DATA: return "Insufficient data";
     default: return NULL;
     }
 }

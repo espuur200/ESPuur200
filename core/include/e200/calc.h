@@ -87,8 +87,18 @@ typedef enum {
     E200_CALC_BUS,       /* Business Percentages */
     E200_CALC_TVM,       /* Time Value of Money, with its other screens */
     E200_CALC_DATE,      /* Date Arithmetic */
-    E200_CALC_SOLVER     /* the Solver: its catalog or Solve Calc */
+    E200_CALC_SOLVER,    /* the Solver: its catalog or Solve Calc */
+    E200_CALC_CFLOW,     /* Cash Flows */
+    E200_CALC_STAT       /* List Stat */
 } e200_calc_screen;
+
+/* List Stat's screens. */
+typedef enum {
+    E200_STAT_EDIT = 0, /* the list */
+    E200_STAT_STATS,    /* mean, deviation, ... */
+    E200_STAT_FCAST,    /* the curve and forecasts */
+    E200_STAT_SUMS
+} e200_stat_view;
 
 struct e200_solver;
 
@@ -194,9 +204,16 @@ typedef struct {
      * where it was: Solve Calc rather than the catalog, the row. */
     struct e200_solver *solver;
     bool solve_calc;
-    bool solve_plot; /* the plot conditions (Plot in the catalog) */
+    bool plot_open; /* the plot conditions (Plot in the catalog) */
     int solve_row;
-    e200_plot_conds plot;
+    e200_plot_conds plot; /* the Solver's, Cash Flows' and List Stat's, as on the 200LX */
+    /* Cash Flows and List Stat; their lists are files (lists.h). */
+    e200_dec cf_pyr, cf_i; /* P/YR, I%YR */
+    bool stat_two;         /* two columns (2-Var) */
+    bool stat_popul;       /* deviations of a population rather than a sample */
+    int stat_model;        /* e200_fit_model */
+    e200_stat_view stat_view;
+    e200_dec stat_x, stat_y; /* XVALUE, YVALUE */
 } e200_calc;
 
 /* All zeros, shown with two places, as the 200LX starts. */

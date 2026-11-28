@@ -54,7 +54,14 @@ typedef enum {
     SCREEN_SOLVE_SIDES,
     SCREEN_PLOT_CONDS,
     SCREEN_PLOT,
-    SCREEN_PLOT_ROOT
+    SCREEN_PLOT_ROOT,
+    SCREEN_CFLOW,
+    SCREEN_CFLOW_PLOT,
+    SCREEN_STAT_EDIT,
+    SCREEN_STATS,
+    SCREEN_FCAST,
+    SCREEN_SUMS,
+    SCREEN_STAT_PLOT
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -573,7 +580,8 @@ static int64_t calc_clock(void)
 
 /* The calculator after `keys`: E is Enter, F is F5, ! the menu key, # is
  * Ctrl+M (Math), $ Ctrl+T (TVM), & Ctrl+B (Business%), ~ Ctrl+D (dates),
- * ` Ctrl+S (the Solver), [ and ] Up and Down, < and > Left and Right, @
+ * ` Ctrl+S (the Solver), { Ctrl+F (Cash Flows), } Ctrl+L (List Stat), [
+ * and ] Up and Down, < and > Left and Right, @
  * and a digit a function key (@0 is F10), a blank is nothing, anything
  * else is that character. */
 static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px, const char *keys)
@@ -595,6 +603,8 @@ static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px,
         if (*k == '&') ev = (e200_key_event){E200_KEY_CHAR, 'b', E200_MOD_CTRL};
         if (*k == '~') ev = (e200_key_event){E200_KEY_CHAR, 'd', E200_MOD_CTRL};
         if (*k == '`') ev = (e200_key_event){E200_KEY_CHAR, 's', E200_MOD_CTRL};
+        if (*k == '{') ev = (e200_key_event){E200_KEY_CHAR, 'f', E200_MOD_CTRL};
+        if (*k == '}') ev = (e200_key_event){E200_KEY_CHAR, 'l', E200_MOD_CTRL};
         if (*k == '[') ev = (e200_key_event){E200_KEY_UP, 0, 0};
         if (*k == ']') ev = (e200_key_event){E200_KEY_DOWN, 0, 0};
         if (*k == '<') ev = (e200_key_event){E200_KEY_LEFT, 0, 0};
@@ -615,6 +625,9 @@ static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px,
 #define SOLVE_KEYS "`PPSY*L*W/9=COST@0<CarpetE>]V=L*W*H@0"
 /* The plot conditions of the Guide's example. */
 #define PLOT_KEYS "`x^2+10*x=75@0@0"
+/* Cash Flows and List Stat with the Guide's examples. */
+#define CF_KEYS "{1@9 80000LE5000E4500E5500E4000E115000E 10.5@8"
+#define ST_KEYS "}@4 2E1400E1E920E3E1100E5E2265E5E2890E4E2200E"
 
 /* The network states the icons are drawn in, by number; 0 is none. */
 static const struct {
@@ -706,6 +719,20 @@ static size_t render(screen kind, const char *display, int font_px, int net)
         render_calc(&fb, &p, font_px, PLOT_KEYS "@3");
     } else if (kind == SCREEN_PLOT_ROOT) { /* Z-Out, the cursor left, Solve */
         render_calc(&fb, &p, font_px, PLOT_KEYS "@3@4<<<<<<<<@9");
+    } else if (kind == SCREEN_CFLOW) { /* the Guide's 15-4, IRR%/YR */
+        render_calc(&fb, &p, font_px, CF_KEYS "@4");
+    } else if (kind == SCREEN_CFLOW_PLOT) {
+        render_calc(&fb, &p, font_px, CF_KEYS "@0@3");
+    } else if (kind == SCREEN_STAT_EDIT) { /* the Guide's 17-6 */
+        render_calc(&fb, &p, font_px, ST_KEYS "[[");
+    } else if (kind == SCREEN_STATS) {
+        render_calc(&fb, &p, font_px, ST_KEYS "@9@3");
+    } else if (kind == SCREEN_FCAST) {
+        render_calc(&fb, &p, font_px, ST_KEYS "@8 7@2@3");
+    } else if (kind == SCREEN_SUMS) {
+        render_calc(&fb, &p, font_px, ST_KEYS "@8@8");
+    } else if (kind == SCREEN_STAT_PLOT) {
+        render_calc(&fb, &p, font_px, ST_KEYS "@8@9@3");
     } else if (kind == SCREEN_CALC_MODES) {
         render_calc(&fb, &p, font_px, CALC_KEYS " #!om");
     } else if (kind == SCREEN_CALC_TYPING) {
@@ -819,11 +846,17 @@ int main(void)
         {SCREEN_PLOT, "320x240", 16, 0},   {SCREEN_PLOT, "640x200", 16, 0},
         {SCREEN_PLOT, "800x480", 16, 0},   {SCREEN_PLOT_ROOT, "320x240", 16, 0},
         {SCREEN_PLOT_ROOT, "640x200", 16, 0},
+        {SCREEN_CFLOW, "320x240", 16, 0},  {SCREEN_CFLOW, "800x480", 16, 0},
+        {SCREEN_CFLOW, "640x200", 16, 0},  {SCREEN_CFLOW_PLOT, "320x240", 16, 0},
+        {SCREEN_STAT_EDIT, "320x240", 16, 0}, {SCREEN_STAT_EDIT, "640x200", 16, 0},
+        {SCREEN_STATS, "320x240", 16, 0},  {SCREEN_FCAST, "800x480", 16, 0},
+        {SCREEN_FCAST, "320x240", 16, 0},  {SCREEN_SUMS, "320x240", 16, 0},
+        {SCREEN_STAT_PLOT, "320x240", 16, 0},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
                                            "termhelp", "calc", "calcregs", "calcerror",
-                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes", "calcbus", "calctvm", "calcamort", "calciconv", "calcdate", "solvecat", "solvecalc", "solveedit", "solvesides", "plotconds", "plot", "plotroot"};
+                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes", "calcbus", "calctvm", "calcamort", "calciconv", "calcdate", "solvecat", "solvecalc", "solveedit", "solvesides", "plotconds", "plot", "plotroot", "cflow", "cflowplot", "statedit", "stats", "fcast", "sums", "statplot"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

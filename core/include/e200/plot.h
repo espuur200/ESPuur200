@@ -30,15 +30,24 @@ typedef struct {
 /* The 200LX's first conditions: -5 to 5 across, -3 to 3 up, RES 112. */
 void e200_plot_reset(e200_plot_conds *p);
 
+/* What is plotted: y for x, false where there is none. */
+typedef bool (*e200_plot_value_fn)(void *ctx, e200_dec x, e200_dec *y);
+typedef struct {
+    e200_plot_value_fn value;
+    void *ctx;
+} e200_plot_fn;
+
 /* An equation to plot: its values (the plot variable's is changed while
- * plotting), the plot variable and the variable alone on the left (-1). */
+ * plotting), the plot variable and the variable alone on the left (-1).
+ * e200_plot_eq_value is its e200_plot_value_fn. */
 typedef struct {
     const e200_eq *eq;
     e200_dec *vals;
     int xvar;
     int lone;
     e200_eq_env env;
-} e200_plot_fn;
+} e200_plot_eq;
+bool e200_plot_eq_value(void *ctx, e200_dec x, e200_dec *y);
 
 /* The variable alone on the left of `eq`, or -1. */
 int e200_plot_lone(const e200_eq *eq);
@@ -46,7 +55,7 @@ int e200_plot_lone(const e200_eq *eq);
  * than the one alone on the left. -1 with no variables. */
 int e200_plot_xvar(const e200_eq *eq, const char *name);
 
-/* The plotted value at x; false where there is none. */
+/* The plotted value at x (f->value); false where there is none. */
 bool e200_plot_value(const e200_plot_fn *f, e200_dec x, e200_dec *y);
 /* Point i's x (0 to res). */
 e200_dec e200_plot_x(const e200_plot_conds *p, int i);
