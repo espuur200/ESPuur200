@@ -214,7 +214,7 @@ static const e200_help_page calc_pages[] = {
      "{Amortization|amort}, {Interest rates|iconv}, {Dates|dates}.\n"
      "\n"
      "{The Solver|solver}: {Solve Catalog|solver}, {Solve Editor|solveedit}, "
-     "{Writing equations|equations}, {Solve Calc|solvecalc}.\n"
+     "{Writing equations|equations}, {Solve Calc|solvecalc}, {Plotting|plot}.\n"
      "\n"
      "{Calculator modes|modes}.\n"
      "\n"
@@ -320,6 +320,7 @@ static const e200_help_page calc_pages[] = {
      "F4 Find      Text in names and equations\n"
      "F6 Edit      The name or the equation\n"
      "F9, Enter    {Solve Calc|solvecalc} for the equation\n"
+     "F10 Plot     {Its graph|plot}\n"
      "\n"
      "The equations are kept in calc/equations.txt on the card, one a line, a name before a "
      "| when it has one (Carpet | PPSY*L*W/9=COST). Notes can edit it too."},
@@ -367,6 +368,23 @@ static const e200_help_page calc_pages[] = {
      "Space       Solve for the one highlighted\n"
      "Clear Data  This equation's values to 0\n"
      "Esc         Back to the catalog"},
+    {"plot", "Plotting",
+     "F10 in the catalog shows the plot conditions: XMIN, XMAX, YMIN, YMAX, XVAR (F9 goes "
+     "round the variables) and RES, the points less one. A number and the key stores it. "
+     "Clear Data sets -5 to 5 across, -3 to 3 up, RES 112. F3 Auto scales Y to the curve and "
+     "draws it, F4 Draw draws it as it is.\n"
+     "\n"
+     "Y=f(X) plots f(X); any other equation plots its left side less its right.\n"
+     "\n"
+     "Arrows       The cursor by a jump; Shift: a pixel; Ctrl: the graph\n"
+     "F2 Z-Box     A mark, then the box to the cursor (Shift: across, Y scaled)\n"
+     "F3, F4       Z-In, Z-Out by 5 about the cursor (Shift: across, Y scaled)\n"
+     "F5 Center    The graph about the cursor\n"
+     "F6 (X,Y)     The cursor's coordinates, then tracing the curve\n"
+     "F8 Auto      Y scaled to the curve\n"
+     "F9, Space    Solve: a root near the cursor, or between the mark and it\n"
+     "X Enter      The cursor's X to the calc line; Y Enter its Y\n"
+     "Esc          Back to the plot conditions"},
     {"modes", "Calculator Modes",
      "Options, Calculator Modes:\n"
      "Degrees, Radians, Grads  How angles are measured. RAD or GRAD shows on the rule in "

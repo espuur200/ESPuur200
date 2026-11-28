@@ -65,6 +65,9 @@ int e200_eq_var_uses(const e200_eq *eq, int i);
 e200_dec_status e200_eq_eval(const e200_eq *eq, const e200_dec *vals, const e200_eq_env *env,
                              e200_dec *left, e200_dec *right);
 
+/* The variable that is the whole left side (Y in Y=SIN(X)), or -1. */
+int e200_eq_lone_left(const e200_eq *eq);
+
 /* Whether `name` may be a variable. */
 bool e200_eq_name_ok(const char *name);
 

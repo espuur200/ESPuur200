@@ -1326,7 +1326,7 @@ catalog's own empty row at the end; typing starts a name or an equation
 (on a row with an equation, a new one goes in before it); F2 Insert, F3
 Delete (a name, a blank row, or HP Calc's Delete Equation box: Equation,
 Variables, Both, Both first), F4 Find (with Case Sensitive, Prev and Next),
-F6 Edit, F9 Calc and Enter; F10 Plot waits for 9i. Calc on an equation
+F6 Edit, F9 Calc and Enter, F10 Plot (below). Calc on an equation
 that breaks the rules says `Invalid equation` in a Warning Message box and
 opens the editor with the cursor at the fault. The editor wraps the
 equation over the screen; F2-F5 open the typing aids, the 200LX's pages
@@ -1337,6 +1337,63 @@ changes? (Yes, No, Cancel) when the text changed. Solve Calc has the
 equation on top (`Carpet: PPSY*L*W/9=COST`), the variables of the page on
 the right (eight and F10 More when there are more than nine, as HP Calc),
 the rule and the calc line; Esc goes back to the catalog.
+
+### Plotting
+
+Step 9i, built 2026-11-28 after HP Calc's Function Plotting was tried in
+DOSBox the same day and 19-36 to 19-46 of the Guide read. The arithmetic
+is `plot.c` (plot.h), on the 12-digit numbers; the conditions are a value
+screen of `app_calc.c`; the graph is `app_plot.c`.
+
+**What is plotted** follows the Guide's table (19-42) and DOSBox: when the
+left side is a variable alone (`Y=X^2+1`), the right side; otherwise the
+left less the right. RES + 1 points from XMIN to XMAX (the last exactly
+XMAX) are joined by lines; a point with no value breaks the line.
+
+**The conditions** (F10 in the catalog): the equation on top, then XMIN,
+XMAX, YMIN, YMAX, XVAR and RES with HP Calc's long labels (X-minimum ...
+Plot-variable, Resolution). F3 Auto, F4 Draw, F5-F8 the bounds, F9 XVAR
+going round the equation's variables (the first other than a lone left
+one to start), F10 RES (a whole number from 1 to 999, else `Invalid
+Input`); a fresh X is stored, as with the other applications' values.
+Clear, Data sets the 200LX's first conditions: -5 to 5, -3 to 3, RES 112.
+They are kept in `calc.txt` (`plot_xmin` ... `plot_xvar`), one set for all
+equations as on the 200LX.
+
+**Auto** takes the least and greatest of the points' values with a
+twentieth of their spread to spare at each end: Y=X^2+1 on -5 to 5 gives
+-0.25 and 27.25 as in DOSBox, and the Guide's x^2+10x=75 gives -105 and
+5 (19-40).
+
+**The graph** fills the content area: the Y labels' width at the left, a
+frame on the left and at the foot, ticks at steps of 1, 2 or 5 times a
+power of ten (about five, eight across on a wide screen) with labels where
+they fit (one a text row up the side, apart across the foot), dotted lines
+at X = 0 and Y = 0, the curve, and the cursor as + (a tick on the curve
+while tracing) and Z-Box's mark as x, drawn by inverting pixels. The
+points' pixels are worked out once for each set of conditions and size
+(two numbers a point, in PSRAM on the board), and each segment is cut to the area
+before it is drawn, so a curve far off the graph costs nothing. The
+cursor holds values, not pixels: it starts in the middle, an arrow moves
+it a 28th of the width (as HP Calc's, measured in DOSBox) or a 20th of the
+height, Shift and an arrow a pixel, and Solve leaves it on the root
+exactly (HP Calc leaves it on the nearest pixel). Ctrl and an arrow move
+the graph by a quarter. Z-In and Z-Out scale by 5 about the cursor,
+Center puts the graph about it; with Shift each changes only the width
+and scales Y to the curve, as does the second Z-Box with Shift. (X,Y) goes
+round HP Calc's three modes: plain, COORD and TRACE (Left and Right
+follow the curve). The coordinates, and `ROOT X= Y=` after Solve, are a
+line over the graph rather than in the title row, as 640 × 200 shows no
+title. Solve searches with 9d's search for a root of what is plotted (the
+lone left variable at 0), from the cursor's X or between the mark's and
+the cursor's, at once (800 evaluations at most); `EXTREMUM` for a lowest
+point, and the 200LX's boxes when there is no answer. X Enter or Enter
+brings the cursor's X to the calc line as RCL does, Y Enter its Y, so X
+Enter then Y Enter leaves X in Y and Y in X (19-46). Esc goes back to the
+conditions.
+
+Not built: Cash Flows' plot and List Stat's curve, which come with their
+applications (9e) on this code.
 
 ### The app
 

@@ -27,6 +27,7 @@ void e200_calc_init(e200_calc *c)
     for (int i = 0; i < E200_CALC_VARS; i++) c->var[i] = e200_dec_zero;
     c->fresh = true;
     c->screen = E200_CALC_ARITH;
+    e200_plot_reset(&c->plot);
     c->show_stack = c->show_regs = true;
     for (int i = 0; i < E200_BUS_VARS; i++) c->bus[i] = e200_dec_zero;
     for (int k = 0; k < 2; k++) {
@@ -540,8 +541,20 @@ bool e200_calc_save(const e200_calc *c, const char *path)
         e200_dec_to_string(c->date[i], num, sizeof num);
         ok = ok && fprintf(f, "%s %s\n", date_keys[i], num) > 0;
     }
-    ok = ok && fprintf(f, "solveview %s\nsolverow %d\n", c->solve_calc ? "calc" : "catalog",
+    ok = ok && fprintf(f, "solveview %s\nsolverow %d\n",
+                       c->solve_calc ? "calc" : c->solve_plot ? "plot" : "catalog",
                        c->solve_row) > 0;
+    const struct {
+        const char *name;
+        e200_dec v;
+    } plot[] = {{"plot_xmin", c->plot.xmin}, {"plot_xmax", c->plot.xmax},
+                {"plot_ymin", c->plot.ymin}, {"plot_ymax", c->plot.ymax}};
+    for (size_t i = 0; i < sizeof plot / sizeof plot[0]; i++) {
+        e200_dec_to_string(plot[i].v, num, sizeof num);
+        ok = ok && fprintf(f, "%s %s\n", plot[i].name, num) > 0;
+    }
+    ok = ok && fprintf(f, "plot_res %d\n", c->plot.res) > 0;
+    if (c->plot.xvar[0]) ok = ok && fprintf(f, "plot_xvar %s\n", c->plot.xvar) > 0;
     for (int i = 0; c->solver && i < e200_solver_values(c->solver); i++) {
         e200_dec_to_string(e200_solver_value_get(c->solver, i), num, sizeof num);
         ok = ok && fprintf(f, "sv %s %s\n", e200_solver_value_name(c->solver, i), num) > 0;
@@ -620,6 +633,20 @@ bool e200_calc_load(e200_calc *c, const char *path)
             else in.show_regs = on;
         } else if (strcmp(key, "solveview") == 0) {
             in.solve_calc = strcmp(val, "calc") == 0;
+            in.solve_plot = strcmp(val, "plot") == 0;
+        } else if (num && strcmp(key, "plot_xmin") == 0) {
+            in.plot.xmin = v;
+        } else if (num && strcmp(key, "plot_xmax") == 0) {
+            in.plot.xmax = v;
+        } else if (num && strcmp(key, "plot_ymin") == 0) {
+            in.plot.ymin = v;
+        } else if (num && strcmp(key, "plot_ymax") == 0) {
+            in.plot.ymax = v;
+        } else if (strcmp(key, "plot_res") == 0) {
+            int r = atoi(val);
+            if (r >= 1 && r <= E200_PLOT_RES_MAX) in.plot.res = r;
+        } else if (strcmp(key, "plot_xvar") == 0) {
+            if (e200_eq_name_ok(val)) snprintf(in.plot.xvar, sizeof in.plot.xvar, "%s", val);
         } else if (strcmp(key, "solverow") == 0) {
             int r = atoi(val);
             in.solve_row = r >= 0 ? r : 0;

@@ -124,6 +124,19 @@ typedef struct {
     int calc_page;                /* Solve Calc's page of keys */
     int calc_point;               /* its highlighted variable, or -1 */
     char find_text[64];
+    /* The Solver's graph (app_plot.c). */
+    bool graph;                   /* the graph is shown */
+    int graph_mode;               /* plain, coordinates or trace */
+    bool graph_mark;              /* Z-Box's mark is set */
+    char graph_pending;           /* X or Y pressed, waiting for Enter */
+    char graph_note[96];          /* the top row after Solve, until a key */
+    bool trace_ok;                /* the curve has a value at the cursor */
+    e200_dec cur_x, cur_y, mark_x, mark_y;
+    e200_dec *plot_vals;          /* the equation's values while plotting */
+    int plot_nvals;
+    long *plot_px;                /* the curve's points in pixels, x and y */
+    int plot_n, plot_w, plot_h;
+    bool plot_dirty;              /* the points must be worked out again */
 } e200_calc_app;
 
 void e200_calc_app_init(e200_calc_app *a, const e200_display_profile *profile);

@@ -11,6 +11,7 @@
 #include "check.h"
 #include "e200/calc.h"
 #include "e200/calc_app.h"
+#include "e200/plot.h"
 #include "e200/solve.h"
 #include "e200/solver.h"
 
@@ -662,6 +663,161 @@ static void test_app(void)
     CHECK_STR(e200_solver_row_text(&app.solver, 0), "Q=R*2");
 }
 
+static void test_plot(void)
+{
+    e200_plot_conds p;
+    e200_plot_reset(&p);
+    CHECK_STR(all(p.xmin), "-5");
+    CHECK_STR(all(p.ymax), "3");
+    CHECK_EQ(p.res, 112);
+    /* What is plotted (19-42): the right side under a lone variable. */
+    e200_eq *y = e200_eq_compile("Y=X^2+1", NULL), *e = e200_eq_compile("x^2+10*x=75", NULL);
+    CHECK(y && e);
+    if (!y || !e) return;
+    CHECK_EQ(e200_plot_lone(y), 0);
+    CHECK_EQ(e200_plot_lone(e), -1);
+    CHECK_EQ(e200_plot_xvar(y, ""), 1);  /* X, not Y */
+    CHECK_EQ(e200_plot_xvar(y, "Y"), 0);
+    CHECK_EQ(e200_plot_xvar(e, "nothing"), 0);
+    e200_dec yv[2] = {num("7"), e200_dec_zero}, ev[1] = {e200_dec_zero}, v;
+    e200_plot_fn fy = {y, yv, 1, 0, deg}, fe = {e, ev, 0, -1, deg};
+    CHECK(e200_plot_value(&fy, num("2"), &v));
+    CHECK_STR(all(v), "5"); /* X^2+1, Y's 7 aside */
+    CHECK(e200_plot_value(&fe, num("2"), &v));
+    CHECK_STR(all(v), "-51");
+    /* Auto, as HP Calc in DOSBox (-0.25, 27.25) and the Guide (19-40:
+     * -105 and 5). */
+    CHECK(e200_plot_autoscale(&p, &fy));
+    CHECK_STR(all(p.ymin), "-0.25");
+    CHECK_STR(all(p.ymax), "27.25");
+    CHECK(e200_plot_autoscale(&p, &fe));
+    CHECK_STR(all(p.ymin), "-105");
+    CHECK_STR(all(p.ymax), "5");
+    CHECK(e200_plot_valid(&p));
+    /* Points, pixels and ticks. */
+    CHECK_STR(all(e200_plot_x(&p, 0)), "-5");
+    CHECK_STR(all(e200_plot_x(&p, 56)), "0");
+    CHECK_STR(all(e200_plot_x(&p, 112)), "5");
+    CHECK_EQ(e200_plot_pixel(num("0"), num("-5"), num("5"), 101), 50);
+    CHECK_EQ(e200_plot_pixel(num("-5"), num("-5"), num("5"), 101), 0);
+    CHECK_EQ(e200_plot_pixel(num("5"), num("-5"), num("5"), 101), 100);
+    CHECK_EQ(e200_plot_pixel(num("1e50"), num("-5"), num("5"), 101), 100000);
+    CHECK_STR(all(e200_plot_tick_step(num("-5"), num("5"), 5)), "2");
+    CHECK_STR(all(e200_plot_tick_step(num("-105"), num("5"), 5)), "50");
+    CHECK_STR(all(e200_plot_tick_step(num("0"), num("0.003"), 3)), "0.001");
+    CHECK_STR(all(e200_plot_first_tick(num("-105"), num("50"))), "-100");
+    CHECK_STR(all(e200_plot_first_tick(num("0.25"), num("0.5"))), "0.5");
+    /* Zoom by 5 about the cursor, the centre, panning. */
+    e200_plot_reset(&p);
+    e200_plot_zoom(&p, num("0"), num("13.5"), false, true, true);
+    CHECK_STR(all(p.xmin), "-25");
+    CHECK_STR(all(p.ymin), "-1.5");
+    CHECK_STR(all(p.ymax), "28.5");
+    e200_plot_zoom(&p, num("1"), num("0"), true, true, false);
+    CHECK_STR(all(p.xmin), "-4");
+    CHECK_STR(all(p.xmax), "6");
+    e200_plot_center(&p, num("0"), num("0"));
+    CHECK_STR(all(p.xmin), "-5");
+    CHECK_STR(all(p.ymin), "-15");
+    e200_plot_pan(&p, 1, -1);
+    CHECK_STR(all(p.xmin), "-2.5");
+    CHECK_STR(all(p.ymax), "7.5");
+    p.xmax = p.xmin;
+    CHECK(!e200_plot_valid(&p));
+    e200_eq_free(y);
+    e200_eq_free(e);
+}
+
+/* The Guide's graphical roots (19-39): x^2 + 10x = 75 plotted, Auto,
+ * Shift+Z-Out, the cursor near each root and Space. */
+static void test_app_plot(void)
+{
+    e200_display_profile p;
+    e200_profile_parse("320x240", &p);
+    static e200_calc_app pa;
+    e200_calc_app_init(&pa, &p);
+    char path[256];
+    path_in(path, sizeof path, "plot/calc/equations.txt");
+    e200_calc_app_set_solver_file(&pa, path);
+    e200_key_event ev;
+#define KEY(k, c, m) (ev = (e200_key_event){(k), (c), (m)}, e200_calc_host_app.key(&pa, &ev))
+    KEY(E200_KEY_CHAR, 's', E200_MOD_CTRL);
+    for (const char *t = "x^2+10*x=75"; *t; t++) KEY(E200_KEY_CHAR, (uint32_t)*t, 0);
+    KEY(E200_KEY_F10, 0, 0); /* OK */
+    KEY(E200_KEY_F10, 0, 0); /* Plot */
+    CHECK(pa.calc.solve_plot);
+    CHECK_STR(pa.calc.plot.xvar, "x");
+    KEY(E200_KEY_F3, 0, 0); /* Auto */
+    CHECK(pa.graph);
+    CHECK_STR(all(pa.calc.plot.ymin), "-105");
+    KEY(E200_KEY_F4, 0, E200_MOD_SHIFT); /* across by 5, Y scaled */
+    CHECK_STR(all(pa.calc.plot.xmin), "-25");
+    for (int i = 0; i < 8; i++) KEY(E200_KEY_LEFT, 0, 0);
+    KEY(E200_KEY_CHAR, ' ', 0);
+    CHECK_STR(all(pa.cur_x), "-15");
+    CHECK(strncmp(pa.graph_note, "ROOT X=-15.00", 13) == 0);
+    for (int i = 0; i < 11; i++) KEY(E200_KEY_RIGHT, 0, 0);
+    KEY(E200_KEY_F9, 0, 0);
+    CHECK_STR(all(pa.cur_x), "5");
+    /* X Enter and Y Enter into the stack. */
+    KEY(E200_KEY_CHAR, 'x', 0);
+    KEY(E200_KEY_ENTER, 0, 0);
+    KEY(E200_KEY_CHAR, 'y', 0);
+    KEY(E200_KEY_ENTER, 0, 0);
+    CHECK_STR(all(pa.calc.y), "5");
+    CHECK_STR(all(pa.calc.x), "0");
+    /* Trace follows the curve; the mark and Z-Box. */
+    KEY(E200_KEY_F6, 0, 0);
+    KEY(E200_KEY_F6, 0, 0);
+    KEY(E200_KEY_LEFT, 0, 0);
+    CHECK(pa.trace_ok);
+    CHECK_STR(fix(pa.cur_y, 6), "-32.525510"); /* x = 5 - 50/28 */
+    KEY(E200_KEY_F6, 0, 0);
+    KEY(E200_KEY_F2, 0, 0);
+    CHECK(pa.graph_mark);
+    KEY(E200_KEY_RIGHT, 0, 0);
+    KEY(E200_KEY_RIGHT, 0, 0);
+    KEY(E200_KEY_F2, 0, E200_MOD_SHIFT);
+    CHECK(!pa.graph_mark);
+    CHECK_STR(fix(pa.calc.plot.xmin, 6), "3.214286");
+    CHECK_STR(fix(pa.calc.plot.xmax, 6), "6.785714");
+    pa.calc.plot.xmin = num("-1");
+    KEY(E200_KEY_ESC, 0, 0); /* back to the conditions */
+    CHECK(!pa.graph);
+    /* A condition stored and brought, RES checked. */
+    for (const char *t = "200"; *t; t++) KEY(E200_KEY_CHAR, (uint32_t)*t, 0);
+    KEY(E200_KEY_F10, 0, 0);
+    CHECK_EQ(pa.calc.plot.res, 200);
+    for (const char *t = "1.5"; *t; t++) KEY(E200_KEY_CHAR, (uint32_t)*t, 0);
+    KEY(E200_KEY_F10, 0, 0);
+    CHECK_EQ(pa.box, E200_CALC_BOX_ERROR);
+    KEY(E200_KEY_ENTER, 0, 0);
+    KEY(E200_KEY_F5, 0, 0); /* XMIN brought */
+    CHECK_STR(all(pa.calc.x), "-1");
+    /* Clear Data: the first conditions again. */
+    pa.calc.plot.xvar[0] = '\0';
+    KEY(E200_KEY_MENU, 0, 0);
+    KEY(E200_KEY_CHAR, 'c', 0);
+    KEY(E200_KEY_CHAR, 'd', 0);
+    CHECK_EQ(pa.calc.plot.res, 112);
+    CHECK_STR(all(pa.calc.plot.xmin), "-5");
+    CHECK_STR(pa.calc.plot.xvar, "x");
+    /* Kept with the calculator. */
+    pa.calc.plot.ymax = num("42");
+    path_in(path, sizeof path, "plot.txt");
+    CHECK(e200_calc_save(&pa.calc, path));
+    e200_calc back;
+    e200_calc_init(&back);
+    CHECK(e200_calc_load(&back, path));
+    CHECK(back.solve_plot);
+    CHECK_STR(all(back.plot.ymax), "42");
+    CHECK_STR(back.plot.xvar, "x");
+    /* Esc: the catalog. */
+    KEY(E200_KEY_ESC, 0, 0);
+    CHECK(!pa.calc.solve_plot);
+#undef KEY
+}
+
 int main(void)
 {
     snprintf(tmpdir, sizeof tmpdir, "/tmp/e200-solve-XXXXXX");
@@ -676,6 +832,8 @@ int main(void)
     test_catalog();
     test_values();
     test_app();
+    test_plot();
+    test_app_plot();
     char cmd[128];
     snprintf(cmd, sizeof cmd, "rm -rf %s", tmpdir);
     if (system(cmd) != 0) fprintf(stderr, "could not remove %s\n", tmpdir);

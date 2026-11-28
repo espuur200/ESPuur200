@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L /* localtime_r */
 #include "e200/calc_app.h"
 #include "calc_app_priv.h"
+#include "calc_priv.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -206,7 +207,7 @@ static unsigned calc_flags(const void *ctx, int cmd)
     case CC_CLEAR_DATA: {
         e200_calc_screen s = a->calc.screen;
         bool data = s == E200_CALC_BUS || s == E200_CALC_TVM || s == E200_CALC_DATE ||
-                    (s == E200_CALC_SOLVER && a->calc.solve_calc);
+                    (s == E200_CALC_SOLVER && (a->calc.solve_calc || a->calc.solve_plot));
         return data ? 0u : E200_MENU_DISABLED;
     }
     default: return 0u;
@@ -468,7 +469,11 @@ typedef enum {
     K_ADJ,    /* an adjustment value */
     K_RATE,   /* an interest rate (e200_rate) */
     K_DATE,   /* a date value */
-    K_TODAY
+    K_TODAY,
+    K_PLOT,   /* a plot condition: XMIN, XMAX, YMIN, YMAX, RES */
+    K_XVAR,   /* the plot variable, round the equation's */
+    K_PAUTO,  /* Auto: Y scaled to the curve, then the graph */
+    K_PDRAW   /* Draw: the graph */
 } key_kind;
 
 typedef struct {
@@ -492,6 +497,7 @@ typedef enum {
     V_ICONV,
     V_DATE,
     V_SOLVER, /* its keys are its own (app_solve.c) */
+    V_PLOT,   /* the Solver's plot conditions */
     V_COUNT
 } view;
 
@@ -508,7 +514,7 @@ static view view_of(const e200_calc *c)
         default: return V_TVM;
         }
     case E200_CALC_DATE: return V_DATE;
-    case E200_CALC_SOLVER: return V_SOLVER;
+    case E200_CALC_SOLVER: return c->solve_plot ? V_PLOT : V_SOLVER;
     default: return V_ARITH;
     }
 }
@@ -552,6 +558,9 @@ static const fkey_def fkeys[V_COUNT][9] = {
     [V_DATE] = {NO, {K_DATE, E200_DATE1, "DATE1"}, {K_DATE, E200_DATE2, "DATE2"},
                 {K_DATE, E200_DDAYS, "DDAYS"}, NO, {K_DATE, E200_D360, "360/YR"},
                 {K_DATE, E200_D365, "365/YR"}, NO, {K_TODAY, 0, "TODAY"}},
+    [V_PLOT] = {NO, {K_PAUTO, 0, "Auto"}, {K_PDRAW, 0, "Draw"}, {K_PLOT, 0, "XMIN"},
+                {K_PLOT, 1, "XMAX"}, {K_PLOT, 2, "YMIN"}, {K_PLOT, 3, "YMAX"},
+                {K_XVAR, 0, "XVAR"}, {K_PLOT, 4, "RES"}},
 };
 #undef NO
 #undef OPK
@@ -598,6 +607,43 @@ static void note_value(e200_calc_app *a, const char *name, e200_dec v, note_as a
 void e200_calcapp_note_(e200_calc_app *a, const char *name, e200_dec v)
 {
     note_value(a, name, v, AS_NUMBER);
+}
+
+/* A plot condition's value. */
+static e200_dec *plot_cond(e200_calc *c, int which)
+{
+    e200_dec *v[4] = {&c->plot.xmin, &c->plot.xmax, &c->plot.ymin, &c->plot.ymax};
+    return which >= 0 && which < 4 ? v[which] : NULL;
+}
+
+/* XMIN to YMAX and RES: a fresh X stored (RES a whole number from 1 to
+ * 999), otherwise brought, as the other applications' values. */
+static e200_dec_status plot_key(e200_calc_app *a, int which, const char *name)
+{
+    e200_calc *c = &a->calc;
+    e200_calc_finish_(c);
+    bool store = c->fresh;
+    c->fresh = false;
+    e200_dec *v = plot_cond(c, which);
+    if (store) {
+        if (v) {
+            *v = c->x;
+        } else {
+            e200_dec ip = e200_dec_ip(c->x);
+            if (!e200_dec_is_zero(e200_dec_fp(c->x)) || e200_dec_cmp(ip, e200_dec_from_int(1)) < 0 ||
+                e200_dec_cmp(ip, e200_dec_from_int(E200_PLOT_RES_MAX)) > 0)
+                return E200_DEC_BAD_INPUT;
+            char t[E200_DEC_TEXT_MAX];
+            e200_dec_format(ip, E200_DEC_ALL, 0, false, t, sizeof t); /* "200" */
+            c->plot.res = atoi(t);
+        }
+        c->lift = true;
+        a->plot_dirty = true;
+    } else {
+        e200_calc_bring_(c, v ? *v : e200_dec_from_int(c->plot.res));
+    }
+    note_value(a, name, v ? *v : e200_dec_from_int(c->plot.res), v ? AS_NUMBER : AS_DAYS);
+    return E200_DEC_OK;
 }
 
 /* F2-F10 on a screen other than Arithmetic. */
@@ -661,6 +707,10 @@ static e200_dec_status app_fkey(e200_calc_app *a, int f, bool shifted)
         e200_calc_date_today(c, today(a));
         note_value(a, name, c->x, AS_DATE);
         break;
+    case K_PLOT: s = plot_key(a, k->which, name); break;
+    case K_XVAR: e200_solve_ui_plot_xvar(a, 1); break;
+    case K_PAUTO:
+    case K_PDRAW: e200_plot_ui_open(a, k->kind == K_PAUTO); break;
     }
     return s;
 }
@@ -981,7 +1031,8 @@ typedef enum {
     R_PYR,   /* P/YR, a whole number */
     R_MODE,  /* BEGIN or END */
     R_DATE,  /* YYYY.MMDD */
-    R_DAYS   /* a whole number of days */
+    R_DAYS,  /* a whole number of days */
+    R_TEXT   /* words: the plot variable */
 } row_kind;
 
 typedef struct {
@@ -1066,6 +1117,18 @@ static const vrow date_rows[] = {
     {"365/Yr days between dates", "365/YR", R_DAYS, K_DATE, E200_D365},
     END_ROWS,
 };
+static const vrow plot_rows[] = {
+    {"", "", R_HEAD, K_NONE, 4},
+    BLANK,
+    {"X-minimum", "XMIN", R_NUM, K_PLOT, 0},
+    {"X-maximum", "XMAX", R_NUM, K_PLOT, 1},
+    {"Y-minimum", "YMIN", R_NUM, K_PLOT, 2},
+    {"Y-maximum", "YMAX", R_NUM, K_PLOT, 3},
+    BLANK,
+    {"Plot-variable", "XVAR", R_TEXT, K_XVAR, 0},
+    {"Resolution", "RES", R_PYR, K_PLOT, 4},
+    END_ROWS,
+};
 #undef BLANK
 #undef END_ROWS
 
@@ -1079,6 +1142,7 @@ static const vrow *rows_of(view v)
     case V_ADJUST: return adjust_rows;
     case V_ICONV: return iconv_rows;
     case V_DATE: return date_rows;
+    case V_PLOT: return plot_rows;
     default: return NULL;
     }
 }
@@ -1095,6 +1159,10 @@ static void row_text(const e200_calc *c, const vrow *row, char *out, size_t cap)
     case K_PYR: v = t->pyr; break;
     case K_MODE: snprintf(out, cap, "%s", t->begin ? "BEGIN" : "END"); return;
     case K_AM: v = c->amort.v[row->which]; break;
+    case K_PLOT:
+        v = row->which < 4 ? *plot_cond((e200_calc *)c, row->which) : e200_dec_from_int(c->plot.res);
+        break;
+    case K_XVAR: snprintf(out, cap, "%s", c->plot.xvar); return;
     case K_RATE:
         if (e200_dec_failed(e200_calc_rate_value(c, (e200_rate)row->which, &v))) {
             snprintf(out, cap, "-");
@@ -1131,6 +1199,12 @@ static void head_text(const e200_calc *c, int which, char *out, size_t cap)
         break;
     case 1: snprintf(out, cap, "Payments per Group: %ld", am->per_group); break;
     case 2: snprintf(out, cap, "Compute adjusted I%%YR and/or PMT,"); break;
+    case 4: {
+        const char *name = e200_solver_row_name(c->solver, c->solve_row);
+        snprintf(out, cap, "%s: %s", name[0] ? name : "Equation",
+                 e200_solver_row_text(c->solver, c->solve_row));
+        break;
+    }
     default: snprintf(out, cap, "press Esc to continue amortization."); break;
     }
 }
@@ -1266,7 +1340,8 @@ static void render(void *self, e200_fb *fb)
     };
     if (solver && e200_solve_ui_full(a)) {
         /* The catalog and the editor: the whole content is theirs. */
-        e200_solve_ui_draw(a, &g, r.row, r.row + r.rows, r.col, r.col + r.cols - 2, solver_keys);
+        if (a->graph) e200_plot_ui_draw(a, &g, r.col, r.row, r.cols, r.rows, solver_keys);
+        else e200_solve_ui_draw(a, &g, r.row, r.row + r.rows, r.col, r.col + r.cols - 2, solver_keys);
         if (a->box != E200_CALC_BOX_NONE) draw_box(a, &g, &lay);
         bool over_s = a->mode == E200_CALC_APP_MENU || a->mode == E200_CALC_APP_DIALOG;
         e200_keybar_draw(&g, &lay, over_s ? ok_cancel_keys
@@ -1357,7 +1432,7 @@ static void render(void *self, e200_fb *fb)
     }
 
     if (rows) draw_rows(c, rows, &g, r.row, arow, left, right);
-    if (solver) e200_solve_ui_draw(a, &g, r.row, arow, left, right, solver_keys);
+    if (solver && !c->solve_plot) e200_solve_ui_draw(a, &g, r.row, arow, left, right, solver_keys);
 
     /* The calc line: X, the number being typed, or a register or value
      * just stored or worked out. */
@@ -1394,7 +1469,9 @@ static void render(void *self, e200_fb *fb)
     };
     const char *app_keys[E200_KEYBAR_MAX_KEYS] = {"Help"};
     for (int k = 0; k < 9; k++) app_keys[k + 1] = fkey_label(&fkeys[v][k]);
-    const char *const *idle_keys = v == V_ARITH ? main_keys : solver ? solver_keys : app_keys;
+    const char *const *idle_keys = v == V_ARITH                   ? main_keys
+                                   : solver && !c->solve_plot ? solver_keys
+                                                              : app_keys;
     static const char *const prompt_keys[E200_KEYBAR_MAX_KEYS] = {
         "", "", "", "", "", "", "", "", "Cancel", "",
     };

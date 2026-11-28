@@ -40,6 +40,17 @@ void e200_solve_ui_title(const e200_calc_app *a, char *out, size_t cap);
 /* Go on with a search; true when the screen changed. */
 bool e200_solve_ui_tick(e200_calc_app *a);
 bool e200_solve_ui_busy(const e200_calc_app *a);
+/* app_plot.c: the graph. Open it from the plot conditions (with Y
+ * scaled to the curve first when `autoscale`), its keys while it shows
+ * (false for those it leaves to the app: Ctrl and Alt with a letter), and
+ * its drawing in the content's cells. */
+void e200_plot_ui_open(e200_calc_app *a, bool autoscale);
+bool e200_plot_ui_key(e200_calc_app *a, const e200_key_event *ev);
+void e200_plot_ui_draw(e200_calc_app *a, const e200_grid *g, int col, int row, int cols, int rows,
+                       const char *keys[E200_KEYBAR_MAX_KEYS]);
+/* The plot conditions for the open equation: XVAR named. */
+void e200_solve_ui_plot_xvar(e200_calc_app *a, int step);
+
 /* The search's evaluations for each tick. */
 #define E200_SOLVE_UI_EVALS 40
 

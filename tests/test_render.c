@@ -51,7 +51,10 @@ typedef enum {
     SCREEN_SOLVE_CATALOG,
     SCREEN_SOLVE_CALC,
     SCREEN_SOLVE_EDIT,
-    SCREEN_SOLVE_SIDES
+    SCREEN_SOLVE_SIDES,
+    SCREEN_PLOT_CONDS,
+    SCREEN_PLOT,
+    SCREEN_PLOT_ROOT
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -610,6 +613,8 @@ static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px,
 #define CALC_KEYS "1623N3 2E1.25/ 85.3E27%N+2 1.5eL3"
 /* The Solver's catalog with a named equation and another. */
 #define SOLVE_KEYS "`PPSY*L*W/9=COST@0<CarpetE>]V=L*W*H@0"
+/* The plot conditions of the Guide's example. */
+#define PLOT_KEYS "`x^2+10*x=75@0@0"
 
 /* The network states the icons are drawn in, by number; 0 is none. */
 static const struct {
@@ -695,6 +700,12 @@ static size_t render(screen kind, const char *display, int font_px, int net)
         render_calc(&fb, &p, font_px, SOLVE_KEYS "]Y=@2@2X");
     } else if (kind == SCREEN_SOLVE_SIDES) { /* least, not 0 */
         render_calc(&fb, &p, font_px, SOLVE_KEYS "]B=X*X-2*X+2@0@9 0@2 2.2@3 @3");
+    } else if (kind == SCREEN_PLOT_CONDS) { /* the Guide's x^2 + 10x = 75 (19-39) */
+        render_calc(&fb, &p, font_px, PLOT_KEYS);
+    } else if (kind == SCREEN_PLOT) { /* Auto */
+        render_calc(&fb, &p, font_px, PLOT_KEYS "@3");
+    } else if (kind == SCREEN_PLOT_ROOT) { /* Z-Out, the cursor left, Solve */
+        render_calc(&fb, &p, font_px, PLOT_KEYS "@3@4<<<<<<<<@9");
     } else if (kind == SCREEN_CALC_MODES) {
         render_calc(&fb, &p, font_px, CALC_KEYS " #!om");
     } else if (kind == SCREEN_CALC_TYPING) {
@@ -804,11 +815,15 @@ int main(void)
         {SCREEN_SOLVE_CALC, "320x240", 16, 0}, {SCREEN_SOLVE_CALC, "640x200", 16, 0},
         {SCREEN_SOLVE_CALC, "800x480", 16, 0}, {SCREEN_SOLVE_EDIT, "320x240", 16, 0},
         {SCREEN_SOLVE_SIDES, "320x240", 16, 0},
+        {SCREEN_PLOT_CONDS, "320x240", 16, 0}, {SCREEN_PLOT_CONDS, "800x480", 16, 0},
+        {SCREEN_PLOT, "320x240", 16, 0},   {SCREEN_PLOT, "640x200", 16, 0},
+        {SCREEN_PLOT, "800x480", 16, 0},   {SCREEN_PLOT_ROOT, "320x240", 16, 0},
+        {SCREEN_PLOT_ROOT, "640x200", 16, 0},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
                                            "termhelp", "calc", "calcregs", "calcerror",
-                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes", "calcbus", "calctvm", "calcamort", "calciconv", "calcdate", "solvecat", "solvecalc", "solveedit", "solvesides"};
+                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes", "calcbus", "calctvm", "calcamort", "calciconv", "calcdate", "solvecat", "solvecalc", "solveedit", "solvesides", "plotconds", "plot", "plotroot"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

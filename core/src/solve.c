@@ -137,6 +137,12 @@ int e200_eq_var_uses(const e200_eq *eq, int i)
     return eq && i >= 0 && i < eq->nvars ? eq->uses[i] : 0;
 }
 
+int e200_eq_lone_left(const e200_eq *eq)
+{
+    if (!eq || eq->right < 0 || eq->nodes[eq->left].op != N_VAR) return -1;
+    return eq->nodes[eq->left].var;
+}
+
 /* ---- Reading ---------------------------------------------------------------- */
 
 typedef struct {

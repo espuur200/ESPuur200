@@ -24,6 +24,7 @@
 #include <stdint.h>
 
 #include "e200/dec.h"
+#include "e200/plot.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -193,7 +194,9 @@ typedef struct {
      * where it was: Solve Calc rather than the catalog, the row. */
     struct e200_solver *solver;
     bool solve_calc;
+    bool solve_plot; /* the plot conditions (Plot in the catalog) */
     int solve_row;
+    e200_plot_conds plot;
 } e200_calc;
 
 /* All zeros, shown with two places, as the 200LX starts. */

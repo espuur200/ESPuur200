@@ -4,7 +4,8 @@
  * The catalog lists the equations with their optional names; Left and
  * Right move between the name field and the equation field, typing starts
  * a name or a new equation, F2 Insert, F3 Delete (an equation, its
- * variables or both), F4 Find, F6 Edit, F9 Calc (and Enter). The editor
+ * variables or both), F4 Find, F6 Edit, F9 Calc (and Enter), F10 Plot
+ * (the plot conditions, then the graph of app_plot.c). The editor
  * takes the equation's characters, with F2-F5 opening the typing aids
  * (Math, Trig, Conv, Prob; each key puts in NAME( , ) with the cursor
  * after the parenthesis), F8 NUM-> the calc line's number in full, F9
@@ -64,17 +65,34 @@ void e200_solve_ui_show(e200_calc_app *a)
     if (a->eqn_file && !e200_solver_reload(&a->solver, a->eqn_file))
         snprintf(a->msg, sizeof a->msg, "Cannot read the equations");
     c->solve_row = highlighted(a);
-    if (c->solve_calc && a->solver.eq_row != c->solve_row) {
-        if (!e200_solver_open(&a->solver, c->solve_row, NULL)) c->solve_calc = false;
+    bool open = c->solve_calc || c->solve_plot;
+    if (open && a->solver.eq_row != c->solve_row) {
+        if (!e200_solver_open(&a->solver, c->solve_row, NULL)) c->solve_calc = c->solve_plot = false;
         a->calc_page = 0;
         a->calc_point = -1;
     }
-    if (!c->solve_calc) e200_solver_close(&a->solver);
+    if (c->solve_plot) e200_solve_ui_plot_xvar(a, 0);
+    if (!c->solve_calc && !c->solve_plot) {
+        e200_solver_close(&a->solver);
+        a->graph = false;
+    }
+}
+
+void e200_solve_ui_plot_xvar(e200_calc_app *a, int step)
+{
+    e200_eq *eq = a->solver.eq;
+    int n = e200_eq_var_count(eq);
+    int v = e200_plot_xvar(eq, a->calc.plot.xvar);
+    if (v < 0) return;
+    v = (v + step) % n;
+    snprintf(a->calc.plot.xvar, sizeof a->calc.plot.xvar, "%s", e200_eq_var_name(eq, v));
+    a->plot_dirty = true;
 }
 
 bool e200_solve_ui_full(const e200_calc_app *a)
 {
-    return a->mode == E200_CALC_APP_EDIT || !a->calc.solve_calc;
+    if (a->graph) return true;
+    return a->mode == E200_CALC_APP_EDIT || (!a->calc.solve_calc && !a->calc.solve_plot);
 }
 
 bool e200_solve_ui_busy(const e200_calc_app *a)
@@ -84,6 +102,10 @@ bool e200_solve_ui_busy(const e200_calc_app *a)
 
 void e200_solve_ui_title(const e200_calc_app *a, char *out, size_t cap)
 {
+    if (a->graph || (a->calc.solve_plot && a->mode != E200_CALC_APP_EDIT)) {
+        snprintf(out, cap, "Function Plotting");
+        return;
+    }
     snprintf(out, cap, "%s",
              a->mode == E200_CALC_APP_EDIT ? "Solve Editor"
              : a->calc.solve_calc          ? "Solve Calc"
@@ -205,6 +227,13 @@ bool e200_solve_ui_tick(e200_calc_app *a)
 
 bool e200_solve_ui_clear(e200_calc_app *a)
 {
+    if (a->calc.solve_plot && a->solver.eq) {
+        /* The 200LX's first conditions (19-36), XVAR the first again. */
+        e200_plot_reset(&a->calc.plot);
+        e200_solve_ui_plot_xvar(a, 0);
+        e200_calcapp_changed_(a);
+        return true;
+    }
     if (!a->calc.solve_calc || !a->solver.eq) return false;
     e200_solver_clear(&a->solver);
     e200_calcapp_changed_(a);
@@ -419,7 +448,7 @@ static const e200_dlg_spec find_spec = {"Find", find_controls, 6, FIND_OK, false
 
 /* F9 Calc: Solve Calc for the highlighted equation, or the editor at the
  * fault with a warning. */
-static void calc_row(e200_calc_app *a)
+static void calc_row(e200_calc_app *a, bool plot)
 {
     e200_calc *c = &a->calc;
     int row = highlighted(a);
@@ -427,9 +456,11 @@ static void calc_row(e200_calc_app *a)
     if (!text[0]) return;
     size_t at = 0;
     if (e200_solver_open(&a->solver, row, &at)) {
-        c->solve_calc = true;
+        c->solve_calc = !plot;
+        c->solve_plot = plot;
         a->calc_page = 0;
         a->calc_point = -1;
+        if (plot) e200_solve_ui_plot_xvar(a, 0);
         e200_calcapp_changed_(a);
         return;
     }
@@ -513,7 +544,8 @@ static bool catalog_key(e200_calc_app *a, const e200_key_event *ev)
         }
         break;
     case E200_KEY_F9:
-    case E200_KEY_ENTER: calc_row(a); break;
+    case E200_KEY_ENTER: calc_row(a, false); break;
+    case E200_KEY_F10: calc_row(a, true); break;
     default: return ev->key >= E200_KEY_F2 && ev->key <= E200_KEY_F10;
     }
     (void)c;
@@ -564,6 +596,7 @@ bool e200_solve_ui_key(e200_calc_app *a, const e200_key_event *ev)
         return true;
     }
     a->solver.show_sides = false;
+    if (a->graph) return e200_plot_ui_key(a, ev);
     if (a->mode == E200_CALC_APP_EDIT) {
         editor_key(a, ev);
         return true;
@@ -573,6 +606,15 @@ bool e200_solve_ui_key(e200_calc_app *a, const e200_key_event *ev)
         return true;
     }
     if (a->calc.solve_calc) return calc_key(a, ev);
+    if (a->calc.solve_plot) {
+        /* The plot conditions are a value screen of the app's own; Esc
+         * goes back to the catalog. */
+        if (ev->key != E200_KEY_ESC || !plain(ev)) return false;
+        a->calc.solve_plot = false;
+        e200_solver_close(&a->solver);
+        e200_calcapp_changed_(a);
+        return true;
+    }
     return catalog_key(a, ev);
 }
 
@@ -740,7 +782,7 @@ static void draw_catalog(e200_calc_app *a, const e200_grid *g, int top, int bott
         e200_grid_put(g, ecol, top + r, e200_solver_row_text(s, i), ew, at);
     }
     static const char *const cat_keys[9] = {"Insert", "Delete", "Find", "", "Edit", "",
-                                             "",       "Calc",   ""};
+                                             "",       "Calc",   "Plot"};
     for (int k = 0; k < 9; k++)
         keys[k + 1] = a->mode == E200_CALC_APP_NAME ? "" : cat_keys[k];
 }
