@@ -467,11 +467,12 @@ every cross-reference has its page.
 The other apps have menu bars from the same toolkit (step 18e):
 
 - **Calc**, after HP Calc's: File (Exit), Clear (Stack, Registers, Calc
-  Line), Options (Number Format..., Show Registers), Quit, Help. Number
+  Line), Applications (since 9b, "The applications" under "Calculator"),
+  Options (Number Format..., Calculator Modes...), Quit, Help. Number
   Format is HP Calc's dialog, Fixed Point, Scientific, Engineering or All
   as a choice and the digits (0-11) in a field, beside the quicker F2 and
-  its letters, which stay. HP Calc's Edit (the clipboard) and its
-  Applications (TVM, Solver...) wait for the calculator's later steps.
+  its letters, which stay. HP Calc's Edit (the clipboard) waits for a
+  later step.
 - **The launcher**, after the Application Manager's: Application (Open
   F5, Close F6, Exit), Quit (back to the app used last), Help. Add, Edit,
   Delete and Order wait for a launcher that can change its list.
@@ -1141,6 +1142,46 @@ a message, in both.
 `CONFIG_ESP200_CALC_BENCH` times a set of the slow cases on the board at
 start-up (`calc_bench.c`), and `tools/calc_bench.py` checks that the
 board's digits are the desktop's.
+
+### The applications
+
+Step 9b, built 2026-11-28 after HP Calc's Math application was tried in
+DOSBox the same day. HP Calc is one program with ten applications, chosen
+from its Applications menu, each with a Ctrl shortcut (TVM Ctrl+T, Cash
+Flows Ctrl+F, Business% Ctrl+B, Solver Ctrl+S, List Stat Ctrl+L,
+Conversions Ctrl+O, Math Ctrl+M, Custom Ctrl+U, Date Calcs Ctrl+D,
+Arithmetic Ctrl+A). Each keeps the stack, the calc line and the letter
+keys and has its own upper screen and F2-F10. Here the menu lists all ten;
+Arithmetic and Math can be chosen, the rest are greyed until their steps
+(9c to 9h). The status row names the one in front ("Calculator: Math
+Functions", HP Calc's title-row words), and `calc.txt` keeps it.
+
+Math has four pages of keys, F10 More going round them, and remembers the
+page across a switch to Arithmetic and back, as HP Calc does: RND IP FP
+ABS LN E^X LOG 10^X; PI SIN COS TAN ASIN ACOS ATAN; →DEG →RAD →HR →HMS
+XCOORD YCOORD RADIUS ANGLE; X Y Cx,y Px,y N! Seed RAN#. The named values of
+the third and fourth pages show above the stack, with the calc line saying
+`RADIUS = 5.00` after their key until the next. How their keys work, seen
+in DOSBox (`e200_calc_var_key`): XCOORD to ANGLE store X when it was just
+typed or worked out by an operation, and otherwise work out their pair
+from the other pair (RADIUS works out ANGLE with it), bringing the value
+into X as RCL does; X and Y only store; Cx,y and Px,y only work out. A
+store leaves the stack as it is, and either way the next such key works
+out. `^` is y^x in every application. RAD or GRAD shows on the rule after
+RPN in Math when the angle mode is not degrees; HP Calc shows it in Math
+and not in Arithmetic, and so does this.
+
+Options, Calculator Modes is HP Calc's dialog: Angle Mode (Degrees,
+Radians, Grads), Show Stack, Show Registers. Its Operation Mode is a line
+of text (RPN), as there is no algebraic mode. With Show Stack off,
+Arithmetic shows the ten registers in the stack's place, as HP Calc does;
+F5 is that switch where the registers do not fit beside the stack, and
+Show Registers where they do.
+
+Arithmetic's key bar in HP Calc is F2 TVM, F3 CFlows, F4 Bus%, F5 Solver,
+F6 %, then the M-register keys. F6 is % here now; F2, F3 and F5 keep the
+format, clear and registers keys of step 8 until their applications
+exist, and then become HP Calc's.
 
 ### The app
 

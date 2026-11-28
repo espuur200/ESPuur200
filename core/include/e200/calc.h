@@ -79,6 +79,28 @@ typedef enum {
     E200_CALC_SEED         /* X starts RAND's numbers anew; the stack stays */
 } e200_calc_op;
 
+/* HP Calc's applications (its Applications menu) that are built. */
+typedef enum {
+    E200_CALC_ARITH = 0, /* Arithmetic */
+    E200_CALC_MATH       /* Math Functions */
+} e200_calc_screen;
+
+/* The Math application's named values, shown above the stack on its third
+ * and fourth pages of keys. */
+typedef enum {
+    E200_CALC_XCOORD = 0,
+    E200_CALC_YCOORD,
+    E200_CALC_RADIUS,
+    E200_CALC_ANGLE,
+    E200_CALC_N,    /* "X": the things to choose from */
+    E200_CALC_K,    /* "Y": how many are chosen */
+    E200_CALC_COMB, /* Cx,y */
+    E200_CALC_PERM, /* Px,y */
+    E200_CALC_VARS
+} e200_calc_var;
+
+#define E200_CALC_MATH_PAGES 4
+
 typedef struct {
     e200_dec x, y, z, t, last_x;
     e200_dec reg[E200_CALC_REGS];
@@ -90,6 +112,15 @@ typedef struct {
     int places;
     e200_dec_angle angle; /* the Angle Mode: degrees to start, as the 200LX */
     uint64_t rand_state;  /* RAND's state, kept too */
+    e200_dec var[E200_CALC_VARS];
+    /* X was just typed or worked out, so that a value's key stores it
+     * rather than working the value out (e200_calc_var_key). */
+    bool fresh;
+    /* How the app shows it, kept with the rest: the application in front,
+     * Math's page of keys (0-3), and the Calculator Modes check boxes. */
+    e200_calc_screen screen;
+    int math_page;
+    bool show_stack, show_regs;
 } e200_calc;
 
 /* All zeros, shown with two places, as the 200LX starts. */
@@ -115,8 +146,22 @@ e200_dec_status e200_calc_store(e200_calc *c, int reg, char op);
 /* RCL: register `reg` to X, pushing as a typed number does. */
 e200_dec_status e200_calc_recall(e200_calc *c, int reg);
 
-/* Keep the stack, Last X, the registers, the display style, the angle mode
- * and RAND's state in `path`
+/* The key of one of Math's named values, as HP Calc has them:
+ *  - N and K ("X" and "Y") only store X.
+ *  - COMB and PERM only work out their value from N and K.
+ *  - The other four store X when it is fresh (just typed or worked out by
+ *    an operation), and otherwise work out their pair from the other
+ *    pair: XCOORD or YCOORD both from RADIUS and ANGLE, RADIUS or ANGLE
+ *    both from XCOORD and YCOORD, in the angle mode.
+ * A value worked out goes into X as RCL brings a number; a store leaves
+ * the stack. Either way the next key of a value works its value out. */
+e200_dec_status e200_calc_var_key(e200_calc *c, e200_calc_var v);
+
+/* Its label, as on HP Calc's keys ("XCOORD", "Cx,y"). */
+const char *e200_calc_var_name(e200_calc_var v);
+
+/* Keep the stack, Last X, the registers, the display style, the angle mode,
+ * RAND's state, Math's values and how it is shown in `path`
  * (through safefile.h), and read them back. A number being typed is kept
  * as X. A missing or unreadable file leaves `c` as it was and returns
  * false; a line not understood is skipped. */

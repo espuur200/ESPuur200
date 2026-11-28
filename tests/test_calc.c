@@ -893,6 +893,10 @@ static void test_calc_file(void)
     c.places = 4;
     c.angle = E200_DEC_GRAD;
     c.rand_state = 0x0123456789abcdefULL;
+    c.var[E200_CALC_RADIUS] = num("-2.5e-7");
+    c.screen = E200_CALC_MATH;
+    c.math_page = 3;
+    c.show_regs = false;
     CHECK(e200_calc_save(&c, path));
     CHECK(e200_calc_load(&back, path));
     CHECK_STR(all(back.x), "-2e-30");
@@ -903,6 +907,11 @@ static void test_calc_file(void)
     CHECK_EQ(back.places, 4);
     CHECK_EQ(back.angle, E200_DEC_GRAD);
     CHECK(back.rand_state == 0x0123456789abcdefULL);
+    CHECK_STR(all(back.var[E200_CALC_RADIUS]), "-0.00000025");
+    CHECK_EQ(back.screen, E200_CALC_MATH);
+    CHECK_EQ(back.math_page, 3);
+    CHECK(!back.show_regs);
+    CHECK(back.show_stack);
     CHECK(!back.entering);
     CHECK(back.lift);
 
@@ -1000,6 +1009,103 @@ static void calc_press(e200_calc_app *a, e200_key key, uint32_t ch, uint8_t mods
     e200_calc_host_app.key(a, &ev);
 }
 
+static void fkey(e200_calc_app *a, int n)
+{
+    calc_press(a, (e200_key)(E200_KEY_F1 + n - 1), 0, 0);
+}
+
+static void test_app_math(void)
+{
+    static e200_calc_app a;
+    e200_display_profile p;
+    memset(&p, 0, sizeof p);
+    p.default_font_px = 16;
+    e200_calc_app_init(&a, &p);
+    calc_press(&a, E200_KEY_CHAR, 'm', E200_MOD_CTRL);
+    CHECK_EQ(a.calc.screen, E200_CALC_MATH);
+    CHECK_EQ(a.calc.math_page, 0);
+
+    /* Page 1: 10^X, LN; y^x is ^ on every page. */
+    app_keys(&a, "2");
+    fkey(&a, 9);
+    CHECK_STR(all(a.calc.x), "100");
+    fkey(&a, 6);
+    CHECK_STR(all(a.calc.x), "4.60517018599");
+    app_keys(&a, "2E10^");
+    CHECK_STR(all(a.calc.x), "1024");
+    app_keys(&a, "0");
+    fkey(&a, 6);
+    CHECK_EQ(a.box, E200_CALC_BOX_ERROR);
+    CHECK_STR(a.box_text, "Can't take logarithm of 0");
+    app_keys(&a, "E");
+
+    /* Page 2: SIN in degrees. */
+    fkey(&a, 10);
+    CHECK_EQ(a.calc.math_page, 1);
+    app_keys(&a, "30");
+    fkey(&a, 3);
+    CHECK_STR(all(a.calc.x), "0.5");
+
+    /* Page 3: a typed number is stored; the next key works out its pair. */
+    fkey(&a, 10);
+    app_keys(&a, "3");
+    fkey(&a, 6); /* XCOORD */
+    CHECK_EQ(a.note_var, E200_CALC_XCOORD);
+    CHECK_STR(all(a.calc.var[E200_CALC_XCOORD]), "3");
+    CHECK_STR(all(a.calc.x), "3");
+    app_keys(&a, "4");
+    fkey(&a, 7); /* YCOORD */
+    CHECK_STR(all(a.calc.y), "3");
+    fkey(&a, 8); /* RADIUS, worked out, and ANGLE with it */
+    CHECK_EQ(a.note_var, E200_CALC_RADIUS);
+    CHECK_STR(all(a.calc.x), "5");
+    CHECK_STR(all(a.calc.y), "4"); /* pushed, as RCL */
+    CHECK_STR(all(a.calc.var[E200_CALC_ANGLE]), "53.1301023542");
+    app_keys(&a, "10");
+    fkey(&a, 8); /* RADIUS stored */
+    CHECK_STR(all(a.calc.var[E200_CALC_RADIUS]), "10");
+    fkey(&a, 6); /* XCOORD worked out, and YCOORD; ANGLE has 12 digits */
+    CHECK_STR(all(a.calc.x), "5.99999999999");
+    CHECK_STR(all(a.calc.var[E200_CALC_YCOORD]), "8");
+    /* A result of an operation is stored too. */
+    app_keys(&a, "2E3+");
+    fkey(&a, 9);
+    CHECK_STR(all(a.calc.var[E200_CALC_ANGLE]), "5");
+    CHECK_STR(all(a.calc.x), "5");
+
+    /* Page 4: X and Y store, Cx,y and Px,y always work out. */
+    fkey(&a, 10);
+    app_keys(&a, "10");
+    fkey(&a, 2);
+    app_keys(&a, "3");
+    fkey(&a, 3);
+    fkey(&a, 4);
+    CHECK_STR(all(a.calc.x), "120");
+    fkey(&a, 5);
+    CHECK_STR(all(a.calc.x), "720");
+    app_keys(&a, "7");
+    fkey(&a, 4);
+    CHECK_STR(all(a.calc.x), "120");
+    CHECK_STR(all(a.calc.y), "7");
+    fkey(&a, 2); /* X stores even after a value was worked out */
+    CHECK_STR(all(a.calc.var[E200_CALC_N]), "120");
+    app_keys(&a, "5");
+    fkey(&a, 6); /* N! */
+    CHECK_STR(all(a.calc.x), "120");
+    app_keys(&a, "3.5");
+    fkey(&a, 6);
+    CHECK_STR(a.box_text, "Can't take factorial of negative number or noninteger");
+    app_keys(&a, "E");
+    fkey(&a, 10);
+    CHECK_EQ(a.calc.math_page, 0);
+
+    /* Arithmetic's keys are back with Ctrl+A: F6 is %. */
+    calc_press(&a, E200_KEY_CHAR, 'a', E200_MOD_CTRL);
+    app_keys(&a, "200E15");
+    fkey(&a, 6);
+    CHECK_STR(all(a.calc.x), "30");
+}
+
 static void test_app_menus(void)
 {
     static e200_calc_app a;
@@ -1050,12 +1156,35 @@ static void test_app_menus(void)
     calc_press(&a, E200_KEY_F10, 0, 0);
     CHECK_EQ(a.calc.style, E200_DEC_FIX);
     CHECK_EQ(a.calc.places, 11);
-    /* Show Registers is checked and toggles; F1 opens help, Esc closes. */
-    bool regs = a.show_regs;
+    /* Calculator Modes: Radians, Show Stack off; Cancel changes nothing. */
     calc_press(&a, E200_KEY_MENU, 0, 0);
     calc_press(&a, E200_KEY_CHAR, 'o', 0);
+    calc_press(&a, E200_KEY_CHAR, 'm', 0);
+    CHECK_EQ(a.mode, E200_CALC_APP_DIALOG);
+    CHECK(a.dlg.checked[0] && a.dlg.checked[3] && a.dlg.checked[4]);
     calc_press(&a, E200_KEY_CHAR, 'r', 0);
-    CHECK(a.show_regs != regs);
+    calc_press(&a, E200_KEY_CHAR, 't', 0);
+    calc_press(&a, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(a.calc.angle, E200_DEC_DEG);
+    CHECK(a.calc.show_stack);
+    calc_press(&a, E200_KEY_CHAR, 'o', E200_MOD_ALT);
+    calc_press(&a, E200_KEY_CHAR, 'm', 0);
+    calc_press(&a, E200_KEY_CHAR, 'r', 0);
+    calc_press(&a, E200_KEY_CHAR, 't', 0);
+    calc_press(&a, E200_KEY_F10, 0, 0);
+    CHECK_EQ(a.mode, E200_CALC_APP_MAIN);
+    CHECK_EQ(a.calc.angle, E200_DEC_RAD);
+    CHECK(!a.calc.show_stack);
+    CHECK(a.calc.show_regs);
+    /* Applications: Math, and TVM cannot be chosen yet. */
+    calc_press(&a, E200_KEY_CHAR, 'a', E200_MOD_ALT);
+    calc_press(&a, E200_KEY_CHAR, 't', 0);
+    CHECK_EQ(a.calc.screen, E200_CALC_ARITH);
+    calc_press(&a, E200_KEY_CHAR, 'm', 0);
+    CHECK_EQ(a.calc.screen, E200_CALC_MATH);
+    CHECK_EQ(a.mode, E200_CALC_APP_MAIN);
+    calc_press(&a, E200_KEY_CHAR, 'a', E200_MOD_CTRL);
+    CHECK_EQ(a.calc.screen, E200_CALC_ARITH);
     calc_press(&a, E200_KEY_F1, 0, 0);
     CHECK_EQ(a.mode, E200_CALC_APP_HELP);
     calc_press(&a, E200_KEY_ESC, 0, 0);
@@ -1088,5 +1217,6 @@ int main(void)
     test_calc_file();
     test_app_boxes();
     test_app_menus();
+    test_app_math();
     return check_report("calc");
 }

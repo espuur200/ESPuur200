@@ -22,8 +22,8 @@ void e200_calc_app_init(e200_calc_app *a, const e200_display_profile *profile)
     e200_calc_init(&a->calc);
     a->profile = *profile;
     a->font_px = e200_font_by_px(profile->default_font_px) ? profile->default_font_px : 16;
-    a->show_regs = true;
     a->note_reg = -1;
+    a->note_var = -1;
 }
 
 void e200_calc_app_set_file(e200_calc_app *a, const char *file)
@@ -103,7 +103,17 @@ enum {
     CC_CLEAR_REGS,
     CC_CLEAR_X,
     CC_FORMAT,
-    CC_REGS,
+    CC_MODES,
+    CC_APP_TVM,
+    CC_APP_CFLOWS,
+    CC_APP_BUS,
+    CC_APP_SOLVER,
+    CC_APP_STAT,
+    CC_APP_CONV,
+    CC_APP_MATH,
+    CC_APP_CUSTOM,
+    CC_APP_DATE,
+    CC_APP_ARITH,
     CC_HELP,
     CC_HELP_KEYS,
     CC_HELP_HELP,
@@ -117,9 +127,22 @@ static const e200_menu_item clear_items[] = {
     {"&Registers", NULL, CC_CLEAR_REGS},
     {"Calc &Line", "Del", CC_CLEAR_X},
 };
+/* HP Calc's applications; those not built yet cannot be chosen. */
+static const e200_menu_item app_items[] = {
+    {"&TVM", "Ctrl+T", CC_APP_TVM},
+    {"Cash &Flows", "Ctrl+F", CC_APP_CFLOWS},
+    {"&Business%", "Ctrl+B", CC_APP_BUS},
+    {"&Solver", "Ctrl+S", CC_APP_SOLVER},
+    {"&List Stat", "Ctrl+L", CC_APP_STAT},
+    {"C&onversions", "Ctrl+O", CC_APP_CONV},
+    {"&Math", "Ctrl+M", CC_APP_MATH},
+    {"C&ustom", "Ctrl+U", CC_APP_CUSTOM},
+    {"&Date Calcs", "Ctrl+D", CC_APP_DATE},
+    {"&Arithmetic", "Ctrl+A", CC_APP_ARITH},
+};
 static const e200_menu_item options_items[] = {
     {"&Number Format...", "F2", CC_FORMAT},
-    {"Show &Registers", "F5", CC_REGS},
+    {"Calculator &Modes...", NULL, CC_MODES},
 };
 static const e200_menu_item help_items[] = {
     {"&Index...", "F1", CC_HELP},
@@ -133,6 +156,7 @@ static const e200_menu_item help_items[] = {
 static const e200_menu calc_menus[] = {
     {"&File", ITEMS(file_items)},
     {"&Clear", ITEMS(clear_items)},
+    {"&Applications", ITEMS(app_items)},
     {"&Options", ITEMS(options_items)},
     {"&Quit", NULL, 0, CC_EXIT},
     {"&Help", ITEMS(help_items)},
@@ -141,8 +165,9 @@ static const e200_menu calc_menus[] = {
 
 static unsigned calc_flags(const void *ctx, int cmd)
 {
-    const e200_calc_app *a = ctx;
-    return cmd == CC_REGS && a->show_regs ? E200_MENU_CHECKED : 0u;
+    (void)ctx;
+    bool app = cmd >= CC_APP_TVM && cmd <= CC_APP_ARITH;
+    return app && cmd != CC_APP_MATH && cmd != CC_APP_ARITH ? E200_MENU_DISABLED : 0u;
 }
 
 static e200_menu_bar calc_bar(const e200_calc_app *a)
@@ -177,10 +202,55 @@ static void open_format(e200_calc_app *a)
     char places[8];
     snprintf(places, sizeof places, "%d", a->calc.places);
     e200_dialog_set_text(&a->dlg, 4, places);
+    a->modes_dialog = false;
+    a->mode = E200_CALC_APP_DIALOG;
+}
+
+/* HP Calc's Calculator Modes. Its Operation Mode is RPN only here, so it
+ * is a line of text rather than a choice. */
+enum { MODES_OK = 1 };
+enum { MODES_DEG = 0, MODES_RAD, MODES_GRAD, MODES_STACK, MODES_REGS };
+static const e200_dlg_control modes_controls[] = {
+    {E200_DLG_RADIO, "&Degrees", E200_KEY_NONE, 0},
+    {E200_DLG_RADIO, "&Radians", E200_KEY_NONE, 0},
+    {E200_DLG_RADIO, "&Grads", E200_KEY_NONE, 0},
+    {E200_DLG_CHECK, "Show S&tack", E200_KEY_NONE, 0},
+    {E200_DLG_CHECK, "Show Re&gisters", E200_KEY_NONE, 0},
+    {E200_DLG_TEXT, "Operation Mode: RPN", E200_KEY_NONE, 0},
+    {E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL},
+    {E200_DLG_BUTTON, "OK", E200_KEY_NONE, MODES_OK},
+};
+static const e200_dlg_spec modes_spec = {"Calculator Modes", modes_controls, 8, MODES_OK, false};
+
+static void open_modes(e200_calc_app *a)
+{
+    e200_dialog_open(&a->dlg, &modes_spec);
+    int angle = a->calc.angle == E200_DEC_RAD ? MODES_RAD
+                : a->calc.angle == E200_DEC_GRAD ? MODES_GRAD
+                                                 : MODES_DEG;
+    a->dlg.checked[angle] = true;
+    a->dlg.focus = angle;
+    a->dlg.checked[MODES_STACK] = a->calc.show_stack;
+    a->dlg.checked[MODES_REGS] = a->calc.show_regs;
+    a->modes_dialog = true;
     a->mode = E200_CALC_APP_DIALOG;
 }
 
 static void changed(e200_calc_app *a);
+
+static void key_modes(e200_calc_app *a, const e200_key_event *ev)
+{
+    int cmd = e200_dialog_key(&a->dlg, ev);
+    if (cmd == 0) return;
+    a->mode = E200_CALC_APP_MAIN;
+    if (cmd != MODES_OK) return;
+    a->calc.angle = a->dlg.checked[MODES_RAD]    ? E200_DEC_RAD
+                    : a->dlg.checked[MODES_GRAD] ? E200_DEC_GRAD
+                                                 : E200_DEC_DEG;
+    a->calc.show_stack = a->dlg.checked[MODES_STACK];
+    a->calc.show_regs = a->dlg.checked[MODES_REGS];
+    changed(a);
+}
 
 static void key_format(e200_calc_app *a, const e200_key_event *ev)
 {
@@ -274,6 +344,7 @@ static void key_char(e200_calc_app *a, uint32_t ch)
         case '*': s = e200_calc_do(c, E200_CALC_MUL); break;
         case '/': s = e200_calc_do(c, E200_CALC_DIV); break;
         case '%': s = e200_calc_do(c, E200_CALC_PERCENT); break;
+        case '^': s = e200_calc_do(c, E200_CALC_POW); break;
         case '=': s = e200_calc_do(c, E200_CALC_ENTER); break;
         case 'z': case 'Z': s = e200_calc_do(c, E200_CALC_SQRT); break;
         case 'x': case 'X': s = e200_calc_do(c, E200_CALC_INVERSE); break;
@@ -310,7 +381,12 @@ static e200_host_result run_cmd(e200_calc_app *a, int cmd)
         changed(a);
         break;
     case CC_FORMAT: open_format(a); break;
-    case CC_REGS: a->show_regs = !a->show_regs; break;
+    case CC_MODES: open_modes(a); break;
+    case CC_APP_MATH:
+    case CC_APP_ARITH:
+        a->calc.screen = cmd == CC_APP_MATH ? E200_CALC_MATH : E200_CALC_ARITH;
+        changed(a);
+        break;
     case CC_HELP: open_help(a, NULL); break;
     case CC_HELP_KEYS: open_help(a, "keys"); break;
     case CC_HELP_HELP: open_help(a, "help"); break;
@@ -318,6 +394,65 @@ static e200_host_result run_cmd(e200_calc_app *a, int cmd)
     default: break;
     }
     return E200_HOST_STAY;
+}
+
+/* Math's keys F2-F9 on each page: an operation on the stack, or one of
+ * its named values (calc.h), or nothing. */
+typedef struct {
+    int op;  /* an e200_calc_op, or -1 */
+    int var; /* an e200_calc_var, or -1 */
+} math_key;
+#define OP(o) {E200_CALC_##o, -1}
+#define VAR(v) {-1, E200_CALC_##v}
+#define NONE {-1, -1}
+static const math_key math_keys[E200_CALC_MATH_PAGES][8] = {
+    {OP(RND), OP(IP), OP(FP), OP(ABS), OP(LN), OP(EXP), OP(LOG), OP(ALOG)},
+    {OP(PI), OP(SIN), OP(COS), OP(TAN), OP(ASIN), OP(ACOS), OP(ATAN), NONE},
+    {OP(TO_DEG), OP(TO_RAD), OP(TO_HR), OP(TO_HMS), VAR(XCOORD), VAR(YCOORD), VAR(RADIUS),
+     VAR(ANGLE)},
+    {VAR(N), VAR(K), VAR(COMB), VAR(PERM), OP(FACT), OP(SEED), OP(RAND), NONE},
+};
+#undef OP
+#undef VAR
+#undef NONE
+
+/* F2-F10 in Math. */
+static e200_dec_status math_fkey(e200_calc_app *a, int f)
+{
+    e200_calc *c = &a->calc;
+    if (f == 10) {
+        c->math_page = (c->math_page + 1) % E200_CALC_MATH_PAGES;
+        return E200_DEC_OK;
+    }
+    int page = c->math_page < 0 || c->math_page >= E200_CALC_MATH_PAGES ? 0 : c->math_page;
+    math_key k = math_keys[page][f - 2];
+    if (k.var >= 0) {
+        e200_dec_status s = e200_calc_var_key(c, (e200_calc_var)k.var);
+        if (!e200_dec_failed(s)) a->note_var = k.var;
+        return s;
+    }
+    if (k.op >= 0) return e200_calc_do(c, (e200_calc_op)k.op);
+    return E200_DEC_OK;
+}
+
+/* F5 in Arithmetic: the registers beside the stack where there is room,
+ * otherwise in its place (F5 again for the stack). */
+static void toggle_regs(e200_calc_app *a, bool room)
+{
+    e200_calc *c = &a->calc;
+    if (room) {
+        c->show_regs = !c->show_regs;
+    } else if (c->show_stack) {
+        c->show_stack = false;
+        c->show_regs = true;
+    } else {
+        c->show_stack = true;
+    }
+}
+
+static bool regs_room(const e200_calc_app *a)
+{
+    return a->regs_fit;
 }
 
 static e200_host_result key(void *self, const e200_key_event *ev)
@@ -339,12 +474,14 @@ static e200_host_result key(void *self, const e200_key_event *ev)
     a->box = E200_CALC_BOX_NONE; /* an information box: the key goes on */
     a->msg[0] = '\0';
     a->note_reg = -1;
+    a->note_var = -1;
     if (a->mode == E200_CALC_APP_HELP) {
         if (!e200_help_key(&a->help, ev)) a->mode = E200_CALC_APP_MAIN;
         return E200_HOST_STAY;
     }
     if (a->mode == E200_CALC_APP_DIALOG) {
-        key_format(a, ev);
+        if (a->modes_dialog) key_modes(a, ev);
+        else key_format(a, ev);
         return E200_HOST_STAY;
     }
     if (a->mode == E200_CALC_APP_MENU) {
@@ -364,15 +501,16 @@ static e200_host_result key(void *self, const e200_key_event *ev)
     case E200_KEY_CHAR:
         if (plain) {
             key_char(a, ev->ch);
+        } else if ((ev->mods & E200_MOD_CTRL) && !(ev->mods & E200_MOD_ALT)) {
+            /* The applications' shortcuts. */
+            if (ev->ch == 'a' || ev->ch == 'A') run_cmd(a, CC_APP_ARITH);
+            if (ev->ch == 'm' || ev->ch == 'M') run_cmd(a, CC_APP_MATH);
         } else if ((ev->mods & E200_MOD_ALT) && !(ev->mods & E200_MOD_CTRL)) {
             /* Alt and a menu's letter open that menu. */
             e200_menu_bar bar = calc_bar(a);
             if (e200_menu_open_letter(&bar, &a->menu, ev->ch)) a->mode = E200_CALC_APP_MENU;
         }
         return E200_HOST_STAY;
-    case E200_KEY_ENTER: s = e200_calc_do(c, E200_CALC_ENTER); break;
-    case E200_KEY_BACKSPACE: e200_calc_backspace(c); break;
-    case E200_KEY_DELETE: s = e200_calc_do(c, E200_CALC_CLEAR_X); break;
     case E200_KEY_F1:
         if (plain) open_help(a, NULL);
         return E200_HOST_STAY;
@@ -380,6 +518,20 @@ static e200_host_result key(void *self, const e200_key_event *ev)
         e200_menu_open(&a->menu);
         a->mode = E200_CALC_APP_MENU;
         return E200_HOST_STAY;
+    default: break;
+    }
+    bool math_f = ev->key >= E200_KEY_F2 && ev->key <= E200_KEY_F10;
+    if (c->screen == E200_CALC_MATH && math_f) {
+        if (!plain) return E200_HOST_STAY;
+        s = math_fkey(a, (int)(ev->key - E200_KEY_F1) + 1);
+        report(a, s);
+        changed(a);
+        return E200_HOST_STAY;
+    }
+    switch (ev->key) {
+    case E200_KEY_ENTER: s = e200_calc_do(c, E200_CALC_ENTER); break;
+    case E200_KEY_BACKSPACE: e200_calc_backspace(c); break;
+    case E200_KEY_DELETE: s = e200_calc_do(c, E200_CALC_CLEAR_X); break;
     case E200_KEY_F2:
         if (plain) a->mode = E200_CALC_APP_FORMAT;
         return E200_HOST_STAY;
@@ -387,8 +539,14 @@ static e200_host_result key(void *self, const e200_key_event *ev)
         if (plain) a->mode = E200_CALC_APP_CLEAR;
         return E200_HOST_STAY;
     case E200_KEY_F5:
-        if (plain) a->show_regs = !a->show_regs;
+        if (!plain) return E200_HOST_STAY;
+        toggle_regs(a, regs_room(a));
+        changed(a);
         return E200_HOST_STAY;
+    case E200_KEY_F6:
+        if (!plain) return E200_HOST_STAY;
+        s = e200_calc_do(c, E200_CALC_PERCENT);
+        break;
     case E200_KEY_F7:
         if (!plain) return E200_HOST_STAY;
         s = store(a, 0, 0);
@@ -454,6 +612,16 @@ static void put_line(const e200_grid *g, const e200_calc *c, const char *label, 
                      int right, int row)
 {
     e200_grid_put(g, right - LINE_CELLS + 1, row, label, 2, E200_ATTR_NORMAL);
+    put_number(g, c, v, right, row);
+}
+
+/* One of Math's values: "XCOORD =" and the number ending at `right`. */
+static void put_named(const e200_grid *g, const e200_calc *c, const char *name, e200_dec v,
+                      int right, int row)
+{
+    char label[12];
+    snprintf(label, sizeof label, "%-6s =", name);
+    e200_grid_put(g, right - VALUE_CELLS - 8, row, label, 8, E200_ATTR_NORMAL);
     put_number(g, c, v, right, row);
 }
 
@@ -557,18 +725,23 @@ static void render(void *self, e200_fb *fb)
     }
     const e200_calc *c = &a->calc;
     const e200_region r = lay.content;
+    bool math = c->screen == E200_CALC_MATH;
     char info[24];
     style_text(c, info, sizeof info);
-    e200_status_draw(&g, &lay, "Calculator", a->msg[0] ? a->msg : info);
+    e200_status_draw(&g, &lay, math ? "Calculator: Math Functions" : "Calculator: Arithmetic",
+                     a->msg[0] ? a->msg : info);
 
-    /* Where the registers go: above the stack in two columns of five on
-     * a wide screen, in one of ten on a tall one, otherwise (F5) in its
-     * place. Everything lines up on the right, as the numbers do. */
+    /* Where the registers go in Arithmetic: above the stack in two columns
+     * of five on a wide screen, in one of ten on a tall one, otherwise in
+     * its place (F5). Everything lines up on the right, as the numbers do. */
     const int half = E200_CALC_REGS / 2;
     bool pairs = r.cols >= 2 * LINE_CELLS + 4 && r.rows >= 2 + 3 + half;
     bool column = !pairs && r.rows >= 2 + 3 + E200_CALC_REGS;
     bool room = pairs || column;
-    bool regs = room ? a->show_regs : !a->show_regs;
+    a->regs_fit = room;
+    bool stack = c->show_stack;
+    bool regs = !math && c->show_regs && (room || !stack);
+    if (!room && regs) stack = false;
     int right = r.col + r.cols - 2; /* the last cell of a number */
     int left = r.col;
 
@@ -577,18 +750,25 @@ static void render(void *self, e200_fb *fb)
     e200_rect rule = e200_grid_rect(&g, left, arow, r.col + r.cols - left, 1);
     e200_fb_hline(fb, rule.x, rule.y + rule.h / 2, rule.w, 1);
     e200_grid_put_field(&g, left + 1, arow, 5, " RPN ", E200_ATTR_NORMAL);
+    int ann = left + 7; /* where the next annunciator goes */
+    if (math && c->angle != E200_DEC_DEG) {
+        const char *mode = c->angle == E200_DEC_RAD ? " RAD " : " GRAD ";
+        int w = (int)strlen(mode);
+        e200_grid_put_field(&g, ann, arow, w, mode, E200_ATTR_NORMAL);
+        ann += w + 1;
+    }
     const char *prompt = prompt_text(a);
     if (prompt) {
         char p[48];
         snprintf(p, sizeof p, " %s ", prompt);
         int w = e200_text_cells(font, p);
-        int room_cells = r.col + r.cols - (left + 7);
+        int room_cells = r.col + r.cols - ann;
         if (w > room_cells) w = room_cells;
-        e200_grid_put_field(&g, left + 7, arow, w, p, E200_ATTR_INVERSE);
+        e200_grid_put_field(&g, ann, arow, w, p, E200_ATTR_INVERSE);
     }
 
-    /* The stack above the rule, unless the registers take its place. */
-    if (!regs || room) {
+    /* The stack above the rule. */
+    if (stack) {
         const char *names[3] = {"T", "Z", "Y"};
         const e200_dec vals[3] = {c->t, c->z, c->y};
         for (int i = 0; i < 3; i++) {
@@ -596,12 +776,13 @@ static void render(void *self, e200_fb *fb)
             if (row >= r.row) put_line(&g, c, names[i], vals[i], right, row);
         }
     }
+    int above = stack ? arow - 3 : arow; /* the row under what goes above */
     bool reg_shown[E200_CALC_REGS] = {false};
     if (regs) {
         /* rows: lines in a column; bottom: the row under the last. */
         int rows = pairs ? half : E200_CALC_REGS;
-        int bottom = room ? arow - 3 : arow;
-        if (room && bottom - rows - 1 >= r.row) bottom--; /* a blank row */
+        int bottom = above;
+        if (stack && bottom - rows - 1 >= r.row) bottom--; /* a blank row */
         if (bottom - rows < r.row) rows = bottom - r.row;
         for (int i = 0; i < E200_CALC_REGS; i++) {
             int k = pairs ? i % half : i;
@@ -613,9 +794,21 @@ static void render(void *self, e200_fb *fb)
             reg_shown[i] = true;
         }
     }
+    /* Math's named values on its third and fourth pages, as many as fit. */
+    if (math && (c->math_page == 2 || c->math_page == 3)) {
+        int first = c->math_page == 2 ? E200_CALC_XCOORD : E200_CALC_N;
+        int bottom = above;
+        if (stack && bottom - 5 >= r.row) bottom--; /* a blank row */
+        for (int i = 0; i < 4; i++) {
+            int row = bottom - 4 + i;
+            if (row < r.row) continue;
+            int v = first + i;
+            put_named(&g, c, e200_calc_var_name((e200_calc_var)v), c->var[v], right, row);
+        }
+    }
 
-    /* The calc line: X, the number being typed, or a register just
-     * stored into that the screen does not show. */
+    /* The calc line: X, the number being typed, or a register or value
+     * just stored or worked out. */
     if (c->entering) {
         char e[E200_CALC_ENTRY_MAX + 8];
         entry_text(c->entry, e, sizeof e);
@@ -628,13 +821,30 @@ static void render(void *self, e200_fb *fb)
         snprintf(note, sizeof note, "R%d = %s", a->note_reg, num);
         int w = e200_text_cells(font, note);
         e200_grid_put(&g, right - w + 1, xrow, note, w, E200_ATTR_NORMAL);
+    } else if (a->note_var >= 0 && a->note_var < E200_CALC_VARS) {
+        /* As HP Calc, whether or not the value shows above. */
+        char num[E200_DEC_TEXT_MAX], note[E200_DEC_TEXT_MAX + 12];
+        e200_dec_format(c->var[a->note_var], c->style, c->places, true, num, sizeof num);
+        snprintf(note, sizeof note, "%s = %s", e200_calc_var_name((e200_calc_var)a->note_var),
+                 num);
+        int w = e200_text_cells(font, note);
+        e200_grid_put(&g, right - w + 1, xrow, note, w, E200_ATTR_NORMAL);
     } else {
         put_number(&g, c, c->x, right, xrow);
     }
 
     static const char *const main_keys[E200_KEYBAR_MAX_KEYS] = {
-        "Help", "Fmt", "Clear", "", "Regs", "", "\xE2\x86\x92M", "RM", "M+", "M-",
+        "Help", "Fmt", "Clear", "", "Regs", "%", "\xE2\x86\x92M", "RM", "M+", "M-",
     };
+    static const char *const math_keybar[E200_CALC_MATH_PAGES][E200_KEYBAR_MAX_KEYS] = {
+        {"Help", "RND", "IP", "FP", "ABS", "LN", "E^X", "LOG", "10^X", "More"},
+        {"Help", "PI", "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN", "", "More"},
+        {"Help", "\xE2\x86\x92" "DEG", "\xE2\x86\x92" "RAD", "\xE2\x86\x92" "HR",
+         "\xE2\x86\x92" "HMS", "XCOORD", "YCOORD", "RADIUS", "ANGLE", "More"},
+        {"Help", "X", "Y", "Cx,y", "Px,y", "N!", "Seed", "RAN#", "", "More"},
+    };
+    int page = c->math_page >= 0 && c->math_page < E200_CALC_MATH_PAGES ? c->math_page : 0;
+    const char *const *idle_keys = math ? math_keybar[page] : main_keys;
     static const char *const prompt_keys[E200_KEYBAR_MAX_KEYS] = {
         "", "", "", "", "", "", "", "", "Cancel", "",
     };
@@ -650,7 +860,7 @@ static void render(void *self, e200_fb *fb)
                      over                            ? ok_cancel_keys
                      : a->box == E200_CALC_BOX_ERROR ? box_keys
                      : prompt                        ? prompt_keys
-                                                     : main_keys);
+                                                     : idle_keys);
     if (a->mode == E200_CALC_APP_MENU) {
         e200_menu_bar bar = calc_bar(a);
         e200_menu_draw(&bar, &a->menu, &g, 0, lay.keys.rows ? lay.keys.row : g.rows);

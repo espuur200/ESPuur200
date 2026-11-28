@@ -45,7 +45,8 @@ typedef enum {
     SCREEN_TERM_HELP, SCREEN_CALC, SCREEN_CALC_REGS,
     SCREEN_CALC_ERROR, SCREEN_CALC_INFO, SCREEN_CALC_NOTE, SCREEN_CALC_TYPING, SCREEN_MENU, SCREEN_FIND, SCREEN_REPLACE, SCREEN_EXIT, SCREEN_VIEW, SCREEN_SIZE, SCREEN_CALC_MENU, SCREEN_CALC_FORMAT,
     SCREEN_LAUNCHER_MENU, SCREEN_FILER, SCREEN_FILER_COPY, SCREEN_FILER_VIEW, SCREEN_FILER_TREE,
-    SCREEN_FILER_RESULTS, SCREEN_FILER_BACKUP, SCREEN_FILER_CONNECT
+    SCREEN_FILER_RESULTS, SCREEN_FILER_BACKUP, SCREEN_FILER_CONNECT, SCREEN_CALC_MATH,
+    SCREEN_CALC_MODES
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -557,8 +558,9 @@ static bool render_filer(e200_fb *fb, const e200_display_profile *p, int font_px
 
 /* The calculator with numbers on the stack and in the registers, an
  * exponent being typed; with `regs`, F5 pressed and STO+ waiting. */
-/* The calculator after `keys`: E is Enter, F is F5, a blank is nothing,
- * anything else is that character. */
+/* The calculator after `keys`: E is Enter, F is F5, ! the menu key, # is
+ * Ctrl+M (Math), @ and a digit a function key (@0 is F10), a blank is
+ * nothing, anything else is that character. */
 static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px, const char *keys)
 {
     static e200_calc_app a;
@@ -570,6 +572,12 @@ static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px,
         if (*k == 'E') ev = (e200_key_event){E200_KEY_ENTER, 0, 0};
         if (*k == 'F') ev = (e200_key_event){E200_KEY_F5, 0, 0};
         if (*k == '!') ev = (e200_key_event){E200_KEY_MENU, 0, 0};
+        if (*k == '#') ev = (e200_key_event){E200_KEY_CHAR, 'm', E200_MOD_CTRL};
+        if (*k == '@' && k[1] >= '0' && k[1] <= '9') {
+            int f = k[1] == '0' ? 10 : k[1] - '0';
+            ev = (e200_key_event){(e200_key)(E200_KEY_F1 + f - 1), 0, 0};
+            k++;
+        }
         if (*k == ' ') continue;
         e200_calc_host_app.key(&a, &ev);
     }
@@ -642,6 +650,10 @@ static size_t render(screen kind, const char *display, int font_px, int net)
         render_calc(&fb, &p, font_px, "9e99E*");
     } else if (kind == SCREEN_CALC_NOTE) {
         render_calc(&fb, &p, font_px, CALC_KEYS " E42N7");
+    } else if (kind == SCREEN_CALC_MATH) { /* page 3 with its values */
+        render_calc(&fb, &p, font_px, CALC_KEYS " E#@0@0 3@6 4@7 @8");
+    } else if (kind == SCREEN_CALC_MODES) {
+        render_calc(&fb, &p, font_px, CALC_KEYS " #!om");
     } else if (kind == SCREEN_CALC_TYPING) {
         render_calc(&fb, &p, font_px, "1234567.5L");
     } else if (!render_lists(&fb, &p, font_px, kind))
@@ -738,11 +750,13 @@ int main(void)
         {SCREEN_CALC_REGS, "640x200", 16, 0}, {SCREEN_CALC_ERROR, "320x240", 16, 0},
         {SCREEN_CALC_ERROR, "640x200", 16, 0}, {SCREEN_CALC_INFO, "640x200", 16, 0},
         {SCREEN_CALC_NOTE, "320x240", 16, 0},  {SCREEN_CALC_TYPING, "320x240", 16, 0},
+        {SCREEN_CALC_MATH, "320x240", 16, 0},  {SCREEN_CALC_MATH, "640x200", 16, 0},
+        {SCREEN_CALC_MATH, "800x480", 16, 0},  {SCREEN_CALC_MODES, "320x240", 16, 0},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
                                            "termhelp", "calc", "calcregs", "calcerror",
-                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect"};
+                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

@@ -41,7 +41,8 @@ exists today:
   known-hosts file, login by key file or password, scrollback, and the
   same Japanese input as the editor.
 - An RPN calculator after the HP 200LX's, in decimal arithmetic to 12
-  digits: a four-level stack, Last X and ten registers.
+  digits: a four-level stack, Last X and ten registers, and HP Calc's Math
+  functions (logarithms, powers, trigonometry, conversions, factorials).
 - Filer, a file manager after the HP 200LX's: two windows on the card,
   copy, move, delete, rename and new directories, with files never left
   half written; one window can show a server over SSH, with copying and
@@ -53,8 +54,8 @@ Planned next: a dependable offline Japanese writing device on the CoreS3-SE
 using ESP-IDF with its integrated FreeRTOS. Storage recovery, input latency,
 memory use and sleep/resume come first, followed by completion and a minimal
 MicroLink test under combined load (run 2026-11-20: it works, with a relay
-gap and little memory to spare). The RPN calculator (its math functions
-and Solver still to come) and sync follow those hardware checks; the SSH
+gap and little memory to spare). The RPN calculator (HP Calc's
+business applications and Solver still to come) and sync follow those hardware checks; the SSH
 terminal was built in the simulator ahead of them
 and has since logged in from the CoreS3-SE over the tailnet (2026-11-25).
 See [docs/architecture.md](docs/architecture.md).
@@ -784,11 +785,14 @@ financial calculators, with exponents to ±99 as on the 200LX, so
 0.1 + 0.2 is 0.3, 1/3 × 3 is 1, and each result is rounded once, half
 away from zero.
 
-The calc line at the bottom shows X, or the number being typed; above it
-are the stack's T, Z and Y and, where the screen has room, the registers
-R0 to R9 (on the CoreS3-SE's 320×240, F5 shows the registers in place of
-the stack). The stack lifts as on HP's RPN calculators: a number typed
-after an operation pushes the stack, one typed after Enter or a cleared X
+Two of HP Calc's applications are built, chosen from Applications in the
+menus or with their shortcuts: Arithmetic (Ctrl+A) and Math Functions
+(Ctrl+M). The status row names the one in front. Both have the calc line at
+the bottom, showing X or the number being typed, and above it the stack's
+T, Z and Y. Arithmetic also shows the registers R0 to R9 where the screen
+has room (on the CoreS3-SE's 320×240, F5 shows them in place of the
+stack). The stack lifts as on HP's RPN calculators: a number typed after
+an operation pushes the stack, one typed after Enter or a cleared X
 replaces X.
 
 | Keys | Action |
@@ -797,6 +801,7 @@ replaces X.
 | Enter or `=` | Enter: X is copied to Y |
 | `+` `-` `*` `/` | Y with X; the stack drops, T stays |
 | `%` | X% of Y, with Y kept (so `+` then adds the percentage) |
+| `^` | Y to the power X |
 | Z, X, L | Square root, 1/X, change sign (of the exponent while one is typed), the functions printed under these keys on the 200LX |
 | C, V, B | X and Y swapped, the stack rolled down, Last X |
 | N, then 0-9 | STO: X into a register. `+`, `-`, `*` or `/` before the digit does that to the register with X. |
@@ -804,24 +809,52 @@ replaces X.
 | Backspace | Take back the last character typed, or clear X |
 | Del | Clear X |
 | F1 | Help: topics on the keys, the stack, the registers and the format |
-| Alt alone or Menu | HP Calc's menus: File (Exit), Clear (Stack, Registers, Calc Line), Options (Number Format, Show Registers), Quit, Help. Number Format is HP Calc's dialog: Fixed Point, Scientific, Engineering or All, and the digits, 0-11. |
+| Alt alone or Menu | HP Calc's menus: File (Exit), Clear (Stack, Registers, Calc Line), Applications (the two built; the others show but cannot be chosen yet), Options (Number Format, Calculator Modes), Quit, Help. Number Format is HP Calc's dialog: Fixed Point, Scientific, Engineering or All, and the digits, 0-11. Calculator Modes chooses the angle mode (Degrees, Radians, Grads) and whether the stack and the registers show. |
+| Ctrl+A, Ctrl+M | Arithmetic, Math Functions |
 | F2 | Format: F (fixed places), S (scientific), E (engineering) then the places 0-9, or A (all digits). Two places to start, as on the 200LX. Fixed shows at most 12 digits, and a number too small for its places with as many as its first digit needs (0.001 in Fix 2), as the 200LX does. |
 | F3 | Clear: S the stack, R the registers |
 | F5 | Registers shown or not |
+| F6 | % |
 | F7, F8, F9, F10 | →M, RM, M+, M-: register 0, as in the 200LX's Arithmetic app |
 | Ctrl+Q | Close |
+
+F2-F5 are HP Calc's keys for its business applications and Solver in
+Arithmetic; until those are built they keep the format, clear and
+registers keys above.
+
+In Math, F2-F9 are the functions of the page shown and F10 (More) goes
+to the next of four pages, as in HP Calc; the letter keys, `^` and F1 stay
+as in Arithmetic:
+
+| Page | F2-F9 |
+|---|---|
+| 1 | RND (X rounded as shown), IP, FP, ABS, LN, E^X, LOG, 10^X |
+| 2 | PI, SIN, COS, TAN, ASIN, ACOS, ATAN (in the angle mode) |
+| 3 | →DEG, →RAD, →HR (H.MMSS to hours), →HMS, and the values XCOORD, YCOORD, RADIUS, ANGLE |
+| 4 | the values X, Y, Cx,y, Px,y, then N!, Seed, RAN# |
+
+The values of pages 3 and 4 show above the stack. A value's key stores X
+when X was just typed or worked out; otherwise it works the value out and
+brings it into X as RCL does: XCOORD or YCOORD (both) from RADIUS and
+ANGLE, RADIUS or ANGLE (both) from XCOORD and YCOORD. X and Y always store,
+Cx,y and Px,y (combinations and permutations of X things taken Y at a
+time) always work out. The calc line shows the value (`RADIUS = 5.00`)
+until the next key. RAD or GRAD on the rule shows the angle mode in Math
+(degrees show nothing, as on the 200LX).
 
 Esc, Backspace or F9 cancels a STO, RCL, format or clear that waits for
 its next key. A STO to a register the screen does not show shows it on
 the calc line (`R7 = 42.00`) until the next key. As on the 200LX,
-division by zero and the root of a negative number change nothing and
-bring up an Error Message box, which Enter, Esc or F10 (OK) closes and
+an operation with no result (division by zero, the root or logarithm of a
+negative number, tan 90° and so on) changes nothing and brings up an
+Error Message box with HP Calc's words, which Enter, Esc or F10 (OK) closes and
 other keys leave open; a result too large keeps the largest number of its
 sign and brings up an Information Message box saying `Overflow`, which
 any key closes before doing its work. A result too small is zero,
 without a message.
 
-The stack, the registers and the format are kept after each pause of
+The stack, the registers, the format, the angle mode, Math's values and
+page, and the application in front are kept after each pause of
 2 seconds, at deep standby and on closing: in `calc.txt` in the device's
 flash, and beside the session file in the simulator
 (`session-…-calc.txt`). A `--screenshot` run starts empty and keeps
@@ -1018,8 +1051,9 @@ ctest --test-dir build --output-on-failure
   this machine, and the editor's ghost text. It uses a made-up key and never
   contacts OpenRouter.
 - `calc` checks the decimal arithmetic (results from Python's `decimal`
-  module), number formats and parsing, and the calculator's stack lift,
-  typing, registers and its file.
+  module), the math functions (values from mpmath; `tools/dec_check.py`
+  compares many more), number formats and parsing, and the calculator's
+  stack lift, typing, registers, its applications, menus and its file.
 - `ime` checks romaji to kana, the dictionary file, conversion, candidates,
   phrase lengths, learning and its file, the input method's keys, and the
   editor with Japanese input on. It uses a small dictionary built from

@@ -238,12 +238,15 @@ static const e200_help_page calc_pages[] = {
      "\n"
      "{The stack|stack}, {Registers|registers}, {Number format|format}.\n"
      "\n"
+     "{Math functions|math}, {Calculator modes|modes}.\n"
+     "\n"
      "{Menus|menus}. {How to use help|help}. {About Calc|about}."},
     {"keys", "Keys",
      "0-9 . e     Type a number (e: exponent)\n"
      "Enter, =    Enter: X copied to Y\n"
      "+ - * /     Y with X\n"
      "%           X% of Y (Y kept)\n"
+     "^           Y to the power X\n"
      "Z           Square root\n"
      "X           1/X\n"
      "L           Change sign\n"
@@ -257,10 +260,37 @@ static const e200_help_page calc_pages[] = {
      "F2          Format ({more|format})\n"
      "F3          Clear the stack or registers\n"
      "F5          Registers\n"
+     "F6          X% of Y\n"
      "F7, F8      ->M, RM: register 0\n"
      "F9, F10     M+, M-: register 0\n"
+     "Ctrl+A      Arithmetic\n"
+     "Ctrl+M      {Math functions|math}\n"
      "Alt, Menu   The {menus|menus}\n"
      "Ctrl+Q      Close\n" SHARED_KEYS},
+    {"math", "Math Functions",
+     "Ctrl+M, or Applications, Math. F2 to F9 are the functions shown; F10 More shows the "
+     "next of four pages:\n"
+     "1  RND IP FP ABS LN E^X LOG 10^X\n"
+     "2  PI SIN COS TAN ASIN ACOS ATAN\n"
+     "3  ->DEG ->RAD ->HR ->HMS, XCOORD YCOORD RADIUS ANGLE\n"
+     "4  X Y Cx,y Px,y, N! Seed RAN#\n"
+     "\n"
+     "RND rounds X as it shows. ->HR takes H.MMSS to hours, ->HMS back.\n"
+     "\n"
+     "Pages 3 and 4 have values, shown above the stack. A value's key stores X if it was just "
+     "typed or worked out, and otherwise works the value out: XCOORD and YCOORD from RADIUS and "
+     "ANGLE, or RADIUS and ANGLE from XCOORD and YCOORD. X and Y only store; Cx,y and Px,y, "
+     "the ways of choosing Y of X things, only work out.\n"
+     "\n"
+     "Angles are in the {angle mode|modes}. Ctrl+A goes back to Arithmetic."},
+    {"modes", "Calculator Modes",
+     "Options, Calculator Modes:\n"
+     "Degrees, Radians, Grads  How angles are measured. RAD or GRAD shows on the rule in "
+     "Math.\n"
+     "Show Stack      T, Z and Y above X\n"
+     "Show Registers  R0 to R9, in Arithmetic\n"
+     "\n"
+     "The calculator works in RPN only."},
     {"stack", "The Stack",
      "The calculator works in RPN, as the 200LX's does: a number goes on the stack with Enter, "
      "and an operation takes its numbers from it.\n"
@@ -268,7 +298,7 @@ static const e200_help_page calc_pages[] = {
      "X is at the bottom, then Y, Z and T. 3 Enter 4 + gives 7. Typing after an operation "
      "pushes the stack up; after Enter it writes over X.\n"
      "\n"
-     "Numbers have 12 digits, exponents to 499. Errors, such as dividing by zero, come in a "
+     "Numbers have 12 digits, exponents to 99. Errors, such as dividing by zero, come in a "
      "box that Enter, Esc or F10 closes."},
     {"registers", "Registers",
      "There are ten registers, 0 to 9.\n"

@@ -22,6 +22,10 @@ void e200_calc_init(e200_calc *c)
     c->places = 2;
     c->angle = E200_DEC_DEG;
     c->rand_state = RAND_START;
+    for (int i = 0; i < E200_CALC_VARS; i++) c->var[i] = e200_dec_zero;
+    c->fresh = true;
+    c->screen = E200_CALC_ARITH;
+    c->show_stack = c->show_regs = true;
 }
 
 static void push(e200_calc *c)
@@ -81,6 +85,7 @@ bool e200_calc_type(e200_calc *c, char ch)
 {
     bool digit = ch >= '0' && ch <= '9';
     if (!digit && ch != '.' && ch != 'e') return false;
+    c->fresh = true;
     if (!c->entering) {
         if (c->lift) push(c);
         c->entering = true;
@@ -266,6 +271,7 @@ static void bring(e200_calc *c, e200_dec v)
 
 e200_dec_status e200_calc_do(e200_calc *c, e200_calc_op op)
 {
+    c->fresh = true;
     if (op == E200_CALC_CHS && c->entering) {
         entry_chs(c);
         return E200_DEC_OK;
@@ -349,6 +355,7 @@ e200_dec_status e200_calc_store(e200_calc *c, int reg, char op)
 {
     if (reg < 0 || reg >= E200_CALC_REGS) return E200_DEC_INVALID;
     finish(c);
+    c->fresh = true;
     e200_dec r = c->x;
     e200_dec_status s = E200_DEC_OK;
     switch (op) {
@@ -368,8 +375,70 @@ e200_dec_status e200_calc_recall(e200_calc *c, int reg)
 {
     if (reg < 0 || reg >= E200_CALC_REGS) return E200_DEC_INVALID;
     finish(c);
+    c->fresh = true;
     bring(c, c->reg[reg]);
     return E200_DEC_OK;
+}
+
+/* ---- Math's named values ------------------------------------------------- */
+
+static const char *const var_names[E200_CALC_VARS] = {
+    "XCOORD", "YCOORD", "RADIUS", "ANGLE", "X", "Y", "Cx,y", "Px,y",
+};
+/* Their names in the file. */
+static const char *const var_keys[E200_CALC_VARS] = {
+    "xcoord", "ycoord", "radius", "angle", "n", "k", "comb", "perm",
+};
+
+const char *e200_calc_var_name(e200_calc_var v)
+{
+    return (unsigned)v < E200_CALC_VARS ? var_names[v] : "";
+}
+
+e200_dec_status e200_calc_var_key(e200_calc *c, e200_calc_var v)
+{
+    if ((unsigned)v >= E200_CALC_VARS) return E200_DEC_BAD_INPUT;
+    finish(c);
+    bool store = v == E200_CALC_N || v == E200_CALC_K ||
+                 (c->fresh && v != E200_CALC_COMB && v != E200_CALC_PERM);
+    c->fresh = false;
+    if (store) {
+        c->var[v] = c->x;
+        c->lift = true;
+        return E200_DEC_OK;
+    }
+    e200_dec r1 = e200_dec_zero, r2 = e200_dec_zero;
+    e200_dec_status s;
+    switch (v) {
+    case E200_CALC_XCOORD:
+    case E200_CALC_YCOORD:
+        s = e200_dec_to_rect(c->var[E200_CALC_RADIUS], c->var[E200_CALC_ANGLE], c->angle, &r1,
+                             &r2);
+        if (e200_dec_failed(s)) return s;
+        c->var[E200_CALC_XCOORD] = r1;
+        c->var[E200_CALC_YCOORD] = r2;
+        break;
+    case E200_CALC_RADIUS:
+    case E200_CALC_ANGLE:
+        s = e200_dec_to_polar(c->var[E200_CALC_XCOORD], c->var[E200_CALC_YCOORD], c->angle, &r1,
+                              &r2);
+        if (e200_dec_failed(s)) return s;
+        c->var[E200_CALC_RADIUS] = r1;
+        c->var[E200_CALC_ANGLE] = r2;
+        break;
+    case E200_CALC_COMB:
+        s = e200_dec_comb(c->var[E200_CALC_N], c->var[E200_CALC_K], &r1);
+        if (e200_dec_failed(s)) return s;
+        c->var[v] = r1;
+        break;
+    default:
+        s = e200_dec_perm(c->var[E200_CALC_N], c->var[E200_CALC_K], &r1);
+        if (e200_dec_failed(s)) return s;
+        c->var[v] = r1;
+        break;
+    }
+    bring(c, c->var[v]);
+    return s;
 }
 
 /* ---- Keeping it ------------------------------------------------------------- */
@@ -400,7 +469,21 @@ bool e200_calc_save(const e200_calc *c, const char *path)
     ok = ok && fprintf(f, "style %s\nplaces %d\n", style_names[st], c->places) > 0;
     unsigned an = (unsigned)c->angle < 3 ? (unsigned)c->angle : 0;
     ok = ok && fprintf(f, "angle %s\nrand %016" PRIx64 "\n", angle_names[an], c->rand_state) > 0;
+    for (int i = 0; i < E200_CALC_VARS; i++) {
+        e200_dec_to_string(c->var[i], num, sizeof num);
+        ok = ok && fprintf(f, "%s %s\n", var_keys[i], num) > 0;
+    }
+    ok = ok && fprintf(f, "screen %s\npage %d\nstack %s\nregs %s\n",
+                       c->screen == E200_CALC_MATH ? "math" : "arith", c->math_page,
+                       c->show_stack ? "on" : "off", c->show_regs ? "on" : "off") > 0;
     return e200_safe_finish(f, path, ok);
+}
+
+static int var_index(const char *key)
+{
+    for (int i = 0; i < E200_CALC_VARS; i++)
+        if (strcmp(key, var_keys[i]) == 0) return i;
+    return -1;
 }
 
 bool e200_calc_load(e200_calc *c, const char *path)
@@ -426,6 +509,8 @@ bool e200_calc_load(e200_calc *c, const char *path)
         else if (num && strcmp(key, "last") == 0) in.last_x = v;
         else if (num && key[0] == 'r' && key[1] >= '0' && key[1] <= '9' && key[2] == '\0')
             in.reg[key[1] - '0'] = v;
+        else if (num && var_index(key) >= 0)
+            in.var[var_index(key)] = v;
         else if (strcmp(key, "places") == 0) {
             int p = atoi(val);
             if (p >= 0 && p <= E200_DEC_PLACES_MAX) in.places = p;
@@ -435,6 +520,15 @@ bool e200_calc_load(e200_calc *c, const char *path)
         } else if (strcmp(key, "angle") == 0) {
             for (int i = 0; i < 3; i++)
                 if (strcmp(val, angle_names[i]) == 0) in.angle = (e200_dec_angle)i;
+        } else if (strcmp(key, "screen") == 0) {
+            in.screen = strcmp(val, "math") == 0 ? E200_CALC_MATH : E200_CALC_ARITH;
+        } else if (strcmp(key, "page") == 0) {
+            int p = atoi(val);
+            if (p >= 0 && p < E200_CALC_MATH_PAGES) in.math_page = p;
+        } else if (strcmp(key, "stack") == 0 || strcmp(key, "regs") == 0) {
+            bool on = strcmp(val, "off") != 0;
+            if (key[0] == 's') in.show_stack = on;
+            else in.show_regs = on;
         } else if (strcmp(key, "rand") == 0) {
             char *end;
             unsigned long long rv = strtoull(val, &end, 16);
