@@ -117,6 +117,9 @@ static bool is_cancel(const e200_key_event *ev)
            (ev->key == E200_KEY_F9 && is_plain(ev));
 }
 
+static bool fx_on(const e200_calc_app *a);
+static void fx_fetch(e200_calc_app *a);
+
 /* ---- Menus, Number Format and help --------------------------------------------- */
 
 enum {
@@ -127,6 +130,7 @@ enum {
     CC_CLEAR_X,
     CC_FORMAT,
     CC_MODES,
+    CC_FX_UPDATE,
     CC_APP_TVM,
     CC_APP_CFLOWS,
     CC_APP_BUS,
@@ -167,6 +171,7 @@ static const e200_menu_item app_items[] = {
 static const e200_menu_item options_items[] = {
     {"&Number Format...", NULL, CC_FORMAT},
     {"Calculator &Modes...", NULL, CC_MODES},
+    {"Update Currency &Rates", NULL, CC_FX_UPDATE},
 };
 static const e200_menu_item help_items[] = {
     {"&Index...", "F1", CC_HELP},
@@ -192,6 +197,11 @@ static unsigned calc_flags(const void *ctx, int cmd)
     const e200_calc_app *a = ctx;
     switch (cmd) {
     case CC_APP_CUSTOM: return E200_MENU_DISABLED; /* not built yet */
+    case CC_FX_UPDATE:
+        return a->calc.screen == E200_CALC_CONV && a->calc.conv_kind == E200_CONV_CURRENCY &&
+                       fx_on(a) && !a->fx_job
+                   ? 0u
+                   : E200_MENU_DISABLED;
     case CC_CLEAR_DATA: {
         e200_calc_screen s = a->calc.screen;
         bool data = s == E200_CALC_BUS || s == E200_CALC_TVM || s == E200_CALC_DATE ||
@@ -438,6 +448,7 @@ static e200_host_result run_cmd(e200_calc_app *a, int cmd)
         break;
     case CC_FORMAT: open_format(a); break;
     case CC_MODES: open_modes(a); break;
+    case CC_FX_UPDATE: fx_fetch(a); break;
     case CC_APP_MATH: show_screen(a, E200_CALC_MATH); break;
     case CC_APP_ARITH: show_screen(a, E200_CALC_ARITH); break;
     case CC_APP_BUS: show_screen(a, E200_CALC_BUS); break;
@@ -655,6 +666,75 @@ void e200_calcapp_note_(e200_calc_app *a, const char *name, e200_dec v)
     note_value(a, name, v, AS_NUMBER);
 }
 
+/* ---- Currency rates from the net ------------------------------------------- */
+
+void e200_calc_app_set_fx_url(e200_calc_app *a, const char *url)
+{
+    a->fx_url = url;
+}
+
+static bool fx_on(const e200_calc_app *a)
+{
+    return a->fx_url && a->fx_url[0] && strcmp(a->fx_url, "off") != 0;
+}
+
+static int64_t now_s(const e200_calc_app *a)
+{
+    return a->clock ? a->clock() : (int64_t)time(NULL);
+}
+
+/* Update Currency Rates, or the fetch Currency makes for itself. */
+static void fx_fetch(e200_calc_app *a)
+{
+    if (!fx_on(a) || a->fx_job) return;
+    a->fx_tried = now_s(a);
+    a->fx_job = e200_fx_start(a->fx_url);
+    snprintf(a->msg, sizeof a->msg, a->fx_job ? "Fetching rates..." : "Cannot fetch rates");
+}
+
+/* A fetch that ended: its rates in (typed ones kept), or why not. True
+ * when the screen changed. Currency in front on a device that is online
+ * fetches by itself when the rates are a day old, at most once in ten
+ * minutes. */
+static bool fx_tick(e200_calc_app *a, bool online)
+{
+    e200_calc *c = &a->calc;
+    if (!a->fx_job) {
+        int64_t now = now_s(a);
+        if (online && fx_on(a) && c->screen == E200_CALC_CONV && c->conv_kind == E200_CONV_CURRENCY &&
+            now - c->fx_time > 24 * 3600 && now - a->fx_tried > 600) {
+            fx_fetch(a);
+            return true;
+        }
+        return false;
+    }
+    e200_fx_table t;
+    char why[64];
+    int s = e200_fx_poll(a->fx_job, &t, why, sizeof why);
+    if (s == 0) return false;
+    e200_fx_free(a->fx_job);
+    a->fx_job = NULL;
+    a->msg[0] = '\0';
+    static char box[96];
+    if (s < 0) {
+        snprintf(box, sizeof box, "Rates not updated: %s", why);
+    } else if (e200_currency_apply(c->cur, &t) < 0) {
+        snprintf(box, sizeof box, "Rates not updated: none for %.15s", c->cur[0].name);
+        s = -1;
+    }
+    if (s < 0) {
+        a->box = E200_CALC_BOX_INFO;
+        a->box_text = box;
+        return true;
+    }
+    memcpy(c->fx_date, t.date, sizeof c->fx_date);
+    c->fx_time = now_s(a);
+    c->fx_ecb = strcmp(a->fx_url, E200_FX_DEFAULT_URL) == 0;
+    snprintf(a->msg, sizeof a->msg, "Rates of %s", t.date);
+    changed(a);
+    return true;
+}
+
 /* ---- Conversions ------------------------------------------------------------ */
 
 static int conv_pages(int kind)
@@ -710,6 +790,7 @@ static e200_dec_status rate_key(e200_calc_app *a, int i)
     if (store) {
         if (c->x.neg) return E200_DEC_BAD_INPUT;
         c->cur[i].rate = c->x;
+        c->cur[i].typed = true; /* an update leaves it */
         c->lift = true;
     } else {
         e200_calc_bring_(c, c->cur[i].rate);
@@ -804,17 +885,20 @@ static void key_select(e200_calc_app *a, const e200_key_event *ev)
 
 /* HP Calc's Edit Currency Name box, for the highlighted currency. */
 enum { NAME_OK = 1 };
+/* Code is an addition: the ISO code its rate is fetched by. */
 static const e200_dlg_control curname_controls[] = {
     {E200_DLG_FIELD, "&Name", E200_KEY_NONE, 0},
+    {E200_DLG_FIELD, "C&ode (USD)", E200_KEY_NONE, 0},
     {E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL},
     {E200_DLG_BUTTON, "OK", E200_KEY_NONE, NAME_OK},
 };
-static const e200_dlg_spec curname_spec = {"Edit Currency Name", curname_controls, 3, NAME_OK, false};
+static const e200_dlg_spec curname_spec = {"Edit Currency Name", curname_controls, 4, NAME_OK, false};
 
 static void open_curname(e200_calc_app *a)
 {
     e200_calcapp_open_dialog_(a, &curname_spec, CALC_DLG_CURNAME);
     e200_dialog_set_text(&a->dlg, 0, a->calc.cur[a->calc.cur_row].name);
+    e200_dialog_set_text(&a->dlg, 1, a->calc.cur[a->calc.cur_row].code);
 }
 
 static void key_curname(e200_calc_app *a, const e200_key_event *ev)
@@ -825,6 +909,17 @@ static void key_curname(e200_calc_app *a, const e200_key_event *ev)
     if (cmd != NAME_OK) return;
     e200_currency *cu = &a->calc.cur[a->calc.cur_row];
     snprintf(cu->name, sizeof cu->name, "%s", e200_dialog_text(&a->dlg, 0));
+    /* Three letters, made capitals; anything else is no code. */
+    const char *code = e200_dialog_text(&a->dlg, 1);
+    char up[4] = "";
+    bool ok = strlen(code) == 3;
+    for (int i = 0; ok && i < 3; i++) {
+        char ch = code[i];
+        if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
+        ok = ch >= 'A' && ch <= 'Z';
+        up[i] = ch;
+    }
+    snprintf(cu->code, sizeof cu->code, "%s", ok ? up : "");
     changed(a);
 }
 
@@ -841,6 +936,13 @@ static bool conv_nav(e200_calc_app *a, const e200_key_event *ev)
         return true;
     }
     if (!v_edit(c)) return false;
+    if (ev->key == E200_KEY_DELETE) {
+        /* Back to the rate last fetched: no longer typed. */
+        e200_currency *cu = &c->cur[c->cur_row];
+        cu->typed = false;
+        if (!e200_dec_is_zero(cu->fetched)) cu->rate = cu->fetched;
+        return true;
+    }
     int dir = ev->key == E200_KEY_UP ? -1 : ev->key == E200_KEY_DOWN || ev->key == E200_KEY_ENTER ? 1 : 0;
     if (!dir) return false;
     if (c->entering || ev->key == E200_KEY_ENTER) {
@@ -1497,12 +1599,14 @@ static const vrow *conv_rows(const e200_calc *c, bool edit)
     if (edit) {
         rows[n++] = (vrow){"", "", R_HEAD, K_NONE, 5};
         rows[n++] = (vrow){"", "", R_BLANK, K_NONE, 0};
+    } else if (k == E200_CONV_CURRENCY) {
+        rows[n++] = (vrow){"", "", R_HEAD, K_NONE, 6}; /* where the rates are from */
     }
     for (int i = first; i < first + per; i++) {
         if (k == E200_CONV_CURRENCY) {
             if (i >= E200_CURRENCIES) break;
             const char *nm = c->cur[i].name[0] ? c->cur[i].name : ".....";
-            rows[n++] = edit ? (vrow){nm, "Rate", R_NUM, K_CRATE, i}
+            rows[n++] = edit ? (vrow){nm, c->cur[i].typed ? "Rate*" : "Rate", R_NUM, K_CRATE, i}
                              : (vrow){nm, nm, R_NAME, K_UNIT, i};
         } else {
             const e200_unit *u = e200_conv_unit((e200_conv_kind)k, i);
@@ -1618,6 +1722,10 @@ static void head_text(const e200_calc *c, int which, char *out, size_t cap)
     case 1: snprintf(out, cap, "Payments per Group: %ld", am->per_group); break;
     case 2: snprintf(out, cap, "Compute adjusted I%%YR and/or PMT,"); break;
     case 5: snprintf(out, cap, "Update currency conversion rates."); break;
+    case 6:
+        if (c->fx_date[0]) snprintf(out, cap, "%s rates of %s", c->fx_ecb ? "ECB" : "Fetched", c->fx_date);
+        else snprintf(out, cap, "Rates as typed");
+        break;
     case 4: {
         if (c->screen != E200_CALC_SOLVER) {
             out[0] = '\0'; /* Cash Flows' and List Stat's plots name nothing */
@@ -1979,8 +2087,8 @@ static void render(void *self, e200_fb *fb)
 static bool tick(void *self, uint64_t now_ms, bool online)
 {
     e200_calc_app *a = self;
-    (void)online;
     bool redraw = e200_solve_ui_tick(a);
+    redraw = fx_tick(a, online) || redraw;
     if (a->stamp) {
         a->changed_ms = now_ms;
         a->stamp = false;
@@ -1996,7 +2104,8 @@ static bool tick(void *self, uint64_t now_ms, bool online)
 
 static bool wants_tick(const void *self)
 {
-    return e200_solve_ui_busy(self);
+    const e200_calc_app *a = self;
+    return e200_solve_ui_busy(self) || a->fx_job != NULL;
 }
 
 static bool checkpoint(void *self)

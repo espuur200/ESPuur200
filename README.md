@@ -638,6 +638,7 @@ keys that only move the cursor.
 | `E200_COMPLETE_DELAY_MS` | Pause in typing before a suggestion is asked for | `400` |
 | `E200_WRAP_COLUMN` | The editor's right margin: lines wrap at this many cells, or at the window's width if that is less (Format, Margins in the menus changes it until the next start). 0 is the window's width | `0` |
 | `E200_REASONING` | Reasoning effort asked of the model; `off` leaves the field out of the request | `none` |
+| `E200_FX_URL` | Where Currency conversions fetch their rates: a file of the European Central Bank's daily reference rates' form. `off` for none. | The ECB's `eurofxref-daily.xml` |
 | `E200_API_URL` | Chat completions endpoint. An `http://` URL sends the key unencrypted, so use one only on a network you trust. | OpenRouter |
 | `E200_WIFI_SSID` | Device only: the 2.4 GHz Wi-Fi network to join, 1 to 32 bytes. Without it the device stays offline. | none |
 | `E200_WIFI_PASSWORD` | Device only: its password, 8 to 63 characters (or the key as 64 hex digits); empty for an open network | empty |
@@ -938,8 +939,20 @@ bushel), and each conversion is correctly rounded to 12 digits
 (`tools/dec_check.py conv`). Currency has HP Calc's 21 places with its
 sixteen currencies and their rates of 1993 to start: F2 Edit shows the
 rates (Up and Down, a number and Enter, F2 Name), and a rate of 0 leaves
-a currency out (`Currency rate can't equal 0`). Fetching rates from the
-net is to come (step 9g).
+a currency out (`Currency rate can't equal 0`).
+
+Currency rates come from the net too: Options, Update Currency Rates
+fetches the European Central Bank's daily reference rates (or the file at
+`E200_FX_URL`), and Currency fetches them by itself when it is in front,
+the device is online and the rates are more than a day old (at most once
+in ten minutes). Each currency has an ISO code (F2 Name sets it; HP
+Calc's euro-area currencies follow the euro by their fixed rates); its
+rate becomes the fetched one against the first currency, unless it was
+typed (`Rate*` on the Edit screen; Del there puts the fetched rate
+back). The line above the currencies says the rates' day (`ECB rates of
+2026-11-27`, or `Rates as typed`). A failed or garbled fetch changes
+nothing and says why in a box. The request carries nothing but a
+generic User-Agent.
 
 Esc, Backspace or F9 cancels a STO, RCL or clear that waits for
 its next key. A STO to a register the screen does not show shows it on
@@ -1166,6 +1179,11 @@ ctest --test-dir build --output-on-failure
   statistics and curves on the User's Guide's examples and HP Calc's
   results in DOSBox, the list files, and both applications' keys and
   plots.
+- `fx` checks currency rates from the net: reading the ECB's file (a copy
+  in `tests/data/fx`), the euro area's former currencies, applying rates
+  with typed ones kept, fetching from a stub server on this machine
+  (plain, chunked, redirected, missing, garbled, nobody there), and the
+  calculator's Update and fetch by itself. It never reaches the net.
 - `ime` checks romaji to kana, the dictionary file, conversion, candidates,
   phrase lengths, learning and its file, the input method's keys, and the
   editor with Japanese input on. It uses a small dictionary built from

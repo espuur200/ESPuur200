@@ -122,6 +122,10 @@ int e200_app_run(const char *path)
     if (root && e200_path_join(cflow_file, sizeof cflow_file, root, "calc/cashflow.txt") &&
         e200_path_join(stat_file, sizeof stat_file, root, "calc/stat.txt"))
         e200_calc_app_set_list_files(&calc_app, cflow_file, stat_file);
+    /* Currency's rates from the net (a copy: the settings are wiped below). */
+    static char fx_url[E200_SETTING_MAX];
+    snprintf(fx_url, sizeof fx_url, "%s", settings.fx_url);
+    e200_calc_app_set_fx_url(&calc_app, fx_url);
     e200_host_add(&host, &e200_calc_host_app, &calc_app);
     e200_fs_local_free = e200_hal_storage_free;
     e200_filer_app_init(&filer_app, profile, &host, root);

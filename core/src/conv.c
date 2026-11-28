@@ -143,19 +143,38 @@ e200_dec_status e200_conv(e200_conv_kind k, int from, int to, e200_dec v, e200_d
 void e200_currency_defaults(e200_currency c[E200_CURRENCIES])
 {
     static const struct {
-        const char *name, *rate;
+        const char *name, *rate, *code;
     } d[] = {
-        {"Dollar", "1"},       {"Yen", "123"},          {"Mark", "1.58"},   {"Franc", "5.33"},
-        {"Lira", "1450"},      {"Pound", "0.642"},      {"Canadian $", "1.28"},
-        {"Peseta", "112"},     {"Escudo", "142"},       {"Guilder", "1.77"}, {"Swiss Franc", "1.45"},
-        {"Belgian Franc", "32.4"}, {"Krona", "7.08"},   {"Australian $", "1.48"},
-        {"Peso", "3.1"},       {"Rupee", "28.7"},
+        {"Dollar", "1", "USD"},          {"Yen", "123", "JPY"},        {"Mark", "1.58", "DEM"},
+        {"Franc", "5.33", "FRF"},        {"Lira", "1450", "ITL"},      {"Pound", "0.642", "GBP"},
+        {"Canadian $", "1.28", "CAD"},   {"Peseta", "112", "ESP"},     {"Escudo", "142", "PTE"},
+        {"Guilder", "1.77", "NLG"},      {"Swiss Franc", "1.45", "CHF"},
+        {"Belgian Franc", "32.4", "BEF"}, {"Krona", "7.08", "SEK"},    {"Australian $", "1.48", "AUD"},
+        {"Peso", "3.1", "MXN"},          {"Rupee", "28.7", "INR"},
     };
     memset(c, 0, sizeof(e200_currency) * E200_CURRENCIES);
+    for (int i = 0; i < E200_CURRENCIES; i++) c[i].rate = c[i].fetched = e200_dec_zero;
     for (size_t i = 0; i < sizeof d / sizeof d[0]; i++) {
         snprintf(c[i].name, sizeof c[i].name, "%s", d[i].name);
+        snprintf(c[i].code, sizeof c[i].code, "%s", d[i].code);
         e200_dec_parse(d[i].rate, &c[i].rate);
     }
+}
+
+int e200_currency_apply(e200_currency *c, const e200_fx_table *t)
+{
+    e200_dec base, p;
+    if (!c[0].code[0] || !e200_fx_per_eur(t, c[0].code, &base)) return -1;
+    int found = 0;
+    for (int i = 0; i < E200_CURRENCIES; i++) {
+        if (!c[i].code[0] || !e200_fx_per_eur(t, c[i].code, &p)) continue;
+        e200_dec r;
+        if (e200_dec_failed(e200_dec_muldiv(p, e200_dec_from_int(1), base, &r))) continue;
+        c[i].fetched = r;
+        if (!c[i].typed) c[i].rate = r;
+        found++;
+    }
+    return found;
 }
 
 e200_dec_status e200_currency_convert(const e200_currency *c, int from, int to, e200_dec v,

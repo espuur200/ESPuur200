@@ -1507,7 +1507,35 @@ number and Enter sets the highlighted rate, an arrow while a number is
 typed sets it and moves, a number and a currency's key sets that one's;
 F2 Name opens HP Calc's Edit Currency Name box. On a screen too narrow
 for the long labels the names stand in for "Rate". The names and rates
-are kept in `calc.txt`. Fetching rates from the net is 9g.
+are kept in `calc.txt`.
+
+**Rates from the net** (step 9g, built 2026-11-28): `fx.c` reads the
+European Central Bank's daily reference rates (`eurofxref-daily.xml`, 1.5
+KB, about 30 currencies against the euro with their day) and fetches it on
+a worker thread with `net.h`: one HTTP/1.1 GET with `Connection: close`,
+chunked replies put together, one redirect followed, 64 KB at most,
+nothing in the request but a generic User-Agent. The URL is
+`E200_FX_URL` (`off` for none). Each currency place has an ISO code (HP
+Calc's sixteen are given theirs; the Edit Currency Name box has a Code
+field besides HP's Name), a typed mark and the rate last fetched. The euro
+area's former currencies are not in the ECB's file; they are worked out
+from the euro by their irrevocable rates (a Mark is 1/1.95583 euro), so HP
+Calc's Mark, Franc, Lira, Peseta, Escudo, Guilder and Belgian Franc follow
+the euro. Applying a table converts each rate to the first currency's
+(per euro of it over per euro of the first, rounded once); a rate typed on
+the Edit screen keeps its value and shows `Rate*`, and Del there puts back
+the fetched rate; a first currency the table lacks changes nothing.
+Options, Update Currency Rates fetches; Currency fetches by itself from
+the app's tick when it is in front, the device online and the rates more
+than a day old, at most once in ten minutes, never otherwise. The status
+row says `Fetching rates...`, then `Rates of 2026-11-27`; a failure is an
+Information Message box (`Rates not updated: no connection`, `HTTP 404`,
+`not rates`) and changes nothing. A line above the currencies says
+where the rates are from (`ECB rates of 2026-11-27`, `Rates as typed`);
+the day, the time of the fetch and each currency's code, mark and fetched
+rate are kept in `calc.txt`. Checked against a stub server in the tests
+and once against the ECB from the desktop (2026-11-28: its rates of
+2026-11-27, USD 1.0957); on the board it waits for the bench.
 
 ### The app
 

@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include "e200/dec.h"
+#include "e200/fx.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -50,10 +51,20 @@ e200_dec_status e200_conv(e200_conv_kind k, int from, int to, e200_dec v, e200_d
 typedef struct {
     char name[E200_CURRENCY_NAME_MAX + 1]; /* "" for an empty place */
     e200_dec rate;                         /* 0: left out */
+    char code[4];                          /* ISO 4217 for rates from the net; "" none */
+    bool typed;                            /* the rate was typed: an update leaves it */
+    e200_dec fetched;                      /* the rate last fetched, 0 for none */
 } e200_currency;
 
-/* HP Calc's sixteen, with its rates of 1993, and five empty places. */
+/* HP Calc's sixteen, with its rates of 1993 and their codes (the euro
+ * area's former ones too: they follow the euro), and five empty places. */
 void e200_currency_defaults(e200_currency c[E200_CURRENCIES]);
+
+/* New rates from `t`: each currency with a code the table knows gets the
+ * rate against the first currency as `fetched`, and as its rate unless
+ * typed. Gives how many were found, or -1 (nothing changed) when the
+ * first currency's is not there. */
+int e200_currency_apply(e200_currency *c, const e200_fx_table *t);
 /* `v` of currency `from` in currency `to`; E200_DEC_DIV_ZERO when either
  * rate is 0. */
 e200_dec_status e200_currency_convert(const e200_currency *c, int from, int to, e200_dec v,

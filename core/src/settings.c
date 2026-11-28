@@ -1,4 +1,5 @@
 #include "e200/settings.h"
+#include "e200/fx.h"
 
 #include "e200/hidkbd.h"
 
@@ -13,6 +14,7 @@ void e200_settings_defaults(e200_settings *s)
     memset(s, 0, sizeof *s);
     strcpy(s->model, E200_DEFAULT_MODEL);
     strcpy(s->api_url, E200_DEFAULT_API_URL);
+    snprintf(s->fx_url, sizeof s->fx_url, "%s", E200_FX_DEFAULT_URL);
     strcpy(s->reasoning, "none");
     s->complete = true;
     s->complete_delay_ms = 400;
@@ -76,6 +78,8 @@ bool e200_settings_set(e200_settings *s, const char *key, const char *value)
         return value[0] && set_text(s->model, sizeof s->model, value);
     if (strcmp(key, "E200_API_URL") == 0)
         return value[0] && set_text(s->api_url, sizeof s->api_url, value);
+    if (strcmp(key, "E200_FX_URL") == 0)
+        return value[0] && set_text(s->fx_url, sizeof s->fx_url, value);
     if (strcmp(key, "E200_REASONING") == 0)
         return value[0] && set_text(s->reasoning, sizeof s->reasoning, value);
     if (strcmp(key, "E200_SSH_HOST") == 0) return set_text(s->ssh_host, sizeof s->ssh_host, value);

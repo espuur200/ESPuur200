@@ -29,6 +29,7 @@ set(E200_CORE_FILES
   stats.c
   lists.c
   conv.c
+  fx.c
   app_solve.c
   app_plot.c
   app_lists.c

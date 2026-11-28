@@ -147,6 +147,10 @@ typedef struct {
     e200_cflow *cf_flows;
     int cf_n;
     e200_fit stat_fit;
+    /* Currency rates from the net (fx.h). */
+    const char *fx_url;           /* NULL or "off": none */
+    e200_fx *fx_job;              /* a fetch under way */
+    int64_t fx_tried;             /* when one last started, seconds since 1970 */
 } e200_calc_app;
 
 void e200_calc_app_init(e200_calc_app *a, const e200_display_profile *profile);
@@ -158,6 +162,10 @@ void e200_calc_app_set_file(e200_calc_app *a, const char *file);
 /* Keep the Solver's equations in `file` (NULL for nowhere; it must
  * outlive the app), and read them. */
 void e200_calc_app_set_solver_file(e200_calc_app *a, const char *file);
+
+/* Where Currency fetches its rates (fx.h; NULL or "off" for nowhere; the
+ * string must outlive the app). */
+void e200_calc_app_set_fx_url(e200_calc_app *a, const char *url);
 
 /* Keep Cash Flows' and List Stat's lists in these files (NULL for nowhere;
  * they must outlive the app), and read them. */

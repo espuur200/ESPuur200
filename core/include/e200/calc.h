@@ -226,6 +226,9 @@ typedef struct {
     e200_currency cur[E200_CURRENCIES];
     bool cur_edit;
     int cur_row;
+    char fx_date[11]; /* the fetched rates' day, "" for none */
+    bool fx_ecb;      /* they came from the ECB's file */
+    int64_t fx_time;  /* when they were fetched, in seconds since 1970 */
 } e200_calc;
 
 /* All zeros, shown with two places, as the 200LX starts. */

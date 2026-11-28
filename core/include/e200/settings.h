@@ -32,6 +32,7 @@ typedef struct {
     char api_key[E200_SETTING_MAX];  /* OPENROUTER_API_KEY; empty when not set */
     char model[E200_SETTING_MAX];    /* E200_MODEL */
     char api_url[E200_SETTING_MAX];  /* E200_API_URL: the chat completions endpoint */
+    char fx_url[E200_SETTING_MAX];   /* E200_FX_URL: currency rates (fx.h); "off" for none */
     char reasoning[16];              /* E200_REASONING: effort asked of the model,
                                         or "off" to leave the field out */
     bool complete;                   /* E200_COMPLETE=on|off */

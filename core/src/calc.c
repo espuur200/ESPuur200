@@ -584,7 +584,13 @@ bool e200_calc_save(const e200_calc *c, const char *path)
     for (int i = 0; i < E200_CURRENCIES; i++) {
         e200_dec_to_string(c->cur[i].rate, num, sizeof num);
         ok = ok && fprintf(f, "cur%d %s %s\n", i, num, c->cur[i].name) > 0;
+        e200_dec_to_string(c->cur[i].fetched, num, sizeof num);
+        ok = ok && fprintf(f, "curx%d %s %d %s\n", i, c->cur[i].code[0] ? c->cur[i].code : "-",
+                           c->cur[i].typed ? 1 : 0, num) > 0;
     }
+    if (c->fx_date[0])
+        ok = ok && fprintf(f, "fx_date %s\nfx_time %" PRId64 "\nfx_source %s\n", c->fx_date,
+                           c->fx_time, c->fx_ecb ? "ecb" : "other") > 0;
     ok = ok && fprintf(f, "stat_vars %d\nstat_dev %s\nstat_model %s\nstat_view %s\n",
                        c->stat_two ? 2 : 1, c->stat_popul ? "popul" : "sample",
                        model_names[(unsigned)c->stat_model < 4 ? c->stat_model : 0],
@@ -706,6 +712,25 @@ bool e200_calc_load(e200_calc *c, const char *path)
                 if (unit >= 0 && unit < n) in.conv_unit[k] = unit;
                 if (page >= 0 && page < 3) in.conv_page[k] = page;
             }
+        } else if (strncmp(key, "curx", 4) == 0 && key[4] >= '0' && key[4] <= '9') {
+            /* "CODE TYPED FETCHED" */
+            int i = atoi(key + 4), typed = 0;
+            char code[8], fs[E200_DEC_TEXT_MAX + 1];
+            e200_dec fv;
+            if (i >= 0 && i < E200_CURRENCIES &&
+                sscanf(val, "%7s %d %32s", code, &typed, fs) == 3 &&
+                !e200_dec_failed(e200_dec_parse(fs, &fv))) {
+                in.cur[i].code[0] = '\0';
+                if (strlen(code) == 3) memcpy(in.cur[i].code, code, 4);
+                in.cur[i].typed = typed != 0;
+                in.cur[i].fetched = fv;
+            }
+        } else if (strcmp(key, "fx_date") == 0) {
+            snprintf(in.fx_date, sizeof in.fx_date, "%s", val);
+        } else if (strcmp(key, "fx_source") == 0) {
+            in.fx_ecb = strcmp(val, "ecb") == 0;
+        } else if (strcmp(key, "fx_time") == 0) {
+            in.fx_time = (int64_t)strtoll(val, NULL, 10);
         } else if (strncmp(key, "cur", 3) == 0 && key[3] >= '0' && key[3] <= '9') {
             /* "RATE NAME" (the name may have spaces, or be none) */
             int i = atoi(key + 3);

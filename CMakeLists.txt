@@ -126,6 +126,12 @@ if(E200_BUILD_TESTS)
   target_link_libraries(test_lists PRIVATE e200core)
   target_compile_options(test_lists PRIVATE ${E200_WARNINGS})
   add_test(NAME lists COMMAND test_lists)
+  add_executable(test_fx tests/test_fx.c)
+  target_link_libraries(test_fx PRIVATE e200core)
+  target_compile_options(test_fx PRIVATE ${E200_WARNINGS})
+  target_compile_definitions(test_fx PRIVATE
+    E200_FX_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/data/fx/eurofxref-daily.xml")
+  add_test(NAME fx COMMAND test_fx)
   # Not a test: the decimal functions for tools/dec_check.py.
   add_executable(dec_oracle tests/dec_oracle.c)
   target_link_libraries(dec_oracle PRIVATE e200core)

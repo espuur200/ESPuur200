@@ -435,8 +435,14 @@ static const e200_help_page calc_pages[] = {
      "\n"
      "Currency: a rate for each currency, how much of it a Dollar (the first) buys. F2 Edit "
      "shows the rates: Up and Down choose one, a number and Enter is its rate, a number and a "
-     "currency's key that currency's, F2 Name renames it; Esc goes back. A rate of 0 leaves a "
-     "currency out; 21 places, five of them empty to start."},
+     "currency's key that currency's, F2 Name renames it and sets the code its rate is fetched "
+     "by; Esc goes back. A rate of 0 leaves a currency out; 21 places, five of them empty to "
+     "start.\n"
+     "\n"
+     "Rates from the net: Options, Update Currency Rates fetches the European Central Bank's "
+     "of the day, and Currency fetches them by itself when online and a day old. A rate typed "
+     "is kept (Rate* on the Edit screen); Del there puts back the fetched one. The line above "
+     "the currencies says the rates' day."},
     {"modes", "Calculator Modes",
      "Options, Calculator Modes:\n"
      "Degrees, Radians, Grads  How angles are measured. RAD or GRAD shows on the rule in "
