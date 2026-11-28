@@ -76,7 +76,9 @@ typedef enum {
     E200_CALC_APP_MENU,   /* the menu bar (Alt alone, Menu) */
     E200_CALC_APP_DIALOG, /* a dialog box (dialog_kind) */
     E200_CALC_APP_EDIT,   /* the Solve Editor */
-    E200_CALC_APP_NAME    /* typing a name in the Solve Catalog */
+    E200_CALC_APP_NAME,   /* typing a name in the Solve Catalog */
+    E200_CALC_APP_KEYS,   /* the Set Custom Keys box */
+    E200_CALC_APP_STARTUP /* the Set Startup Application box */
 } e200_calc_app_mode;
 
 typedef enum {
@@ -151,6 +153,9 @@ typedef struct {
     const char *fx_url;           /* NULL or "off": none */
     e200_fx *fx_job;              /* a fetch under way */
     int64_t fx_tried;             /* when one last started, seconds since 1970 */
+    /* The Set Custom Keys and Set Startup Application boxes. */
+    int pick_focus, pick_top;
+    int pick_keys[E200_CALC_CUSTOM_KEYS];
 } e200_calc_app;
 
 void e200_calc_app_init(e200_calc_app *a, const e200_display_profile *profile);

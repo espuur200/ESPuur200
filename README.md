@@ -60,7 +60,7 @@ using ESP-IDF with its integrated FreeRTOS. Storage recovery, input latency,
 memory use and sleep/resume come first, followed by completion and a minimal
 MicroLink test under combined load (run 2026-11-20: it works, with a relay
 gap and little memory to spare). The RPN calculator (HP Calc's
-Custom and the Solver's further functions still to come) and sync follow those hardware checks; the SSH
+the Solver's further functions still to come) and sync follow those hardware checks; the SSH
 terminal was built in the simulator ahead of them
 and has since logged in from the CoreS3-SE over the tailnet (2026-11-25).
 See [docs/architecture.md](docs/architecture.md).
@@ -791,12 +791,12 @@ financial calculators, with exponents to ±99 as on the 200LX, so
 0.1 + 0.2 is 0.3, 1/3 × 3 is 1, and each result is rounded once, half
 away from zero.
 
-Nine of HP Calc's ten applications are built, chosen from Applications
+All ten of HP Calc's applications are built, chosen from Applications
 in the menus or with their shortcuts: Arithmetic (Ctrl+A), Math
 Functions (Ctrl+M), Business Percentages (Ctrl+B), Time Value of Money
 (Ctrl+T), Date Arithmetic (Ctrl+D), the Solver (Ctrl+S), Cash Flows
-(Ctrl+F), List Stat (Ctrl+L) and Conversions (Ctrl+O), the last four
-below. The status row names the one in front. All have
+(Ctrl+F), List Stat (Ctrl+L), Conversions (Ctrl+O) and Custom (Ctrl+U),
+the last five below. The status row names the one in front. All have
 the calc line at the bottom, showing X or the number being typed.
 Arithmetic and Math show the stack's T, Z and Y above it, and Arithmetic
 the registers R0 to R9 where the screen has room (on the CoreS3-SE's
@@ -819,8 +819,8 @@ replaces X.
 | Backspace | Take back the last character typed, or clear X |
 | Del | Clear X |
 | F1 | Help: topics on the keys, the stack, the registers and the format |
-| Alt alone or Menu | HP Calc's menus: File (Exit), Clear (Data, Stack, Registers, Calc Line), Applications (the nine built; Custom shows but cannot be chosen yet), Options (Number Format, Calculator Modes), Quit, Help. Clear, Data clears the values of Business%, TVM's case, the dates or the equation in Solve Calc, and (after a box asking) Cash Flows' or List Stat's list. Number Format is HP Calc's dialog: Fixed Point, Scientific, Engineering or All, and the digits, 0-11 (two to start, as on the 200LX; Fixed shows at most 12 digits, and a number too small for its places with as many as its first digit needs, 0.001 in Fix 2). Calculator Modes chooses the angle mode (Degrees, Radians, Grads) and whether the stack and the registers show. |
-| Ctrl+A, M, B, T, D, S, F, L, O | Arithmetic, Math Functions, Business%, TVM, Date Arithmetic, the Solver, Cash Flows, List Stat, Conversions |
+| Alt alone or Menu | HP Calc's menus: File (Exit), Clear (Data, Stack, Registers, Calc Line), Applications (all ten), Options (Number Format, Calculator Modes, Startup Application, Custom Application, Update Currency Rates), Quit, Help. Clear, Data clears the values of Business%, TVM's case, the dates or the equation in Solve Calc, and (after a box asking) Cash Flows' or List Stat's list. Number Format is HP Calc's dialog: Fixed Point, Scientific, Engineering or All, and the digits, 0-11 (two to start, as on the 200LX; Fixed shows at most 12 digits, and a number too small for its places with as many as its first digit needs, 0.001 in Fix 2). Calculator Modes chooses the angle mode (Degrees, Radians, Grads) and whether the stack and the registers show. |
+| Ctrl+A, M, B, T, D, S, F, L, O, U | Arithmetic, Math Functions, Business%, TVM, Date Arithmetic, the Solver, Cash Flows, List Stat, Conversions, Custom |
 | F2 | TVM (in Arithmetic) |
 | F3 | Cash Flows (in Arithmetic) |
 | F4 | Business% (in Arithmetic) |
@@ -954,6 +954,16 @@ back). The line above the currencies says the rates' day (`ECB rates of
 nothing and says why in a box. The request carries nothing but a
 generic User-Agent.
 
+Custom (Ctrl+U) is a screen like Arithmetic's whose F1-F10 do what
+Options, Custom Application sets: HP Calc's Set Custom Keys box, a field
+a key (F1 is Help to start), each an application, a kind of conversion,
+an M register key or a Math function from HP Calc's list in its order.
+Tab and the arrows choose a key, Up and Down go through the list, a
+letter goes to the next entry starting with it, F3 clears, F10 keeps them
+and starts Custom. Options, Startup Application chooses where the
+calculator opens (the last screen to start, or any application); Esc,
+when it has nothing else to do, goes back there, as on the 200LX.
+
 Esc, Backspace or F9 cancels a STO, RCL or clear that waits for
 its next key. A STO to a register the screen does not show shows it on
 the calc line (`R7 = 42.00`) until the next key. As on the 200LX,
@@ -968,7 +978,8 @@ without a message.
 The stack, the registers, the format, the angle mode, every
 application's values (both TVM cases, the Solver's variables, Cash Flows'
 P/YR and I%YR, List Stat's columns, model and forecasts, each
-conversion's value and the currencies' names and rates) and pages,
+conversion's value and the currencies' names and rates, Custom's keys
+and the Startup Application) and pages,
 and the application in front are kept after each pause of
 2 seconds, at deep standby and on closing: in `calc.txt` in the device's
 flash, and beside the session file in the simulator

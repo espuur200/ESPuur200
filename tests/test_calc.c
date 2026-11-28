@@ -1529,10 +1529,11 @@ static void test_app_menus(void)
     CHECK_EQ(a.calc.angle, E200_DEC_RAD);
     CHECK(!a.calc.show_stack);
     CHECK(a.calc.show_regs);
-    /* Applications: Math, and Custom cannot be chosen yet. */
+    /* Applications: all ten can be chosen; Custom, then Math. */
     calc_press(&a, E200_KEY_CHAR, 'a', E200_MOD_ALT);
     calc_press(&a, E200_KEY_CHAR, 'u', 0);
-    CHECK_EQ(a.calc.screen, E200_CALC_ARITH);
+    CHECK_EQ(a.calc.screen, E200_CALC_CUSTOM);
+    calc_press(&a, E200_KEY_CHAR, 'a', E200_MOD_ALT);
     calc_press(&a, E200_KEY_CHAR, 'm', 0);
     CHECK_EQ(a.calc.screen, E200_CALC_MATH);
     CHECK_EQ(a.mode, E200_CALC_APP_MAIN);
@@ -1682,6 +1683,93 @@ static void test_conversions(void)
     unlink(path);
 }
 
+/* Custom and the Startup Application (Guide, chapter 20). */
+static void test_custom(void)
+{
+    static e200_calc_app a;
+    e200_display_profile p;
+    memset(&p, 0, sizeof p);
+    p.default_font_px = 16;
+    e200_calc_app_init(&a, &p);
+    CHECK_EQ(a.calc.custom[0], E200_CALC_CHOICE_HELP);
+    /* Options, Custom Application: F2 CFlows, F3 Solver, F5 PI, F6 RND
+     * (r twice: RM, then RND), then OK starts Custom. */
+    calc_press(&a, E200_KEY_CHAR, 'o', E200_MOD_ALT);
+    calc_press(&a, E200_KEY_CHAR, 'c', 0);
+    CHECK_EQ(a.mode, E200_CALC_APP_KEYS);
+    calc_press(&a, E200_KEY_TAB, 0, 0);
+    app_keys(&a, "c");
+    calc_press(&a, E200_KEY_TAB, 0, 0);
+    app_keys(&a, "s");
+    calc_press(&a, E200_KEY_TAB, 0, 0);
+    calc_press(&a, E200_KEY_TAB, 0, 0);
+    app_keys(&a, "p");
+    calc_press(&a, E200_KEY_RIGHT, 0, 0); /* F5 to F10 */
+    calc_press(&a, E200_KEY_UP, 0, 0);    /* the list's last: Help */
+    calc_press(&a, E200_KEY_LEFT, 0, 0);
+    calc_press(&a, E200_KEY_TAB, 0, 0);   /* F6 */
+    app_keys(&a, "rr");
+    calc_press(&a, E200_KEY_F10, 0, 0);
+    CHECK_EQ(a.mode, E200_CALC_APP_MAIN);
+    CHECK_EQ(a.calc.screen, E200_CALC_CUSTOM);
+    CHECK_EQ(a.calc.custom[9], E200_CALC_CHOICE_HELP);
+    /* Its keys do what they hold. */
+    fkey(&a, 5); /* PI */
+    CHECK_STR(fmt(a.calc.x, E200_DEC_FIX, 5), "3.14159");
+    fkey(&a, 6); /* RND, to the Fix 2 shown */
+    CHECK_STR(all(a.calc.x), "3.14");
+    fkey(&a, 2); /* CFlows */
+    CHECK_EQ(a.calc.screen, E200_CALC_CFLOW);
+    calc_press(&a, E200_KEY_CHAR, 'u', E200_MOD_CTRL);
+    CHECK_EQ(a.calc.screen, E200_CALC_CUSTOM);
+    /* F3 Clear in the box, and Cancel keeps the keys as they were. */
+    calc_press(&a, E200_KEY_CHAR, 'o', E200_MOD_ALT);
+    calc_press(&a, E200_KEY_CHAR, 'c', 0);
+    calc_press(&a, E200_KEY_TAB, 0, 0);
+    fkey(&a, 3);
+    calc_press(&a, E200_KEY_ESC, 0, 0);
+    CHECK(a.calc.custom[1] != 0);
+    /* The Startup Application: TVM; Esc with nothing else to do goes
+     * there, and so does opening the calculator again. */
+    calc_press(&a, E200_KEY_CHAR, 'o', E200_MOD_ALT);
+    calc_press(&a, E200_KEY_CHAR, 's', 0);
+    CHECK_EQ(a.mode, E200_CALC_APP_STARTUP);
+    app_keys(&a, "t");
+    calc_press(&a, E200_KEY_ENTER, 0, 0);
+    CHECK_EQ(a.calc.startup, 1);
+    calc_press(&a, E200_KEY_CHAR, 'a', E200_MOD_CTRL);
+    calc_press(&a, E200_KEY_ESC, 0, 0);
+    CHECK_EQ(a.calc.screen, E200_CALC_TVM);
+    calc_press(&a, E200_KEY_CHAR, 'o', E200_MOD_CTRL); /* the Select Conversion box */
+    calc_press(&a, E200_KEY_ENTER, 0, 0);
+    CHECK_EQ(a.calc.screen, E200_CALC_CONV);
+    calc_press(&a, E200_KEY_ESC, 0, 0); /* Conversions' own: the box again */
+    CHECK_EQ(a.mode, E200_CALC_APP_DIALOG);
+    calc_press(&a, E200_KEY_ESC, 0, 0);
+    calc_press(&a, E200_KEY_CHAR, 'm', E200_MOD_CTRL);
+    e200_calc_host_app.reopen(&a);
+    CHECK_EQ(a.calc.screen, E200_CALC_TVM);
+    /* A conversion as the Startup Application: Temperature. */
+    calc_press(&a, E200_KEY_CHAR, 'o', E200_MOD_ALT);
+    calc_press(&a, E200_KEY_CHAR, 's', 0);
+    app_keys(&a, "t"); /* from TVM, the next starting with t */
+    calc_press(&a, E200_KEY_F10, 0, 0);
+    e200_calc_host_app.reopen(&a);
+    CHECK_EQ(a.calc.screen, E200_CALC_CONV);
+    CHECK_EQ(a.calc.conv_kind, E200_CONV_TEMP);
+    /* Kept with the calculator. */
+    char path[] = "/tmp/e200-custom-XXXXXX";
+    int fd = mkstemp(path);
+    if (fd >= 0) close(fd);
+    CHECK(e200_calc_save(&a.calc, path));
+    e200_calc back;
+    e200_calc_init(&back);
+    CHECK(e200_calc_load(&back, path));
+    CHECK_EQ(back.startup, a.calc.startup);
+    for (int i = 0; i < E200_CALC_CUSTOM_KEYS; i++) CHECK_EQ(back.custom[i], a.calc.custom[i]);
+    unlink(path);
+}
+
 int main(void)
 {
     test_parse();
@@ -1711,5 +1799,6 @@ int main(void)
     test_app_math();
     test_app_business();
     test_conversions();
+    test_custom();
     return check_report("calc");
 }

@@ -217,7 +217,7 @@ static const e200_help_page calc_pages[] = {
      "{Writing equations|equations}, {Solve Calc|solvecalc}, {Plotting|plot}.\n"
      "\n"
      "{Cash flows|cflow}, {List statistics|stat}, {Forecasts|forecast}, "
-     "{Conversions|conv}.\n"
+     "{Conversions|conv}, {Custom and Startup|custom}.\n"
      "\n"
      "{Calculator modes|modes}.\n"
      "\n"
@@ -254,6 +254,7 @@ static const e200_help_page calc_pages[] = {
      "Ctrl+F      {Cash flows|cflow}\n"
      "Ctrl+L      {List statistics|stat}\n"
      "Ctrl+O      {Conversions|conv}\n"
+     "Ctrl+U      {Custom|custom}\n"
      "Alt, Menu   The {menus|menus}\n"
      "Ctrl+Q      Close\n" SHARED_KEYS},
     {"math", "Math Functions",
@@ -443,6 +444,15 @@ static const e200_help_page calc_pages[] = {
      "of the day, and Currency fetches them by itself when online and a day old. A rate typed "
      "is kept (Rate* on the Edit screen); Del there puts back the fetched one. The line above "
      "the currencies says the rates' day."},
+    {"custom", "Custom and Startup",
+     "Options, Custom Application sets what F1 to F10 do in Custom (Ctrl+U): an application, "
+     "a kind of conversion, an M register key or a Math function, from HP Calc's list. Tab and "
+     "the arrows choose a key, Up and Down go through the list, a letter goes to the next "
+     "entry starting with it, F3 clears; F10 keeps them and starts Custom. Custom shows the "
+     "stack and, with Show Registers, the registers.\n"
+     "\n"
+     "Options, Startup Application chooses where the calculator opens: the last screen, or an "
+     "application. Esc, when it has nothing else to do, goes back to it."},
     {"modes", "Calculator Modes",
      "Options, Calculator Modes:\n"
      "Degrees, Radians, Grads  How angles are measured. RAD or GRAD shows on the rule in "
@@ -483,10 +493,10 @@ static const e200_help_page calc_pages[] = {
      "\n"
      "File: Exit.\n"
      "Clear: Data (the application's values), Stack, Registers, Calc Line.\n"
-     "Applications: TVM, Cash Flows, Business%, Solver, List Stat, Conversions, Math, Date "
-     "Calcs, Arithmetic (Custom is to "
-     "come).\n"
-     "Options: Number Format, Calculator Modes.\n"
+     "Applications: TVM, Cash Flows, Business%, Solver, List Stat, Conversions, Math, Custom, "
+     "Date Calcs, Arithmetic.\n"
+     "Options: Number Format, Calculator Modes, Startup Application, Custom Application, "
+     "Update Currency Rates.\n"
      "Quit closes the calculator; Help is this."},
     {"help", "How to Use Help", USING_HELP},
     {"about", "About Calc",

@@ -1154,7 +1154,7 @@ Arithmetic Ctrl+A). Each keeps the stack, the calc line and the letter
 keys and has its own upper screen and F2-F10. Here the menu lists all ten;
 those built can be chosen (Arithmetic and Math since 9b, Business%, TVM and
 Date Calcs since 9c, the Solver since 9d, Cash Flows and List Stat since
-9e, Conversions since 9f); Custom is greyed until 9h. The status row names the one in front ("Calculator: Math
+9e, Conversions since 9f, Custom since 9h): all ten. The status row names the one in front ("Calculator: Math
 Functions", HP Calc's title-row words), and `calc.txt` keeps it.
 
 Math has four pages of keys, F10 More going round them, and remembers the
@@ -1536,6 +1536,43 @@ the day, the time of the fetch and each currency's code, mark and fetched
 rate are kept in `calc.txt`. Checked against a stub server in the tests
 and once against the ECB from the desktop (2026-11-28: its rates of
 2026-11-27, USD 1.0957); on the board it waits for the bench.
+
+### Custom and the Startup Application
+
+Step 9h, built 2026-11-28 after both were tried in DOSBox the same day
+and chapter 20 of the Guide read. Options has HP Calc's Startup
+Application and Custom Application.
+
+**Set Custom Keys** is HP Calc's box: a field for each of F1-F10 in two
+columns, F1 Help to start and changeable too. Each holds one of HP
+Calc's 42 choices, in its order as DOSBox stepped through them: none;
+TVM, CFlows, Bus%, Solver, Stat, Currncy, Length, Area, Volume, Mass,
+Temp, Math, Date, Arith; →M, RM, M+, M-; PI, SIN, COS, TAN, ASIN, ACOS,
+ATAN, RND, IP, FP, ABS, LN, E^X, LOG, 10^X, →DEG, →RAD, →HR, →HMS, N!,
+RAN#, SEED; Help. Tab and Shift+Tab move between the fields, Left and
+Right between the columns, Up and Down go through the list, a letter or
+digit goes to the next entry beginning with it (HP Calc's: the same
+letter again goes on), F3 Clear empties a field, F10 or Enter keeps them
+and starts Custom (as HP Calc's F10 does), Esc or F9 cancels. The box is
+drawn by `app_calc.c` (`draw_pick`), with the fields outlined, as the
+dialogs of `dialog.h` have no such list control. **Custom** (Ctrl+U) is
+laid out as Arithmetic, the stack with the registers where Show
+Registers puts them; its F1-F10 run their choices: an application opens
+(a kind of conversion opens Conversions on it), an M register key or a
+Math function works as on Arithmetic or Math.
+
+**Set Startup Application** lists HP Calc's sixteen: Last Screen (the
+start), TVM, Cash Flows, Business%, Solver, List Stat, Currency, Length,
+Area, Volume, Mass, Temperature, Math, Custom, Date Calcs, Arithmetic,
+with Up, Down, letters, Enter and Esc. The application chosen comes to
+the front when the calculator's file is read at start and when Calc is
+opened again after Quit (the host's `reopen`); Esc that nothing else
+takes (TVM's main screen, Arithmetic, Math, the Solver's catalog, the
+lists, Custom) goes back to it, as the Guide says (20-2), while Esc keeps
+its own meaning where it has one (TVM's other screens back to TVM,
+Conversions to the Select Conversion box, the Solver's screens to the
+catalog). Custom's keys and the Startup Application are kept in
+`calc.txt`.
 
 ### The app
 

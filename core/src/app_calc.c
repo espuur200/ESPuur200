@@ -32,10 +32,13 @@ void e200_calc_app_init(e200_calc_app *a, const e200_display_profile *profile)
     a->calc.solver = &a->solver;
 }
 
+static void apply_startup(e200_calc_app *a);
+
 void e200_calc_app_set_file(e200_calc_app *a, const char *file)
 {
     a->file = file;
     if (file) e200_calc_load(&a->calc, file);
+    apply_startup(a);
     a->dirty = false;
 }
 
@@ -119,6 +122,8 @@ static bool is_cancel(const e200_key_event *ev)
 
 static bool fx_on(const e200_calc_app *a);
 static void fx_fetch(e200_calc_app *a);
+static void open_startup(e200_calc_app *a);
+static void open_keys(e200_calc_app *a);
 
 /* ---- Menus, Number Format and help --------------------------------------------- */
 
@@ -131,6 +136,8 @@ enum {
     CC_FORMAT,
     CC_MODES,
     CC_FX_UPDATE,
+    CC_STARTUP,
+    CC_CUSTOM_KEYS,
     CC_APP_TVM,
     CC_APP_CFLOWS,
     CC_APP_BUS,
@@ -171,6 +178,8 @@ static const e200_menu_item app_items[] = {
 static const e200_menu_item options_items[] = {
     {"&Number Format...", NULL, CC_FORMAT},
     {"Calculator &Modes...", NULL, CC_MODES},
+    {"&Startup Application...", NULL, CC_STARTUP},
+    {"&Custom Application...", NULL, CC_CUSTOM_KEYS},
     {"Update Currency &Rates", NULL, CC_FX_UPDATE},
 };
 static const e200_menu_item help_items[] = {
@@ -196,7 +205,6 @@ static unsigned calc_flags(const void *ctx, int cmd)
 {
     const e200_calc_app *a = ctx;
     switch (cmd) {
-    case CC_APP_CUSTOM: return E200_MENU_DISABLED; /* not built yet */
     case CC_FX_UPDATE:
         return a->calc.screen == E200_CALC_CONV && a->calc.conv_kind == E200_CONV_CURRENCY &&
                        fx_on(a) && !a->fx_job
@@ -449,6 +457,9 @@ static e200_host_result run_cmd(e200_calc_app *a, int cmd)
     case CC_FORMAT: open_format(a); break;
     case CC_MODES: open_modes(a); break;
     case CC_FX_UPDATE: fx_fetch(a); break;
+    case CC_STARTUP: open_startup(a); break;
+    case CC_CUSTOM_KEYS: open_keys(a); break;
+    case CC_APP_CUSTOM: show_screen(a, E200_CALC_CUSTOM); break;
     case CC_APP_MATH: show_screen(a, E200_CALC_MATH); break;
     case CC_APP_ARITH: show_screen(a, E200_CALC_ARITH); break;
     case CC_APP_BUS: show_screen(a, E200_CALC_BUS); break;
@@ -533,6 +544,7 @@ typedef enum {
     V_SUMS,
     V_CONV,   /* Conversions: a page of units or currencies */
     V_CUREDIT,
+    V_CUSTOM,
     V_COUNT
 } view;
 
@@ -553,6 +565,7 @@ static view view_of(const e200_calc *c)
     case E200_CALC_CFLOW: return c->plot_open ? V_PLOT : V_LIST;
     case E200_CALC_CONV:
         return c->conv_kind == E200_CONV_CURRENCY && c->cur_edit ? V_CUREDIT : V_CONV;
+    case E200_CALC_CUSTOM: return V_CUSTOM;
     case E200_CALC_STAT:
         if (c->plot_open) return V_PLOT;
         switch (c->stat_view) {
@@ -664,6 +677,271 @@ static void note_value(e200_calc_app *a, const char *name, e200_dec v, note_as a
 void e200_calcapp_note_(e200_calc_app *a, const char *name, e200_dec v)
 {
     note_value(a, name, v, AS_NUMBER);
+}
+
+/* ---- Custom and the Startup Application ----------------------------------- */
+
+typedef enum { CA_NONE, CA_APP, CA_CONV, CA_MEM, CA_OP, CA_HELP } choice_act;
+
+/* HP Calc's list for the Set Custom Keys box, in its order (seen in
+ * DOSBox): the applications, the M register's keys, Math's functions,
+ * Help last. */
+static const struct {
+    const char *label;
+    choice_act act;
+    int which;
+} choices[] = {
+    {"", CA_NONE, 0},
+    {"TVM", CA_APP, CC_APP_TVM},
+    {"CFlows", CA_APP, CC_APP_CFLOWS},
+    {"Bus%", CA_APP, CC_APP_BUS},
+    {"Solver", CA_APP, CC_APP_SOLVER},
+    {"Stat", CA_APP, CC_APP_STAT},
+    {"Currncy", CA_CONV, E200_CONV_CURRENCY},
+    {"Length", CA_CONV, E200_CONV_LENGTH},
+    {"Area", CA_CONV, E200_CONV_AREA},
+    {"Volume", CA_CONV, E200_CONV_VOLUME},
+    {"Mass", CA_CONV, E200_CONV_MASS},
+    {"Temp", CA_CONV, E200_CONV_TEMP},
+    {"Math", CA_APP, CC_APP_MATH},
+    {"Date", CA_APP, CC_APP_DATE},
+    {"Arith", CA_APP, CC_APP_ARITH},
+    {"\xE2\x86\x92" "M", CA_MEM, 0},
+    {"RM", CA_MEM, 1},
+    {"M+", CA_MEM, 2},
+    {"M-", CA_MEM, 3},
+    {"PI", CA_OP, E200_CALC_PI},
+    {"SIN", CA_OP, E200_CALC_SIN},
+    {"COS", CA_OP, E200_CALC_COS},
+    {"TAN", CA_OP, E200_CALC_TAN},
+    {"ASIN", CA_OP, E200_CALC_ASIN},
+    {"ACOS", CA_OP, E200_CALC_ACOS},
+    {"ATAN", CA_OP, E200_CALC_ATAN},
+    {"RND", CA_OP, E200_CALC_RND},
+    {"IP", CA_OP, E200_CALC_IP},
+    {"FP", CA_OP, E200_CALC_FP},
+    {"ABS", CA_OP, E200_CALC_ABS},
+    {"LN", CA_OP, E200_CALC_LN},
+    {"E^X", CA_OP, E200_CALC_EXP},
+    {"LOG", CA_OP, E200_CALC_LOG},
+    {"10^X", CA_OP, E200_CALC_ALOG},
+    {"\xE2\x86\x92" "DEG", CA_OP, E200_CALC_TO_DEG},
+    {"\xE2\x86\x92" "RAD", CA_OP, E200_CALC_TO_RAD},
+    {"\xE2\x86\x92" "HR", CA_OP, E200_CALC_TO_HR},
+    {"\xE2\x86\x92" "HMS", CA_OP, E200_CALC_TO_HMS},
+    {"N!", CA_OP, E200_CALC_FACT},
+    {"RAN#", CA_OP, E200_CALC_RAND},
+    {"SEED", CA_OP, E200_CALC_SEED},
+    {"Help", CA_HELP, 0},
+};
+#define CHOICES ((int)(sizeof choices / sizeof choices[0]))
+_Static_assert(sizeof choices / sizeof choices[0] == E200_CALC_CHOICE_HELP + 1,
+               "Help is the last choice, as calc.h says");
+
+static const char *choice_label(int i)
+{
+    return i >= 0 && i < CHOICES ? choices[i].label : "";
+}
+
+static e200_dec_status run_choice(e200_calc_app *a, int i)
+{
+    e200_calc *c = &a->calc;
+    if (i < 0 || i >= CHOICES) return E200_DEC_OK;
+    switch (choices[i].act) {
+    case CA_APP: run_cmd(a, choices[i].which); break;
+    case CA_CONV:
+        c->conv_kind = choices[i].which;
+        c->cur_edit = false;
+        show_screen(a, E200_CALC_CONV);
+        break;
+    case CA_MEM:
+        switch (choices[i].which) {
+        case 0: return store(a, 0, 0);
+        case 1: return e200_calc_recall(c, 0);
+        case 2: return store(a, 0, '+');
+        default: return store(a, 0, '-');
+        }
+    case CA_OP: return e200_calc_do(c, (e200_calc_op)choices[i].which);
+    case CA_HELP: open_help(a, NULL); break;
+    default: break;
+    }
+    return E200_DEC_OK;
+}
+
+/* HP Calc's Startup Application list: the last screen, then the
+ * applications with the kinds of conversion. */
+static const struct {
+    const char *label;
+    e200_calc_screen screen;
+    int conv;
+} startups[] = {
+    {"Last Screen", E200_CALC_ARITH, -1},
+    {"TVM", E200_CALC_TVM, -1},
+    {"Cash Flows", E200_CALC_CFLOW, -1},
+    {"Business%", E200_CALC_BUS, -1},
+    {"Solver", E200_CALC_SOLVER, -1},
+    {"List Stat", E200_CALC_STAT, -1},
+    {"Currency", E200_CALC_CONV, E200_CONV_CURRENCY},
+    {"Length", E200_CALC_CONV, E200_CONV_LENGTH},
+    {"Area", E200_CALC_CONV, E200_CONV_AREA},
+    {"Volume", E200_CALC_CONV, E200_CONV_VOLUME},
+    {"Mass", E200_CALC_CONV, E200_CONV_MASS},
+    {"Temperature", E200_CALC_CONV, E200_CONV_TEMP},
+    {"Math", E200_CALC_MATH, -1},
+    {"Custom", E200_CALC_CUSTOM, -1},
+    {"Date Calcs", E200_CALC_DATE, -1},
+    {"Arithmetic", E200_CALC_ARITH, -1},
+};
+#define STARTUPS ((int)(sizeof startups / sizeof startups[0]))
+
+/* The Startup Application in front (nothing for the last screen). */
+static void apply_startup(e200_calc_app *a)
+{
+    int k = a->calc.startup;
+    if (k <= 0 || k >= STARTUPS) return;
+    if (startups[k].conv >= 0) {
+        a->calc.conv_kind = startups[k].conv;
+        a->calc.cur_edit = false;
+    }
+    a->calc.plot_open = false;
+    a->graph = false;
+    show_screen(a, startups[k].screen);
+}
+
+static void open_keys(e200_calc_app *a)
+{
+    memcpy(a->pick_keys, a->calc.custom, sizeof a->pick_keys);
+    a->pick_focus = 0;
+    a->mode = E200_CALC_APP_KEYS;
+}
+
+static void open_startup(e200_calc_app *a)
+{
+    a->pick_focus = a->calc.startup >= 0 && a->calc.startup < STARTUPS ? a->calc.startup : 0;
+    a->pick_top = 0;
+    a->mode = E200_CALC_APP_STARTUP;
+}
+
+/* The first letter or digit of a label, lower case. */
+static char lead(const char *label)
+{
+    for (const char *p = label; *p; p++) {
+        char ch = *p;
+        if (ch >= 'A' && ch <= 'Z') return (char)(ch - 'A' + 'a');
+        if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) return ch;
+    }
+    return 0;
+}
+
+/* The next entry from `from` whose label starts with `ch`, round the list
+ * (HP Calc's: the letter again goes on to the next). */
+static int by_letter(int from, int count, char ch, const char *(*label)(int))
+{
+    if (ch >= 'A' && ch <= 'Z') ch = (char)(ch - 'A' + 'a');
+    for (int k = 1; k <= count; k++) {
+        int i = (from + k) % count;
+        if (lead(label(i)) == ch) return i;
+    }
+    return from;
+}
+
+static const char *startup_label(int i)
+{
+    return i >= 0 && i < STARTUPS ? startups[i].label : "";
+}
+
+/* The boxes' keys: Tab and the arrows move, Up and Down go through the
+ * choices (Set Custom Keys) or the list (Set Startup Application), a
+ * letter goes to the next choice starting with it, F3 clears a key, Enter
+ * or F10 is OK, Esc or F9 Cancel. */
+static void pick_key(e200_calc_app *a, const e200_key_event *ev)
+{
+    bool keys = a->mode == E200_CALC_APP_KEYS;
+    bool shift = (ev->mods & E200_MOD_SHIFT) != 0;
+    int *v = keys ? &a->pick_keys[a->pick_focus] : &a->pick_focus;
+    int count = keys ? CHOICES : STARTUPS;
+    switch (ev->key) {
+    case E200_KEY_ESC:
+    case E200_KEY_F9: a->mode = E200_CALC_APP_MAIN; return;
+    case E200_KEY_ENTER:
+    case E200_KEY_F10:
+        a->mode = E200_CALC_APP_MAIN;
+        if (keys) {
+            memcpy(a->calc.custom, a->pick_keys, sizeof a->calc.custom);
+            show_screen(a, E200_CALC_CUSTOM); /* HP Calc's: saved and started */
+        } else {
+            a->calc.startup = a->pick_focus;
+        }
+        changed(a);
+        return;
+    case E200_KEY_UP: *v = (*v + count - 1) % count; return;
+    case E200_KEY_DOWN: *v = (*v + 1) % count; return;
+    case E200_KEY_HOME: *v = 0; return;
+    case E200_KEY_END: *v = count - 1; return;
+    default: break;
+    }
+    if (keys) {
+        int f = a->pick_focus;
+        switch (ev->key) {
+        case E200_KEY_TAB: a->pick_focus = (f + (shift ? 9 : 1)) % 10; return;
+        case E200_KEY_RIGHT: a->pick_focus = f < 5 ? f + 5 : f; return;
+        case E200_KEY_LEFT: a->pick_focus = f >= 5 ? f - 5 : f; return;
+        case E200_KEY_F3: *v = 0; return;
+        default: break;
+        }
+    }
+    if (ev->key == E200_KEY_CHAR && !(ev->mods & (E200_MOD_CTRL | E200_MOD_ALT)) && ev->ch < 0x80)
+        *v = by_letter(*v, count, (char)ev->ch, keys ? choice_label : startup_label);
+}
+
+/* A framed box in the middle of the content, with a title bar. Gives its
+ * first column and row inside. */
+static void pick_frame(const e200_grid *g, const e200_layout *l, int w, int h, const char *title,
+                       int *col, int *row)
+{
+    const e200_region r = l->content;
+    if (w > r.cols - 2) w = r.cols - 2;
+    if (h > r.rows) h = r.rows;
+    int c0 = r.col + (r.cols - w) / 2, r0 = r.row + (r.rows - h) / 2;
+    e200_grid_fill(g, c0, r0, w, h, E200_ATTR_NORMAL);
+    e200_grid_fill(g, c0, r0, w, 1, E200_ATTR_INVERSE);
+    int tw = (int)strlen(title);
+    e200_grid_put(g, c0 + (w - tw) / 2, r0, title, w, E200_ATTR_INVERSE);
+    e200_fb_frame_rect(g->fb, e200_grid_rect(g, c0, r0, w, h));
+    *col = c0 + 1;
+    *row = r0 + 1;
+}
+
+static void draw_pick(e200_calc_app *a, const e200_grid *g, const e200_layout *l)
+{
+    int col, row;
+    if (a->mode == E200_CALC_APP_KEYS) {
+        /* F1-F5 down the left, F6-F10 down the right. */
+        pick_frame(g, l, 30, 8, "Set Custom Keys", &col, &row);
+        for (int i = 0; i < E200_CALC_CUSTOM_KEYS; i++) {
+            int x = col + 1 + (i / 5) * 14, y = row + 1 + i % 5;
+            char name[5];
+            snprintf(name, sizeof name, "F%d", i + 1);
+            e200_grid_put(g, x, y, name, 3, E200_ATTR_NORMAL);
+            unsigned at = i == a->pick_focus ? E200_ATTR_INVERSE : E200_ATTR_NORMAL;
+            e200_grid_put_field(g, x + 4, y, 9, choice_label(a->pick_keys[i]), at);
+            if (at == E200_ATTR_NORMAL) /* a field's outline, as HP Calc's */
+                e200_fb_frame_rect(g->fb, e200_grid_rect(g, x + 4, y, 9, 1));
+        }
+        return;
+    }
+    int visible = l->content.rows - 4;
+    if (visible > STARTUPS) visible = STARTUPS;
+    if (visible < 3) visible = 3;
+    if (a->pick_focus < a->pick_top) a->pick_top = a->pick_focus;
+    if (a->pick_focus >= a->pick_top + visible) a->pick_top = a->pick_focus - visible + 1;
+    pick_frame(g, l, 26, visible + 3, "Set Startup Application", &col, &row);
+    for (int k = 0; k < visible && a->pick_top + k < STARTUPS; k++) {
+        int i = a->pick_top + k;
+        unsigned at = i == a->pick_focus ? E200_ATTR_INVERSE : E200_ATTR_NORMAL;
+        if (at == E200_ATTR_INVERSE) e200_grid_fill(g, col + 1, row + 1 + k, 22, 1, at);
+        e200_grid_put(g, col + 2, row + 1 + k, startups[i].label, 21, at);
+    }
 }
 
 /* ---- Currency rates from the net ------------------------------------------- */
@@ -1103,6 +1381,7 @@ static bool tvm_nav(e200_calc_app *a, const e200_key_event *ev)
     e200_calc *c = &a->calc;
     if (c->screen != E200_CALC_TVM) return false;
     if (ev->key == E200_KEY_ESC) {
+        if (c->tvm_view == E200_TVM_MAIN) return false; /* on to the Startup Application */
         if (c->tvm_view == E200_TVM_ADJUST) c->tvm_view = E200_TVM_AMORT;
         else c->tvm_view = E200_TVM_MAIN;
         return true;
@@ -1177,6 +1456,10 @@ static e200_host_result key(void *self, const e200_key_event *ev)
         e200_solve_ui_key(a, ev);
         return E200_HOST_STAY;
     }
+    if (a->mode == E200_CALC_APP_KEYS || a->mode == E200_CALC_APP_STARTUP) {
+        pick_key(a, ev);
+        return E200_HOST_STAY;
+    }
     if (a->mode == E200_CALC_APP_MENU) {
         e200_menu_bar bar = calc_bar(a);
         int cmd = e200_menu_key(&bar, &a->menu, ev);
@@ -1190,6 +1473,13 @@ static e200_host_result key(void *self, const e200_key_event *ev)
     bool plain = is_plain(ev);
     e200_calc *c = &a->calc;
     e200_dec_status s = E200_DEC_OK;
+    if (a->mode == E200_CALC_APP_MAIN && c->screen == E200_CALC_CUSTOM && plain &&
+        ev->key >= E200_KEY_F1 && ev->key <= E200_KEY_F10) {
+        int k = (int)(ev->key - E200_KEY_F1);
+        report(a, run_choice(a, c->custom[k]));
+        changed(a);
+        return E200_HOST_STAY;
+    }
     bool own = ev->key != E200_KEY_F1 && ev->key != E200_KEY_MENU;
     if (own && a->graph && c->screen != E200_CALC_SOLVER && e200_plot_ui_key(a, ev))
         return E200_HOST_STAY;
@@ -1222,6 +1512,7 @@ static e200_host_result key(void *self, const e200_key_event *ev)
             case 'f': case 'F': run_cmd(a, CC_APP_CFLOWS); break;
             case 'l': case 'L': run_cmd(a, CC_APP_STAT); break;
             case 'o': case 'O': run_cmd(a, CC_APP_CONV); break;
+            case 'u': case 'U': run_cmd(a, CC_APP_CUSTOM); break;
             default: break;
             }
         } else if ((ev->mods & E200_MOD_ALT) && !(ev->mods & E200_MOD_CTRL)) {
@@ -1241,6 +1532,11 @@ static e200_host_result key(void *self, const e200_key_event *ev)
     }
     if (plain && tvm_nav(a, ev)) {
         changed(a);
+        return E200_HOST_STAY;
+    }
+    if (plain && ev->key == E200_KEY_ESC) {
+        /* Esc with nothing else to do: the Startup Application (HP Calc). */
+        if (c->startup) apply_startup(a);
         return E200_HOST_STAY;
     }
     bool fkey = ev->key >= E200_KEY_F2 && ev->key <= E200_KEY_F10;
@@ -1849,6 +2145,7 @@ static void title_of(const e200_calc *c, bool brief, char *out, size_t cap)
     case V_DATE: snprintf(out, cap, "Date Arithmetic"); break;
     case V_SOLVER: snprintf(out, cap, "Solver"); break;
     case V_FCAST: snprintf(out, cap, "Forecast"); break;
+    case V_CUSTOM: snprintf(out, cap, "Custom"); break;
     case V_CONV:
     case V_CUREDIT: {
         static const char *const kinds[E200_CONV_KINDS] = {"Currency", "Length", "Area",
@@ -1941,7 +2238,8 @@ static void render(void *self, e200_fb *fb)
     bool room = pairs || column;
     a->regs_fit = room;
     bool stack = c->show_stack && !rows && !solver && v != V_LIST;
-    bool regs = c->screen == E200_CALC_ARITH && c->show_regs && (room || !stack);
+    bool regs = (c->screen == E200_CALC_ARITH || c->screen == E200_CALC_CUSTOM) && c->show_regs &&
+                (room || !stack);
     if (!room && regs) stack = false;
     int right = r.col + r.cols - 2; /* the last cell of a number */
     int left = r.col;
@@ -2062,7 +2360,10 @@ static void render(void *self, e200_fb *fb)
         if (!c->stat_two) app_keys[6] = app_keys[7] = "";
     }
     if (v == V_PLOT && !solver) app_keys[8] = ""; /* XVAR is the Solver's */
-    const char *const *idle_keys = v == V_ARITH                                  ? main_keys
+    const char *custom_keys[E200_KEYBAR_MAX_KEYS];
+    for (int k = 0; k < E200_KEYBAR_MAX_KEYS; k++) custom_keys[k] = choice_label(c->custom[k]);
+    const char *const *idle_keys = v == V_CUSTOM                                ? custom_keys
+                                   : v == V_ARITH                                  ? main_keys
                                    : (solver && !c->plot_open) || v == V_LIST ? solver_keys
                                                                                : app_keys;
     static const char *const prompt_keys[E200_KEYBAR_MAX_KEYS] = {
@@ -2080,6 +2381,13 @@ static void render(void *self, e200_fb *fb)
         e200_menu_draw(&bar, &a->menu, &g, 0, lay.keys.rows ? lay.keys.row : g.rows);
     }
     if (a->mode == E200_CALC_APP_DIALOG) e200_dialog_draw(&a->dlg, &g, &lay, NULL, NULL);
+    if (a->mode == E200_CALC_APP_KEYS || a->mode == E200_CALC_APP_STARTUP) {
+        static const char *const keys_keys[E200_KEYBAR_MAX_KEYS] = {
+            "Help", "", "Clear", "", "", "", "", "", "Cancel", "OK",
+        };
+        draw_pick(a, &g, &lay);
+        e200_keybar_draw(&g, &lay, a->mode == E200_CALC_APP_KEYS ? keys_keys : ok_cancel_keys);
+    }
 }
 
 /* ---- On the host ------------------------------------------------------------ */
@@ -2106,6 +2414,14 @@ static bool wants_tick(const void *self)
 {
     const e200_calc_app *a = self;
     return e200_solve_ui_busy(self) || a->fx_job != NULL;
+}
+
+/* Opened again after Quit: the Startup Application, as HP Calc starts. */
+static void reopen(void *self)
+{
+    e200_calc_app *a = self;
+    apply_startup(a);
+    a->mode = E200_CALC_APP_MAIN;
 }
 
 static bool checkpoint(void *self)
@@ -2139,5 +2455,6 @@ const e200_host_app e200_calc_host_app = {
     .tick = tick,
     .wants_tick = wants_tick,
     .checkpoint = checkpoint,
+    .reopen = reopen,
     .icon = calc_icon,
 };

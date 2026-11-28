@@ -36,6 +36,7 @@ void e200_calc_init(e200_calc *c)
     c->conv_val[E200_CONV_CURRENCY] = e200_dec_from_int(1);
     c->conv_unit[E200_CONV_TEMP] = 1;
     c->conv_kind = E200_CONV_LENGTH;
+    c->custom[0] = E200_CALC_CHOICE_HELP;
     e200_currency_defaults(c->cur);
     c->show_stack = c->show_regs = true;
     for (int i = 0; i < E200_BUS_VARS; i++) c->bus[i] = e200_dec_zero;
@@ -483,9 +484,9 @@ e200_dec_status e200_calc_var_key(e200_calc *c, e200_calc_var v)
 
 static const char *const style_names[] = {"fix", "sci", "eng", "all"};
 static const char *const angle_names[] = {"deg", "rad", "grad"};
-static const char *const screen_names[] = {"arith", "math", "bus",   "tvm",  "date",
-                                           "solver", "cflow", "stat", "conv"};
-#define SCREENS 9
+static const char *const screen_names[] = {"arith",  "math",  "bus",  "tvm",  "date",
+                                           "solver", "cflow", "stat", "conv", "custom"};
+#define SCREENS 10
 static const char *const model_names[] = {"linear", "log", "exp", "power"};
 static const char *const stat_views[] = {"edit", "stats", "fcast", "sums"};
 static const char *const bus_keys[E200_BUS_VARS] = {
@@ -575,6 +576,9 @@ bool e200_calc_save(const e200_calc *c, const char *path)
         e200_dec_to_string(more[i].v, num, sizeof num);
         ok = ok && fprintf(f, "%s %s\n", more[i].name, num) > 0;
     }
+    ok = ok && fprintf(f, "custom %d %d %d %d %d %d %d %d %d %d\nstartup %d\n", c->custom[0],
+                       c->custom[1], c->custom[2], c->custom[3], c->custom[4], c->custom[5],
+                       c->custom[6], c->custom[7], c->custom[8], c->custom[9], c->startup) > 0;
     ok = ok && fprintf(f, "conv_kind %d\ncur_edit %s\ncur_row %d\n", c->conv_kind,
                        c->cur_edit ? "on" : "off", c->cur_row) > 0;
     for (int k = 0; k < E200_CONV_KINDS; k++) {
@@ -691,6 +695,14 @@ bool e200_calc_load(e200_calc *c, const char *path)
             in.stat_x = v;
         } else if (num && strcmp(key, "stat_y") == 0) {
             in.stat_y = v;
+        } else if (strcmp(key, "custom") == 0) {
+            int k[E200_CALC_CUSTOM_KEYS];
+            if (sscanf(val, "%d %d %d %d %d %d %d %d %d %d", &k[0], &k[1], &k[2], &k[3], &k[4], &k[5],
+                       &k[6], &k[7], &k[8], &k[9]) == E200_CALC_CUSTOM_KEYS)
+                for (int i = 0; i < E200_CALC_CUSTOM_KEYS; i++) in.custom[i] = k[i] >= 0 ? k[i] : 0;
+        } else if (strcmp(key, "startup") == 0) {
+            int k = atoi(val);
+            in.startup = k >= 0 ? k : 0;
         } else if (strcmp(key, "conv_kind") == 0) {
             int k = atoi(val);
             if (k >= 0 && k < E200_CONV_KINDS) in.conv_kind = k;

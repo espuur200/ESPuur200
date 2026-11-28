@@ -66,7 +66,10 @@ typedef enum {
     SCREEN_CONV,
     SCREEN_CONV_CUR,
     SCREEN_CUR_EDIT,
-    SCREEN_CONV_TEMP
+    SCREEN_CONV_TEMP,
+    SCREEN_CUSTOM_KEYS,
+    SCREEN_STARTUP,
+    SCREEN_CUSTOM
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -586,7 +589,7 @@ static int64_t calc_clock(void)
 /* The calculator after `keys`: E is Enter, F is F5, ! the menu key, # is
  * Ctrl+M (Math), $ Ctrl+T (TVM), & Ctrl+B (Business%), ~ Ctrl+D (dates),
  * ` Ctrl+S (the Solver), { Ctrl+F (Cash Flows), } Ctrl+L (List Stat), |
- * Ctrl+O (Conversions), [
+ * Ctrl+O (Conversions), ; Alt+O (the Options menu), a tab Tab, [
  * and ] Up and Down, < and > Left and Right, @
  * and a digit a function key (@0 is F10), a blank is nothing, anything
  * else is that character. */
@@ -612,6 +615,8 @@ static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px,
         if (*k == '{') ev = (e200_key_event){E200_KEY_CHAR, 'f', E200_MOD_CTRL};
         if (*k == '}') ev = (e200_key_event){E200_KEY_CHAR, 'l', E200_MOD_CTRL};
         if (*k == '|') ev = (e200_key_event){E200_KEY_CHAR, 'o', E200_MOD_CTRL};
+        if (*k == ';') ev = (e200_key_event){E200_KEY_CHAR, 'o', E200_MOD_ALT};
+        if (*k == '\t') ev = (e200_key_event){E200_KEY_TAB, 0, 0};
         if (*k == '[') ev = (e200_key_event){E200_KEY_UP, 0, 0};
         if (*k == ']') ev = (e200_key_event){E200_KEY_DOWN, 0, 0};
         if (*k == '<') ev = (e200_key_event){E200_KEY_LEFT, 0, 0};
@@ -632,6 +637,8 @@ static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px,
 #define SOLVE_KEYS "`PPSY*L*W/9=COST@0<CarpetE>]V=L*W*H@0"
 /* The plot conditions of the Guide's example. */
 #define PLOT_KEYS "`x^2+10*x=75@0@0"
+/* Set Custom Keys: F2 CFlows, F3 Solver, F5 PI, F6 RND. */
+#define CUSTOM_KEYS ";c\tc\ts\t\tp\trr"
 /* Cash Flows and List Stat with the Guide's examples. */
 #define CF_KEYS "{1@9 80000LE5000E4500E5500E4000E115000E 10.5@8"
 #define ST_KEYS "}@4 2E1400E1E920E3E1100E5E2265E5E2890E4E2200E"
@@ -750,6 +757,12 @@ static size_t render(screen kind, const char *display, int font_px, int net)
         render_calc(&fb, &p, font_px, "|cE@2]]");
     } else if (kind == SCREEN_CONV_TEMP) {
         render_calc(&fb, &p, font_px, "|tE100@3");
+    } else if (kind == SCREEN_CUSTOM_KEYS) {
+        render_calc(&fb, &p, font_px, CUSTOM_KEYS);
+    } else if (kind == SCREEN_STARTUP) {
+        render_calc(&fb, &p, font_px, ";s]]]");
+    } else if (kind == SCREEN_CUSTOM) {
+        render_calc(&fb, &p, font_px, CUSTOM_KEYS "@0 2@5@6");
     } else if (kind == SCREEN_CALC_MODES) {
         render_calc(&fb, &p, font_px, CALC_KEYS " #!om");
     } else if (kind == SCREEN_CALC_TYPING) {
@@ -873,11 +886,14 @@ int main(void)
         {SCREEN_CONV, "800x480", 16, 0},   {SCREEN_CONV_CUR, "320x240", 16, 0},
         {SCREEN_CONV_CUR, "640x200", 16, 0}, {SCREEN_CUR_EDIT, "800x480", 16, 0},
         {SCREEN_CUR_EDIT, "320x240", 16, 0}, {SCREEN_CONV_TEMP, "320x240", 16, 0},
+        {SCREEN_CUSTOM_KEYS, "320x240", 16, 0}, {SCREEN_CUSTOM_KEYS, "640x200", 16, 0},
+        {SCREEN_STARTUP, "320x240", 16, 0}, {SCREEN_CUSTOM, "320x240", 16, 0},
+        {SCREEN_CUSTOM, "800x480", 16, 0},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
                                            "termhelp", "calc", "calcregs", "calcerror",
-                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes", "calcbus", "calctvm", "calcamort", "calciconv", "calcdate", "solvecat", "solvecalc", "solveedit", "solvesides", "plotconds", "plot", "plotroot", "cflow", "cflowplot", "statedit", "stats", "fcast", "sums", "statplot", "convselect", "conv", "convcur", "curedit", "convtemp"};
+                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes", "calcbus", "calctvm", "calcamort", "calciconv", "calcdate", "solvecat", "solvecalc", "solveedit", "solvesides", "plotconds", "plot", "plotroot", "cflow", "cflowplot", "statedit", "stats", "fcast", "sums", "statplot", "convselect", "conv", "convcur", "curedit", "convtemp", "customkeys", "startup", "custom"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

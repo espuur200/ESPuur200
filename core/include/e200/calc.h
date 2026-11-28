@@ -91,8 +91,14 @@ typedef enum {
     E200_CALC_SOLVER,    /* the Solver: its catalog or Solve Calc */
     E200_CALC_CFLOW,     /* Cash Flows */
     E200_CALC_STAT,      /* List Stat */
-    E200_CALC_CONV       /* Conversions */
+    E200_CALC_CONV,      /* Conversions */
+    E200_CALC_CUSTOM     /* Custom: keys of one's own choosing */
 } e200_calc_screen;
+
+/* Custom's keys: an index into HP Calc's list of choices (app_calc.c), 0
+ * for none; F1 is Help, the last, to start. */
+#define E200_CALC_CUSTOM_KEYS 10
+#define E200_CALC_CHOICE_HELP 41
 
 /* List Stat's screens. */
 typedef enum {
@@ -229,6 +235,9 @@ typedef struct {
     char fx_date[11]; /* the fetched rates' day, "" for none */
     bool fx_ecb;      /* they came from the ECB's file */
     int64_t fx_time;  /* when they were fetched, in seconds since 1970 */
+    /* Custom's F1-F10 and the Startup Application (0: the last screen). */
+    int custom[E200_CALC_CUSTOM_KEYS];
+    int startup;
 } e200_calc;
 
 /* All zeros, shown with two places, as the 200LX starts. */
