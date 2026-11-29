@@ -84,6 +84,14 @@ int e200_label_cells(const e200_font *font, const char *label);
 int e200_label_put(const e200_grid *g, int col, int row, const char *label, int max,
                    unsigned attrs);
 
+/* A box over the screen, as the menus, dialogs and the apps' message boxes
+ * draw it: paper inside a frame, `w` x `h` cells from (col, row) and
+ * `extra_px` pixels more at the foot; with `shadow`, a 50% grey shadow
+ * half a cell wide (at least 2 pixels) right of it and under it; with a
+ * title, its first row inverse with the title centred. */
+void e200_box_draw(const e200_grid *g, int col, int row, int w, int h, int extra_px,
+                   const char *title, bool shadow);
+
 #ifdef __cplusplus
 }
 #endif

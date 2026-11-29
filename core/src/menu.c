@@ -237,18 +237,32 @@ static int bar_layout(const e200_menu_bar *bar, const e200_grid *g, int chosen, 
     }
 }
 
-static void draw_box(const e200_grid *g, int col, int row, int w, int h)
+void e200_box_draw(const e200_grid *g, int col, int row, int w, int h, int extra_px,
+                   const char *title, bool shadow)
 {
+    if (!g) return;
     e200_rect box = e200_grid_rect(g, col, row, w, h);
-    box.h = (int16_t)(box.h + 2); /* clear of the last row's glyphs */
-    e200_rect cell = e200_grid_rect(g, 0, 0, 1, 1);
-    int16_t sx = (int16_t)(cell.w / 2 > 2 ? cell.w / 2 : 2);
-    e200_rect right = {(int16_t)(box.x + box.w), (int16_t)(box.y + sx), sx, box.h};
-    e200_rect under = {(int16_t)(box.x + sx), (int16_t)(box.y + box.h), box.w, sx};
-    e200_fb_fill_rect(g->fb, right, E200_FILL_DITHER);
-    e200_fb_fill_rect(g->fb, under, E200_FILL_DITHER);
+    box.h = (int16_t)(box.h + extra_px);
+    if (shadow) {
+        e200_rect cell = e200_grid_rect(g, 0, 0, 1, 1);
+        int16_t sx = (int16_t)(cell.w / 2 > 2 ? cell.w / 2 : 2);
+        e200_rect right = {(int16_t)(box.x + box.w), (int16_t)(box.y + sx), sx, box.h};
+        e200_rect under = {(int16_t)(box.x + sx), (int16_t)(box.y + box.h), box.w, sx};
+        e200_fb_fill_rect(g->fb, right, E200_FILL_DITHER);
+        e200_fb_fill_rect(g->fb, under, E200_FILL_DITHER);
+    }
     e200_fb_fill_rect(g->fb, box, E200_FILL_PAPER);
     e200_fb_frame_rect(g->fb, box);
+    if (!title) return;
+    e200_grid_fill(g, col, row, w, 1, E200_ATTR_INVERSE);
+    int tw = e200_text_cells(g->font, title);
+    e200_grid_put(g, col + (w - tw) / 2, row, title, w, E200_ATTR_INVERSE);
+}
+
+/* A menu's box, 2 pixels more than its rows to clear the last one's glyphs. */
+static void draw_box(const e200_grid *g, int col, int row, int w, int h)
+{
+    e200_box_draw(g, col, row, w, h, 2, NULL, true);
 }
 
 static void draw_menu(const e200_menu_bar *bar, const e200_menu_state *s, const e200_grid *g,

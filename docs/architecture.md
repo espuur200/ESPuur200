@@ -155,13 +155,20 @@ Current rules:
   to an info field.
 - The key bar always shows F1-F10, as inverse boxes without key numbers,
   grouped as on the HP 200LX so that a key is known by its place (decided
-  2026-11-20): one blank cell between the keys of a group, a gap of at
-  least three cells between groups. A label is centred in its box; a key
-  with no label is an empty box, so the groups keep their shape.
+  2026-11-20). The boxes are placed in pixels, not cells, after HP Calc's
+  in the Connectivity Pack (measured in DOSBox 2026-11-29: boxes of 61
+  pixels, 2 apart inside a group, 8 between groups, on its 640-wide
+  screen): 2 pixels between the keys of a group (`E200_KEYBAR_KEY_GAP`),
+  at least 6 between groups and before the info field, the pixels left
+  over going to the two group gaps. A label is centred in its box to the
+  pixel, and one wider than the box loses its last characters; a key
+  with no label is an empty box, so the groups keep their shape. Until
+  2026-11-29 the gaps were whole cells (one inside a group, three or more
+  between), which cut six-letter labels such as Cancel on 640×200.
 - With fewer than 64 columns the bar takes two rows: F1-F4 then F9 at the
   right edge, and under them F5-F8 then F10. A blank pixel line keeps each
   box apart from the one below it. On 320×240 with the 16-dot font
-  (40 × 15) the boxes are 6 cells wide and the gap 7.
+  (40 × 15) the boxes are 61 pixels wide and the gap before F9 and F10 9.
 - Otherwise it takes one row in groups of F1-F4, F5-F8 and F9-F10; the boxes
   are as wide as fits, the leftover going to the two gaps.
 - A screen whose function keys go elsewhere (the terminal while a session
@@ -209,7 +216,8 @@ ragged at these sizes; the padlock is drawn from rectangles.
   simulator takes it from `--net`.
 
 On 640×200 with the 16-dot font (80 × 12) this leaves 11 text rows and boxes
-5 cells wide beside the info field. The editor's messages are kept to the 14
+48 pixels (6 cells) wide beside the info field, so that a six-letter label
+fits; with the 12-dot font the boxes are HP Calc's 61. The editor's messages are kept to the 14
 usable cells of that field so that they fit on this panel.
 
 ### Function keys
@@ -324,8 +332,20 @@ at a position, which record the edits under one group.
 CoreS3-SE 2026-11-26), after
 Memo's boxes: a frame with a title bar and the calculator's shadow,
 holding text fields (a label, the text over a line), check boxes
-(`[x]`), centred lines of text and framed buttons, which wrap onto more
-rows on a narrow screen. A box sits in the middle of the content, or at
+(`[x]`), centred lines of text and buttons, which wrap onto more
+rows on a narrow screen. A button is drawn as HP Calc's
+(`e200_button_draw`, since 2026-11-29): a frame of one pixel above and on
+the left and `E200_BUTTON_EDGE` (2) on the right and below the label's
+row, as its shadow, with the corners cut; the one in focus is inverse.
+The edge below goes past the row, so the box is that many pixels taller
+(and a blank line more) for each row of buttons, and the rows those
+pixels and the box's shadow reach into are kept free of the content (a
+box at the foot of the screen takes them whole, so it starts a row
+higher). Calc's Error Message box draws its OK the same way. The box
+itself, its shadow and title bar are `e200_box_draw` (`menu.h`), shared
+by the menus, the dialogs, Calc's message and pick boxes (Set Custom
+Keys and Set Startup Application, which had no shadow before) and
+Filer's boxes. A box sits in the middle of the content, or at
 its foot across its width (Memo's Find and Replace, so that the matches
 above stay in sight). The app gives static tables and keeps an
 `e200_dialog`; the toolkit gives back the command of the button pressed.

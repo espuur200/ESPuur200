@@ -24,20 +24,27 @@ typedef struct {
     e200_region status;  /* title bar at the top; rows == 0 when merged away */
     e200_region content; /* everything between the bars */
     e200_region keys;    /* function-key bar at the bottom; rows == 0 for none */
-    uint8_t key_w;       /* width of one key's label box in cells */
     uint8_t info_cells;  /* width of the info field inside the key bar, or 0 */
-    /* Where the label box of function key i + 1 starts. */
-    uint16_t key_col[E200_KEYBAR_MAX_KEYS];
+    /* The key boxes are placed in pixels, not cells: function key i + 1's
+     * box starts at framebuffer column key_x[i] in the grid row key_row[i],
+     * and is key_px pixels wide and one row high. */
+    uint16_t key_px;
+    int16_t key_x[E200_KEYBAR_MAX_KEYS];
     uint16_t key_row[E200_KEYBAR_MAX_KEYS];
 } e200_layout;
+
+/* Blank pixels between the boxes of a group on the key bar, as HP Calc's
+ * (2 between boxes of 61). */
+#define E200_KEYBAR_KEY_GAP 2
 
 /* Rules:
  *  - 14 rows or more: a status row at the top and a key bar at the bottom.
  *  - Fewer than 14 rows: no status row. On a grid of 80 columns or more the
  *    key bar gives its right-hand 16 cells to an info field.
  *  - The key bar shows F1-F10 as boxes without numbers, grouped as on the
- *    HP 200LX so that a key is known by its place: one blank cell between
- *    the keys of a group, a wider gap between groups.
+ *    HP 200LX so that a key is known by its place: E200_KEYBAR_KEY_GAP
+ *    pixels between the boxes of a group, at least 6 pixels between
+ *    groups (the pixels left over go there) and before the info field.
  *  - Fewer than 64 columns: two rows, F1-F4 then F9 at the right, under
  *    them F5-F8 then F10.
  *  - Otherwise one row in groups of F1-F4, F5-F8 and F9-F10.
@@ -59,8 +66,8 @@ void e200_status_draw(const e200_grid *g, const e200_layout *l, const char *titl
                       const char *info);
 
 /* Draw the key bar. labels[i] belongs to function key i + 1, centred in its
- * box; NULL or "" leaves the box empty, so that the groups keep their
- * shape. */
+ * box to the pixel; one wider than the box loses its last characters. NULL
+ * or "" leaves the box empty, so that the groups keep their shape. */
 void e200_keybar_draw(const e200_grid *g, const e200_layout *l,
                       const char *const labels[E200_KEYBAR_MAX_KEYS]);
 

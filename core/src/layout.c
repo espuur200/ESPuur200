@@ -8,38 +8,44 @@
 #define TITLE_KEEP_CELLS 8 /* a title is cut for the info down to this */
 #define NARROW_SCREEN_COLS 64
 #define INFO_FIELD_CELLS 16
-#define GROUP_GAP_MIN 2 /* blank cells between groups, beyond a key's own one */
+#define GROUP_GAP_MIN_PX 6 /* between groups and before the info field */
 
+/* The boxes in pixels, as HP Calc's: two pixels apart inside a group, a
+ * wider gap between groups (2 and 8 between boxes of 61 on its 640-wide
+ * screen), so that a key is known by its place. The minimum of 6 lets
+ * Cancel fit a box beside the info field on 640x200 at 16 dots. */
 static void place_keys(const e200_grid *g, e200_layout *out, bool narrow)
 {
-    int avail = g->cols - out->info_cells;
+    int cw = g->font->cell_w;
+    int group = GROUP_GAP_MIN_PX;
+    int k = E200_KEYBAR_KEY_GAP;
+    int left = g->origin_x;
+    int avail = (g->cols - out->info_cells) * cw - (out->info_cells ? group : 0);
     if (narrow) {
-        /* Two rows of four keys, a gap, then one key at the right edge:
-         * 5 boxes, 3 blank cells inside the group and the gap. */
-        int w = (avail - 3 - 1 - GROUP_GAP_MIN) / 5;
-        out->key_w = (uint8_t)w;
+        /* Two rows of four keys, a gap, then one key at the right edge. */
+        int w = (avail - 3 * k - group) / 5;
+        out->key_px = (uint16_t)w;
         for (int i = 0; i < 8; i++) {
-            out->key_col[i] = (uint16_t)((i % 4) * (w + 1));
+            out->key_x[i] = (int16_t)(left + (i % 4) * (w + k));
             out->key_row[i] = (uint16_t)(out->keys.row + i / 4);
         }
         for (int i = 8; i < 10; i++) {
-            out->key_col[i] = (uint16_t)(avail - w);
+            out->key_x[i] = (int16_t)(left + avail - w);
             out->key_row[i] = (uint16_t)(out->keys.row + i - 8);
         }
         return;
     }
-    /* One row: 10 boxes, 7 blank cells inside the groups (3 + 3 + 1) and
-     * two gaps, which take what is left over. */
-    int w = (avail - 7 - 2 * (1 + GROUP_GAP_MIN)) / 10;
-    int gap = (avail - 10 * w - 7) / 2; /* includes the blank cell after a key */
-    out->key_w = (uint8_t)w;
-    static const int group_of[E200_KEYBAR_MAX_KEYS] = {0, 0, 0, 0, 1, 1, 1, 1, 2, 2};
-    static const int first_of[3] = {0, 4, 8};
+    /* One row: 10 boxes, 7 small gaps inside the groups (3 + 3 + 1), and
+     * the two group gaps share what is left over. */
+    int w = (avail - 7 * k - 2 * group) / 10;
+    int spare = avail - 10 * w - 7 * k;
+    int gap[2] = {spare / 2, spare - spare / 2};
+    out->key_px = (uint16_t)w;
+    int x = left;
     for (int i = 0; i < E200_KEYBAR_MAX_KEYS; i++) {
-        int grp = group_of[i];
-        int start = grp == 0 ? 0 : grp == 1 ? 4 * (w + 1) - 1 + gap : 8 * (w + 1) - 2 + 2 * gap;
-        out->key_col[i] = (uint16_t)(start + (i - first_of[grp]) * (w + 1));
+        out->key_x[i] = (int16_t)x;
         out->key_row[i] = out->keys.row;
+        x += w + (i == 3 ? gap[0] : i == 7 ? gap[1] : k);
     }
 }
 
@@ -136,18 +142,24 @@ void e200_status_draw(const e200_grid *g, const e200_layout *l, const char *titl
 void e200_keybar_draw(const e200_grid *g, const e200_layout *l,
                       const char *const labels[E200_KEYBAR_MAX_KEYS])
 {
-    if (!g || !l || l->keys.rows == 0 || l->key_w == 0) return;
+    if (!g || !l || l->keys.rows == 0 || l->key_px == 0) return;
     e200_grid_fill(g, 0, l->keys.row, g->cols - l->info_cells, l->keys.rows, E200_ATTR_NORMAL);
 
-    int w = l->key_w;
+    int w = l->key_px, cw = g->font->cell_w;
     for (int i = 0; i < E200_KEYBAR_MAX_KEYS; i++) {
-        int col = l->key_col[i], row = l->key_row[i];
-        e200_grid_fill(g, col, row, w, 1, E200_ATTR_INVERSE);
+        e200_rect box = e200_grid_rect(g, 0, l->key_row[i], 1, 1);
+        box.x = l->key_x[i];
+        box.w = (int16_t)w;
+        e200_fb_fill_rect(g->fb, box, E200_FILL_INK);
         const char *label = labels ? labels[i] : NULL;
         if (!label || !*label) continue;
+        /* Centred to the pixel: the text is drawn through a grid whose
+         * cell (0, row) starts where the label does. */
         int cells = e200_text_cells(g->font, label);
-        int pad = cells < w ? (w - cells) / 2 : 0;
-        e200_grid_put(g, col + pad, row, label, w - pad, E200_ATTR_INVERSE);
+        if (cells > w / cw) cells = w / cw;
+        e200_grid at = *g;
+        at.origin_x = (int16_t)(box.x + (w - cells * cw) / 2);
+        e200_grid_put(&at, 0, l->key_row[i], label, cells, E200_ATTR_INVERSE);
     }
 
     /* On two rows, a blank pixel line keeps a box from running into the

@@ -246,6 +246,33 @@ static int button_cells(const e200_font *font, const char *label)
     return e200_label_cells(font, label) + 2;
 }
 
+void e200_button_draw(const e200_grid *g, int col, int row, int dy, const char *label,
+                      unsigned attrs)
+{
+    if (!g || !label) return;
+    int cells = button_cells(g->font, label);
+    e200_grid at = *g;
+    at.origin_y = (int16_t)(at.origin_y + dy);
+    e200_grid_fill(&at, col, row, cells, 1, attrs & E200_ATTR_INVERSE);
+    e200_label_put(&at, col + 1, row, label, cells - 2, attrs);
+
+    /* The frame: a line above and on the left, E200_BUTTON_EDGE pixels on
+     * the right and under the label's row, the corners cut. */
+    e200_rect r = e200_grid_rect(&at, col, row, cells, 1);
+    int t = E200_BUTTON_EDGE;
+    e200_fb *fb = g->fb;
+    e200_fb_hline(fb, r.x + 1, r.y, r.w - 2, 1);
+    e200_fb_vline(fb, r.x, r.y + 1, r.h + t - 2, 1);
+    e200_fb_fill_rect(fb, (e200_rect){(int16_t)(r.x + r.w - t), (int16_t)(r.y + 1), (int16_t)t,
+                                      (int16_t)(r.h + t - 2)},
+                      E200_FILL_INK);
+    e200_fb_fill_rect(fb, (e200_rect){(int16_t)(r.x + 1), (int16_t)(r.y + r.h), (int16_t)(r.w - 2),
+                                      (int16_t)t},
+                      E200_FILL_INK);
+    e200_fb_set_pixel(fb, r.x, r.y, 0);
+    e200_fb_set_pixel(fb, r.x + r.w - 1, r.y, 0);
+}
+
 /* Rows the buttons take in `width` cells, and the first button of each. */
 static int button_rows(const e200_dialog *d, const e200_font *font, int width, int *starts)
 {
@@ -399,26 +426,28 @@ void e200_dialog_draw(const e200_dialog *d, const e200_grid *g, const e200_layou
     int starts[E200_DLG_MAX_CONTROLS];
     int brows = button_rows(d, font, inner, starts);
     int h = 1 + lines + brows;
-    if (h > c.rows) h = c.rows;
-    int col = c.col + (c.cols - w) / 2;
-    int row = d->spec->bottom ? c.row + c.rows - h : c.row + (c.rows - h) / 2;
-    if (free_row) *free_row = d->spec->bottom ? row - 1 : (row + h < c.row + c.rows ? row + h : c.row);
+    bool bottom = d->spec->bottom;
 
-    /* The box, as the calculator's: shadow, paper, frame, title. */
-    e200_rect box = e200_grid_rect(g, col, row, w, h);
+    /* The buttons' edges go below their rows: each row of buttons after
+     * the first starts that much lower, and under the last a blank line
+     * comes before the box's own. The rows those pixels and the box's
+     * shadow reach into are kept free of the content too. */
     e200_rect cell = e200_grid_rect(g, 0, 0, 1, 1);
     int16_t sx = (int16_t)(cell.w / 2 > 2 ? cell.w / 2 : 2);
-    if (!d->spec->bottom) {
-        e200_rect right = {(int16_t)(box.x + box.w), (int16_t)(box.y + sx), sx, box.h};
-        e200_rect under = {(int16_t)(box.x + sx), (int16_t)(box.y + box.h), box.w, sx};
-        e200_fb_fill_rect(g->fb, right, E200_FILL_DITHER);
-        e200_fb_fill_rect(g->fb, under, E200_FILL_DITHER);
+    int edge = E200_BUTTON_EDGE + 1;
+    int ext = brows > 0 ? brows * edge + 1 : 0;
+    int ext_rows = ext > 0 ? (ext + (bottom ? 0 : sx) + cell.h - 1) / cell.h : 0;
+    if (h + ext_rows > c.rows) h = c.rows - ext_rows;
+    int col = c.col + (c.cols - w) / 2;
+    int row = bottom ? c.row + c.rows - ext_rows - h : c.row + (c.rows - h - ext_rows) / 2;
+    if (free_row) {
+        int below = row + h + ext_rows;
+        *free_row = bottom ? row - 1 : (below < c.row + c.rows ? below : c.row);
     }
-    e200_grid_fill(g, col, row, w, h, E200_ATTR_NORMAL);
-    e200_fb_frame_rect(g->fb, box);
-    e200_grid_fill(g, col, row, w, 1, E200_ATTR_INVERSE);
-    int tw = e200_text_cells(font, d->spec->title);
-    e200_grid_put(g, col + (w - tw) / 2, row, d->spec->title, w, E200_ATTR_INVERSE);
+
+    /* The box, as the calculator's: shadow, paper, frame, title. At the
+     * foot of the screen it fills the rows kept for the buttons' edges. */
+    e200_box_draw(g, col, row, w, h, bottom ? ext_rows * cell.h : ext, d->spec->title, !bottom);
 
     int y = row + 1;
     for (int i = 0; i < n && y < row + h; i++) {
@@ -470,7 +499,7 @@ void e200_dialog_draw(const e200_dialog *d, const e200_grid *g, const e200_layou
         }
     }
 
-    /* The buttons, each row centred, each in a frame. */
+    /* The buttons, each row centred. */
     for (int r = 0; r < brows && y < row + h; r++, y++) {
         int end = r + 1 < brows ? starts[r + 1] : n;
         int rw = 0;
@@ -481,14 +510,10 @@ void e200_dialog_draw(const e200_dialog *d, const e200_grid *g, const e200_layou
         for (int i = starts[r]; i < end; i++) {
             const e200_dlg_control *k = ctl(d, i);
             if (k->kind != E200_DLG_BUTTON) continue;
-            int bw = button_cells(font, k->label);
             unsigned attrs = (d->focus == i ? E200_ATTR_INVERSE : E200_ATTR_NORMAL) |
                              (d->disabled[i] ? E200_ATTR_DIM : 0u);
-            e200_grid_fill(g, x, y, bw, 1, attrs & E200_ATTR_INVERSE);
-            e200_label_put(g, x + 1, y, k->label, bw - 2, attrs);
-            e200_rect b = e200_grid_rect(g, x, y, bw, 1);
-            e200_fb_frame_rect(g->fb, b);
-            x += bw + BUTTON_GAP;
+            e200_button_draw(g, x, y, r * edge, k->label, attrs);
+            x += button_cells(font, k->label) + BUTTON_GAP;
         }
     }
 }

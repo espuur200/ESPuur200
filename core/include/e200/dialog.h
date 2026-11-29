@@ -100,6 +100,18 @@ int e200_dialog_key(e200_dialog *d, const e200_key_event *ev);
 void e200_dialog_draw(const e200_dialog *d, const e200_grid *g, const e200_layout *l,
                       const char *pre, int *free_row);
 
+/* Pixels of a button's frame on its right and under it, its shadow. */
+#define E200_BUTTON_EDGE 2
+
+/* A push button after HP Calc's, for the dialogs and the apps' own boxes:
+ * the label with a cell either side (the letter after '&' underlined), a
+ * frame with E200_BUTTON_EDGE pixels on the right and below the row as its
+ * shadow, and cut corners; `attrs` INVERSE while it has the focus, DIM when
+ * it cannot be chosen. It is drawn `dy` pixels below (col, row), and its
+ * frame reaches E200_BUTTON_EDGE pixels below that row. */
+void e200_button_draw(const e200_grid *g, int col, int row, int dy, const char *label,
+                      unsigned attrs);
+
 #ifdef __cplusplus
 }
 #endif

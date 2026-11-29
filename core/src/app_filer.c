@@ -2339,18 +2339,7 @@ static void draw_view(e200_filer_app *a, const e200_grid *g, const e200_layout *
  * title row; returns the cell of its top left. */
 static void box_frame(const e200_grid *g, int col, int row, int bw, int bh, const char *title)
 {
-    e200_rect box = e200_grid_rect(g, col, row, bw, bh);
-    e200_rect cell = e200_grid_rect(g, 0, 0, 1, 1);
-    int16_t sx = (int16_t)(cell.w / 2 > 2 ? cell.w / 2 : 2);
-    e200_rect right = {(int16_t)(box.x + box.w), (int16_t)(box.y + sx), sx, box.h};
-    e200_rect under = {(int16_t)(box.x + sx), (int16_t)(box.y + box.h), box.w, sx};
-    e200_fb_fill_rect(g->fb, right, E200_FILL_DITHER);
-    e200_fb_fill_rect(g->fb, under, E200_FILL_DITHER);
-    e200_grid_fill(g, col, row, bw, bh, E200_ATTR_NORMAL);
-    e200_fb_frame_rect(g->fb, box);
-    e200_grid_fill(g, col, row, bw, 1, E200_ATTR_INVERSE);
-    int tw = e200_text_cells(g->font, title);
-    e200_grid_put(g, col + (bw - tw) / 2, row, title, bw, E200_ATTR_INVERSE);
+    e200_box_draw(g, col, row, bw, bh, 0, title, true);
 }
 
 /* Text Search at work: the file being read, and how many are done. */

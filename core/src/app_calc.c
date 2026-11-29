@@ -9,6 +9,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "e200/dialog.h"
 #include "e200/font.h"
 #include "e200/grid.h"
 #include "e200/layout.h"
@@ -918,11 +919,7 @@ static void pick_frame(const e200_grid *g, const e200_layout *l, int w, int h, c
     if (w > r.cols - 2) w = r.cols - 2;
     if (h > r.rows) h = r.rows;
     int c0 = r.col + (r.cols - w) / 2, r0 = r.row + (r.rows - h) / 2;
-    e200_grid_fill(g, c0, r0, w, h, E200_ATTR_NORMAL);
-    e200_grid_fill(g, c0, r0, w, 1, E200_ATTR_INVERSE);
-    int tw = (int)strlen(title);
-    e200_grid_put(g, c0 + (w - tw) / 2, r0, title, w, E200_ATTR_INVERSE);
-    e200_fb_frame_rect(g->fb, e200_grid_rect(g, c0, r0, w, h));
+    e200_box_draw(g, c0, r0, w, h, 0, title, true);
     *col = c0 + 1;
     *row = r0 + 1;
 }
@@ -1710,23 +1707,13 @@ static void draw_box(const e200_calc_app *a, const e200_grid *g, const e200_layo
     if (bh > r.rows) bh = r.rows;
     int col = r.col + (r.cols - bw) / 2;
     int row = r.row + (r.rows - bh) / 2;
-    e200_rect box = e200_grid_rect(g, col, row, bw, bh);
-    e200_rect cell = e200_grid_rect(g, 0, 0, 1, 1);
-    int16_t sx = (int16_t)(cell.w / 2 > 2 ? cell.w / 2 : 2);
-    e200_rect right = {(int16_t)(box.x + box.w), (int16_t)(box.y + sx), sx, box.h};
-    e200_rect under = {(int16_t)(box.x + sx), (int16_t)(box.y + box.h), box.w, sx};
-    e200_fb_fill_rect(g->fb, right, E200_FILL_DITHER);
-    e200_fb_fill_rect(g->fb, under, E200_FILL_DITHER);
-    e200_grid_fill(g, col, row, bw, bh, E200_ATTR_NORMAL);
-    e200_fb_frame_rect(g->fb, box);
-    e200_grid_fill(g, col, row, bw, 1, E200_ATTR_INVERSE);
-    e200_grid_put(g, col + (bw - tw) / 2, row, title, bw, E200_ATTR_INVERSE);
+    e200_box_draw(g, col, row, bw, bh, 0, title, true);
     for (int i = 0; i < n && row + 2 + i < row + bh; i++) {
         int lw = (int)strlen(lines[i]);
         e200_grid_put(g, col + (bw - lw) / 2, row + 2 + i, lines[i], bw - 2, E200_ATTR_NORMAL);
     }
-    if (error && bh >= 4)
-        e200_grid_put_field(g, col + (bw - 6) / 2, row + bh - 2, 6, "  OK", E200_ATTR_INVERSE);
+    if (error && bh >= 4) /* the button's edge goes into the blank row under it */
+        e200_button_draw(g, col + (bw - 4) / 2, row + bh - 2, 0, "OK", E200_ATTR_INVERSE);
 }
 
 /* What the rule above the calc line says while a prompt waits. */
