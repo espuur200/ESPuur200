@@ -1,0 +1,3467 @@
+{
+ "e200/12": {
+  "T15": {
+   "200 x 10%": {
+    "got": "2E+1",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "200 + 10%": {
+    "got": "2.2E+2",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "200 - 10%": {
+    "got": "1.8E+2",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "%CH 100 -> 120": {
+    "got": "2E+1",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "%CH 120 -> 100": {
+    "got": "-16.6666666667",
+    "exact": false,
+    "rel_error": 2e-12
+   },
+   "margin cost 80 price 100": {
+    "got": "2E+1",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "markup cost 80 price 100": {
+    "got": "25",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "100 +10% -10%": {
+    "got": "99",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "1000.05 x 0.1": {
+    "got": "100.005",
+    "exact": true,
+    "rel_error": 0.0
+   }
+  },
+  "T16": {
+   "simple ((1+i)^N)": {
+    "got": "1.1E+3",
+    "exact": true
+   },
+   "simple (expm1/log1p)": {
+    "got": "1.1E+3",
+    "exact": true
+   },
+   "compound ((1+i)^N)": {
+    "got": "1.21E+3",
+    "exact": true
+   },
+   "compound (expm1/log1p)": {
+    "got": "1.21E+3",
+    "exact": true
+   },
+   "negative rate ((1+i)^N)": {
+    "got": "9E+2",
+    "exact": true
+   },
+   "negative rate (expm1/log1p)": {
+    "got": "9E+2",
+    "exact": true
+   },
+   "END annuity ((1+i)^N)": {
+    "got": "2.1E+2",
+    "exact": true
+   },
+   "END annuity (expm1/log1p)": {
+    "got": "2.1E+2",
+    "exact": true
+   },
+   "BEGIN annuity ((1+i)^N)": {
+    "got": "231",
+    "exact": true
+   },
+   "BEGIN annuity (expm1/log1p)": {
+    "got": "231",
+    "exact": true
+   },
+   "mortgage PMT": {
+    "got": "-599.550525153",
+    "rel_error": 4.129850582245289e-13,
+    "correct_digits": 12,
+    "reference": "-5.9955052515275239459E+2"
+   },
+   "low rate annuity N=360": {
+    "1e-2": {
+     "naive_digits": 12,
+     "stable_digits": 12,
+     "naive": "3494.96413277",
+     "stable": "3494.96413277"
+    },
+    "1e-4": {
+     "naive_digits": 10,
+     "stable_digits": 12,
+     "naive": "366.5398064",
+     "stable": "366.539806365"
+    },
+    "1e-6": {
+     "naive_digits": 8,
+     "stable_digits": 13,
+     "naive": "360.06463",
+     "stable": "360.064627712"
+    },
+    "1e-8": {
+     "naive_digits": 6,
+     "stable_digits": 12,
+     "naive": "360.001",
+     "stable": "360.000646201"
+    },
+    "1e-10": {
+     "naive_digits": 7,
+     "stable_digits": 15,
+     "naive": "3.6E+2",
+     "stable": "360.000006462"
+    },
+    "1e-12": {
+     "naive_digits": 0,
+     "stable_digits": 11,
+     "naive": "0",
+     "stable": "360.000000065"
+    },
+    "1e-14": {
+     "naive_digits": 0,
+     "stable_digits": 12,
+     "naive": "0",
+     "stable": "360.000000001"
+    },
+    "1e-16": {
+     "naive_digits": 0,
+     "stable_digits": 13,
+     "naive": "0",
+     "stable": "3.6E+2"
+    },
+    "1e-18": {
+     "naive_digits": 0,
+     "stable_digits": 15,
+     "naive": "0",
+     "stable": "3.6E+2"
+    },
+    "1e-20": {
+     "naive_digits": 0,
+     "stable_digits": 17,
+     "naive": "0",
+     "stable": "3.6E+2"
+    }
+   }
+  },
+  "T17": {
+   "NPV ['-100', '110'] @ 0.1": {
+    "got": "0",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-1000', '1210'] @ 0": {
+    "got": "2.1E+2",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-1000', '0', '1210'] @ 0.1": {
+    "got": "0",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-100', '30', '40', '50'] @ 0": {
+    "got": "2E+1",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-100', '60', '60'] @ 0.1": {
+    "got": "4.132231405",
+    "exact": false,
+    "abs_error": 4.1322314049586774e-11
+   },
+   "IRR ['-100', '110']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-1000', '0', '1210']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '100']": {
+    "rate": "0",
+    "iterations": 2,
+    "status": "root",
+    "expected": [
+     "0"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '90']": {
+    "rate": "-9.99999999998E-2",
+    "iterations": 7,
+    "status": "root",
+    "expected": [
+     "-0.1"
+    ],
+    "error": 2e-13
+   },
+   "IRR ['-100', '230', '-132']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1",
+     "0.2"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '200', '-100']": {
+    "rate": "0",
+    "iterations": 2,
+    "status": "root",
+    "expected": [
+     "0"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '-50', '-20']": {
+    "rate": "2.20113125097E+22",
+    "iterations": 9,
+    "status": "no_convergence",
+    "expected": [],
+    "error": null
+   },
+   "IRR ['100', '50', '20']": {
+    "rate": "2.20113125097E+22",
+    "iterations": 9,
+    "status": "no_convergence",
+    "expected": [],
+    "error": null
+   },
+   "NPV 100 flows": {
+    "rel_error": 9.0839251087784e-13
+   }
+  },
+  "T18": {
+   "[1..5]": {
+    "naive": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e12 + [1..5]": {
+    "naive": {
+     "got": "0",
+     "correct_digits": 0
+    },
+    "two_pass": {
+     "got": "25",
+     "correct_digits": 0
+    },
+    "welford": {
+     "got": "25",
+     "correct_digits": 0
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e15 + [1..5]": {
+    "naive": {
+     "got": "0",
+     "correct_digits": 0
+    },
+    "two_pass": {
+     "got": "0",
+     "correct_digits": 0
+    },
+    "welford": {
+     "got": "0",
+     "correct_digits": 0
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e9 + 0.1 k, 1000 points": {
+    "naive": {
+     "got": "-80080080.0801",
+     "correct_digits": 0
+    },
+    "two_pass": {
+     "got": "834.168268268",
+     "correct_digits": 5
+    },
+    "welford": {
+     "got": "834.166666667",
+     "correct_digits": 12
+    },
+    "exact_sample_variance": "8.3416666666666666667E+2"
+   },
+   "regression y=2x+1": {
+    "slope": "2",
+    "intercept": "1",
+    "exact": true
+   }
+  },
+  "T19": {
+   "x^2-2 bisection": {
+    "root": "1.41421356238",
+    "evals": 40,
+    "status": "converged",
+    "rel_error": 4.88253781608808e-12,
+    "correct_digits": 11
+   },
+   "x^2-2 secant": {
+    "root": "1.41421356237",
+    "evals": 9,
+    "status": "converged",
+    "rel_error": 2.188529995777395e-12,
+    "correct_digits": 11
+   },
+   "x^2-2 brent": {
+    "root": "1.41421356238",
+    "evals": 52,
+    "status": "converged",
+    "rel_error": 4.88253781608808e-12,
+    "correct_digits": 11
+   },
+   "cos x - x bisection": {
+    "root": "7.39085133215E-1",
+    "evals": 41,
+    "status": "converged",
+    "rel_error": 2.1735203171151065e-13,
+    "correct_digits": 12
+   },
+   "cos x - x secant": {
+    "root": "7.39085133215E-1",
+    "evals": 7,
+    "status": "root",
+    "rel_error": 2.1735203171151065e-13,
+    "correct_digits": 12
+   },
+   "cos x - x brent": {
+    "root": "7.39085133215E-1",
+    "evals": 15,
+    "status": "converged",
+    "rel_error": 2.1735203171151065e-13,
+    "correct_digits": 12
+   },
+   "exp x - 2 bisection": {
+    "root": "6.93147180558E-1",
+    "evals": 40,
+    "status": "root",
+    "rel_error": 2.806488249235381e-12,
+    "correct_digits": 11
+   },
+   "exp x - 2 secant": {
+    "root": "6.9314718056E-1",
+    "evals": 9,
+    "status": "converged",
+    "rel_error": 7.890183254254577e-14,
+    "correct_digits": 13
+   },
+   "exp x - 2 brent": {
+    "root": "6.93147180555E-1",
+    "evals": 39,
+    "status": "converged",
+    "rel_error": 7.1345733719022715e-12,
+    "correct_digits": 11
+   },
+   "ln x - 1 bisection": {
+    "root": "2.71828182846",
+    "evals": 39,
+    "status": "root",
+    "rel_error": 3.512382821076985e-13,
+    "correct_digits": 12
+   },
+   "ln x - 1 secant": {
+    "root": "2.71828182846",
+    "evals": 8,
+    "status": "root",
+    "rel_error": 3.512382821076985e-13,
+    "correct_digits": 12
+   },
+   "ln x - 1 brent": {
+    "root": "2.71828182847",
+    "evals": 27,
+    "status": "root",
+    "rel_error": 4.0300326938221215e-12,
+    "correct_digits": 11
+   },
+   "x^3 - 8 bisection": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "x^3 - 8 secant": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "x^3 - 8 brent": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "(x-1)^2 bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)^2 secant": {
+    "root": "1.00000000001",
+    "evals": 58,
+    "status": "converged",
+    "rel_error": 1e-11,
+    "correct_digits": 11
+   },
+   "(x-1)^2 brent": {
+    "root": "1.00000000001",
+    "evals": 58,
+    "status": "converged",
+    "rel_error": 1e-11,
+    "correct_digits": 11
+   },
+   "x^2+1 bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "x^2+1 secant": {
+    "root": "-1.95277534663E-1",
+    "evals": 202,
+    "status": "no_convergence",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "x^2+1 brent": {
+    "root": "-1.95277534663E-1",
+    "evals": 202,
+    "status": "no_convergence",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)(x-1.000000001) bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)(x-1.000000001) secant": {
+    "root": "1",
+    "evals": 53,
+    "status": "converged",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "(x-1)(x-1.000000001) brent": {
+    "root": "1",
+    "evals": 53,
+    "status": "converged",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   }
+  }
+ },
+ "double/16": {
+  "T15": {
+   "200 x 10%": {
+    "got": "20",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "200 + 10%": {
+    "got": "220.000000000000028421709430404007434844970703125",
+    "exact": false,
+    "rel_error": 1.291895883200182e-16
+   },
+   "200 - 10%": {
+    "got": "180",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "%CH 100 -> 120": {
+    "got": "20",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "%CH 120 -> 100": {
+    "got": "-16.66666666666666429819088079966604709625244140625",
+    "exact": false,
+    "rel_error": 1.4210854715202004e-16
+   },
+   "margin cost 80 price 100": {
+    "got": "20",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "markup cost 80 price 100": {
+    "got": "25",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "100 +10% -10%": {
+    "got": "99.0000000000000142108547152020037174224853515625",
+    "exact": false,
+    "rel_error": 1.4354398702224247e-16
+   },
+   "1000.05 x 0.1": {
+    "got": "100.0049999999999954525264911353588104248046875",
+    "exact": false,
+    "rel_error": 4.547246146557313e-17
+   }
+  },
+  "T16": {
+   "simple ((1+i)^N)": {
+    "got": "1100",
+    "exact": true
+   },
+   "simple (expm1/log1p)": {
+    "got": "1100",
+    "exact": true
+   },
+   "compound ((1+i)^N)": {
+    "got": "1210.000000000000227373675443232059478759765625",
+    "exact": false
+   },
+   "compound (expm1/log1p)": {
+    "got": "1210",
+    "exact": true
+   },
+   "negative rate ((1+i)^N)": {
+    "got": "900",
+    "exact": true
+   },
+   "negative rate (expm1/log1p)": {
+    "got": "900",
+    "exact": true
+   },
+   "END annuity ((1+i)^N)": {
+    "got": "210.000000000000198951966012828052043914794921875",
+    "exact": false
+   },
+   "END annuity (expm1/log1p)": {
+    "got": "210",
+    "exact": true
+   },
+   "BEGIN annuity ((1+i)^N)": {
+    "got": "231.000000000000227373675443232059478759765625",
+    "exact": false
+   },
+   "BEGIN annuity (expm1/log1p)": {
+    "got": "231.00000000000005684341886080801486968994140625",
+    "exact": false
+   },
+   "mortgage PMT": {
+    "got": "-599.5505251527569043901166878640651702880859375",
+    "rel_error": 7.521965983259177e-15,
+    "correct_digits": 14,
+    "reference": "-5.9955052515275239459E+2"
+   },
+   "low rate annuity N=360": {
+    "1e-2": {
+     "naive_digits": 14,
+     "stable_digits": 16,
+     "naive": "3494.96413276850353213376365602016448974609375",
+     "stable": "3494.9641327684921634499914944171905517578125"
+    },
+    "1e-4": {
+     "naive_digits": 12,
+     "stable_digits": 16,
+     "naive": "366.5398063646451873864862136542797088623046875",
+     "stable": "366.53980636468571674413396976888179779052734375"
+    },
+    "1e-6": {
+     "naive_digits": 10,
+     "stable_digits": 16,
+     "naive": "360.06462768245484085127827711403369903564453125",
+     "stable": "360.06462771200830275120097212493419647216796875"
+    },
+    "1e-8": {
+     "naive_digits": 8,
+     "stable_digits": 16,
+     "naive": "360.0006440063197032941388897597789764404296875",
+     "stable": "360.000646200771143412566743791103363037109375"
+    },
+    "1e-10": {
+     "naive_digits": 7,
+     "stable_digits": 16,
+     "naive": "360.000036447871707423473708331584930419921875",
+     "stable": "360.000006462000101237208582460880279541015625"
+    },
+    "1e-12": {
+     "naive_digits": 4,
+     "stable_digits": 17,
+     "naive": "360.0320042096427641808986663818359375",
+     "stable": "360.00000006461999646489857695996761322021484375"
+    },
+    "1e-14": {
+     "naive_digits": 3,
+     "stable_digits": 16,
+     "naive": "359.71225997855071909725666046142578125",
+     "stable": "360.00000000064619598560966551303863525390625"
+    },
+    "1e-16": {
+     "naive_digits": 0,
+     "stable_digits": 16,
+     "naive": "-0",
+     "stable": "360.0000000000064801497501321136951446533203125"
+    },
+    "1e-18": {
+     "naive_digits": 0,
+     "stable_digits": 16,
+     "naive": "-0",
+     "stable": "360.00000000000005684341886080801486968994140625"
+    },
+    "1e-20": {
+     "naive_digits": 0,
+     "stable_digits": 15,
+     "naive": "-0",
+     "stable": "360.00000000000005684341886080801486968994140625"
+    }
+   }
+  },
+  "T17": {
+   "NPV ['-100', '110'] @ 0.1": {
+    "got": "-1.42108547152020037174224853515625E-14",
+    "exact": false,
+    "abs_error": 1.4210854715202004e-14
+   },
+   "NPV ['-1000', '1210'] @ 0": {
+    "got": "2.1E+2",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-1000', '0', '1210'] @ 0.1": {
+    "got": "-1.136868377216160297393798828125E-13",
+    "exact": false,
+    "abs_error": 1.1368683772161603e-13
+   },
+   "NPV ['-100', '30', '40', '50'] @ 0": {
+    "got": "2E+1",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-100', '60', '60'] @ 0.1": {
+    "got": "4.1322314049586594819629681296646595001220703125",
+    "exact": false,
+    "abs_error": 1.8203987445093475e-14
+   },
+   "IRR ['-100', '110']": {
+    "rate": "9.999999999999993E-2",
+    "iterations": 2,
+    "status": "converged",
+    "expected": [
+     "0.1"
+    ],
+    "error": 7e-17
+   },
+   "IRR ['-1000', '0', '1210']": {
+    "rate": "9.999999999999995E-2",
+    "iterations": 1,
+    "status": "converged",
+    "expected": [
+     "0.1"
+    ],
+    "error": 5e-17
+   },
+   "IRR ['-100', '100']": {
+    "rate": "0",
+    "iterations": 2,
+    "status": "root",
+    "expected": [
+     "0"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '90']": {
+    "rate": "-9.999999999999999E-2",
+    "iterations": 7,
+    "status": "root",
+    "expected": [
+     "-0.1"
+    ],
+    "error": 1e-17
+   },
+   "IRR ['-100', '230', '-132']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1",
+     "0.2"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '200', '-100']": {
+    "rate": "0",
+    "iterations": 2,
+    "status": "root",
+    "expected": [
+     "0"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '-50', '-20']": {
+    "rate": "2.1847811810968E+36",
+    "iterations": 10,
+    "status": "no_convergence",
+    "expected": [],
+    "error": null
+   },
+   "IRR ['100', '50', '20']": {
+    "rate": "2.1847811810968E+36",
+    "iterations": 10,
+    "status": "no_convergence",
+    "expected": [],
+    "error": null
+   },
+   "NPV 100 flows": {
+    "rel_error": 3.7038657241383915e-16
+   }
+  },
+  "T18": {
+   "[1..5]": {
+    "naive": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e12 + [1..5]": {
+    "naive": {
+     "got": "0",
+     "correct_digits": 0
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e15 + [1..5]": {
+    "naive": {
+     "got": "-140737488355328",
+     "correct_digits": 0
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e9 + 0.1 k, 1000 points": {
+    "naive": {
+     "got": "787.21921921921921239118091762065887451171875",
+     "correct_digits": 1
+    },
+    "two_pass": {
+     "got": "834.166666661897806989145465195178985595703125",
+     "correct_digits": 11
+    },
+    "welford": {
+     "got": "834.1670632267370137924444861710071563720703125",
+     "correct_digits": 6
+    },
+    "exact_sample_variance": "8.3416666666666666667E+2"
+   },
+   "regression y=2x+1": {
+    "slope": "2",
+    "intercept": "1",
+    "exact": true
+   }
+  },
+  "T19": {
+   "x^2-2 bisection": {
+    "root": "1.414213562373096",
+    "evals": 54,
+    "status": "converged",
+    "rel_error": 6.725987761563038e-16,
+    "correct_digits": 15
+   },
+   "x^2-2 secant": {
+    "root": "1.414213562373095",
+    "evals": 10,
+    "status": "converged",
+    "rel_error": 3.450800503024375e-17,
+    "correct_digits": 16
+   },
+   "x^2-2 brent": {
+    "root": "1.414213562373095",
+    "evals": 23,
+    "status": "converged",
+    "rel_error": 3.450800503024375e-17,
+    "correct_digits": 16
+   },
+   "cos x - x bisection": {
+    "root": "7.390851332151606E-1",
+    "evals": 54,
+    "status": "converged",
+    "rel_error": 5.636064130591473e-17,
+    "correct_digits": 16
+   },
+   "cos x - x secant": {
+    "root": "7.390851332151607E-1",
+    "evals": 8,
+    "status": "root",
+    "rel_error": 7.89417690740384e-17,
+    "correct_digits": 16
+   },
+   "cos x - x brent": {
+    "root": "7.390851332151606E-1",
+    "evals": 20,
+    "status": "converged",
+    "rel_error": 5.636064130591473e-17,
+    "correct_digits": 16
+   },
+   "exp x - 2 bisection": {
+    "root": "6.931471805599454E-1",
+    "evals": 54,
+    "status": "root",
+    "rel_error": 1.3068331000836837e-16,
+    "correct_digits": 15
+   },
+   "exp x - 2 secant": {
+    "root": "6.931471805599454E-1",
+    "evals": 9,
+    "status": "root",
+    "rel_error": 1.3068331000836837e-16,
+    "correct_digits": 15
+   },
+   "exp x - 2 brent": {
+    "root": "6.931471805599449E-1",
+    "evals": 53,
+    "status": "converged",
+    "rel_error": 5.906642104361133e-16,
+    "correct_digits": 15
+   },
+   "ln x - 1 bisection": {
+    "root": "2.718281828459045",
+    "evals": 54,
+    "status": "converged",
+    "rel_error": 8.658421102891123e-17,
+    "correct_digits": 16
+   },
+   "ln x - 1 secant": {
+    "root": "2.718281828459045",
+    "evals": 9,
+    "status": "root",
+    "rel_error": 8.658421102891123e-17,
+    "correct_digits": 16
+   },
+   "ln x - 1 brent": {
+    "root": "2.718281828459046",
+    "evals": 37,
+    "status": "converged",
+    "rel_error": 2.8129523014253107e-16,
+    "correct_digits": 15
+   },
+   "x^3 - 8 bisection": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "x^3 - 8 secant": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "x^3 - 8 brent": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "(x-1)^2 bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)^2 secant": {
+    "root": "1.000000000000001",
+    "evals": 77,
+    "status": "converged",
+    "rel_error": 1e-15,
+    "correct_digits": 15
+   },
+   "(x-1)^2 brent": {
+    "root": "1.000000000000001",
+    "evals": 77,
+    "status": "converged",
+    "rel_error": 1e-15,
+    "correct_digits": 15
+   },
+   "x^2+1 bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "x^2+1 secant": {
+    "root": "-8.098610219848188E-1",
+    "evals": 202,
+    "status": "no_convergence",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "x^2+1 brent": {
+    "root": "-8.098610219848188E-1",
+    "evals": 202,
+    "status": "no_convergence",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)(x-1.000000001) bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)(x-1.000000001) secant": {
+    "root": "1",
+    "evals": 55,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "(x-1)(x-1.000000001) brent": {
+    "root": "1",
+    "evals": 55,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   }
+  }
+ },
+ "decnumber/16": {
+  "T15": {
+   "200 x 10%": {
+    "got": "20",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "200 + 10%": {
+    "got": "220.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "200 - 10%": {
+    "got": "180.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "%CH 100 -> 120": {
+    "got": "20.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "%CH 120 -> 100": {
+    "got": "-16.66666666666667",
+    "exact": false,
+    "rel_error": 2e-16
+   },
+   "margin cost 80 price 100": {
+    "got": "20.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "markup cost 80 price 100": {
+    "got": "25.00",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "100 +10% -10%": {
+    "got": "99.00",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "1000.05 x 0.1": {
+    "got": "100.005",
+    "exact": true,
+    "rel_error": 0.0
+   }
+  },
+  "T16": {
+   "simple ((1+i)^N)": {
+    "got": "1100.0",
+    "exact": true
+   },
+   "simple (expm1/log1p)": {
+    "got": "1100.000000000000",
+    "exact": true
+   },
+   "compound ((1+i)^N)": {
+    "got": "1210.00",
+    "exact": true
+   },
+   "compound (expm1/log1p)": {
+    "got": "1210.000000000000",
+    "exact": true
+   },
+   "negative rate ((1+i)^N)": {
+    "got": "900.0",
+    "exact": true
+   },
+   "negative rate (expm1/log1p)": {
+    "got": "900.0000000000000",
+    "exact": true
+   },
+   "END annuity ((1+i)^N)": {
+    "got": "210.00",
+    "exact": true
+   },
+   "END annuity (expm1/log1p)": {
+    "got": "210.0000000000000",
+    "exact": true
+   },
+   "BEGIN annuity ((1+i)^N)": {
+    "got": "231.00",
+    "exact": true
+   },
+   "BEGIN annuity (expm1/log1p)": {
+    "got": "231.0000000000000",
+    "exact": true
+   },
+   "mortgage PMT": {
+    "got": "-599.5505251527524",
+    "rel_error": 9.020989106693796e-18,
+    "correct_digits": 17,
+    "reference": "-5.9955052515275239459E+2"
+   },
+   "low rate annuity N=360": {
+    "1e-2": {
+     "naive_digits": 16,
+     "stable_digits": 15,
+     "naive": "3494.964132768492",
+     "stable": "3494.964132768493"
+    },
+    "1e-4": {
+     "naive_digits": 13,
+     "stable_digits": 15,
+     "naive": "366.5398063646900",
+     "stable": "366.5398063646857"
+    },
+    "1e-6": {
+     "naive_digits": 13,
+     "stable_digits": 16,
+     "naive": "360.0646277120000",
+     "stable": "360.0646277120083"
+    },
+    "1e-8": {
+     "naive_digits": 11,
+     "stable_digits": 16,
+     "naive": "360.0006462000000",
+     "stable": "360.0006462007711"
+    },
+    "1e-10": {
+     "naive_digits": 8,
+     "stable_digits": 16,
+     "naive": "360.0000100000000",
+     "stable": "360.0000064620001"
+    },
+    "1e-12": {
+     "naive_digits": 9,
+     "stable_digits": 19,
+     "naive": "360.0000000000000",
+     "stable": "360.0000000646200"
+    },
+    "1e-14": {
+     "naive_digits": 11,
+     "stable_digits": 23,
+     "naive": "360.0000000000000",
+     "stable": "360.0000000006462"
+    },
+    "1e-16": {
+     "naive_digits": 0,
+     "stable_digits": 15,
+     "naive": "-0E-15",
+     "stable": "360.0000000000065"
+    },
+    "1e-18": {
+     "naive_digits": 0,
+     "stable_digits": 16,
+     "naive": "-0E-15",
+     "stable": "360.0000000000001"
+    },
+    "1e-20": {
+     "naive_digits": 0,
+     "stable_digits": 17,
+     "naive": "-0E-15",
+     "stable": "360.0000000000000"
+    }
+   }
+  },
+  "T17": {
+   "NPV ['-100', '110'] @ 0.1": {
+    "got": "0",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-1000', '1210'] @ 0": {
+    "got": "2.1E+2",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-1000', '0', '1210'] @ 0.1": {
+    "got": "0",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-100', '30', '40', '50'] @ 0": {
+    "got": "2E+1",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-100', '60', '60'] @ 0.1": {
+    "got": "4.1322314049587",
+    "exact": false,
+    "abs_error": 2.231404958677686e-14
+   },
+   "IRR ['-100', '110']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-1000', '0', '1210']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '100']": {
+    "rate": "0",
+    "iterations": 2,
+    "status": "root",
+    "expected": [
+     "0"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '90']": {
+    "rate": "-1E-1",
+    "iterations": 7,
+    "status": "converged",
+    "expected": [
+     "-0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '230', '-132']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1",
+     "0.2"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '200', '-100']": {
+    "rate": "0",
+    "iterations": 2,
+    "status": "root",
+    "expected": [
+     "0"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '-50', '-20']": {
+    "rate": "2.204380259058723E+36",
+    "iterations": 10,
+    "status": "no_convergence",
+    "expected": [],
+    "error": null
+   },
+   "IRR ['100', '50', '20']": {
+    "rate": "2.204380259058723E+36",
+    "iterations": 10,
+    "status": "no_convergence",
+    "expected": [],
+    "error": null
+   },
+   "NPV 100 flows": {
+    "rel_error": 2.1769602344000813e-16
+   }
+  },
+  "T18": {
+   "[1..5]": {
+    "naive": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.50",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e12 + [1..5]": {
+    "naive": {
+     "got": "0E+9",
+     "correct_digits": 0
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.50",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e15 + [1..5]": {
+    "naive": {
+     "got": "0E+15",
+     "correct_digits": 0
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.75",
+     "correct_digits": 1
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e9 + 0.1 k, 1000 points": {
+    "naive": {
+     "got": "-2002.002002002002",
+     "correct_digits": 0
+    },
+    "two_pass": {
+     "got": "834.1666666666667",
+     "correct_digits": 16
+    },
+    "welford": {
+     "got": "834.1666666666667",
+     "correct_digits": 16
+    },
+    "exact_sample_variance": "8.3416666666666666667E+2"
+   },
+   "regression y=2x+1": {
+    "slope": "2",
+    "intercept": "1",
+    "exact": true
+   }
+  },
+  "T19": {
+   "x^2-2 bisection": {
+    "root": "1.414213562373095",
+    "evals": 53,
+    "status": "root",
+    "rel_error": 3.450800503024375e-17,
+    "correct_digits": 16
+   },
+   "x^2-2 secant": {
+    "root": "1.414213562373095",
+    "evals": 9,
+    "status": "root",
+    "rel_error": 3.450800503024375e-17,
+    "correct_digits": 16
+   },
+   "x^2-2 brent": {
+    "root": "1.414213562373095",
+    "evals": 23,
+    "status": "converged",
+    "rel_error": 3.450800503024375e-17,
+    "correct_digits": 16
+   },
+   "cos x - x bisection": {
+    "root": "7.390851332151606E-1",
+    "evals": 54,
+    "status": "converged",
+    "rel_error": 5.636064130591473e-17,
+    "correct_digits": 16
+   },
+   "cos x - x secant": {
+    "root": "7.390851332151607E-1",
+    "evals": 9,
+    "status": "converged",
+    "rel_error": 7.89417690740384e-17,
+    "correct_digits": 16
+   },
+   "cos x - x brent": {
+    "root": "7.390851332151606E-1",
+    "evals": 20,
+    "status": "converged",
+    "rel_error": 5.636064130591473e-17,
+    "correct_digits": 16
+   },
+   "exp x - 2 bisection": {
+    "root": "6.931471805599454E-1",
+    "evals": 54,
+    "status": "root",
+    "rel_error": 1.3068331000836837e-16,
+    "correct_digits": 15
+   },
+   "exp x - 2 secant": {
+    "root": "6.931471805599453E-1",
+    "evals": 9,
+    "status": "root",
+    "rel_error": 1.3586194080527964e-17,
+    "correct_digits": 16
+   },
+   "exp x - 2 brent": {
+    "root": "6.93147180559945E-1",
+    "evals": 53,
+    "status": "converged",
+    "rel_error": 4.46394706347217e-16,
+    "correct_digits": 15
+   },
+   "ln x - 1 bisection": {
+    "root": "2.718281828459046",
+    "evals": 50,
+    "status": "root",
+    "rel_error": 2.8129523014253107e-16,
+    "correct_digits": 15
+   },
+   "ln x - 1 secant": {
+    "root": "2.718281828459046",
+    "evals": 9,
+    "status": "root",
+    "rel_error": 2.8129523014253107e-16,
+    "correct_digits": 15
+   },
+   "ln x - 1 brent": {
+    "root": "2.718281828459045",
+    "evals": 37,
+    "status": "converged",
+    "rel_error": 8.658421102891123e-17,
+    "correct_digits": 16
+   },
+   "x^3 - 8 bisection": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "x^3 - 8 secant": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "x^3 - 8 brent": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "(x-1)^2 bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)^2 secant": {
+    "root": "1.000000000000001",
+    "evals": 77,
+    "status": "converged",
+    "rel_error": 1e-15,
+    "correct_digits": 15
+   },
+   "(x-1)^2 brent": {
+    "root": "1.000000000000001",
+    "evals": 77,
+    "status": "converged",
+    "rel_error": 1e-15,
+    "correct_digits": 15
+   },
+   "x^2+1 bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "x^2+1 secant": {
+    "root": "-3.526854961526656",
+    "evals": 202,
+    "status": "no_convergence",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "x^2+1 brent": {
+    "root": "-3.526854961526656",
+    "evals": 202,
+    "status": "no_convergence",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)(x-1.000000001) bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)(x-1.000000001) secant": {
+    "root": "1",
+    "evals": 55,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "(x-1)(x-1.000000001) brent": {
+    "root": "1",
+    "evals": 55,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   }
+  }
+ },
+ "decnumber/34": {
+  "T15": {
+   "200 x 10%": {
+    "got": "20",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "200 + 10%": {
+    "got": "220.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "200 - 10%": {
+    "got": "180.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "%CH 100 -> 120": {
+    "got": "20.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "%CH 120 -> 100": {
+    "got": "-16.66666666666666666666666666666667",
+    "exact": false,
+    "rel_error": 2e-34
+   },
+   "margin cost 80 price 100": {
+    "got": "20.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "markup cost 80 price 100": {
+    "got": "25.00",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "100 +10% -10%": {
+    "got": "99.00",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "1000.05 x 0.1": {
+    "got": "100.005",
+    "exact": true,
+    "rel_error": 0.0
+   }
+  },
+  "T16": {
+   "simple ((1+i)^N)": {
+    "got": "1100.0",
+    "exact": true
+   },
+   "simple (expm1/log1p)": {
+    "got": "1100.000000000000000000000000000000",
+    "exact": true
+   },
+   "compound ((1+i)^N)": {
+    "got": "1210.00",
+    "exact": true
+   },
+   "compound (expm1/log1p)": {
+    "got": "1210.000000000000000000000000000000",
+    "exact": true
+   },
+   "negative rate ((1+i)^N)": {
+    "got": "900.0",
+    "exact": true
+   },
+   "negative rate (expm1/log1p)": {
+    "got": "900.0000000000000000000000000000000",
+    "exact": true
+   },
+   "END annuity ((1+i)^N)": {
+    "got": "210.00",
+    "exact": true
+   },
+   "END annuity (expm1/log1p)": {
+    "got": "210.0000000000000000000000000000000",
+    "exact": true
+   },
+   "BEGIN annuity ((1+i)^N)": {
+    "got": "231.00",
+    "exact": true
+   },
+   "BEGIN annuity (expm1/log1p)": {
+    "got": "231.0000000000000000000000000000000",
+    "exact": true
+   },
+   "mortgage PMT": {
+    "got": "-599.5505251527523945914612436844758",
+    "rel_error": 1.9187214073941056e-34,
+    "correct_digits": 33,
+    "reference": "-5.9955052515275239459E+2"
+   },
+   "low rate annuity N=360": {
+    "1e-2": {
+     "naive_digits": 33,
+     "stable_digits": 33,
+     "naive": "3494.964132768492056269881790400360",
+     "stable": "3494.964132768492056269881790400360"
+    },
+    "1e-4": {
+     "naive_digits": 32,
+     "stable_digits": 34,
+     "naive": "366.5398063646857382453682241254300",
+     "stable": "366.5398063646857382453682241254315"
+    },
+    "1e-6": {
+     "naive_digits": 30,
+     "stable_digits": 34,
+     "naive": "360.0646277120082843152535245780000",
+     "stable": "360.0646277120082843152535245777737"
+    },
+    "1e-8": {
+     "naive_digits": 28,
+     "stable_digits": 33,
+     "naive": "360.0006462007711326882358000000000",
+     "stable": "360.0006462007711326882358000238306"
+    },
+    "1e-10": {
+     "naive_digits": 26,
+     "stable_digits": 36,
+     "naive": "360.0000064620000771132006900000000",
+     "stable": "360.0000064620000771132006882353149"
+    },
+    "1e-12": {
+     "naive_digits": 24,
+     "stable_digits": 34,
+     "naive": "360.0000000646200000077110000000000",
+     "stable": "360.0000000646200000077113200006882"
+    },
+    "1e-14": {
+     "naive_digits": 23,
+     "stable_digits": 35,
+     "naive": "360.0000000006462000000000000000000",
+     "stable": "360.0000000006462000000007711320000"
+    },
+    "1e-16": {
+     "naive_digits": 27,
+     "stable_digits": 41,
+     "naive": "360.0000000000064620000000000000000",
+     "stable": "360.0000000000064620000000000771132"
+    },
+    "1e-18": {
+     "naive_digits": 17,
+     "stable_digits": 34,
+     "naive": "360.0000000000000650000000000000000",
+     "stable": "360.0000000000000646200000000000077"
+    },
+    "1e-20": {
+     "naive_digits": 17,
+     "stable_digits": 35,
+     "naive": "360.0000000000000000000000000000000",
+     "stable": "360.0000000000000006462000000000000"
+    }
+   }
+  },
+  "T17": {
+   "NPV ['-100', '110'] @ 0.1": {
+    "got": "0",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-1000', '1210'] @ 0": {
+    "got": "2.1E+2",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-1000', '0', '1210'] @ 0.1": {
+    "got": "0",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-100', '30', '40', '50'] @ 0": {
+    "got": "2E+1",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-100', '60', '60'] @ 0.1": {
+    "got": "4.1322314049586776859504132231405",
+    "exact": false,
+    "abs_error": 4.132231404958678e-33
+   },
+   "IRR ['-100', '110']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-1000', '0', '1210']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '100']": {
+    "rate": "0",
+    "iterations": 2,
+    "status": "root",
+    "expected": [
+     "0"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '90']": {
+    "rate": "-1E-1",
+    "iterations": 9,
+    "status": "root",
+    "expected": [
+     "-0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '230', '-132']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1",
+     "0.2"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '200', '-100']": {
+    "rate": "0",
+    "iterations": 2,
+    "status": "root",
+    "expected": [
+     "0"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '-50', '-20']": {
+    "rate": "9.669167160334815031E+58",
+    "iterations": 11,
+    "status": "no_convergence",
+    "expected": [],
+    "error": null
+   },
+   "IRR ['100', '50', '20']": {
+    "rate": "9.669167160334815031E+58",
+    "iterations": 11,
+    "status": "no_convergence",
+    "expected": [],
+    "error": null
+   },
+   "NPV 100 flows": {
+    "rel_error": 4.2058534446923296e-35
+   }
+  },
+  "T18": {
+   "[1..5]": {
+    "naive": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.50",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e12 + [1..5]": {
+    "naive": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.50",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e15 + [1..5]": {
+    "naive": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.50",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e9 + 0.1 k, 1000 points": {
+    "naive": {
+     "got": "834.1666666666666666666666666666667",
+     "correct_digits": 34
+    },
+    "two_pass": {
+     "got": "834.1666666666666666666666666666667",
+     "correct_digits": 34
+    },
+    "welford": {
+     "got": "834.1666666666666666666666666666667",
+     "correct_digits": 34
+    },
+    "exact_sample_variance": "8.3416666666666666667E+2"
+   },
+   "regression y=2x+1": {
+    "slope": "2",
+    "intercept": "1",
+    "exact": true
+   }
+  },
+  "T19": {
+   "x^2-2 bisection": {
+    "root": "1.4142135623730950488",
+    "evals": 112,
+    "status": "root",
+    "rel_error": 5.555714777868097e-35,
+    "correct_digits": 34
+   },
+   "x^2-2 secant": {
+    "root": "1.4142135623730950488",
+    "evals": 11,
+    "status": "root",
+    "rel_error": 5.555714777868097e-35,
+    "correct_digits": 34
+   },
+   "x^2-2 brent": {
+    "root": "1.4142135623730950488",
+    "evals": 46,
+    "status": "converged",
+    "rel_error": 5.555714777868097e-35,
+    "correct_digits": 34
+   },
+   "cos x - x bisection": {
+    "root": "7.3908513321516064166E-1",
+    "evals": 114,
+    "status": "converged",
+    "rel_error": 5.430242848265202e-36,
+    "correct_digits": 35
+   },
+   "cos x - x secant": {
+    "root": "7.3908513321516064166E-1",
+    "evals": 10,
+    "status": "converged",
+    "rel_error": 5.430242848265202e-36,
+    "correct_digits": 35
+   },
+   "cos x - x brent": {
+    "root": "7.3908513321516064166E-1",
+    "evals": 40,
+    "status": "converged",
+    "rel_error": 5.430242848265202e-36,
+    "correct_digits": 35
+   },
+   "exp x - 2 bisection": {
+    "root": "6.9314718055994530942E-1",
+    "evals": 112,
+    "status": "root",
+    "rel_error": 4.6057317639018833e-35,
+    "correct_digits": 34
+   },
+   "exp x - 2 secant": {
+    "root": "6.9314718055994530942E-1",
+    "evals": 11,
+    "status": "root",
+    "rel_error": 9.821218644987752e-35,
+    "correct_digits": 34
+   },
+   "exp x - 2 brent": {
+    "root": "6.9314718055994530942E-1",
+    "evals": 115,
+    "status": "converged",
+    "rel_error": 9.638292109832555e-34,
+    "correct_digits": 33
+   },
+   "ln x - 1 bisection": {
+    "root": "2.7182818284590452354",
+    "evals": 113,
+    "status": "converged",
+    "rel_error": 1.8476478327157643e-34,
+    "correct_digits": 33
+   },
+   "ln x - 1 secant": {
+    "root": "2.7182818284590452354",
+    "evals": 11,
+    "status": "root",
+    "rel_error": 1.8476478327157643e-34,
+    "correct_digits": 33
+   },
+   "ln x - 1 brent": {
+    "root": "2.7182818284590452354",
+    "evals": 78,
+    "status": "converged",
+    "rel_error": 5.526442244430187e-34,
+    "correct_digits": 33
+   },
+   "x^3 - 8 bisection": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "x^3 - 8 secant": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "x^3 - 8 brent": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "(x-1)^2 bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)^2 secant": {
+    "root": "1",
+    "evals": 162,
+    "status": "converged",
+    "rel_error": 3e-33,
+    "correct_digits": 32
+   },
+   "(x-1)^2 brent": {
+    "root": "1",
+    "evals": 162,
+    "status": "converged",
+    "rel_error": 3e-33,
+    "correct_digits": 32
+   },
+   "x^2+1 bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "x^2+1 secant": {
+    "root": "-6.9853966733693630447E-1",
+    "evals": 202,
+    "status": "no_convergence",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "x^2+1 brent": {
+    "root": "-6.9853966733693630447E-1",
+    "evals": 202,
+    "status": "no_convergence",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)(x-1.000000001) bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)(x-1.000000001) secant": {
+    "root": "1",
+    "evals": 58,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "(x-1)(x-1.000000001) brent": {
+    "root": "1",
+    "evals": 58,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   }
+  }
+ },
+ "intel64/16": {
+  "T15": {
+   "200 x 10%": {
+    "got": "20",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "200 + 10%": {
+    "got": "220.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "200 - 10%": {
+    "got": "180.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "%CH 100 -> 120": {
+    "got": "20.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "%CH 120 -> 100": {
+    "got": "-16.66666666666667",
+    "exact": false,
+    "rel_error": 2e-16
+   },
+   "margin cost 80 price 100": {
+    "got": "20.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "markup cost 80 price 100": {
+    "got": "25.00",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "100 +10% -10%": {
+    "got": "99.00",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "1000.05 x 0.1": {
+    "got": "100.005",
+    "exact": true,
+    "rel_error": 0.0
+   }
+  },
+  "T16": {
+   "simple ((1+i)^N)": {
+    "got": "1100.0",
+    "exact": true
+   },
+   "simple (expm1/log1p)": {
+    "got": "1100.000000000000",
+    "exact": true
+   },
+   "compound ((1+i)^N)": {
+    "got": "1210.00",
+    "exact": true
+   },
+   "compound (expm1/log1p)": {
+    "got": "1210.000000000000",
+    "exact": true
+   },
+   "negative rate ((1+i)^N)": {
+    "got": "900.0",
+    "exact": true
+   },
+   "negative rate (expm1/log1p)": {
+    "got": "900.0000000000000",
+    "exact": true
+   },
+   "END annuity ((1+i)^N)": {
+    "got": "210.00",
+    "exact": true
+   },
+   "END annuity (expm1/log1p)": {
+    "got": "210.0000000000000",
+    "exact": true
+   },
+   "BEGIN annuity ((1+i)^N)": {
+    "got": "231.00",
+    "exact": true
+   },
+   "BEGIN annuity (expm1/log1p)": {
+    "got": "231.0000000000000",
+    "exact": true
+   },
+   "mortgage PMT": {
+    "got": "-599.5505251527522",
+    "rel_error": 3.245622396779768e-16,
+    "correct_digits": 15,
+    "reference": "-5.9955052515275239459E+2"
+   },
+   "low rate annuity N=360": {
+    "1e-2": {
+     "naive_digits": 14,
+     "stable_digits": 15,
+     "naive": "3494.964132768467",
+     "stable": "3494.964132768493"
+    },
+    "1e-4": {
+     "naive_digits": 13,
+     "stable_digits": 15,
+     "naive": "366.5398063646800",
+     "stable": "366.5398063646857"
+    },
+    "1e-6": {
+     "naive_digits": 10,
+     "stable_digits": 16,
+     "naive": "360.0646277030000",
+     "stable": "360.0646277120083"
+    },
+    "1e-8": {
+     "naive_digits": 7,
+     "stable_digits": 16,
+     "naive": "360.0006420000000",
+     "stable": "360.0006462007711"
+    },
+    "1e-10": {
+     "naive_digits": 7,
+     "stable_digits": 16,
+     "naive": "360.0000000000000",
+     "stable": "360.0000064620001"
+    },
+    "1e-12": {
+     "naive_digits": 9,
+     "stable_digits": 19,
+     "naive": "360.0000000000000",
+     "stable": "360.0000000646200"
+    },
+    "1e-14": {
+     "naive_digits": 11,
+     "stable_digits": 23,
+     "naive": "360.0000000000000",
+     "stable": "360.0000000006462"
+    },
+    "1e-16": {
+     "naive_digits": 0,
+     "stable_digits": 15,
+     "naive": "-0",
+     "stable": "360.0000000000065"
+    },
+    "1e-18": {
+     "naive_digits": 0,
+     "stable_digits": 16,
+     "naive": "-0",
+     "stable": "360.0000000000001"
+    },
+    "1e-20": {
+     "naive_digits": 0,
+     "stable_digits": 17,
+     "naive": "-0",
+     "stable": "360.0000000000000"
+    }
+   }
+  },
+  "T17": {
+   "NPV ['-100', '110'] @ 0.1": {
+    "got": "0",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-1000', '1210'] @ 0": {
+    "got": "2.1E+2",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-1000', '0', '1210'] @ 0.1": {
+    "got": "0",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-100', '30', '40', '50'] @ 0": {
+    "got": "2E+1",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-100', '60', '60'] @ 0.1": {
+    "got": "4.1322314049587",
+    "exact": false,
+    "abs_error": 2.231404958677686e-14
+   },
+   "IRR ['-100', '110']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-1000', '0', '1210']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '100']": {
+    "rate": "0",
+    "iterations": 2,
+    "status": "root",
+    "expected": [
+     "0"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '90']": {
+    "rate": "-1E-1",
+    "iterations": 7,
+    "status": "converged",
+    "expected": [
+     "-0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '230', '-132']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1",
+     "0.2"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '200', '-100']": {
+    "rate": "0",
+    "iterations": 2,
+    "status": "root",
+    "expected": [
+     "0"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '-50', '-20']": {
+    "rate": "2.204380259058723E+36",
+    "iterations": 10,
+    "status": "no_convergence",
+    "expected": [],
+    "error": null
+   },
+   "IRR ['100', '50', '20']": {
+    "rate": "2.204380259058723E+36",
+    "iterations": 10,
+    "status": "no_convergence",
+    "expected": [],
+    "error": null
+   },
+   "NPV 100 flows": {
+    "rel_error": 2.1769602344000813e-16
+   }
+  },
+  "T18": {
+   "[1..5]": {
+    "naive": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.50",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e12 + [1..5]": {
+    "naive": {
+     "got": "0E+9",
+     "correct_digits": 0
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.50",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e15 + [1..5]": {
+    "naive": {
+     "got": "0E+15",
+     "correct_digits": 0
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.75",
+     "correct_digits": 1
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e9 + 0.1 k, 1000 points": {
+    "naive": {
+     "got": "-2002.002002002002",
+     "correct_digits": 0
+    },
+    "two_pass": {
+     "got": "834.1666666666667",
+     "correct_digits": 16
+    },
+    "welford": {
+     "got": "834.1666666666667",
+     "correct_digits": 16
+    },
+    "exact_sample_variance": "8.3416666666666666667E+2"
+   },
+   "regression y=2x+1": {
+    "slope": "2",
+    "intercept": "1",
+    "exact": true
+   }
+  },
+  "T19": {
+   "x^2-2 bisection": {
+    "root": "1.414213562373095",
+    "evals": 53,
+    "status": "root",
+    "rel_error": 3.450800503024375e-17,
+    "correct_digits": 16
+   },
+   "x^2-2 secant": {
+    "root": "1.414213562373095",
+    "evals": 9,
+    "status": "root",
+    "rel_error": 3.450800503024375e-17,
+    "correct_digits": 16
+   },
+   "x^2-2 brent": {
+    "root": "1.414213562373095",
+    "evals": 23,
+    "status": "converged",
+    "rel_error": 3.450800503024375e-17,
+    "correct_digits": 16
+   },
+   "cos x - x bisection": {
+    "root": "7.390851332151606E-1",
+    "evals": 54,
+    "status": "converged",
+    "rel_error": 5.636064130591473e-17,
+    "correct_digits": 16
+   },
+   "cos x - x secant": {
+    "root": "7.390851332151607E-1",
+    "evals": 9,
+    "status": "converged",
+    "rel_error": 7.89417690740384e-17,
+    "correct_digits": 16
+   },
+   "cos x - x brent": {
+    "root": "7.390851332151606E-1",
+    "evals": 20,
+    "status": "converged",
+    "rel_error": 5.636064130591473e-17,
+    "correct_digits": 16
+   },
+   "exp x - 2 bisection": {
+    "root": "6.931471805599454E-1",
+    "evals": 54,
+    "status": "root",
+    "rel_error": 1.3068331000836837e-16,
+    "correct_digits": 15
+   },
+   "exp x - 2 secant": {
+    "root": "6.931471805599453E-1",
+    "evals": 9,
+    "status": "root",
+    "rel_error": 1.3586194080527964e-17,
+    "correct_digits": 16
+   },
+   "exp x - 2 brent": {
+    "root": "6.93147180559945E-1",
+    "evals": 53,
+    "status": "converged",
+    "rel_error": 4.46394706347217e-16,
+    "correct_digits": 15
+   },
+   "ln x - 1 bisection": {
+    "root": "2.718281828459046",
+    "evals": 50,
+    "status": "root",
+    "rel_error": 2.8129523014253107e-16,
+    "correct_digits": 15
+   },
+   "ln x - 1 secant": {
+    "root": "2.718281828459046",
+    "evals": 9,
+    "status": "root",
+    "rel_error": 2.8129523014253107e-16,
+    "correct_digits": 15
+   },
+   "ln x - 1 brent": {
+    "root": "2.718281828459045",
+    "evals": 37,
+    "status": "converged",
+    "rel_error": 8.658421102891123e-17,
+    "correct_digits": 16
+   },
+   "x^3 - 8 bisection": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "x^3 - 8 secant": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "x^3 - 8 brent": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "(x-1)^2 bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)^2 secant": {
+    "root": "1.000000000000001",
+    "evals": 77,
+    "status": "converged",
+    "rel_error": 1e-15,
+    "correct_digits": 15
+   },
+   "(x-1)^2 brent": {
+    "root": "1.000000000000001",
+    "evals": 77,
+    "status": "converged",
+    "rel_error": 1e-15,
+    "correct_digits": 15
+   },
+   "x^2+1 bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "x^2+1 secant": {
+    "root": "-3.526854961526656",
+    "evals": 202,
+    "status": "no_convergence",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "x^2+1 brent": {
+    "root": "-3.526854961526656",
+    "evals": 202,
+    "status": "no_convergence",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)(x-1.000000001) bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)(x-1.000000001) secant": {
+    "root": "1",
+    "evals": 55,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "(x-1)(x-1.000000001) brent": {
+    "root": "1",
+    "evals": 55,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   }
+  }
+ },
+ "intel128/34": {
+  "T15": {
+   "200 x 10%": {
+    "got": "20",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "200 + 10%": {
+    "got": "220.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "200 - 10%": {
+    "got": "180.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "%CH 100 -> 120": {
+    "got": "20.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "%CH 120 -> 100": {
+    "got": "-16.66666666666666666666666666666667",
+    "exact": false,
+    "rel_error": 2e-34
+   },
+   "margin cost 80 price 100": {
+    "got": "20.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "markup cost 80 price 100": {
+    "got": "25.00",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "100 +10% -10%": {
+    "got": "99.00",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "1000.05 x 0.1": {
+    "got": "100.005",
+    "exact": true,
+    "rel_error": 0.0
+   }
+  },
+  "T16": {
+   "simple ((1+i)^N)": {
+    "got": "1100.0",
+    "exact": true
+   },
+   "simple (expm1/log1p)": {
+    "got": "1100.000000000000000000000000000000",
+    "exact": true
+   },
+   "compound ((1+i)^N)": {
+    "got": "1210.00",
+    "exact": true
+   },
+   "compound (expm1/log1p)": {
+    "got": "1210.000000000000000000000000000000",
+    "exact": true
+   },
+   "negative rate ((1+i)^N)": {
+    "got": "900.0",
+    "exact": true
+   },
+   "negative rate (expm1/log1p)": {
+    "got": "900.0000000000000000000000000000000",
+    "exact": true
+   },
+   "END annuity ((1+i)^N)": {
+    "got": "210.00",
+    "exact": true
+   },
+   "END annuity (expm1/log1p)": {
+    "got": "210.0000000000000000000000000000000",
+    "exact": true
+   },
+   "BEGIN annuity ((1+i)^N)": {
+    "got": "231.00",
+    "exact": true
+   },
+   "BEGIN annuity (expm1/log1p)": {
+    "got": "231.0000000000000000000000000000000",
+    "exact": true
+   },
+   "mortgage PMT": {
+    "got": "-599.5505251527523945914612436844765",
+    "rel_error": 9.756691600069366e-34,
+    "correct_digits": 33,
+    "reference": "-5.9955052515275239459E+2"
+   },
+   "low rate annuity N=360": {
+    "1e-2": {
+     "naive_digits": 33,
+     "stable_digits": 33,
+     "naive": "3494.964132768492056269881790400363",
+     "stable": "3494.964132768492056269881790400361"
+    },
+    "1e-4": {
+     "naive_digits": 30,
+     "stable_digits": 34,
+     "naive": "366.5398063646857382453682241253000",
+     "stable": "366.5398063646857382453682241254315"
+    },
+    "1e-6": {
+     "naive_digits": 29,
+     "stable_digits": 34,
+     "naive": "360.0646277120082843152535245770000",
+     "stable": "360.0646277120082843152535245777737"
+    },
+    "1e-8": {
+     "naive_digits": 27,
+     "stable_digits": 33,
+     "naive": "360.0006462007711326882358001000000",
+     "stable": "360.0006462007711326882358000238306"
+    },
+    "1e-10": {
+     "naive_digits": 25,
+     "stable_digits": 36,
+     "naive": "360.0000064620000771132006800000000",
+     "stable": "360.0000064620000771132006882353149"
+    },
+    "1e-12": {
+     "naive_digits": 22,
+     "stable_digits": 33,
+     "naive": "360.0000000646200000077030000000000",
+     "stable": "360.0000000646200000077113200006883"
+    },
+    "1e-14": {
+     "naive_digits": 23,
+     "stable_digits": 35,
+     "naive": "360.0000000006462000000000000000000",
+     "stable": "360.0000000006462000000007711320000"
+    },
+    "1e-16": {
+     "naive_digits": 27,
+     "stable_digits": 41,
+     "naive": "360.0000000000064620000000000000000",
+     "stable": "360.0000000000064620000000000771132"
+    },
+    "1e-18": {
+     "naive_digits": 16,
+     "stable_digits": 34,
+     "naive": "360.0000000000000590000000000000000",
+     "stable": "360.0000000000000646200000000000077"
+    },
+    "1e-20": {
+     "naive_digits": 17,
+     "stable_digits": 35,
+     "naive": "360.0000000000000000000000000000000",
+     "stable": "360.0000000000000006462000000000000"
+    }
+   }
+  },
+  "T17": {
+   "NPV ['-100', '110'] @ 0.1": {
+    "got": "0",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-1000', '1210'] @ 0": {
+    "got": "2.1E+2",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-1000', '0', '1210'] @ 0.1": {
+    "got": "0",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-100', '30', '40', '50'] @ 0": {
+    "got": "2E+1",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-100', '60', '60'] @ 0.1": {
+    "got": "4.1322314049586776859504132231405",
+    "exact": false,
+    "abs_error": 4.132231404958678e-33
+   },
+   "IRR ['-100', '110']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-1000', '0', '1210']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '100']": {
+    "rate": "0",
+    "iterations": 2,
+    "status": "root",
+    "expected": [
+     "0"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '90']": {
+    "rate": "-1E-1",
+    "iterations": 9,
+    "status": "root",
+    "expected": [
+     "-0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '230', '-132']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1",
+     "0.2"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '200', '-100']": {
+    "rate": "0",
+    "iterations": 2,
+    "status": "root",
+    "expected": [
+     "0"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '-50', '-20']": {
+    "rate": "9.669167160334815031E+58",
+    "iterations": 11,
+    "status": "no_convergence",
+    "expected": [],
+    "error": null
+   },
+   "IRR ['100', '50', '20']": {
+    "rate": "9.669167160334815031E+58",
+    "iterations": 11,
+    "status": "no_convergence",
+    "expected": [],
+    "error": null
+   },
+   "NPV 100 flows": {
+    "rel_error": 4.2058534446923296e-35
+   }
+  },
+  "T18": {
+   "[1..5]": {
+    "naive": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.50",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e12 + [1..5]": {
+    "naive": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.50",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e15 + [1..5]": {
+    "naive": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.50",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e9 + 0.1 k, 1000 points": {
+    "naive": {
+     "got": "834.1666666666666666666666666666667",
+     "correct_digits": 34
+    },
+    "two_pass": {
+     "got": "834.1666666666666666666666666666667",
+     "correct_digits": 34
+    },
+    "welford": {
+     "got": "834.1666666666666666666666666666667",
+     "correct_digits": 34
+    },
+    "exact_sample_variance": "8.3416666666666666667E+2"
+   },
+   "regression y=2x+1": {
+    "slope": "2",
+    "intercept": "1",
+    "exact": true
+   }
+  },
+  "T19": {
+   "x^2-2 bisection": {
+    "root": "1.4142135623730950488",
+    "evals": 112,
+    "status": "root",
+    "rel_error": 5.555714777868097e-35,
+    "correct_digits": 34
+   },
+   "x^2-2 secant": {
+    "root": "1.4142135623730950488",
+    "evals": 11,
+    "status": "root",
+    "rel_error": 5.555714777868097e-35,
+    "correct_digits": 34
+   },
+   "x^2-2 brent": {
+    "root": "1.4142135623730950488",
+    "evals": 46,
+    "status": "converged",
+    "rel_error": 5.555714777868097e-35,
+    "correct_digits": 34
+   },
+   "cos x - x bisection": {
+    "root": "7.3908513321516064166E-1",
+    "evals": 114,
+    "status": "converged",
+    "rel_error": 5.430242848265202e-36,
+    "correct_digits": 35
+   },
+   "cos x - x secant": {
+    "root": "7.3908513321516064166E-1",
+    "evals": 10,
+    "status": "converged",
+    "rel_error": 5.430242848265202e-36,
+    "correct_digits": 35
+   },
+   "cos x - x brent": {
+    "root": "7.3908513321516064166E-1",
+    "evals": 40,
+    "status": "converged",
+    "rel_error": 5.430242848265202e-36,
+    "correct_digits": 35
+   },
+   "exp x - 2 bisection": {
+    "root": "6.9314718055994530942E-1",
+    "evals": 112,
+    "status": "root",
+    "rel_error": 4.6057317639018833e-35,
+    "correct_digits": 34
+   },
+   "exp x - 2 secant": {
+    "root": "6.9314718055994530942E-1",
+    "evals": 11,
+    "status": "root",
+    "rel_error": 9.821218644987752e-35,
+    "correct_digits": 34
+   },
+   "exp x - 2 brent": {
+    "root": "6.9314718055994530942E-1",
+    "evals": 115,
+    "status": "converged",
+    "rel_error": 6.752902028054629e-34,
+    "correct_digits": 33
+   },
+   "ln x - 1 bisection": {
+    "root": "2.7182818284590452354",
+    "evals": 113,
+    "status": "converged",
+    "rel_error": 1.8476478327157643e-34,
+    "correct_digits": 33
+   },
+   "ln x - 1 secant": {
+    "root": "2.7182818284590452354",
+    "evals": 12,
+    "status": "converged",
+    "rel_error": 1.8476478327157643e-34,
+    "correct_digits": 33
+   },
+   "ln x - 1 brent": {
+    "root": "2.7182818284590452354",
+    "evals": 78,
+    "status": "converged",
+    "rel_error": 5.526442244430187e-34,
+    "correct_digits": 33
+   },
+   "x^3 - 8 bisection": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "x^3 - 8 secant": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "x^3 - 8 brent": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "(x-1)^2 bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)^2 secant": {
+    "root": "1",
+    "evals": 162,
+    "status": "converged",
+    "rel_error": 3e-33,
+    "correct_digits": 32
+   },
+   "(x-1)^2 brent": {
+    "root": "1",
+    "evals": 162,
+    "status": "converged",
+    "rel_error": 3e-33,
+    "correct_digits": 32
+   },
+   "x^2+1 bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "x^2+1 secant": {
+    "root": "-6.9853966733693630447E-1",
+    "evals": 202,
+    "status": "no_convergence",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "x^2+1 brent": {
+    "root": "-6.9853966733693630447E-1",
+    "evals": 202,
+    "status": "no_convergence",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)(x-1.000000001) bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)(x-1.000000001) secant": {
+    "root": "1",
+    "evals": 58,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "(x-1)(x-1.000000001) brent": {
+    "root": "1",
+    "evals": 58,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   }
+  }
+ },
+ "mpdec/34": {
+  "T15": {
+   "200 x 10%": {
+    "got": "20",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "200 + 10%": {
+    "got": "220.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "200 - 10%": {
+    "got": "180.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "%CH 100 -> 120": {
+    "got": "20.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "%CH 120 -> 100": {
+    "got": "-16.66666666666666666666666666666667",
+    "exact": false,
+    "rel_error": 2e-34
+   },
+   "margin cost 80 price 100": {
+    "got": "20.0",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "markup cost 80 price 100": {
+    "got": "25.00",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "100 +10% -10%": {
+    "got": "99.00",
+    "exact": true,
+    "rel_error": 0.0
+   },
+   "1000.05 x 0.1": {
+    "got": "100.005",
+    "exact": true,
+    "rel_error": 0.0
+   }
+  },
+  "T16": {
+   "simple ((1+i)^N)": {
+    "got": "1100.0",
+    "exact": true
+   },
+   "simple (expm1/log1p)": {
+    "got": "1100.000000000000000000000000000000",
+    "exact": true
+   },
+   "compound ((1+i)^N)": {
+    "got": "1210.00",
+    "exact": true
+   },
+   "compound (expm1/log1p)": {
+    "got": "1210.000000000000000000000000000000",
+    "exact": true
+   },
+   "negative rate ((1+i)^N)": {
+    "got": "900.0",
+    "exact": true
+   },
+   "negative rate (expm1/log1p)": {
+    "got": "900.0000000000000000000000000000000",
+    "exact": true
+   },
+   "END annuity ((1+i)^N)": {
+    "got": "210.00",
+    "exact": true
+   },
+   "END annuity (expm1/log1p)": {
+    "got": "210.0000000000000000000000000000000",
+    "exact": true
+   },
+   "BEGIN annuity ((1+i)^N)": {
+    "got": "231.00",
+    "exact": true
+   },
+   "BEGIN annuity (expm1/log1p)": {
+    "got": "231.0000000000000000000000000000000",
+    "exact": true
+   },
+   "mortgage PMT": {
+    "got": "-599.5505251527523945914612436844758",
+    "rel_error": 1.9187214073941056e-34,
+    "correct_digits": 33,
+    "reference": "-5.9955052515275239459E+2"
+   },
+   "low rate annuity N=360": {
+    "1e-2": {
+     "naive_digits": 33,
+     "stable_digits": 33,
+     "naive": "3494.964132768492056269881790400360",
+     "stable": "3494.964132768492056269881790400360"
+    },
+    "1e-4": {
+     "naive_digits": 32,
+     "stable_digits": 34,
+     "naive": "366.5398063646857382453682241254300",
+     "stable": "366.5398063646857382453682241254315"
+    },
+    "1e-6": {
+     "naive_digits": 30,
+     "stable_digits": 34,
+     "naive": "360.0646277120082843152535245780000",
+     "stable": "360.0646277120082843152535245777737"
+    },
+    "1e-8": {
+     "naive_digits": 28,
+     "stable_digits": 33,
+     "naive": "360.0006462007711326882358000000000",
+     "stable": "360.0006462007711326882358000238306"
+    },
+    "1e-10": {
+     "naive_digits": 26,
+     "stable_digits": 36,
+     "naive": "360.0000064620000771132006900000000",
+     "stable": "360.0000064620000771132006882353149"
+    },
+    "1e-12": {
+     "naive_digits": 24,
+     "stable_digits": 34,
+     "naive": "360.0000000646200000077110000000000",
+     "stable": "360.0000000646200000077113200006882"
+    },
+    "1e-14": {
+     "naive_digits": 23,
+     "stable_digits": 35,
+     "naive": "360.0000000006462000000000000000000",
+     "stable": "360.0000000006462000000007711320000"
+    },
+    "1e-16": {
+     "naive_digits": 27,
+     "stable_digits": 41,
+     "naive": "360.0000000000064620000000000000000",
+     "stable": "360.0000000000064620000000000771132"
+    },
+    "1e-18": {
+     "naive_digits": 17,
+     "stable_digits": 34,
+     "naive": "360.0000000000000650000000000000000",
+     "stable": "360.0000000000000646200000000000077"
+    },
+    "1e-20": {
+     "naive_digits": 17,
+     "stable_digits": 35,
+     "naive": "360.0000000000000000000000000000000",
+     "stable": "360.0000000000000006462000000000000"
+    }
+   }
+  },
+  "T17": {
+   "NPV ['-100', '110'] @ 0.1": {
+    "got": "0",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-1000', '1210'] @ 0": {
+    "got": "2.1E+2",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-1000', '0', '1210'] @ 0.1": {
+    "got": "0",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-100', '30', '40', '50'] @ 0": {
+    "got": "2E+1",
+    "exact": true,
+    "abs_error": 0.0
+   },
+   "NPV ['-100', '60', '60'] @ 0.1": {
+    "got": "4.1322314049586776859504132231405",
+    "exact": false,
+    "abs_error": 4.132231404958678e-33
+   },
+   "IRR ['-100', '110']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-1000', '0', '1210']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '100']": {
+    "rate": "0",
+    "iterations": 2,
+    "status": "root",
+    "expected": [
+     "0"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '90']": {
+    "rate": "-1E-1",
+    "iterations": 9,
+    "status": "root",
+    "expected": [
+     "-0.1"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '230', '-132']": {
+    "rate": "1E-1",
+    "iterations": 1,
+    "status": "root",
+    "expected": [
+     "0.1",
+     "0.2"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '200', '-100']": {
+    "rate": "0",
+    "iterations": 2,
+    "status": "root",
+    "expected": [
+     "0"
+    ],
+    "error": 0.0
+   },
+   "IRR ['-100', '-50', '-20']": {
+    "rate": "9.669167160334815031E+58",
+    "iterations": 11,
+    "status": "no_convergence",
+    "expected": [],
+    "error": null
+   },
+   "IRR ['100', '50', '20']": {
+    "rate": "9.669167160334815031E+58",
+    "iterations": 11,
+    "status": "no_convergence",
+    "expected": [],
+    "error": null
+   },
+   "NPV 100 flows": {
+    "rel_error": 4.2058534446923296e-35
+   }
+  },
+  "T18": {
+   "[1..5]": {
+    "naive": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.50",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e12 + [1..5]": {
+    "naive": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.50",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e15 + [1..5]": {
+    "naive": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "two_pass": {
+     "got": "2.5",
+     "correct_digits": 99
+    },
+    "welford": {
+     "got": "2.50",
+     "correct_digits": 99
+    },
+    "exact_sample_variance": "2.5"
+   },
+   "1e9 + 0.1 k, 1000 points": {
+    "naive": {
+     "got": "834.1666666666666666666666666666667",
+     "correct_digits": 34
+    },
+    "two_pass": {
+     "got": "834.1666666666666666666666666666667",
+     "correct_digits": 34
+    },
+    "welford": {
+     "got": "834.1666666666666666666666666666667",
+     "correct_digits": 34
+    },
+    "exact_sample_variance": "8.3416666666666666667E+2"
+   },
+   "regression y=2x+1": {
+    "slope": "2",
+    "intercept": "1",
+    "exact": true
+   }
+  },
+  "T19": {
+   "x^2-2 bisection": {
+    "root": "1.4142135623730950488",
+    "evals": 112,
+    "status": "root",
+    "rel_error": 5.555714777868097e-35,
+    "correct_digits": 34
+   },
+   "x^2-2 secant": {
+    "root": "1.4142135623730950488",
+    "evals": 11,
+    "status": "root",
+    "rel_error": 5.555714777868097e-35,
+    "correct_digits": 34
+   },
+   "x^2-2 brent": {
+    "root": "1.4142135623730950488",
+    "evals": 46,
+    "status": "converged",
+    "rel_error": 5.555714777868097e-35,
+    "correct_digits": 34
+   },
+   "cos x - x bisection": {
+    "root": "7.3908513321516064166E-1",
+    "evals": 114,
+    "status": "converged",
+    "rel_error": 5.430242848265202e-36,
+    "correct_digits": 35
+   },
+   "cos x - x secant": {
+    "root": "7.3908513321516064166E-1",
+    "evals": 10,
+    "status": "converged",
+    "rel_error": 5.430242848265202e-36,
+    "correct_digits": 35
+   },
+   "cos x - x brent": {
+    "root": "7.3908513321516064166E-1",
+    "evals": 40,
+    "status": "converged",
+    "rel_error": 5.430242848265202e-36,
+    "correct_digits": 35
+   },
+   "exp x - 2 bisection": {
+    "root": "6.9314718055994530942E-1",
+    "evals": 112,
+    "status": "root",
+    "rel_error": 4.6057317639018833e-35,
+    "correct_digits": 34
+   },
+   "exp x - 2 secant": {
+    "root": "6.9314718055994530942E-1",
+    "evals": 11,
+    "status": "root",
+    "rel_error": 9.821218644987752e-35,
+    "correct_digits": 34
+   },
+   "exp x - 2 brent": {
+    "root": "6.9314718055994530942E-1",
+    "evals": 115,
+    "status": "converged",
+    "rel_error": 9.638292109832555e-34,
+    "correct_digits": 33
+   },
+   "ln x - 1 bisection": {
+    "root": "2.7182818284590452354",
+    "evals": 113,
+    "status": "converged",
+    "rel_error": 1.8476478327157643e-34,
+    "correct_digits": 33
+   },
+   "ln x - 1 secant": {
+    "root": "2.7182818284590452354",
+    "evals": 11,
+    "status": "root",
+    "rel_error": 1.8476478327157643e-34,
+    "correct_digits": 33
+   },
+   "ln x - 1 brent": {
+    "root": "2.7182818284590452354",
+    "evals": 78,
+    "status": "converged",
+    "rel_error": 5.526442244430187e-34,
+    "correct_digits": 33
+   },
+   "x^3 - 8 bisection": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "x^3 - 8 secant": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "x^3 - 8 brent": {
+    "root": "2",
+    "evals": 2,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "(x-1)^2 bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)^2 secant": {
+    "root": "1",
+    "evals": 162,
+    "status": "converged",
+    "rel_error": 3e-33,
+    "correct_digits": 32
+   },
+   "(x-1)^2 brent": {
+    "root": "1",
+    "evals": 162,
+    "status": "converged",
+    "rel_error": 3e-33,
+    "correct_digits": 32
+   },
+   "x^2+1 bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "x^2+1 secant": {
+    "root": "-6.9853966733693630447E-1",
+    "evals": 202,
+    "status": "no_convergence",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "x^2+1 brent": {
+    "root": "-6.9853966733693630447E-1",
+    "evals": 202,
+    "status": "no_convergence",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)(x-1.000000001) bisection": {
+    "root": null,
+    "evals": 2,
+    "status": "no_sign_change",
+    "rel_error": null,
+    "correct_digits": null
+   },
+   "(x-1)(x-1.000000001) secant": {
+    "root": "1",
+    "evals": 58,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   },
+   "(x-1)(x-1.000000001) brent": {
+    "root": "1",
+    "evals": 58,
+    "status": "root",
+    "rel_error": 0.0,
+    "correct_digits": 99
+   }
+  }
+ }
+}

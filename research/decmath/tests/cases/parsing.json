@@ -1,0 +1,210 @@
+[
+ {
+  "id": "T14-G01",
+  "category": "T14",
+  "desc": "parse '0'",
+  "input": "0",
+  "ops": [],
+  "check": "cr"
+ },
+ {
+  "id": "T14-G02",
+  "category": "T14",
+  "desc": "parse '-0'",
+  "input": "-0",
+  "ops": [],
+  "check": "cr"
+ },
+ {
+  "id": "T14-G03",
+  "category": "T14",
+  "desc": "parse '+0'",
+  "input": "+0",
+  "ops": [],
+  "check": "cr"
+ },
+ {
+  "id": "T14-G04",
+  "category": "T14",
+  "desc": "parse '00000123'",
+  "input": "00000123",
+  "ops": [],
+  "check": "cr"
+ },
+ {
+  "id": "T14-G05",
+  "category": "T14",
+  "desc": "parse '001.2300'",
+  "input": "001.2300",
+  "ops": [],
+  "check": "cr"
+ },
+ {
+  "id": "T14-G06",
+  "category": "T14",
+  "desc": "parse '.5'",
+  "input": ".5",
+  "ops": [],
+  "check": "cr"
+ },
+ {
+  "id": "T14-G07",
+  "category": "T14",
+  "desc": "parse '-.5'",
+  "input": "-.5",
+  "ops": [],
+  "check": "cr"
+ },
+ {
+  "id": "T14-G08",
+  "category": "T14",
+  "desc": "parse '5.'",
+  "input": "5.",
+  "ops": [],
+  "check": "cr"
+ },
+ {
+  "id": "T14-G09",
+  "category": "T14",
+  "desc": "parse '+1.23'",
+  "input": "+1.23",
+  "ops": [],
+  "check": "cr"
+ },
+ {
+  "id": "T14-G10",
+  "category": "T14",
+  "desc": "parse '-1.23'",
+  "input": "-1.23",
+  "ops": [],
+  "check": "cr"
+ },
+ {
+  "id": "T14-G11",
+  "category": "T14",
+  "desc": "parse '1e10'",
+  "input": "1e10",
+  "ops": [],
+  "check": "cr"
+ },
+ {
+  "id": "T14-G12",
+  "category": "T14",
+  "desc": "parse '1E-10'",
+  "input": "1E-10",
+  "ops": [],
+  "check": "cr"
+ },
+ {
+  "id": "T14-G13",
+  "category": "T14",
+  "desc": "parse '1e+100'",
+  "input": "1e+100",
+  "ops": [],
+  "check": "cr"
+ },
+ {
+  "id": "T14-G14",
+  "category": "T14",
+  "desc": "parse '1.234567890123456789012345678901234'",
+  "input": "1.234567890123456789012345678901234",
+  "ops": [],
+  "check": "cr"
+ },
+ {
+  "id": "T14-G15",
+  "category": "T14",
+  "desc": "parse '123456789012345678901234567890123456789'",
+  "input": "123456789012345678901234567890123456789",
+  "ops": [],
+  "check": "cr"
+ },
+ {
+  "id": "T14-B01",
+  "category": "T14",
+  "desc": "parse invalid ''",
+  "input": "",
+  "ops": [],
+  "check": "info"
+ },
+ {
+  "id": "T14-B02",
+  "category": "T14",
+  "desc": "parse invalid '.'",
+  "input": ".",
+  "ops": [],
+  "check": "info"
+ },
+ {
+  "id": "T14-B03",
+  "category": "T14",
+  "desc": "parse invalid '+'",
+  "input": "+",
+  "ops": [],
+  "check": "info"
+ },
+ {
+  "id": "T14-B04",
+  "category": "T14",
+  "desc": "parse invalid '-'",
+  "input": "-",
+  "ops": [],
+  "check": "info"
+ },
+ {
+  "id": "T14-B05",
+  "category": "T14",
+  "desc": "parse invalid '1.2.3'",
+  "input": "1.2.3",
+  "ops": [],
+  "check": "info"
+ },
+ {
+  "id": "T14-B06",
+  "category": "T14",
+  "desc": "parse invalid '1e'",
+  "input": "1e",
+  "ops": [],
+  "check": "info"
+ },
+ {
+  "id": "T14-B07",
+  "category": "T14",
+  "desc": "parse invalid '1e+'",
+  "input": "1e+",
+  "ops": [],
+  "check": "info"
+ },
+ {
+  "id": "T14-B08",
+  "category": "T14",
+  "desc": "parse invalid 'abc'",
+  "input": "abc",
+  "ops": [],
+  "check": "info"
+ },
+ {
+  "id": "T14-B09",
+  "category": "T14",
+  "desc": "parse invalid '12abc'",
+  "input": "12abc",
+  "ops": [],
+  "check": "info"
+ },
+ {
+  "id": "T14-B10",
+  "category": "T14",
+  "desc": "parse invalid '1e999999999999999999'",
+  "input": "1e999999999999999999999999",
+  "ops": [],
+  "check": "info"
+ },
+ {
+  "id": "T14-B11",
+  "category": "T14",
+  "desc": "parse invalid '11111111111111111111'",
+  "input": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+  "ops": [],
+  "check": "info"
+ }
+]

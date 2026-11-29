@@ -1,0 +1,1004 @@
+[
+ {
+  "id": "T08-001",
+  "category": "T08",
+  "desc": "exp(0)",
+  "input": "0",
+  "ops": [
+   [
+    "exp"
+   ]
+  ],
+  "math": "1",
+  "check": "exact"
+ },
+ {
+  "id": "T08-002",
+  "category": "T08",
+  "desc": "exp(1)",
+  "input": "1",
+  "ops": [
+   [
+    "exp"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-003",
+  "category": "T08",
+  "desc": "exp(-1)",
+  "input": "-1",
+  "ops": [
+   [
+    "exp"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-004",
+  "category": "T08",
+  "desc": "ln(1)",
+  "input": "1",
+  "ops": [
+   [
+    "ln"
+   ]
+  ],
+  "math": "0",
+  "check": "exact"
+ },
+ {
+  "id": "T08-005",
+  "category": "T08",
+  "desc": "ln(e) via exp(1)",
+  "input": "1",
+  "ops": [
+   [
+    "exp"
+   ],
+   [
+    "ln"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-006",
+  "category": "T08",
+  "desc": "exp(ln(2))",
+  "input": "2",
+  "ops": [
+   [
+    "ln"
+   ],
+   [
+    "exp"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-007",
+  "category": "T08",
+  "desc": "log10(1)",
+  "input": "1",
+  "ops": [
+   [
+    "log10"
+   ]
+  ],
+  "math": "0",
+  "check": "exact"
+ },
+ {
+  "id": "T08-008",
+  "category": "T08",
+  "desc": "log10(10)",
+  "input": "10",
+  "ops": [
+   [
+    "log10"
+   ]
+  ],
+  "math": "1",
+  "check": "exact"
+ },
+ {
+  "id": "T08-009",
+  "category": "T08",
+  "desc": "log10(1000)",
+  "input": "1000",
+  "ops": [
+   [
+    "log10"
+   ]
+  ],
+  "math": "3",
+  "check": "exact"
+ },
+ {
+  "id": "T08-010",
+  "category": "T08",
+  "desc": "log10(0.001)",
+  "input": "0.001",
+  "ops": [
+   [
+    "log10"
+   ]
+  ],
+  "math": "-3",
+  "check": "exact"
+ },
+ {
+  "id": "T08-011",
+  "category": "T08",
+  "desc": "ln(0)",
+  "input": "0",
+  "ops": [
+   [
+    "ln"
+   ]
+  ],
+  "math": "error",
+  "check": "error"
+ },
+ {
+  "id": "T08-012",
+  "category": "T08",
+  "desc": "ln(-1)",
+  "input": "-1",
+  "ops": [
+   [
+    "ln"
+   ]
+  ],
+  "math": "error",
+  "check": "error"
+ },
+ {
+  "id": "T08-013",
+  "category": "T08",
+  "desc": "exp(100)",
+  "input": "100",
+  "ops": [
+   [
+    "exp"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-014",
+  "category": "T08",
+  "desc": "exp(-100)",
+  "input": "-100",
+  "ops": [
+   [
+    "exp"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-015",
+  "category": "T08",
+  "desc": "exp(227)",
+  "input": "227",
+  "ops": [
+   [
+    "exp"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-016",
+  "category": "T08",
+  "desc": "ln(2)",
+  "input": "2",
+  "ops": [
+   [
+    "ln"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-017",
+  "category": "T08",
+  "desc": "ln(1.000000000000001)",
+  "input": "1.000000000000001",
+  "ops": [
+   [
+    "ln"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-018",
+  "category": "T08",
+  "desc": "expm1(1e-2)",
+  "input": "1e-2",
+  "ops": [
+   [
+    "expm1"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-019",
+  "category": "T08",
+  "desc": "exp(1e-2) - 1",
+  "input": "1e-2",
+  "ops": [
+   [
+    "exp"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-020",
+  "category": "T08",
+  "desc": "log1p(1e-2)",
+  "input": "1e-2",
+  "ops": [
+   [
+    "log1p"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-021",
+  "category": "T08",
+  "desc": "ln(1 + 1e-2)",
+  "input": "1",
+  "ops": [
+   [
+    "add",
+    "1e-2"
+   ],
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-022",
+  "category": "T08",
+  "desc": "expm1(-1e-2)",
+  "input": "-1e-2",
+  "ops": [
+   [
+    "expm1"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-023",
+  "category": "T08",
+  "desc": "exp(-1e-2) - 1",
+  "input": "-1e-2",
+  "ops": [
+   [
+    "exp"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-024",
+  "category": "T08",
+  "desc": "log1p(-1e-2)",
+  "input": "-1e-2",
+  "ops": [
+   [
+    "log1p"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-025",
+  "category": "T08",
+  "desc": "ln(1 + -1e-2)",
+  "input": "1",
+  "ops": [
+   [
+    "add",
+    "-1e-2"
+   ],
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-026",
+  "category": "T08",
+  "desc": "expm1(1e-5)",
+  "input": "1e-5",
+  "ops": [
+   [
+    "expm1"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-027",
+  "category": "T08",
+  "desc": "exp(1e-5) - 1",
+  "input": "1e-5",
+  "ops": [
+   [
+    "exp"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-028",
+  "category": "T08",
+  "desc": "log1p(1e-5)",
+  "input": "1e-5",
+  "ops": [
+   [
+    "log1p"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-029",
+  "category": "T08",
+  "desc": "ln(1 + 1e-5)",
+  "input": "1",
+  "ops": [
+   [
+    "add",
+    "1e-5"
+   ],
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-030",
+  "category": "T08",
+  "desc": "expm1(-1e-5)",
+  "input": "-1e-5",
+  "ops": [
+   [
+    "expm1"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-031",
+  "category": "T08",
+  "desc": "exp(-1e-5) - 1",
+  "input": "-1e-5",
+  "ops": [
+   [
+    "exp"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-032",
+  "category": "T08",
+  "desc": "log1p(-1e-5)",
+  "input": "-1e-5",
+  "ops": [
+   [
+    "log1p"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-033",
+  "category": "T08",
+  "desc": "ln(1 + -1e-5)",
+  "input": "1",
+  "ops": [
+   [
+    "add",
+    "-1e-5"
+   ],
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-034",
+  "category": "T08",
+  "desc": "expm1(1e-10)",
+  "input": "1e-10",
+  "ops": [
+   [
+    "expm1"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-035",
+  "category": "T08",
+  "desc": "exp(1e-10) - 1",
+  "input": "1e-10",
+  "ops": [
+   [
+    "exp"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-036",
+  "category": "T08",
+  "desc": "log1p(1e-10)",
+  "input": "1e-10",
+  "ops": [
+   [
+    "log1p"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-037",
+  "category": "T08",
+  "desc": "ln(1 + 1e-10)",
+  "input": "1",
+  "ops": [
+   [
+    "add",
+    "1e-10"
+   ],
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-038",
+  "category": "T08",
+  "desc": "expm1(-1e-10)",
+  "input": "-1e-10",
+  "ops": [
+   [
+    "expm1"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-039",
+  "category": "T08",
+  "desc": "exp(-1e-10) - 1",
+  "input": "-1e-10",
+  "ops": [
+   [
+    "exp"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-040",
+  "category": "T08",
+  "desc": "log1p(-1e-10)",
+  "input": "-1e-10",
+  "ops": [
+   [
+    "log1p"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-041",
+  "category": "T08",
+  "desc": "ln(1 + -1e-10)",
+  "input": "1",
+  "ops": [
+   [
+    "add",
+    "-1e-10"
+   ],
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-042",
+  "category": "T08",
+  "desc": "expm1(1e-15)",
+  "input": "1e-15",
+  "ops": [
+   [
+    "expm1"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-043",
+  "category": "T08",
+  "desc": "exp(1e-15) - 1",
+  "input": "1e-15",
+  "ops": [
+   [
+    "exp"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-044",
+  "category": "T08",
+  "desc": "log1p(1e-15)",
+  "input": "1e-15",
+  "ops": [
+   [
+    "log1p"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-045",
+  "category": "T08",
+  "desc": "ln(1 + 1e-15)",
+  "input": "1",
+  "ops": [
+   [
+    "add",
+    "1e-15"
+   ],
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-046",
+  "category": "T08",
+  "desc": "expm1(-1e-15)",
+  "input": "-1e-15",
+  "ops": [
+   [
+    "expm1"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-047",
+  "category": "T08",
+  "desc": "exp(-1e-15) - 1",
+  "input": "-1e-15",
+  "ops": [
+   [
+    "exp"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-048",
+  "category": "T08",
+  "desc": "log1p(-1e-15)",
+  "input": "-1e-15",
+  "ops": [
+   [
+    "log1p"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-049",
+  "category": "T08",
+  "desc": "ln(1 + -1e-15)",
+  "input": "1",
+  "ops": [
+   [
+    "add",
+    "-1e-15"
+   ],
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-050",
+  "category": "T08",
+  "desc": "expm1(1e-20)",
+  "input": "1e-20",
+  "ops": [
+   [
+    "expm1"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-051",
+  "category": "T08",
+  "desc": "exp(1e-20) - 1",
+  "input": "1e-20",
+  "ops": [
+   [
+    "exp"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-052",
+  "category": "T08",
+  "desc": "log1p(1e-20)",
+  "input": "1e-20",
+  "ops": [
+   [
+    "log1p"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-053",
+  "category": "T08",
+  "desc": "ln(1 + 1e-20)",
+  "input": "1",
+  "ops": [
+   [
+    "add",
+    "1e-20"
+   ],
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-054",
+  "category": "T08",
+  "desc": "expm1(-1e-20)",
+  "input": "-1e-20",
+  "ops": [
+   [
+    "expm1"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-055",
+  "category": "T08",
+  "desc": "exp(-1e-20) - 1",
+  "input": "-1e-20",
+  "ops": [
+   [
+    "exp"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-056",
+  "category": "T08",
+  "desc": "log1p(-1e-20)",
+  "input": "-1e-20",
+  "ops": [
+   [
+    "log1p"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-057",
+  "category": "T08",
+  "desc": "ln(1 + -1e-20)",
+  "input": "1",
+  "ops": [
+   [
+    "add",
+    "-1e-20"
+   ],
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-058",
+  "category": "T08",
+  "desc": "expm1(1e-30)",
+  "input": "1e-30",
+  "ops": [
+   [
+    "expm1"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-059",
+  "category": "T08",
+  "desc": "exp(1e-30) - 1",
+  "input": "1e-30",
+  "ops": [
+   [
+    "exp"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-060",
+  "category": "T08",
+  "desc": "log1p(1e-30)",
+  "input": "1e-30",
+  "ops": [
+   [
+    "log1p"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-061",
+  "category": "T08",
+  "desc": "ln(1 + 1e-30)",
+  "input": "1",
+  "ops": [
+   [
+    "add",
+    "1e-30"
+   ],
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-062",
+  "category": "T08",
+  "desc": "expm1(-1e-30)",
+  "input": "-1e-30",
+  "ops": [
+   [
+    "expm1"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-063",
+  "category": "T08",
+  "desc": "exp(-1e-30) - 1",
+  "input": "-1e-30",
+  "ops": [
+   [
+    "exp"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-064",
+  "category": "T08",
+  "desc": "log1p(-1e-30)",
+  "input": "-1e-30",
+  "ops": [
+   [
+    "log1p"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-065",
+  "category": "T08",
+  "desc": "ln(1 + -1e-30)",
+  "input": "1",
+  "ops": [
+   [
+    "add",
+    "-1e-30"
+   ],
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-066",
+  "category": "T08",
+  "desc": "expm1(1e-34)",
+  "input": "1e-34",
+  "ops": [
+   [
+    "expm1"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-067",
+  "category": "T08",
+  "desc": "exp(1e-34) - 1",
+  "input": "1e-34",
+  "ops": [
+   [
+    "exp"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-068",
+  "category": "T08",
+  "desc": "log1p(1e-34)",
+  "input": "1e-34",
+  "ops": [
+   [
+    "log1p"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-069",
+  "category": "T08",
+  "desc": "ln(1 + 1e-34)",
+  "input": "1",
+  "ops": [
+   [
+    "add",
+    "1e-34"
+   ],
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-070",
+  "category": "T08",
+  "desc": "expm1(-1e-34)",
+  "input": "-1e-34",
+  "ops": [
+   [
+    "expm1"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-071",
+  "category": "T08",
+  "desc": "exp(-1e-34) - 1",
+  "input": "-1e-34",
+  "ops": [
+   [
+    "exp"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T08-072",
+  "category": "T08",
+  "desc": "log1p(-1e-34)",
+  "input": "-1e-34",
+  "ops": [
+   [
+    "log1p"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T08-073",
+  "category": "T08",
+  "desc": "ln(1 + -1e-34)",
+  "input": "1",
+  "ops": [
+   [
+    "add",
+    "-1e-34"
+   ],
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ }
+]

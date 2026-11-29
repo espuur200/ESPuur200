@@ -1035,7 +1035,13 @@ functions in the core, was built 2026-11-28 ("Math functions" below).
 to 99 (the power of ten of the first digit) and a sign. The 12 digits are
 those of HP's financial calculators of the 200LX's time (the HP-17BII);
 the range is the 200LX's own. Nothing is binary floating point, so
-0.1 + 0.2 is 0.3 and 1/3 × 3 is 1. Every operation forms at least 13 digits of the exact
+0.1 + 0.2 is 0.3; 1/3 × 3 is 0.999999999999 (1.00 in Fix 2), as on
+HP's 12-digit calculators. Twelve digits is a decision, not a stopgap
+(2026-11-29, after a study of decimal libraries):
+[adr/ADR-Decimal-Math-Engine.md](adr/ADR-Decimal-Math-Engine.md) has
+the reasons, [Decimal_Math_Specification.md](Decimal_Math_Specification.md)
+what the numbers do, and [Decimal_Math_Roadmap.md](Decimal_Math_Roadmap.md)
+the work left. Every operation forms at least 13 digits of the exact
 result in 64-bit integers (addition with six guard digits, multiplication
 in two halves of 12 digits, division by 18 steps of long division, the
 square root digit by digit, two at a time) and rounds once, half away
@@ -1062,11 +1068,14 @@ them.
 #### HP Calc compared
 
 Checked 2026-11-26 against HP Calc of the HP 200LX Connectivity Pack
-(the 200LX's own applications for DOS) in DOSBox. It computes in binary
-doubles and shows up to 16 digits: in All, 1/3 × 3 is
-9.999999999999999e-1 (Eng 5 rounds that to 1.00000e0), and 0.1 + 0.2
-shows as 0.3. We keep 12-digit decimal on purpose, so its results differ
-from ours in the last digits. Its exponents end at ±99, typed with two
+(the 200LX's own applications for DOS) in DOSBox. It computes in 16-digit
+decimal, rounding ties half to even (found 2026-11-29; until then this
+section said binary doubles, which its results do not fit): in All,
+1/3 × 3 is 9.999999999999999e-1 (Eng 5 rounds that to 1.00000e0),
+0.1 + 0.2 − 0.3 is 0, and the calculator forensics test gives
+9.000000000029361, the value published for the 200LX. We keep 12 digits
+and ties away from zero on purpose (the decision record above), so its
+results differ from ours from the 13th digit on. Its exponents end at ±99, typed with two
 digits; a larger result is 9.999999999999999e99 with an Information
 Message box saying `Overflow` (any key closes it and acts), a smaller one
 is zero without a message, and division by zero and the root of a
@@ -1095,9 +1104,9 @@ minutes. The first run found one real difference: HP Calc's
 day, from the 29th to March 1st none), where ours had left the 29th out
 of the count; ours now does as HP Calc. Typed decimals such as
 1.00000000001 are read exactly by HP Calc too (1.00000000001 − 1 and its
-logarithm agree), so the binary differences show only past the 10th
-digit (the Guide's leasing payment: 64.4541534499 there, 64.4541534501
-here). The script needs HP Calc's own keys where they differ: its dates
+logarithm agree), as a decimal calculator reads them, and the
+differences of 16 digits against 12 show only past the 10th digit (the
+Guide's leasing payment: 64.4541534499 there, 64.4541534501 here). The script needs HP Calc's own keys where they differ: its dates
 are D.MMYYYY (the Setup's format in the Connectivity Pack), its lists
 CASH and STAT. HP Calc is slow to open an application (it reads the
 catalog or the list) and to redraw, and drops keys typed meanwhile, so

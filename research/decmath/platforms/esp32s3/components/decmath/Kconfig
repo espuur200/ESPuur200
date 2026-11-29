@@ -1,0 +1,23 @@
+menu "Decimal engine study"
+    config DM_E200
+        bool "ESP200's own engine (core/src/dec.c, decmath.c)"
+        default y
+    config DM_DOUBLE
+        bool "C double baseline"
+        default y
+    config DM_DECNUMBER
+        bool "IBM decNumber"
+        default y
+    config DM_INTEL
+        bool "Intel BID (decimal64, decimal128)"
+        default y
+    config DM_MPDEC
+        bool "libmpdec"
+        default y
+    config DM_MAPM
+        bool "MAPM"
+        default y
+    config DM_DECNUM_DIGITS
+        int "Digits a decNumber slot holds (generic.c's reduction needs prec + 10 + exponent)"
+        default 160
+endmenu

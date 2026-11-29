@@ -1,0 +1,460 @@
+[
+ {
+  "id": "T04-001",
+  "category": "T04",
+  "desc": "sqrt(0)",
+  "input": "0",
+  "ops": [
+   [
+    "sqrt"
+   ]
+  ],
+  "math": "0",
+  "check": "exact"
+ },
+ {
+  "id": "T04-002",
+  "category": "T04",
+  "desc": "sqrt(1)",
+  "input": "1",
+  "ops": [
+   [
+    "sqrt"
+   ]
+  ],
+  "math": "1",
+  "check": "exact"
+ },
+ {
+  "id": "T04-003",
+  "category": "T04",
+  "desc": "sqrt(4)",
+  "input": "4",
+  "ops": [
+   [
+    "sqrt"
+   ]
+  ],
+  "math": "2",
+  "check": "exact"
+ },
+ {
+  "id": "T04-004",
+  "category": "T04",
+  "desc": "sqrt(0.04)",
+  "input": "0.04",
+  "ops": [
+   [
+    "sqrt"
+   ]
+  ],
+  "math": "0.2",
+  "check": "exact"
+ },
+ {
+  "id": "T04-005",
+  "category": "T04",
+  "desc": "sqrt(2)",
+  "input": "2",
+  "ops": [
+   [
+    "sqrt"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T04-006",
+  "category": "T04",
+  "desc": "sqrt(2)^2",
+  "input": "2",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T04-007",
+  "category": "T04",
+  "desc": "sqrt(3)^2",
+  "input": "3",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T04-008",
+  "category": "T04",
+  "desc": "sqrt(10)^2",
+  "input": "10",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T04-009",
+  "category": "T04",
+  "desc": "sqrt(780)^2",
+  "input": "780",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T04-010",
+  "category": "T04",
+  "desc": "sqrt(1e-98)",
+  "input": "1e-98",
+  "ops": [
+   [
+    "sqrt"
+   ]
+  ],
+  "math": "1e-49",
+  "check": "exact"
+ },
+ {
+  "id": "T04-011",
+  "category": "T04",
+  "desc": "sqrt(1e98)",
+  "input": "1e98",
+  "ops": [
+   [
+    "sqrt"
+   ]
+  ],
+  "math": "1e49",
+  "check": "exact"
+ },
+ {
+  "id": "T04-012",
+  "category": "T04",
+  "desc": "sqrt(1e-100)",
+  "input": "1e-100",
+  "ops": [
+   [
+    "sqrt"
+   ]
+  ],
+  "math": "1e-50",
+  "check": "exact"
+ },
+ {
+  "id": "T04-013",
+  "category": "T04",
+  "desc": "sqrt(1e100)",
+  "input": "1e100",
+  "ops": [
+   [
+    "sqrt"
+   ]
+  ],
+  "math": "1e50",
+  "check": "exact"
+ },
+ {
+  "id": "T04-014",
+  "category": "T04",
+  "desc": "sqrt(-1)",
+  "input": "-1",
+  "ops": [
+   [
+    "sqrt"
+   ]
+  ],
+  "math": "error",
+  "check": "error"
+ },
+ {
+  "id": "T04-015",
+  "category": "T04",
+  "desc": "cbrt(8)",
+  "input": "8",
+  "ops": [
+   [
+    "cbrt"
+   ]
+  ],
+  "math": "2",
+  "check": "exact"
+ },
+ {
+  "id": "T04-016",
+  "category": "T04",
+  "desc": "cbrt(-8)",
+  "input": "-8",
+  "ops": [
+   [
+    "cbrt"
+   ]
+  ],
+  "math": "-2",
+  "check": "exact"
+ },
+ {
+  "id": "T04-017",
+  "category": "T04",
+  "desc": "cbrt(0.001)",
+  "input": "0.001",
+  "ops": [
+   [
+    "cbrt"
+   ]
+  ],
+  "math": "0.1",
+  "check": "exact"
+ },
+ {
+  "id": "T04-018",
+  "category": "T04",
+  "desc": "cbrt(2)^3",
+  "input": "2",
+  "ops": [
+   [
+    "cbrt"
+   ],
+   [
+    "sto",
+    1
+   ],
+   [
+    "mul",
+    "R1"
+   ],
+   [
+    "mul",
+    "R1"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T04-019",
+  "category": "T04",
+  "desc": "2^10",
+  "input": "2",
+  "ops": [
+   [
+    "pow",
+    "10"
+   ]
+  ],
+  "math": "1024",
+  "check": "exact"
+ },
+ {
+  "id": "T04-020",
+  "category": "T04",
+  "desc": "2^-10",
+  "input": "2",
+  "ops": [
+   [
+    "pow",
+    "-10"
+   ]
+  ],
+  "math": "0.0009765625",
+  "check": "exact"
+ },
+ {
+  "id": "T04-021",
+  "category": "T04",
+  "desc": "10^-30",
+  "input": "10",
+  "ops": [
+   [
+    "pow",
+    "-30"
+   ]
+  ],
+  "math": "1e-30",
+  "check": "exact"
+ },
+ {
+  "id": "T04-022",
+  "category": "T04",
+  "desc": "10^30",
+  "input": "10",
+  "ops": [
+   [
+    "pow",
+    "30"
+   ]
+  ],
+  "math": "1e30",
+  "check": "exact"
+ },
+ {
+  "id": "T04-023",
+  "category": "T04",
+  "desc": "2^0.5",
+  "input": "2",
+  "ops": [
+   [
+    "pow",
+    "0.5"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T04-024",
+  "category": "T04",
+  "desc": "9^0.5",
+  "input": "9",
+  "ops": [
+   [
+    "pow",
+    "0.5"
+   ]
+  ],
+  "math": "3",
+  "check": "exact"
+ },
+ {
+  "id": "T04-025",
+  "category": "T04",
+  "desc": "0.25^0.5",
+  "input": "0.25",
+  "ops": [
+   [
+    "pow",
+    "0.5"
+   ]
+  ],
+  "math": "0.5",
+  "check": "exact"
+ },
+ {
+  "id": "T04-026",
+  "category": "T04",
+  "desc": "(-2)^3",
+  "input": "-2",
+  "ops": [
+   [
+    "pow",
+    "3"
+   ]
+  ],
+  "math": "-8",
+  "check": "exact"
+ },
+ {
+  "id": "T04-027",
+  "category": "T04",
+  "desc": "(-2)^4",
+  "input": "-2",
+  "ops": [
+   [
+    "pow",
+    "4"
+   ]
+  ],
+  "math": "16",
+  "check": "exact"
+ },
+ {
+  "id": "T04-028",
+  "category": "T04",
+  "desc": "(-2)^0.5",
+  "input": "-2",
+  "ops": [
+   [
+    "pow",
+    "0.5"
+   ]
+  ],
+  "math": "error",
+  "check": "error"
+ },
+ {
+  "id": "T04-029",
+  "category": "T04",
+  "desc": "0^0",
+  "input": "0",
+  "ops": [
+   [
+    "pow",
+    "0"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T04-030",
+  "category": "T04",
+  "desc": "0^-1",
+  "input": "0",
+  "ops": [
+   [
+    "pow",
+    "-1"
+   ]
+  ],
+  "math": "error",
+  "check": "error"
+ },
+ {
+  "id": "T04-031",
+  "category": "T04",
+  "desc": "1^1000000",
+  "input": "1",
+  "ops": [
+   [
+    "pow",
+    "1000000"
+   ]
+  ],
+  "math": "1",
+  "check": "exact"
+ },
+ {
+  "id": "T04-032",
+  "category": "T04",
+  "desc": "1.000000000000001^1000000",
+  "input": "1.000000000000001",
+  "ops": [
+   [
+    "pow",
+    "1000000"
+   ]
+  ],
+  "check": "ulp1"
+ },
+ {
+  "id": "T04-033",
+  "category": "T04",
+  "desc": "1.000001^1000000",
+  "input": "1.000001",
+  "ops": [
+   [
+    "pow",
+    "1000000"
+   ]
+  ],
+  "check": "ulp1"
+ }
+]

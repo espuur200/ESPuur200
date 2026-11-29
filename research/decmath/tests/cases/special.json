@@ -1,0 +1,252 @@
+[
+ {
+  "id": "T13-001",
+  "category": "T13",
+  "desc": "1 / 0",
+  "input": "1",
+  "ops": [
+   [
+    "div",
+    "0"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-002",
+  "category": "T13",
+  "desc": "-1 / 0",
+  "input": "-1",
+  "ops": [
+   [
+    "div",
+    "0"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-003",
+  "category": "T13",
+  "desc": "0 / 0",
+  "input": "0",
+  "ops": [
+   [
+    "div",
+    "0"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-004",
+  "category": "T13",
+  "desc": "0 x Infinity",
+  "input": "0",
+  "ops": [
+   [
+    "mul",
+    "Infinity"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-005",
+  "category": "T13",
+  "desc": "Infinity - Infinity",
+  "input": "Infinity",
+  "ops": [
+   [
+    "sub",
+    "Infinity"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-006",
+  "category": "T13",
+  "desc": "Infinity / Infinity",
+  "input": "Infinity",
+  "ops": [
+   [
+    "div",
+    "Infinity"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-007",
+  "category": "T13",
+  "desc": "Infinity + 1",
+  "input": "Infinity",
+  "ops": [
+   [
+    "add",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-008",
+  "category": "T13",
+  "desc": "NaN + 1",
+  "input": "NaN",
+  "ops": [
+   [
+    "add",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-009",
+  "category": "T13",
+  "desc": "NaN x 0",
+  "input": "NaN",
+  "ops": [
+   [
+    "mul",
+    "0"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-010",
+  "category": "T13",
+  "desc": "sqrt(-1)",
+  "input": "-1",
+  "ops": [
+   [
+    "sqrt"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-011",
+  "category": "T13",
+  "desc": "ln(-1)",
+  "input": "-1",
+  "ops": [
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-012",
+  "category": "T13",
+  "desc": "ln(0)",
+  "input": "0",
+  "ops": [
+   [
+    "ln"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-013",
+  "category": "T13",
+  "desc": "asin(2)",
+  "input": "2",
+  "ops": [
+   [
+    "asin"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-014",
+  "category": "T13",
+  "desc": "acos(-2)",
+  "input": "-2",
+  "ops": [
+   [
+    "acos"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-015",
+  "category": "T13",
+  "desc": "0^0",
+  "input": "0",
+  "ops": [
+   [
+    "pow",
+    "0"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-016",
+  "category": "T13",
+  "desc": "0^-1",
+  "input": "0",
+  "ops": [
+   [
+    "pow",
+    "-1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-017",
+  "category": "T13",
+  "desc": "-0 (parse)",
+  "input": "-0",
+  "ops": [],
+  "check": "info"
+ },
+ {
+  "id": "T13-018",
+  "category": "T13",
+  "desc": "-0 + 0",
+  "input": "-0",
+  "ops": [
+   [
+    "add",
+    "0"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-019",
+  "category": "T13",
+  "desc": "-0 x 1",
+  "input": "-0",
+  "ops": [
+   [
+    "mul",
+    "1"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T13-020",
+  "category": "T13",
+  "desc": "sNaN + 1",
+  "input": "sNaN",
+  "ops": [
+   [
+    "add",
+    "1"
+   ]
+  ],
+  "check": "info"
+ }
+]

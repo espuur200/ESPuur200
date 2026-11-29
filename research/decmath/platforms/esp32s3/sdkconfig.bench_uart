@@ -1,0 +1,10 @@
+# Console on UART0 (G43/G44) for the PPK2 bench, through the XIAO bridge
+# (tools/i2c_keyboard.py bridge), as port/cores3/sdkconfig.bench_uart:
+#   idf.py -C research/decmath/platforms/esp32s3 -B research/decmath/platforms/esp32s3/build-uart \
+#     -D SDKCONFIG=build-uart/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.bench_uart" build
+#   python3 tools/i2c_keyboard.py flash-board --build research/decmath/platforms/esp32s3/build-uart
+CONFIG_ESP_CONSOLE_UART_CUSTOM=y
+CONFIG_ESP_CONSOLE_UART_CUSTOM_NUM_0=y
+CONFIG_ESP_CONSOLE_UART_TX_GPIO=43
+CONFIG_ESP_CONSOLE_UART_RX_GPIO=44
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=460800

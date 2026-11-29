@@ -1,0 +1,66 @@
+{
+ "sizes": [
+  "#SIZE e200 12 16",
+  "#SIZE double 16 8",
+  "#SIZE decnumber 12 18",
+  "#SIZE decnumber 16 22",
+  "#SIZE decnumber 34 34",
+  "#SIZE decnumber 50 44",
+  "#SIZE decnumber 100 78",
+  "#SIZE intel64 16 8",
+  "#SIZE intel128 34 16",
+  "#SIZE mpdec 12 32",
+  "#SIZE mpdec 16 32",
+  "#SIZE mpdec 34 40",
+  "#SIZE mpdec 50 48",
+  "#SIZE mpdec 100 56",
+  "#SIZE mapm 12 108",
+  "#SIZE mapm 16 108",
+  "#SIZE mapm 34 108",
+  "#SIZE mapm 50 108",
+  "#SIZE mapm 100 108",
+  "#SIZE END"
+ ],
+ "e200": {
+  "before": "#MEM free_internal=269040 min_free_internal=260228 largest_internal=212992 stack_unused=31428 stack_size=32768",
+  "during_min": "#MEMLOCAL min_free_internal=243732",
+  "after": "#MEM free_internal=244452 min_free_internal=238952 largest_internal=192512 stack_unused=27060 stack_size=32768",
+  "bench_seconds": 7.7
+ },
+ "double": {
+  "before": "#MEM free_internal=269040 min_free_internal=260228 largest_internal=212992 stack_unused=31428 stack_size=32768",
+  "during_min": "#MEMLOCAL min_free_internal=268696",
+  "after": "#MEM free_internal=269040 min_free_internal=259884 largest_internal=212992 stack_unused=25892 stack_size=32768",
+  "bench_seconds": 0.9
+ },
+ "decnumber": {
+  "before": "#MEM free_internal=269040 min_free_internal=260228 largest_internal=212992 stack_unused=31428 stack_size=32768",
+  "during_min": "#MEMLOCAL min_free_internal=263188",
+  "after": "#MEM free_internal=269040 min_free_internal=259500 largest_internal=212992 stack_unused=27940 stack_size=32768",
+  "bench_seconds": 109.8
+ },
+ "intel64": {
+  "before": "#MEM free_internal=269040 min_free_internal=260228 largest_internal=212992 stack_unused=31428 stack_size=32768",
+  "during_min": "#MEMLOCAL min_free_internal=268004",
+  "after": "#MEM free_internal=269040 min_free_internal=259192 largest_internal=212992 stack_unused=24356 stack_size=32768",
+  "bench_seconds": 13.0
+ },
+ "intel128": {
+  "before": "#MEM free_internal=269040 min_free_internal=260228 largest_internal=212992 stack_unused=31428 stack_size=32768",
+  "during_min": "#MEMLOCAL min_free_internal=268344",
+  "after": "#MEM free_internal=269040 min_free_internal=259532 largest_internal=212992 stack_unused=24228 stack_size=32768",
+  "bench_seconds": 21.4
+ },
+ "mpdec": {
+  "before": "#MEM free_internal=269040 min_free_internal=260228 largest_internal=212992 stack_unused=31428 stack_size=32768",
+  "during_min": "#MEMLOCAL min_free_internal=265916",
+  "after": "#MEM free_internal=269040 min_free_internal=257580 largest_internal=212992 stack_unused=24996 stack_size=32768",
+  "bench_seconds": 124.1
+ },
+ "mapm": {
+  "before": "#MEM free_internal=269040 min_free_internal=260228 largest_internal=212992 stack_unused=31428 stack_size=32768",
+  "during_min": "#MEMLOCAL min_free_internal=93520",
+  "after": "#MEM free_internal=100852 min_free_internal=93520 largest_internal=53248 stack_unused=24324 stack_size=32768",
+  "bench_seconds": 488.9
+ }
+}

@@ -9,8 +9,9 @@ Each case is one key script, typed into HP Calc (the HP 200LX's, from the
 Connectivity Pack) in DOSBox and into Calc's applications through
 build/calc_oracle; the X each leaves is compared. An answer agrees when
 the two differ by less than one unit of the 10th significant digit: HP
-Calc works in binary doubles and Calc in 12 decimal digits, so their last
-digits can differ (architecture.md, "HP Calc compared"). A case may name
+Calc works in 16 decimal digits (ties to even) and Calc in 12 (ties away
+from zero), so their last digits can differ (architecture.md, "HP Calc
+compared"). A case may name
 the reason it is known to differ further; it is then reported, not failed.
 
 HP Calc's screen is read from the DOSBox window: Number Format is set to

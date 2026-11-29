@@ -30,3 +30,5 @@ third_party/mozc/*
 /keyboard/optional/
 /keyboard/build/
 /keyboard/build-*/
+# Decimal math study: libraries fetched by research/decmath/fetch.py
+/research/decmath/third_party/

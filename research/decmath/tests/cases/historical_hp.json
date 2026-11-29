@@ -1,0 +1,4690 @@
+[
+ {
+  "id": "T03-001",
+  "category": "T03",
+  "desc": "YHP catalogue: 780 1/x SQRT x^2 1/x",
+  "input": "780",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "780",
+  "check": "display",
+  "display": {
+   "mode": "FIX",
+   "places": 7,
+   "rounding": "half_up"
+  },
+  "expected_display": "780.0000000",
+  "hp_reference_status": "secondary_source",
+  "source": "Secondary source (tylor.jp, 'HP製RPN電卓の特長') reporting a YHP catalogue; original catalogue not found"
+ },
+ {
+  "id": "T03-002",
+  "category": "T03",
+  "desc": "1 / 3 x 3 (HP display 1.000000000)",
+  "input": "1",
+  "ops": [
+   [
+    "div",
+    "3"
+   ],
+   [
+    "mul",
+    "3"
+   ]
+  ],
+  "math": "1",
+  "check": "display",
+  "display": {
+   "mode": "FIX",
+   "places": 9,
+   "rounding": "half_up"
+  },
+  "expected_display": "1.000000000",
+  "hp_reference_status": "secondary_source",
+  "source": "Secondary source (tylor.jp, 'HP製RPN電卓の特長') reporting a YHP catalogue; original catalogue not found"
+ },
+ {
+  "id": "T03-002b",
+  "category": "T03",
+  "desc": "1 / 3 x 3 - 1 (raw)",
+  "input": "1",
+  "ops": [
+   [
+    "div",
+    "3"
+   ],
+   [
+    "mul",
+    "3"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T03-003-01",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 2",
+  "input": "2",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "2",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-02",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 3",
+  "input": "3",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "3",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-03",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 5",
+  "input": "5",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "5",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-04",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 7",
+  "input": "7",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "7",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-05",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 10",
+  "input": "10",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "10",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-06",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 11",
+  "input": "11",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "11",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-07",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 17",
+  "input": "17",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "17",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-08",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 37",
+  "input": "37",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "37",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-09",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 99",
+  "input": "99",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "99",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-10",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 100",
+  "input": "100",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "100",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-11",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 101",
+  "input": "101",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "101",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-12",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 123",
+  "input": "123",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "123",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-13",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 780",
+  "input": "780",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "780",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-14",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 999",
+  "input": "999",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "999",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-15",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 1024",
+  "input": "1024",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "1024",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-16",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 9999",
+  "input": "9999",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "9999",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-17",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 123456789",
+  "input": "123456789",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "123456789",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-18",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 0.1",
+  "input": "0.1",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "0.1",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-19",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 0.01",
+  "input": "0.01",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "0.01",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-20",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 1e-20",
+  "input": "1e-20",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "1e-20",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-003-21",
+  "category": "T03",
+  "desc": "1 / (sqrt(1 / n))^2, n = 1e20",
+  "input": "1e20",
+  "ops": [
+   [
+    "inv"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "inv"
+   ]
+  ],
+  "math": "1e20",
+  "check": "display",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-004",
+  "category": "T03",
+  "desc": "sin(atan(cos(atan(tan(89 deg))))) in DEG",
+  "input": "89",
+  "ops": [
+   [
+    "tand"
+   ],
+   [
+    "atand"
+   ],
+   [
+    "cosd"
+   ],
+   [
+    "atand"
+   ],
+   [
+    "sind"
+   ]
+  ],
+  "check": "info"
+ },
+ {
+  "id": "T03-004b",
+  "category": "T03",
+  "desc": "Forensic: asin(acos(atan(tan(cos(sin(9)))))) in DEG",
+  "input": "9",
+  "ops": [
+   [
+    "sind"
+   ],
+   [
+    "cosd"
+   ],
+   [
+    "tand"
+   ],
+   [
+    "atand"
+   ],
+   [
+    "acosd"
+   ],
+   [
+    "asind"
+   ]
+  ],
+  "math": "9",
+  "check": "info",
+  "source": "Mike Sebastian's calculator forensics (expected 9; the error shows the method)"
+ },
+ {
+  "id": "T03-005-01",
+  "category": "T03",
+  "desc": "2: sqrt x5 then square x5",
+  "input": "2",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "2",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-02",
+  "category": "T03",
+  "desc": "2: sqrt x10 then square x10",
+  "input": "2",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "2",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-03",
+  "category": "T03",
+  "desc": "2: sqrt x20 then square x20",
+  "input": "2",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "2",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-04",
+  "category": "T03",
+  "desc": "2: sqrt x50 then square x50",
+  "input": "2",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "2",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-05",
+  "category": "T03",
+  "desc": "0.1: sqrt x5 then square x5",
+  "input": "0.1",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "0.1",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-06",
+  "category": "T03",
+  "desc": "0.1: sqrt x10 then square x10",
+  "input": "0.1",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "0.1",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-07",
+  "category": "T03",
+  "desc": "0.1: sqrt x20 then square x20",
+  "input": "0.1",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "0.1",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-08",
+  "category": "T03",
+  "desc": "0.1: sqrt x50 then square x50",
+  "input": "0.1",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "0.1",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-09",
+  "category": "T03",
+  "desc": "3: sqrt x5 then square x5",
+  "input": "3",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "3",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-10",
+  "category": "T03",
+  "desc": "3: sqrt x10 then square x10",
+  "input": "3",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "3",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-11",
+  "category": "T03",
+  "desc": "3: sqrt x20 then square x20",
+  "input": "3",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "3",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-12",
+  "category": "T03",
+  "desc": "3: sqrt x50 then square x50",
+  "input": "3",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "3",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-13",
+  "category": "T03",
+  "desc": "10: sqrt x5 then square x5",
+  "input": "10",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "10",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-14",
+  "category": "T03",
+  "desc": "10: sqrt x10 then square x10",
+  "input": "10",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "10",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-15",
+  "category": "T03",
+  "desc": "10: sqrt x20 then square x20",
+  "input": "10",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "10",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-16",
+  "category": "T03",
+  "desc": "10: sqrt x50 then square x50",
+  "input": "10",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "10",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-17",
+  "category": "T03",
+  "desc": "780: sqrt x5 then square x5",
+  "input": "780",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "780",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-18",
+  "category": "T03",
+  "desc": "780: sqrt x10 then square x10",
+  "input": "780",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "780",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-19",
+  "category": "T03",
+  "desc": "780: sqrt x20 then square x20",
+  "input": "780",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "780",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-20",
+  "category": "T03",
+  "desc": "780: sqrt x50 then square x50",
+  "input": "780",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "780",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-21",
+  "category": "T03",
+  "desc": "1e20: sqrt x5 then square x5",
+  "input": "1e20",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "1e20",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-22",
+  "category": "T03",
+  "desc": "1e20: sqrt x10 then square x10",
+  "input": "1e20",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "1e20",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-23",
+  "category": "T03",
+  "desc": "1e20: sqrt x20 then square x20",
+  "input": "1e20",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "1e20",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-24",
+  "category": "T03",
+  "desc": "1e20: sqrt x50 then square x50",
+  "input": "1e20",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "1e20",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-25",
+  "category": "T03",
+  "desc": "1e-20: sqrt x5 then square x5",
+  "input": "1e-20",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "1e-20",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-26",
+  "category": "T03",
+  "desc": "1e-20: sqrt x10 then square x10",
+  "input": "1e-20",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "1e-20",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-27",
+  "category": "T03",
+  "desc": "1e-20: sqrt x20 then square x20",
+  "input": "1e-20",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "1e-20",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T03-005-28",
+  "category": "T03",
+  "desc": "1e-20: sqrt x50 then square x50",
+  "input": "1e-20",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sqrt"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "math": "1e-20",
+  "check": "info",
+  "display": {
+   "mode": "SIG",
+   "places": 10,
+   "rounding": "half_up"
+  }
+ }
+]

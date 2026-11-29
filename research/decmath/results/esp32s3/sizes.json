@@ -1,0 +1,65 @@
+{
+ "none": {
+  "image": 176431,
+  "flash_code": 74736,
+  "flash_data": 40048,
+  "data": 12168,
+  "bss": 46040,
+  "iram_text": 15356,
+  "diram_text": 33059
+ },
+ "e200": {
+  "image": 198607,
+  "flash_code": 96128,
+  "flash_data": 40832,
+  "data": 12168,
+  "bss": 46040,
+  "iram_text": 15356,
+  "diram_text": 33059
+ },
+ "double": {
+  "image": 201131,
+  "flash_code": 98620,
+  "flash_data": 40864,
+  "data": 12168,
+  "bss": 46040,
+  "iram_text": 15356,
+  "diram_text": 33059
+ },
+ "decnumber": {
+  "image": 209307,
+  "flash_code": 105932,
+  "flash_data": 41728,
+  "data": 12168,
+  "bss": 46168,
+  "iram_text": 15356,
+  "diram_text": 33059
+ },
+ "intel": {
+  "image": 2520535,
+  "flash_code": 351560,
+  "flash_data": 2073280,
+  "data": 46216,
+  "bss": 46040,
+  "iram_text": 15356,
+  "diram_text": 33059
+ },
+ "mpdec": {
+  "image": 238035,
+  "flash_code": 129132,
+  "flash_data": 47088,
+  "data": 12200,
+  "bss": 46040,
+  "iram_text": 15356,
+  "diram_text": 33195
+ },
+ "mapm": {
+  "image": 229451,
+  "flash_code": 123668,
+  "flash_data": 43136,
+  "data": 13032,
+  "bss": 48120,
+  "iram_text": 15356,
+  "diram_text": 33195
+ }
+}

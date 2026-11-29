@@ -1,0 +1,55 @@
+[
+ {
+  "id": "T23-001",
+  "category": "T23",
+  "desc": "1 ENTER 3 / 3 x, then 1 -",
+  "input": "1",
+  "ops": [
+   [
+    "div",
+    "3"
+   ],
+   [
+    "mul",
+    "3"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "check": "info",
+  "display": {
+   "mode": "FIX",
+   "places": 2,
+   "rounding": "half_up"
+  }
+ },
+ {
+  "id": "T23-002",
+  "category": "T23",
+  "desc": "STO then RCL returns the value",
+  "input": "2",
+  "ops": [
+   [
+    "sqrt"
+   ],
+   [
+    "sto",
+    5
+   ],
+   [
+    "rcl",
+    6
+   ],
+   [
+    "rcl",
+    5
+   ],
+   [
+    "sq"
+   ]
+  ],
+  "check": "cr"
+ }
+]

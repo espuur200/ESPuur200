@@ -1,0 +1,1775 @@
+[
+ {
+  "id": "T05-001",
+  "category": "T05",
+  "desc": "quantize(1.005, 2) half_even",
+  "input": "1.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "1.00"
+ },
+ {
+  "id": "T05-002",
+  "category": "T05",
+  "desc": "quantize(1.005, 2) half_up",
+  "input": "1.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "1.01"
+ },
+ {
+  "id": "T05-003",
+  "category": "T05",
+  "desc": "quantize(1.005, 2) half_down",
+  "input": "1.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-004",
+  "category": "T05",
+  "desc": "quantize(1.005, 2) down",
+  "input": "1.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-005",
+  "category": "T05",
+  "desc": "quantize(1.005, 2) up",
+  "input": "1.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-006",
+  "category": "T05",
+  "desc": "quantize(1.005, 2) ceiling",
+  "input": "1.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-007",
+  "category": "T05",
+  "desc": "quantize(1.005, 2) floor",
+  "input": "1.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-008",
+  "category": "T05",
+  "desc": "quantize(1.015, 2) half_even",
+  "input": "1.015",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "1.02"
+ },
+ {
+  "id": "T05-009",
+  "category": "T05",
+  "desc": "quantize(1.015, 2) half_up",
+  "input": "1.015",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "1.02"
+ },
+ {
+  "id": "T05-010",
+  "category": "T05",
+  "desc": "quantize(1.015, 2) half_down",
+  "input": "1.015",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-011",
+  "category": "T05",
+  "desc": "quantize(1.015, 2) down",
+  "input": "1.015",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-012",
+  "category": "T05",
+  "desc": "quantize(1.015, 2) up",
+  "input": "1.015",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-013",
+  "category": "T05",
+  "desc": "quantize(1.015, 2) ceiling",
+  "input": "1.015",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-014",
+  "category": "T05",
+  "desc": "quantize(1.015, 2) floor",
+  "input": "1.015",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-015",
+  "category": "T05",
+  "desc": "quantize(2.675, 2) half_even",
+  "input": "2.675",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "2.68"
+ },
+ {
+  "id": "T05-016",
+  "category": "T05",
+  "desc": "quantize(2.675, 2) half_up",
+  "input": "2.675",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "2.68"
+ },
+ {
+  "id": "T05-017",
+  "category": "T05",
+  "desc": "quantize(2.675, 2) half_down",
+  "input": "2.675",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-018",
+  "category": "T05",
+  "desc": "quantize(2.675, 2) down",
+  "input": "2.675",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-019",
+  "category": "T05",
+  "desc": "quantize(2.675, 2) up",
+  "input": "2.675",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-020",
+  "category": "T05",
+  "desc": "quantize(2.675, 2) ceiling",
+  "input": "2.675",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-021",
+  "category": "T05",
+  "desc": "quantize(2.675, 2) floor",
+  "input": "2.675",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-022",
+  "category": "T05",
+  "desc": "quantize(2.685, 2) half_even",
+  "input": "2.685",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "2.68"
+ },
+ {
+  "id": "T05-023",
+  "category": "T05",
+  "desc": "quantize(2.685, 2) half_up",
+  "input": "2.685",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "2.69"
+ },
+ {
+  "id": "T05-024",
+  "category": "T05",
+  "desc": "quantize(2.685, 2) half_down",
+  "input": "2.685",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-025",
+  "category": "T05",
+  "desc": "quantize(2.685, 2) down",
+  "input": "2.685",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-026",
+  "category": "T05",
+  "desc": "quantize(2.685, 2) up",
+  "input": "2.685",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-027",
+  "category": "T05",
+  "desc": "quantize(2.685, 2) ceiling",
+  "input": "2.685",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-028",
+  "category": "T05",
+  "desc": "quantize(2.685, 2) floor",
+  "input": "2.685",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-029",
+  "category": "T05",
+  "desc": "quantize(-1.005, 2) half_even",
+  "input": "-1.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "-1.00"
+ },
+ {
+  "id": "T05-030",
+  "category": "T05",
+  "desc": "quantize(-1.005, 2) half_up",
+  "input": "-1.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "-1.01"
+ },
+ {
+  "id": "T05-031",
+  "category": "T05",
+  "desc": "quantize(-1.005, 2) half_down",
+  "input": "-1.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-032",
+  "category": "T05",
+  "desc": "quantize(-1.005, 2) down",
+  "input": "-1.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-033",
+  "category": "T05",
+  "desc": "quantize(-1.005, 2) up",
+  "input": "-1.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-034",
+  "category": "T05",
+  "desc": "quantize(-1.005, 2) ceiling",
+  "input": "-1.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-035",
+  "category": "T05",
+  "desc": "quantize(-1.005, 2) floor",
+  "input": "-1.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-036",
+  "category": "T05",
+  "desc": "quantize(9.995, 2) half_even",
+  "input": "9.995",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "10.00"
+ },
+ {
+  "id": "T05-037",
+  "category": "T05",
+  "desc": "quantize(9.995, 2) half_up",
+  "input": "9.995",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "10.00"
+ },
+ {
+  "id": "T05-038",
+  "category": "T05",
+  "desc": "quantize(9.995, 2) half_down",
+  "input": "9.995",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-039",
+  "category": "T05",
+  "desc": "quantize(9.995, 2) down",
+  "input": "9.995",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-040",
+  "category": "T05",
+  "desc": "quantize(9.995, 2) up",
+  "input": "9.995",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-041",
+  "category": "T05",
+  "desc": "quantize(9.995, 2) ceiling",
+  "input": "9.995",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-042",
+  "category": "T05",
+  "desc": "quantize(9.995, 2) floor",
+  "input": "9.995",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-043",
+  "category": "T05",
+  "desc": "quantize(2.5, 0) half_even",
+  "input": "2.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "2"
+ },
+ {
+  "id": "T05-044",
+  "category": "T05",
+  "desc": "quantize(2.5, 0) half_up",
+  "input": "2.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "3"
+ },
+ {
+  "id": "T05-045",
+  "category": "T05",
+  "desc": "quantize(2.5, 0) half_down",
+  "input": "2.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-046",
+  "category": "T05",
+  "desc": "quantize(2.5, 0) down",
+  "input": "2.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-047",
+  "category": "T05",
+  "desc": "quantize(2.5, 0) up",
+  "input": "2.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-048",
+  "category": "T05",
+  "desc": "quantize(2.5, 0) ceiling",
+  "input": "2.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-049",
+  "category": "T05",
+  "desc": "quantize(2.5, 0) floor",
+  "input": "2.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-050",
+  "category": "T05",
+  "desc": "quantize(3.5, 0) half_even",
+  "input": "3.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "4"
+ },
+ {
+  "id": "T05-051",
+  "category": "T05",
+  "desc": "quantize(3.5, 0) half_up",
+  "input": "3.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "4"
+ },
+ {
+  "id": "T05-052",
+  "category": "T05",
+  "desc": "quantize(3.5, 0) half_down",
+  "input": "3.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-053",
+  "category": "T05",
+  "desc": "quantize(3.5, 0) down",
+  "input": "3.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-054",
+  "category": "T05",
+  "desc": "quantize(3.5, 0) up",
+  "input": "3.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-055",
+  "category": "T05",
+  "desc": "quantize(3.5, 0) ceiling",
+  "input": "3.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-056",
+  "category": "T05",
+  "desc": "quantize(3.5, 0) floor",
+  "input": "3.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-057",
+  "category": "T05",
+  "desc": "quantize(-2.5, 0) half_even",
+  "input": "-2.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "-2"
+ },
+ {
+  "id": "T05-058",
+  "category": "T05",
+  "desc": "quantize(-2.5, 0) half_up",
+  "input": "-2.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "-3"
+ },
+ {
+  "id": "T05-059",
+  "category": "T05",
+  "desc": "quantize(-2.5, 0) half_down",
+  "input": "-2.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-060",
+  "category": "T05",
+  "desc": "quantize(-2.5, 0) down",
+  "input": "-2.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-061",
+  "category": "T05",
+  "desc": "quantize(-2.5, 0) up",
+  "input": "-2.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-062",
+  "category": "T05",
+  "desc": "quantize(-2.5, 0) ceiling",
+  "input": "-2.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-063",
+  "category": "T05",
+  "desc": "quantize(-2.5, 0) floor",
+  "input": "-2.5",
+  "ops": [
+   [
+    "quantize",
+    0,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-064",
+  "category": "T05",
+  "desc": "quantize(0.005, 2) half_even",
+  "input": "0.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "0.00"
+ },
+ {
+  "id": "T05-065",
+  "category": "T05",
+  "desc": "quantize(0.005, 2) half_up",
+  "input": "0.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "0.01"
+ },
+ {
+  "id": "T05-066",
+  "category": "T05",
+  "desc": "quantize(0.005, 2) half_down",
+  "input": "0.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-067",
+  "category": "T05",
+  "desc": "quantize(0.005, 2) down",
+  "input": "0.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-068",
+  "category": "T05",
+  "desc": "quantize(0.005, 2) up",
+  "input": "0.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-069",
+  "category": "T05",
+  "desc": "quantize(0.005, 2) ceiling",
+  "input": "0.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-070",
+  "category": "T05",
+  "desc": "quantize(0.005, 2) floor",
+  "input": "0.005",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-071",
+  "category": "T05",
+  "desc": "quantize(0.015, 2) half_even",
+  "input": "0.015",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "0.02"
+ },
+ {
+  "id": "T05-072",
+  "category": "T05",
+  "desc": "quantize(0.015, 2) half_up",
+  "input": "0.015",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "0.02"
+ },
+ {
+  "id": "T05-073",
+  "category": "T05",
+  "desc": "quantize(0.015, 2) half_down",
+  "input": "0.015",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-074",
+  "category": "T05",
+  "desc": "quantize(0.015, 2) down",
+  "input": "0.015",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-075",
+  "category": "T05",
+  "desc": "quantize(0.015, 2) up",
+  "input": "0.015",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-076",
+  "category": "T05",
+  "desc": "quantize(0.015, 2) ceiling",
+  "input": "0.015",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-077",
+  "category": "T05",
+  "desc": "quantize(0.015, 2) floor",
+  "input": "0.015",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-078",
+  "category": "T05",
+  "desc": "quantize(0.025, 2) half_even",
+  "input": "0.025",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "0.02"
+ },
+ {
+  "id": "T05-079",
+  "category": "T05",
+  "desc": "quantize(0.025, 2) half_up",
+  "input": "0.025",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "0.03"
+ },
+ {
+  "id": "T05-080",
+  "category": "T05",
+  "desc": "quantize(0.025, 2) half_down",
+  "input": "0.025",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-081",
+  "category": "T05",
+  "desc": "quantize(0.025, 2) down",
+  "input": "0.025",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-082",
+  "category": "T05",
+  "desc": "quantize(0.025, 2) up",
+  "input": "0.025",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-083",
+  "category": "T05",
+  "desc": "quantize(0.025, 2) ceiling",
+  "input": "0.025",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-084",
+  "category": "T05",
+  "desc": "quantize(0.025, 2) floor",
+  "input": "0.025",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-085",
+  "category": "T05",
+  "desc": "quantize(0.035, 2) half_even",
+  "input": "0.035",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "0.04"
+ },
+ {
+  "id": "T05-086",
+  "category": "T05",
+  "desc": "quantize(0.035, 2) half_up",
+  "input": "0.035",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "0.04"
+ },
+ {
+  "id": "T05-087",
+  "category": "T05",
+  "desc": "quantize(0.035, 2) half_down",
+  "input": "0.035",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-088",
+  "category": "T05",
+  "desc": "quantize(0.035, 2) down",
+  "input": "0.035",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-089",
+  "category": "T05",
+  "desc": "quantize(0.035, 2) up",
+  "input": "0.035",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-090",
+  "category": "T05",
+  "desc": "quantize(0.035, 2) ceiling",
+  "input": "0.035",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-091",
+  "category": "T05",
+  "desc": "quantize(0.035, 2) floor",
+  "input": "0.035",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-092",
+  "category": "T05",
+  "desc": "quantize(99.995, 2) half_even",
+  "input": "99.995",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "100.00"
+ },
+ {
+  "id": "T05-093",
+  "category": "T05",
+  "desc": "quantize(99.995, 2) half_up",
+  "input": "99.995",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "100.00"
+ },
+ {
+  "id": "T05-094",
+  "category": "T05",
+  "desc": "quantize(99.995, 2) half_down",
+  "input": "99.995",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-095",
+  "category": "T05",
+  "desc": "quantize(99.995, 2) down",
+  "input": "99.995",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-096",
+  "category": "T05",
+  "desc": "quantize(99.995, 2) up",
+  "input": "99.995",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-097",
+  "category": "T05",
+  "desc": "quantize(99.995, 2) ceiling",
+  "input": "99.995",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-098",
+  "category": "T05",
+  "desc": "quantize(99.995, 2) floor",
+  "input": "99.995",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-099",
+  "category": "T05",
+  "desc": "quantize(1.004999999999999, 2) half_even",
+  "input": "1.004999999999999",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "1.00"
+ },
+ {
+  "id": "T05-100",
+  "category": "T05",
+  "desc": "quantize(1.004999999999999, 2) half_up",
+  "input": "1.004999999999999",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "1.00"
+ },
+ {
+  "id": "T05-101",
+  "category": "T05",
+  "desc": "quantize(1.004999999999999, 2) half_down",
+  "input": "1.004999999999999",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-102",
+  "category": "T05",
+  "desc": "quantize(1.004999999999999, 2) down",
+  "input": "1.004999999999999",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-103",
+  "category": "T05",
+  "desc": "quantize(1.004999999999999, 2) up",
+  "input": "1.004999999999999",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-104",
+  "category": "T05",
+  "desc": "quantize(1.004999999999999, 2) ceiling",
+  "input": "1.004999999999999",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-105",
+  "category": "T05",
+  "desc": "quantize(1.004999999999999, 2) floor",
+  "input": "1.004999999999999",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-106",
+  "category": "T05",
+  "desc": "quantize(1.005000000000000, 2) half_even",
+  "input": "1.005000000000000",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "1.00"
+ },
+ {
+  "id": "T05-107",
+  "category": "T05",
+  "desc": "quantize(1.005000000000000, 2) half_up",
+  "input": "1.005000000000000",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "1.01"
+ },
+ {
+  "id": "T05-108",
+  "category": "T05",
+  "desc": "quantize(1.005000000000000, 2) half_down",
+  "input": "1.005000000000000",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-109",
+  "category": "T05",
+  "desc": "quantize(1.005000000000000, 2) down",
+  "input": "1.005000000000000",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-110",
+  "category": "T05",
+  "desc": "quantize(1.005000000000000, 2) up",
+  "input": "1.005000000000000",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-111",
+  "category": "T05",
+  "desc": "quantize(1.005000000000000, 2) ceiling",
+  "input": "1.005000000000000",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-112",
+  "category": "T05",
+  "desc": "quantize(1.005000000000000, 2) floor",
+  "input": "1.005000000000000",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-113",
+  "category": "T05",
+  "desc": "quantize(1.005000000000001, 2) half_even",
+  "input": "1.005000000000001",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "check": "cr",
+  "math": "1.01"
+ },
+ {
+  "id": "T05-114",
+  "category": "T05",
+  "desc": "quantize(1.005000000000001, 2) half_up",
+  "input": "1.005000000000001",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_up"
+   ]
+  ],
+  "check": "cr",
+  "math": "1.01"
+ },
+ {
+  "id": "T05-115",
+  "category": "T05",
+  "desc": "quantize(1.005000000000001, 2) half_down",
+  "input": "1.005000000000001",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-116",
+  "category": "T05",
+  "desc": "quantize(1.005000000000001, 2) down",
+  "input": "1.005000000000001",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "down"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-117",
+  "category": "T05",
+  "desc": "quantize(1.005000000000001, 2) up",
+  "input": "1.005000000000001",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "up"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-118",
+  "category": "T05",
+  "desc": "quantize(1.005000000000001, 2) ceiling",
+  "input": "1.005000000000001",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "ceiling"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-119",
+  "category": "T05",
+  "desc": "quantize(1.005000000000001, 2) floor",
+  "input": "1.005000000000001",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "floor"
+   ]
+  ],
+  "check": "cr"
+ },
+ {
+  "id": "T05-DR-A",
+  "category": "T05",
+  "desc": "1.2451 to 2 places half_even directly",
+  "input": "1.2451",
+  "ops": [
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "math": "1.25",
+  "check": "exact"
+ },
+ {
+  "id": "T05-DR-B",
+  "category": "T05",
+  "desc": "1.2451 to 3 then 2 places half_even (double rounding)",
+  "input": "1.2451",
+  "ops": [
+   [
+    "quantize",
+    3,
+    "half_even"
+   ],
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "math": "1.24",
+  "check": "exact"
+ },
+ {
+  "id": "T05-CUR-1",
+  "category": "T05",
+  "desc": "1000.05 x 0.1 to cents half_up",
+  "input": "1000.05",
+  "ops": [
+   [
+    "mul",
+    "0.1"
+   ],
+   [
+    "quantize",
+    2,
+    "half_up"
+   ]
+  ],
+  "math": "100.01",
+  "check": "exact"
+ },
+ {
+  "id": "T05-CUR-2",
+  "category": "T05",
+  "desc": "1000.05 x 0.1 to cents half_even",
+  "input": "1000.05",
+  "ops": [
+   [
+    "mul",
+    "0.1"
+   ],
+   [
+    "quantize",
+    2,
+    "half_even"
+   ]
+  ],
+  "math": "100.00",
+  "check": "exact"
+ }
+]

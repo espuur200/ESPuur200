@@ -1,0 +1,785 @@
+[
+ {
+  "id": "T11-001",
+  "category": "T11",
+  "desc": "sin^2 + cos^2 - 1, x = 0.5",
+  "input": "0.5",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "sin"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "cos"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "add",
+    "R2"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-002",
+  "category": "T11",
+  "desc": "exp(x) exp(-x) - 1, x = 0.5",
+  "input": "0.5",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "exp"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "neg"
+   ],
+   [
+    "exp"
+   ],
+   [
+    "mul",
+    "R2"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-003",
+  "category": "T11",
+  "desc": "atan(x) + atan(1/x) - pi/2 (as degrees - 90), x = 0.5",
+  "input": "0.5",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "atand"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "inv"
+   ],
+   [
+    "atand"
+   ],
+   [
+    "add",
+    "R2"
+   ],
+   [
+    "sub",
+    "90"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-004",
+  "category": "T11",
+  "desc": "sin^2 + cos^2 - 1, x = 1",
+  "input": "1",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "sin"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "cos"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "add",
+    "R2"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-005",
+  "category": "T11",
+  "desc": "exp(x) exp(-x) - 1, x = 1",
+  "input": "1",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "exp"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "neg"
+   ],
+   [
+    "exp"
+   ],
+   [
+    "mul",
+    "R2"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-006",
+  "category": "T11",
+  "desc": "atan(x) + atan(1/x) - pi/2 (as degrees - 90), x = 1",
+  "input": "1",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "atand"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "inv"
+   ],
+   [
+    "atand"
+   ],
+   [
+    "add",
+    "R2"
+   ],
+   [
+    "sub",
+    "90"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-007",
+  "category": "T11",
+  "desc": "sin^2 + cos^2 - 1, x = 10",
+  "input": "10",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "sin"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "cos"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "add",
+    "R2"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-008",
+  "category": "T11",
+  "desc": "exp(x) exp(-x) - 1, x = 10",
+  "input": "10",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "exp"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "neg"
+   ],
+   [
+    "exp"
+   ],
+   [
+    "mul",
+    "R2"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-009",
+  "category": "T11",
+  "desc": "atan(x) + atan(1/x) - pi/2 (as degrees - 90), x = 10",
+  "input": "10",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "atand"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "inv"
+   ],
+   [
+    "atand"
+   ],
+   [
+    "add",
+    "R2"
+   ],
+   [
+    "sub",
+    "90"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-010",
+  "category": "T11",
+  "desc": "sin^2 + cos^2 - 1, x = 1e5",
+  "input": "1e5",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "sin"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "cos"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "add",
+    "R2"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-011",
+  "category": "T11",
+  "desc": "exp(x) exp(-x) - 1, x = 1e5",
+  "input": "1e5",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "exp"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "neg"
+   ],
+   [
+    "exp"
+   ],
+   [
+    "mul",
+    "R2"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-012",
+  "category": "T11",
+  "desc": "atan(x) + atan(1/x) - pi/2 (as degrees - 90), x = 1e5",
+  "input": "1e5",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "atand"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "inv"
+   ],
+   [
+    "atand"
+   ],
+   [
+    "add",
+    "R2"
+   ],
+   [
+    "sub",
+    "90"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-013",
+  "category": "T11",
+  "desc": "sin^2 + cos^2 - 1, x = 1e-10",
+  "input": "1e-10",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "sin"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "cos"
+   ],
+   [
+    "sq"
+   ],
+   [
+    "add",
+    "R2"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-014",
+  "category": "T11",
+  "desc": "exp(x) exp(-x) - 1, x = 1e-10",
+  "input": "1e-10",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "exp"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "neg"
+   ],
+   [
+    "exp"
+   ],
+   [
+    "mul",
+    "R2"
+   ],
+   [
+    "sub",
+    "1"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-015",
+  "category": "T11",
+  "desc": "atan(x) + atan(1/x) - pi/2 (as degrees - 90), x = 1e-10",
+  "input": "1e-10",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "atand"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "inv"
+   ],
+   [
+    "atand"
+   ],
+   [
+    "add",
+    "R2"
+   ],
+   [
+    "sub",
+    "90"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-016",
+  "category": "T11",
+  "desc": "ln(a b) - ln a - ln b, a = 2, b = 3",
+  "input": "2",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "mul",
+    "3"
+   ],
+   [
+    "ln"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "ln"
+   ],
+   [
+    "neg"
+   ],
+   [
+    "add",
+    "R2"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    3
+   ],
+   [
+    "add",
+    "3"
+   ],
+   [
+    "ln"
+   ],
+   [
+    "neg"
+   ],
+   [
+    "add",
+    "R2"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-017",
+  "category": "T11",
+  "desc": "ln(a b) - ln a - ln b, a = 1e10, b = 7",
+  "input": "1e10",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "mul",
+    "7"
+   ],
+   [
+    "ln"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "ln"
+   ],
+   [
+    "neg"
+   ],
+   [
+    "add",
+    "R2"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    3
+   ],
+   [
+    "add",
+    "7"
+   ],
+   [
+    "ln"
+   ],
+   [
+    "neg"
+   ],
+   [
+    "add",
+    "R2"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ },
+ {
+  "id": "T11-018",
+  "category": "T11",
+  "desc": "ln(a b) - ln a - ln b, a = 0.001, b = 1000",
+  "input": "0.001",
+  "ops": [
+   [
+    "sto",
+    1
+   ],
+   [
+    "mul",
+    "1000"
+   ],
+   [
+    "ln"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    1
+   ],
+   [
+    "ln"
+   ],
+   [
+    "neg"
+   ],
+   [
+    "add",
+    "R2"
+   ],
+   [
+    "sto",
+    2
+   ],
+   [
+    "rcl",
+    3
+   ],
+   [
+    "add",
+    "1000"
+   ],
+   [
+    "ln"
+   ],
+   [
+    "neg"
+   ],
+   [
+    "add",
+    "R2"
+   ]
+  ],
+  "math": "0",
+  "check": "info"
+ }
+]

@@ -1,0 +1,1051 @@
+{
+ "add decnumber": {
+  "total": 2100,
+  "executed": 2094,
+  "passed": 2094,
+  "failed": 0,
+  "skipped": 6,
+  "skip_reasons": {
+   "operation not mapped": 4,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "add mpdec": {
+  "total": 2100,
+  "executed": 2094,
+  "passed": 2094,
+  "failed": 0,
+  "skipped": 6,
+  "skip_reasons": {
+   "operation not mapped": 4,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "subtract decnumber": {
+  "total": 681,
+  "executed": 679,
+  "passed": 679,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "subtract mpdec": {
+  "total": 681,
+  "executed": 679,
+  "passed": 679,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "multiply decnumber": {
+  "total": 521,
+  "executed": 504,
+  "passed": 504,
+  "failed": 0,
+  "skipped": 17,
+  "skip_reasons": {
+   "precision above the backend's": 15,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "multiply mpdec": {
+  "total": 521,
+  "executed": 504,
+  "passed": 504,
+  "failed": 0,
+  "skipped": 17,
+  "skip_reasons": {
+   "precision above the backend's": 15,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "divide decnumber": {
+  "total": 631,
+  "executed": 629,
+  "passed": 629,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "divide mpdec": {
+  "total": 631,
+  "executed": 629,
+  "passed": 629,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "squareroot decnumber": {
+  "total": 3586,
+  "executed": 3585,
+  "passed": 3585,
+  "failed": 0,
+  "skipped": 1,
+  "skip_reasons": {
+   "hex encoding or undefined result": 1
+  },
+  "failures": []
+ },
+ "squareroot mpdec": {
+  "total": 3586,
+  "executed": 3585,
+  "passed": 3585,
+  "failed": 0,
+  "skipped": 1,
+  "skip_reasons": {
+   "hex encoding or undefined result": 1
+  },
+  "failures": []
+ },
+ "quantize decnumber": {
+  "total": 775,
+  "executed": 591,
+  "passed": 591,
+  "failed": 0,
+  "skipped": 184,
+  "skip_reasons": {
+   "special operand for quantize (wrapper takes places only)": 69,
+   "special quantum": 40,
+   "quantum exponent beyond the wrapper's int": 52,
+   "quantum outside the context's range (the wrapper rebuilds it in the context)": 21,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "quantize mpdec": {
+  "total": 775,
+  "executed": 591,
+  "passed": 591,
+  "failed": 0,
+  "skipped": 184,
+  "skip_reasons": {
+   "special operand for quantize (wrapper takes places only)": 69,
+   "special quantum": 40,
+   "quantum exponent beyond the wrapper's int": 52,
+   "quantum outside the context's range (the wrapper rebuilds it in the context)": 21,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "compare decnumber": {
+  "total": 639,
+  "executed": 578,
+  "passed": 578,
+  "failed": 0,
+  "skipped": 61,
+  "skip_reasons": {
+   "compare's NaN result (sign, payload) not exposed by the wrapper": 59,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "compare mpdec": {
+  "total": 639,
+  "executed": 578,
+  "passed": 578,
+  "failed": 0,
+  "skipped": 61,
+  "skip_reasons": {
+   "compare's NaN result (sign, payload) not exposed by the wrapper": 59,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "exp decnumber": {
+  "total": 440,
+  "executed": 437,
+  "passed": 437,
+  "failed": 0,
+  "skipped": 3,
+  "skip_reasons": {
+   "precision above the backend's": 2,
+   "hex encoding or undefined result": 1
+  },
+  "failures": []
+ },
+ "exp mpdec": {
+  "total": 440,
+  "executed": 435,
+  "passed": 435,
+  "failed": 0,
+  "skipped": 5,
+  "skip_reasons": {
+   "implementation-limit test (decNumber's DEC_MAX_MATH); libmpdec's limits are wider": 4,
+   "hex encoding or undefined result": 1
+  },
+  "failures": []
+ },
+ "ln decnumber": {
+  "total": 414,
+  "executed": 411,
+  "passed": 409,
+  "failed": 2,
+  "skipped": 3,
+  "skip_reasons": {
+   "precision above the backend's": 2,
+   "hex encoding or undefined result": 1
+  },
+  "failures": [
+   "lnx116 ln 0.99999991000000405 -> -8.9999999999999878E-8 inexact rounded | got -8.9999999999999879E-8 flags 0x3",
+   "lnx732 ln 9.99999999999266E+999 -> 2302.58509299404 inexact rounded | got 2302.58509299405 flags 0x3"
+  ]
+ },
+ "ln mpdec": {
+  "total": 414,
+  "executed": 409,
+  "passed": 409,
+  "failed": 0,
+  "skipped": 5,
+  "skip_reasons": {
+   "implementation-limit test (decNumber's DEC_MAX_MATH); libmpdec's limits are wider": 4,
+   "hex encoding or undefined result": 1
+  },
+  "failures": []
+ },
+ "log10 decnumber": {
+  "total": 389,
+  "executed": 386,
+  "passed": 386,
+  "failed": 0,
+  "skipped": 3,
+  "skip_reasons": {
+   "precision above the backend's": 2,
+   "hex encoding or undefined result": 1
+  },
+  "failures": []
+ },
+ "log10 mpdec": {
+  "total": 389,
+  "executed": 384,
+  "passed": 384,
+  "failed": 0,
+  "skipped": 5,
+  "skip_reasons": {
+   "implementation-limit test (decNumber's DEC_MAX_MATH); libmpdec's limits are wider": 4,
+   "hex encoding or undefined result": 1
+  },
+  "failures": []
+ },
+ "power decnumber": {
+  "total": 1207,
+  "executed": 1203,
+  "passed": 1199,
+  "failed": 4,
+  "skipped": 4,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2,
+   "precision above the backend's": 2
+  },
+  "failures": [
+   "powx4302 power 1.000001 1e-101 -> 1.000001 inexact rounded | got 1.000000 flags 0x3",
+   "powx4303 power 1.000001 1e-95 -> 1.000001 inexact rounded | got 1.000000 flags 0x3",
+   "powx4342 power 0.9999999 1e-101 -> 0.9999999 inexact rounded | got 1.000000 flags 0x3",
+   "powx4343 power 0.9999999 1e-95 -> 0.9999999 inexact rounded | got 1.000000 flags 0x3"
+  ]
+ },
+ "power mpdec": {
+  "total": 1207,
+  "executed": 1199,
+  "passed": 1191,
+  "failed": 8,
+  "skipped": 8,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2,
+   "implementation-limit test (decNumber's DEC_MAX_MATH); libmpdec's limits are wider": 6
+  },
+  "failures": [
+   "powx4008 power 1 1.1E+1000000 -> NaN invalid_operation | got 1 flags 0x0",
+   "powx4010 power 1.1E+1000000 1.1 -> NaN invalid_operation | got Infinity flags 0x7",
+   "powx4012 power 1 1.1E-1999998 -> NaN invalid_operation | got 1.00000000 flags 0x3",
+   "powx4014 power 1.1E-1999998 1.1 -> NaN invalid_operation | got 0E-1000006 flags 0x9b",
+   "powx4302 power 1.000001 1e-101 -> 1.000001 inexact rounded | got 1.000000 flags 0x3",
+   "powx4303 power 1.000001 1e-95 -> 1.000001 inexact rounded | got 1.000000 flags 0x3",
+   "powx4342 power 0.9999999 1e-101 -> 0.9999999 inexact rounded | got 1.000000 flags 0x3",
+   "powx4343 power 0.9999999 1e-95 -> 0.9999999 inexact rounded | got 1.000000 flags 0x3"
+  ]
+ },
+ "remainder decnumber": {
+  "total": 517,
+  "executed": 515,
+  "passed": 515,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "remainder mpdec": {
+  "total": 517,
+  "executed": 515,
+  "passed": 515,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "base decnumber": {
+  "total": 1168,
+  "executed": 971,
+  "passed": 971,
+  "failed": 0,
+  "skipped": 197,
+  "skip_reasons": {
+   "operation not mapped": 190,
+   "operand with spaces or empty (not expressible in the line protocol)": 7
+  },
+  "failures": []
+ },
+ "base mpdec": {
+  "total": 1168,
+  "executed": 971,
+  "passed": 971,
+  "failed": 0,
+  "skipped": 197,
+  "skip_reasons": {
+   "operation not mapped": 190,
+   "operand with spaces or empty (not expressible in the line protocol)": 7
+  },
+  "failures": []
+ },
+ "rounding decnumber": {
+  "total": 1030,
+  "executed": 860,
+  "passed": 860,
+  "failed": 0,
+  "skipped": 170,
+  "skip_reasons": {
+   "rounding 05up": 170
+  },
+  "failures": []
+ },
+ "rounding mpdec": {
+  "total": 1030,
+  "executed": 860,
+  "passed": 860,
+  "failed": 0,
+  "skipped": 170,
+  "skip_reasons": {
+   "rounding 05up": 170
+  },
+  "failures": []
+ },
+ "clamp decnumber": {
+  "total": 132,
+  "executed": 0,
+  "passed": 0,
+  "failed": 0,
+  "skipped": 132,
+  "skip_reasons": {
+   "operation not mapped": 132
+  },
+  "failures": []
+ },
+ "clamp mpdec": {
+  "total": 132,
+  "executed": 0,
+  "passed": 0,
+  "failed": 0,
+  "skipped": 132,
+  "skip_reasons": {
+   "operation not mapped": 132
+  },
+  "failures": []
+ },
+ "randoms decnumber": {
+  "total": 4000,
+  "executed": 3500,
+  "passed": 3500,
+  "failed": 0,
+  "skipped": 500,
+  "skip_reasons": {
+   "operation not mapped": 500
+  },
+  "failures": []
+ },
+ "randoms mpdec": {
+  "total": 4000,
+  "executed": 3500,
+  "passed": 3500,
+  "failed": 0,
+  "skipped": 500,
+  "skip_reasons": {
+   "operation not mapped": 500
+  },
+  "failures": []
+ },
+ "randombound32 decnumber": {
+  "total": 2400,
+  "executed": 2100,
+  "passed": 2100,
+  "failed": 0,
+  "skipped": 300,
+  "skip_reasons": {
+   "operation not mapped": 300
+  },
+  "failures": []
+ },
+ "randombound32 mpdec": {
+  "total": 2400,
+  "executed": 2100,
+  "passed": 2100,
+  "failed": 0,
+  "skipped": 300,
+  "skip_reasons": {
+   "operation not mapped": 300
+  },
+  "failures": []
+ },
+ "inexact decnumber": {
+  "total": 152,
+  "executed": 139,
+  "passed": 139,
+  "failed": 0,
+  "skipped": 13,
+  "skip_reasons": {
+   "operation not mapped": 13
+  },
+  "failures": []
+ },
+ "inexact mpdec": {
+  "total": 152,
+  "executed": 139,
+  "passed": 139,
+  "failed": 0,
+  "skipped": 13,
+  "skip_reasons": {
+   "operation not mapped": 13
+  },
+  "failures": []
+ },
+ "ddAdd decnumber": {
+  "total": 1091,
+  "executed": 1031,
+  "passed": 1031,
+  "failed": 0,
+  "skipped": 60,
+  "skip_reasons": {
+   "operation not mapped": 2,
+   "rounding 05up": 56,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddAdd mpdec": {
+  "total": 1091,
+  "executed": 1031,
+  "passed": 1031,
+  "failed": 0,
+  "skipped": 60,
+  "skip_reasons": {
+   "operation not mapped": 2,
+   "rounding 05up": 56,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddAdd intel64": {
+  "total": 1091,
+  "executed": 947,
+  "passed": 947,
+  "failed": 0,
+  "skipped": 144,
+  "skip_reasons": {
+   "rounding mode absent in BID": 60,
+   "NaN payload": 24,
+   "operation not mapped": 2,
+   "rounding 05up": 56,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddSubtract decnumber": {
+  "total": 516,
+  "executed": 514,
+  "passed": 514,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddSubtract mpdec": {
+  "total": 516,
+  "executed": 514,
+  "passed": 514,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddSubtract intel64": {
+  "total": 516,
+  "executed": 494,
+  "passed": 494,
+  "failed": 0,
+  "skipped": 22,
+  "skip_reasons": {
+   "NaN payload": 20,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddMultiply decnumber": {
+  "total": 446,
+  "executed": 444,
+  "passed": 444,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddMultiply mpdec": {
+  "total": 446,
+  "executed": 444,
+  "passed": 444,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddMultiply intel64": {
+  "total": 446,
+  "executed": 410,
+  "passed": 410,
+  "failed": 0,
+  "skipped": 36,
+  "skip_reasons": {
+   "NaN payload": 34,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddDivide decnumber": {
+  "total": 717,
+  "executed": 711,
+  "passed": 711,
+  "failed": 0,
+  "skipped": 6,
+  "skip_reasons": {
+   "rounding 05up": 4,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddDivide mpdec": {
+  "total": 717,
+  "executed": 711,
+  "passed": 711,
+  "failed": 0,
+  "skipped": 6,
+  "skip_reasons": {
+   "rounding 05up": 4,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddDivide intel64": {
+  "total": 717,
+  "executed": 670,
+  "passed": 670,
+  "failed": 0,
+  "skipped": 47,
+  "skip_reasons": {
+   "NaN payload": 32,
+   "rounding mode absent in BID": 9,
+   "rounding 05up": 4,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddQuantize decnumber": {
+  "total": 683,
+  "executed": 525,
+  "passed": 525,
+  "failed": 0,
+  "skipped": 158,
+  "skip_reasons": {
+   "special operand for quantize (wrapper takes places only)": 73,
+   "special quantum": 29,
+   "rounding 05up": 54,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddQuantize mpdec": {
+  "total": 683,
+  "executed": 525,
+  "passed": 525,
+  "failed": 0,
+  "skipped": 158,
+  "skip_reasons": {
+   "special operand for quantize (wrapper takes places only)": 73,
+   "special quantum": 29,
+   "rounding 05up": 54,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddQuantize intel64": {
+  "total": 683,
+  "executed": 504,
+  "passed": 504,
+  "failed": 0,
+  "skipped": 179,
+  "skip_reasons": {
+   "special operand for quantize (wrapper takes places only)": 73,
+   "special quantum": 25,
+   "NaN payload": 4,
+   "rounding mode absent in BID": 21,
+   "rounding 05up": 54,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddCompare decnumber": {
+  "total": 649,
+  "executed": 588,
+  "passed": 588,
+  "failed": 0,
+  "skipped": 61,
+  "skip_reasons": {
+   "compare's NaN result (sign, payload) not exposed by the wrapper": 59,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddCompare mpdec": {
+  "total": 649,
+  "executed": 588,
+  "passed": 588,
+  "failed": 0,
+  "skipped": 61,
+  "skip_reasons": {
+   "compare's NaN result (sign, payload) not exposed by the wrapper": 59,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddCompare intel64": {
+  "total": 649,
+  "executed": 588,
+  "passed": 588,
+  "failed": 0,
+  "skipped": 61,
+  "skip_reasons": {
+   "compare's NaN result (sign, payload) not exposed by the wrapper": 59,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddRemainder decnumber": {
+  "total": 505,
+  "executed": 503,
+  "passed": 503,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddRemainder mpdec": {
+  "total": 505,
+  "executed": 503,
+  "passed": 503,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddRemainder intel64": {
+  "total": 505,
+  "executed": 486,
+  "passed": 486,
+  "failed": 0,
+  "skipped": 19,
+  "skip_reasons": {
+   "spec difference: IEEE fmod is exact, no Division impossible": 7,
+   "NaN payload": 10,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "ddBase decnumber": {
+  "total": 945,
+  "executed": 764,
+  "passed": 764,
+  "failed": 0,
+  "skipped": 181,
+  "skip_reasons": {
+   "operation not mapped": 174,
+   "operand with spaces or empty (not expressible in the line protocol)": 7
+  },
+  "failures": []
+ },
+ "ddBase mpdec": {
+  "total": 945,
+  "executed": 764,
+  "passed": 764,
+  "failed": 0,
+  "skipped": 181,
+  "skip_reasons": {
+   "operation not mapped": 174,
+   "operand with spaces or empty (not expressible in the line protocol)": 7
+  },
+  "failures": []
+ },
+ "ddBase intel64": {
+  "total": 945,
+  "executed": 721,
+  "passed": 679,
+  "failed": 42,
+  "skipped": 224,
+  "skip_reasons": {
+   "operation not mapped": 174,
+   "rounding mode absent in BID": 22,
+   "operand with spaces or empty (not expressible in the line protocol)": 7,
+   "NaN payload": 21
+  },
+  "failures": [
+   "ddbsr401 tosci 1.1111111111123450 -> 1.111111111112345 rounded | got 1.111111111112346 flags 0x0",
+   "ddbsr510 tosci -1.1111111111123450 -> -1.111111111112345 rounded | got -1.111111111112346 flags 0x0",
+   "ddbas501 tosci . -> NaN conversion_syntax | got 0 flags 0x0",
+   "ddbas505 tosci -+1 -> NaN conversion_syntax | got -NaN flags 0x40",
+   "ddbas516 tosci -1- -> NaN conversion_syntax | got -NaN flags 0x40",
+   "ddbas561 tosci qNaN -> NaN conversion_syntax | got NaN flags 0x0",
+   "ddbas562 tosci NaNq -> NaN conversion_syntax | got NaN flags 0x0",
+   "ddbas563 tosci NaNs -> NaN conversion_syntax | got NaN flags 0x0"
+  ]
+ },
+ "dqAdd decnumber": {
+  "total": 1012,
+  "executed": 1008,
+  "passed": 1008,
+  "failed": 0,
+  "skipped": 4,
+  "skip_reasons": {
+   "operation not mapped": 2,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqAdd mpdec": {
+  "total": 1012,
+  "executed": 1008,
+  "passed": 1008,
+  "failed": 0,
+  "skipped": 4,
+  "skip_reasons": {
+   "operation not mapped": 2,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqAdd intel128": {
+  "total": 1012,
+  "executed": 950,
+  "passed": 950,
+  "failed": 0,
+  "skipped": 62,
+  "skip_reasons": {
+   "rounding mode absent in BID": 34,
+   "NaN payload": 24,
+   "operation not mapped": 2,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqSubtract decnumber": {
+  "total": 520,
+  "executed": 518,
+  "passed": 518,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqSubtract mpdec": {
+  "total": 520,
+  "executed": 518,
+  "passed": 518,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqSubtract intel128": {
+  "total": 520,
+  "executed": 498,
+  "passed": 498,
+  "failed": 0,
+  "skipped": 22,
+  "skip_reasons": {
+   "NaN payload": 20,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqMultiply decnumber": {
+  "total": 473,
+  "executed": 471,
+  "passed": 471,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqMultiply mpdec": {
+  "total": 473,
+  "executed": 471,
+  "passed": 471,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqMultiply intel128": {
+  "total": 473,
+  "executed": 437,
+  "passed": 437,
+  "failed": 0,
+  "skipped": 36,
+  "skip_reasons": {
+   "NaN payload": 34,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqDivide decnumber": {
+  "total": 688,
+  "executed": 686,
+  "passed": 686,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqDivide mpdec": {
+  "total": 688,
+  "executed": 686,
+  "passed": 686,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqDivide intel128": {
+  "total": 688,
+  "executed": 653,
+  "passed": 653,
+  "failed": 0,
+  "skipped": 35,
+  "skip_reasons": {
+   "NaN payload": 32,
+   "rounding mode absent in BID": 1,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqQuantize decnumber": {
+  "total": 686,
+  "executed": 528,
+  "passed": 528,
+  "failed": 0,
+  "skipped": 158,
+  "skip_reasons": {
+   "special operand for quantize (wrapper takes places only)": 73,
+   "special quantum": 29,
+   "rounding 05up": 54,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqQuantize mpdec": {
+  "total": 686,
+  "executed": 528,
+  "passed": 528,
+  "failed": 0,
+  "skipped": 158,
+  "skip_reasons": {
+   "special operand for quantize (wrapper takes places only)": 73,
+   "special quantum": 29,
+   "rounding 05up": 54,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqQuantize intel128": {
+  "total": 686,
+  "executed": 507,
+  "passed": 507,
+  "failed": 0,
+  "skipped": 179,
+  "skip_reasons": {
+   "special operand for quantize (wrapper takes places only)": 73,
+   "special quantum": 25,
+   "NaN payload": 4,
+   "rounding mode absent in BID": 21,
+   "rounding 05up": 54,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqCompare decnumber": {
+  "total": 659,
+  "executed": 598,
+  "passed": 598,
+  "failed": 0,
+  "skipped": 61,
+  "skip_reasons": {
+   "compare's NaN result (sign, payload) not exposed by the wrapper": 59,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqCompare mpdec": {
+  "total": 659,
+  "executed": 598,
+  "passed": 598,
+  "failed": 0,
+  "skipped": 61,
+  "skip_reasons": {
+   "compare's NaN result (sign, payload) not exposed by the wrapper": 59,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqCompare intel128": {
+  "total": 659,
+  "executed": 598,
+  "passed": 598,
+  "failed": 0,
+  "skipped": 61,
+  "skip_reasons": {
+   "compare's NaN result (sign, payload) not exposed by the wrapper": 59,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqRemainder decnumber": {
+  "total": 500,
+  "executed": 498,
+  "passed": 498,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqRemainder mpdec": {
+  "total": 500,
+  "executed": 498,
+  "passed": 498,
+  "failed": 0,
+  "skipped": 2,
+  "skip_reasons": {
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqRemainder intel128": {
+  "total": 500,
+  "executed": 481,
+  "passed": 481,
+  "failed": 0,
+  "skipped": 19,
+  "skip_reasons": {
+   "spec difference: IEEE fmod is exact, no Division impossible": 7,
+   "NaN payload": 10,
+   "hex encoding or undefined result": 2
+  },
+  "failures": []
+ },
+ "dqBase decnumber": {
+  "total": 926,
+  "executed": 773,
+  "passed": 773,
+  "failed": 0,
+  "skipped": 153,
+  "skip_reasons": {
+   "operation not mapped": 146,
+   "operand with spaces or empty (not expressible in the line protocol)": 7
+  },
+  "failures": []
+ },
+ "dqBase mpdec": {
+  "total": 926,
+  "executed": 773,
+  "passed": 773,
+  "failed": 0,
+  "skipped": 153,
+  "skip_reasons": {
+   "operation not mapped": 146,
+   "operand with spaces or empty (not expressible in the line protocol)": 7
+  },
+  "failures": []
+ },
+ "dqBase intel128": {
+  "total": 926,
+  "executed": 730,
+  "passed": 684,
+  "failed": 46,
+  "skipped": 196,
+  "skip_reasons": {
+   "operation not mapped": 146,
+   "rounding mode absent in BID": 22,
+   "operand with spaces or empty (not expressible in the line protocol)": 7,
+   "NaN payload": 21
+  },
+  "failures": [
+   "dqbas501 tosci . -> NaN conversion_syntax | got 0 flags 0x0",
+   "dqbas505 tosci -+1 -> NaN conversion_syntax | got -NaN flags 0x40",
+   "dqbas521 tosci 7e99999a -> NaN conversion_syntax | got Infinity flags 0x7",
+   "dqbas522 tosci 7e123567890x -> NaN conversion_syntax | got Infinity flags 0x7",
+   "dqbas523 tosci 7e12356789012x -> NaN conversion_syntax | got Infinity flags 0x7",
+   "dqbas537 tosci 111e123- -> NaN conversion_syntax | got 1.11E+125 flags 0x0",
+   "dqbas538 tosci 111e+12+ -> NaN conversion_syntax | got 1.11E+14 flags 0x0",
+   "dqbas539 tosci 111e1-3- -> NaN conversion_syntax | got 1.11E+3 flags 0x0"
+  ]
+ }
+}

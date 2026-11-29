@@ -1,0 +1,256 @@
+arith e200/12/half_up: 100000 cases, 0 not correctly rounded
+arith double/16/half_even: 100000 cases, 0 not correctly rounded
+arith decnumber/12/half_up: 100000 cases, 0 not correctly rounded
+arith decnumber/16/half_even: 100000 cases, 0 not correctly rounded
+arith decnumber/34/half_even: 100000 cases, 0 not correctly rounded
+arith decnumber/34/half_up: 100000 cases, 0 not correctly rounded
+arith decnumber/34/down: 100000 cases, 0 not correctly rounded
+arith decnumber/34/floor: 100000 cases, 0 not correctly rounded
+arith intel64/16/half_even: 100000 cases, 0 not correctly rounded
+arith intel128/34/half_even: 100000 cases, 0 not correctly rounded
+arith intel128/34/down: 100000 cases, 0 not correctly rounded
+arith mpdec/16/half_even: 100000 cases, 0 not correctly rounded
+arith mpdec/34/half_even: 100000 cases, 0 not correctly rounded
+arith mpdec/34/ceiling: 100000 cases, 0 not correctly rounded
+arith mapm/16/half_up: 100000 cases, 0 not correctly rounded
+arith mapm/34/half_up: 100000 cases, 0 not correctly rounded
+func sqrt   e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func exp    e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9993, status 0 (refs 0.2s)
+func expm1  e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func ln     e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func log10  e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func log1p  e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func pow    e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sin    e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cos    e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func tan    e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func asin   e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func acos   e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atan   e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sind   e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cosd   e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func tand   e200     /12: 9985 cases, max 0.5 ulp, >1ulp 0, cr 9985, status 0 (refs 0.2s)
+func asind  e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func acosd  e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.3s)
+func atand  e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atan2  e200     /12: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9995, status 0 (refs 0.2s)
+func exp10  e200     /12: 8446 cases, max 0.5 ulp, >1ulp 0, cr 8446, status 0 (refs 0.2s)
+func sqrt   double   /16: 10000 cases, max 1.03 ulp, >1ulp 2, cr 10000, status 0 (refs 0.2s)
+func sqrt   decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sqrt   intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func exp    double   /16: 10000 cases, max 0.942 ulp, >1ulp 0, cr 9999, status 0 (refs 0.2s)
+func exp    decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9995, status 0 (refs 0.2s)
+func exp    intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func expm1  double   /16: 10000 cases, max 1.05 ulp, >1ulp 8, cr 9722, status 0 (refs 0.3s)
+func expm1  decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.3s)
+func expm1  intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.3s)
+func ln     double   /16: 10000 cases, max 0.887 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func ln     decnumber/16: 10000 cases, max 0.585 ulp, >1ulp 0, cr 9897, status 0 (refs 0.2s)
+func ln     intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func log10  double   /16: 10000 cases, max 0.987 ulp, >1ulp 0, cr 9873, status 0 (refs 0.2s)
+func log10  decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9999, status 0 (refs 0.2s)
+func log10  intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func log1p  double   /16: 10000 cases, max 1.05 ulp, >1ulp 2, cr 9963, status 0 (refs 0.2s)
+func log1p  decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9976, status 0 (refs 0.2s)
+func log1p  intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func pow    double   /16: 10000 cases, max 0.995 ulp, >1ulp 0, cr 9990, status 0 (refs 0.2s)
+func pow    decnumber/16: 10000 cases, max 0.506 ulp, >1ulp 0, cr 9997, status 0 (refs 0.2s)
+func pow    intel64  /16: 10000 cases, max 35.6 ulp, >1ulp 665, cr 9038, status 0 (refs 0.2s)
+func sin    double   /16: 10000 cases, max 0.98 ulp, >1ulp 0, cr 9991, status 0 (refs 0.2s)
+func sin    decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sin    intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9972, status 0 (refs 0.2s)
+func cos    double   /16: 10000 cases, max 0.735 ulp, >1ulp 0, cr 9999, status 0 (refs 0.2s)
+func cos    decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cos    intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9999, status 0 (refs 0.2s)
+func tan    double   /16: 10000 cases, max 1.08 ulp, >1ulp 3, cr 9975, status 0 (refs 0.2s)
+func tan    decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func tan    intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9999, status 0 (refs 0.2s)
+func asin   double   /16: 10000 cases, max 0.856 ulp, >1ulp 0, cr 9985, status 0 (refs 0.2s)
+func asin   decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func asin   intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func acos   double   /16: 10000 cases, max 0.632 ulp, >1ulp 0, cr 9996, status 0 (refs 0.2s)
+func acos   decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func acos   intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atan   double   /16: 10000 cases, max 1.02 ulp, >1ulp 5, cr 10000, status 0 (refs 0.2s)
+func atan   decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atan   intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sind   double   /16: 10000 cases, max inf ulp, >1ulp 5007, cr 3291, status 0 (refs 0.2s)
+func sind   decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sind   intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cosd   double   /16: 10000 cases, max inf ulp, >1ulp 5038, cr 3431, status 0 (refs 0.2s)
+func cosd   decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cosd   intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func tand   double   /16: 9993 cases, max inf ulp, >1ulp 6262, cr 1637, status 7 (refs 0.2s)
+func tand   decnumber/16: 9993 cases, max 0.5 ulp, >1ulp 0, cr 9993, status 0 (refs 0.2s)
+func tand   intel64  /16: 9993 cases, max 0.5 ulp, >1ulp 0, cr 9993, status 0 (refs 0.2s)
+func asind  double   /16: 10000 cases, max 1.75 ulp, >1ulp 155, cr 7255, status 0 (refs 0.2s)
+func asind  decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func asind  intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func acosd  double   /16: 10000 cases, max 1.7 ulp, >1ulp 229, cr 7244, status 0 (refs 0.2s)
+func acosd  decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func acosd  intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atand  double   /16: 10000 cases, max 1.52 ulp, >1ulp 401, cr 7801, status 0 (refs 0.2s)
+func atand  decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atand  intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sinh   double   /16: 10000 cases, max 2.01 ulp, >1ulp 129, cr 8787, status 0 (refs 0.2s)
+func sinh   decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sinh   intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cosh   double   /16: 10000 cases, max 1.56 ulp, >1ulp 12, cr 9728, status 0 (refs 0.2s)
+func cosh   decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cosh   intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func tanh   double   /16: 10000 cases, max 2.07 ulp, >1ulp 351, cr 8397, status 0 (refs 0.2s)
+func tanh   decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func tanh   intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cbrt   double   /16: 10000 cases, max 4.33 ulp, >1ulp 1123, cr 4605, status 0 (refs 0.2s)
+func cbrt   decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cbrt   intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atan2  double   /16: 10000 cases, max 1.07 ulp, >1ulp 2, cr 9998, status 0 (refs 0.2s)
+func atan2  decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atan2  intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9999, status 0 (refs 0.2s)
+func exp10  double   /16: 10000 cases, max 0.92 ulp, >1ulp 0, cr 9996, status 0 (refs 0.2s)
+func exp10  decnumber/16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func exp10  intel64  /16: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sqrt   decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sqrt   intel128 /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sqrt   mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sqrt   mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func exp    decnumber/34: 10000 cases, max 0.501 ulp, >1ulp 0, cr 9993, status 0 (refs 0.2s)
+func exp    intel128 /34: 10000 cases, max 1.57 ulp, >1ulp 54, cr 8476, status 0 (refs 0.2s)
+func exp    mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func exp    mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9995, status 0 (refs 0.2s)
+func expm1  decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.3s)
+func expm1  intel128 /34: 10000 cases, max 3.68 ulp, >1ulp 232, cr 7915, status 0 (refs 0.3s)
+func expm1  mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.3s)
+func expm1  mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.3s)
+func ln     decnumber/34: 10000 cases, max 0.547 ulp, >1ulp 0, cr 9938, status 0 (refs 0.2s)
+func ln     intel128 /34: 10000 cases, max 1.78 ulp, >1ulp 27, cr 8508, status 0 (refs 0.2s)
+func ln     mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func ln     mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func log10  decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9998, status 0 (refs 0.2s)
+func log10  intel128 /34: 10000 cases, max 2.05 ulp, >1ulp 179, cr 8391, status 0 (refs 0.2s)
+func log10  mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func log10  mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func log1p  decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9985, status 0 (refs 0.2s)
+func log1p  intel128 /34: 10000 cases, max 2 ulp, >1ulp 366, cr 7760, status 0 (refs 0.2s)
+func log1p  mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9985, status 0 (refs 0.2s)
+func log1p  mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func pow    decnumber/34: 10000 cases, max 0.509 ulp, >1ulp 0, cr 9998, status 0 (refs 0.2s)
+func pow    intel128 /34: 10000 cases, max 47.9 ulp, >1ulp 868, cr 6708, status 0 (refs 0.2s)
+func pow    mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func pow    mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sin    decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sin    intel128 /34: 10000 cases, max 2.91 ulp, >1ulp 1171, cr 6057, status 0 (refs 0.2s)
+func sin    mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sin    mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cos    decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9958, status 0 (refs 0.2s)
+func cos    intel128 /34: 10000 cases, max 2.33 ulp, >1ulp 234, cr 7318, status 0 (refs 0.2s)
+func cos    mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9958, status 0 (refs 0.2s)
+func cos    mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 9946, status 0 (refs 0.2s)
+func tan    decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func tan    intel128 /34: 10000 cases, max 3.04 ulp, >1ulp 1364, cr 5897, status 0 (refs 0.2s)
+func tan    mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func tan    mapm     /34: 10000 cases, max 476 ulp, >1ulp 722, cr 9119, status 0 (refs 0.2s)
+func asin   decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func asin   intel128 /34: 10000 cases, max 1.97 ulp, >1ulp 296, cr 7719, status 0 (refs 0.2s)
+func asin   mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func asin   mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func acos   decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func acos   intel128 /34: 10000 cases, max 1.83 ulp, >1ulp 178, cr 8536, status 0 (refs 0.2s)
+func acos   mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func acos   mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atan   decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atan   intel128 /34: 10000 cases, max 1.97 ulp, >1ulp 151, cr 8602, status 0 (refs 0.2s)
+func atan   mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atan   mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sind   decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sind   intel128 /34: 10000 cases, max 8.69e+06 ulp, >1ulp 768, cr 6350, status 0 (refs 0.2s)
+func sind   mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sind   mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cosd   decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cosd   intel128 /34: 10000 cases, max 3.8 ulp, >1ulp 574, cr 6577, status 0 (refs 0.2s)
+func cosd   mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cosd   mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func tand   decnumber/34: 9996 cases, max 0.5 ulp, >1ulp 0, cr 9996, status 0 (refs 0.2s)
+func tand   intel128 /34: 9996 cases, max 7.11e+06 ulp, >1ulp 2023, cr 5432, status 0 (refs 0.2s)
+func tand   mpdec    /34: 9996 cases, max 0.5 ulp, >1ulp 0, cr 9996, status 0 (refs 0.2s)
+func tand   mapm     /34: 9996 cases, max 0.5 ulp, >1ulp 0, cr 9996, status 0 (refs 0.2s)
+func asind  decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func asind  intel128 /34: 10000 cases, max 3.81 ulp, >1ulp 1646, cr 6331, status 0 (refs 0.2s)
+func asind  mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func asind  mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func acosd  decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func acosd  intel128 /34: 10000 cases, max 3.88 ulp, >1ulp 2414, cr 5754, status 0 (refs 0.2s)
+func acosd  mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func acosd  mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atand  decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atand  intel128 /34: 10000 cases, max 3.92 ulp, >1ulp 3666, cr 4451, status 0 (refs 0.2s)
+func atand  mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atand  mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sinh   decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sinh   intel128 /34: 10000 cases, max 3.39 ulp, >1ulp 604, cr 7482, status 0 (refs 0.2s)
+func sinh   mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func sinh   mapm     /34: 10000 cases, max 52 ulp, >1ulp 754, cr 9072, status 0 (refs 0.2s)
+func cosh   decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cosh   intel128 /34: 10000 cases, max 3.3 ulp, >1ulp 377, cr 8683, status 0 (refs 0.2s)
+func cosh   mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cosh   mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func tanh   decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func tanh   intel128 /34: 10000 cases, max 1.85 ulp, >1ulp 220, cr 8318, status 0 (refs 0.2s)
+func tanh   mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func tanh   mapm     /34: 10000 cases, max 333 ulp, >1ulp 735, cr 9101, status 0 (refs 0.2s)
+func cbrt   decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cbrt   intel128 /34: 10000 cases, max 1.17 ulp, >1ulp 21, cr 8579, status 0 (refs 0.2s)
+func cbrt   mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func cbrt   mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atan2  decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atan2  intel128 /34: 10000 cases, max 2.49 ulp, >1ulp 139, cr 8480, status 0 (refs 0.2s)
+func atan2  mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func atan2  mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func exp10  decnumber/34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func exp10  intel128 /34: 10000 cases, max 1.06 ulp, >1ulp 3, cr 8720, status 0 (refs 0.2s)
+func exp10  mpdec    /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+func exp10  mapm     /34: 10000 cases, max 0.5 ulp, >1ulp 0, cr 10000, status 0 (refs 0.2s)
+parse e200/12: 10000, not cr 0, round trip fail 0, invalid 0
+parse double/16: 10000, not cr 0, round trip fail 0, invalid 0
+parse decnumber/12: 10000, not cr 0, round trip fail 0, invalid 0
+parse decnumber/16: 10000, not cr 0, round trip fail 0, invalid 0
+parse decnumber/34: 10000, not cr 0, round trip fail 0, invalid 0
+parse intel64/16: 10000, not cr 0, round trip fail 0, invalid 0
+parse intel128/34: 10000, not cr 0, round trip fail 0, invalid 0
+parse mpdec/16: 10000, not cr 0, round trip fail 0, invalid 0
+parse mpdec/34: 10000, not cr 0, round trip fail 0, invalid 0
+parse mapm/16: 10000, not cr 0, round trip fail 0, invalid 0
+parse mapm/34: 10000, not cr 0, round trip fail 0, invalid 0
+props e200/12: 
+props double/16: 
+props decnumber/12: 
+props decnumber/16: 
+props decnumber/34: 
+props intel64/16: 
+props intel128/34: 
+props mpdec/16: 
+props mpdec/34: 
+props mapm/16: 
+props mapm/34: 
+seq e200/12: 10000 sequences, 0 steps not correctly rounded
+seq double/16: 10000 sequences, 0 steps not correctly rounded
+seq decnumber/12: 10000 sequences, 0 steps not correctly rounded
+seq decnumber/16: 10000 sequences, 0 steps not correctly rounded
+seq decnumber/34: 10000 sequences, 0 steps not correctly rounded
+seq intel64/16: 10000 sequences, 0 steps not correctly rounded
+seq intel128/34: 10000 sequences, 0 steps not correctly rounded
+seq mpdec/16: 10000 sequences, 0 steps not correctly rounded
+seq mpdec/34: 10000 sequences, 0 steps not correctly rounded
+seq mapm/16: 10000 sequences, 2 steps not correctly rounded
+seq mapm/34: 10000 sequences, 1 steps not correctly rounded
+sweep e200/12: (1/n)n exact 6215/9999 disp10 9999, 1/(1/n) exact 4821; YHP exact 2550/10000 disp10 10000 max 15 ulp
+sweep double/16: (1/n)n exact 8821/9999 disp10 9999, 1/(1/n) exact 8640; YHP exact 5066/10000 disp10 10000 max 3.41 ulp
+sweep decnumber/12: (1/n)n exact 6215/9999 disp10 9999, 1/(1/n) exact 4821; YHP exact 2550/10000 disp10 10000 max 15 ulp
+sweep decnumber/16: (1/n)n exact 6227/9999 disp10 9999, 1/(1/n) exact 4917; YHP exact 2565/10000 disp10 10000 max 15 ulp
+sweep decnumber/34: (1/n)n exact 6277/9999 disp10 9999, 1/(1/n) exact 4836; YHP exact 2526/10000 disp10 10000 max 15 ulp
+sweep intel64/16: (1/n)n exact 6227/9999 disp10 9999, 1/(1/n) exact 4917; YHP exact 2565/10000 disp10 10000 max 15 ulp
+sweep intel128/34: (1/n)n exact 6277/9999 disp10 9999, 1/(1/n) exact 4836; YHP exact 2526/10000 disp10 10000 max 15 ulp
+sweep mpdec/34: (1/n)n exact 6277/9999 disp10 9999, 1/(1/n) exact 4836; YHP exact 2526/10000 disp10 10000 max 15 ulp
+sweep mapm/16: (1/n)n exact 6227/9999 disp10 9999, 1/(1/n) exact 4917; YHP exact 2565/10000 disp10 10000 max 15 ulp
+sweep mapm/34: (1/n)n exact 6277/9999 disp10 9999, 1/(1/n) exact 4836; YHP exact 2526/10000 disp10 10000 max 15 ulp
+done in 543 s
