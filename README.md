@@ -133,9 +133,11 @@ join, each TLS handshake (its time and the memory left) and each request
 (`[e200-complete]`: when the first text and the whole answer arrived,
 counted from the end of the pause or from Space).
 
-A build with `port/cores3/sdkconfig.tailnet` (an experiment, step 13i; the
-command is in that file) joins the tailnet through MicroLink once Wi-Fi is
-up, when the settings say `E200_TAILNET=on`. Make a reusable auth key
+The CoreS3-SE build joins the tailnet through MicroLink (a copy with local
+changes in `third_party/microlink`) once Wi-Fi is up, when the settings say
+`E200_TAILNET=on`; then the terminal and Filer reach any host on the
+tailnet by its name or 100.x address, directly or through Tailscale's
+relays (DERP) when no direct path is found. Make a reusable auth key
 (tagged, for example `tag:esp200`, which also turns off its key expiry) and
 copy it in a file of its own beside the usual settings:
 `python3 tools/device_settings.py ~/.config/esp200/settings.env
@@ -143,9 +145,9 @@ copy it in a file of its own beside the usual settings:
 erasing the `nvs` partition makes it join again as a new device. With
 `E200_TAILNET_TEST` set, `python3 tools/tailnet_test.py serve` runs the
 test service on the dev machine and `tailnet_test.py watch` sums up the
-board's fetches. Over a relay the board cannot yet reach a peer that has
-not sent it anything (see docs/architecture.md, "The tailnet through
-MicroLink (13i)").
+board's fetches; `E200_TAILNET_TEST_RELAY=on` keeps the board on the relay
+even where a direct path exists, to check the relayed one (see
+docs/architecture.md, "The tailnet through MicroLink").
 
 The SSH terminal works on the board too (`CONFIG_ESP200_SSH`, on by
 default), with libssh2 on ESP-IDF's mbedTLS: see [SSH
@@ -669,10 +671,12 @@ note alone.
 | `E200_TZ` | Time zone for the launcher's clock, as POSIX's `TZ` (such as `JST-9` or `CET-1CEST,M3.5.0,M10.5.0/3`). The device sets its clock from the network (NTP) once Wi-Fi is up. | the simulator: the desktop's; the device: UTC |
 | `E200_KEYBOARD` | Device only: the layout of a keyboard (I2C or Bluetooth), `us` or `jis` | `us` |
 | `E200_KEYBOARD_SOURCE` | Device only: the keyboards to start, `any` (every source in the build), `i2c`, `ble` or `none` (the serial console works with each) | the build's, normally `any` |
-| `E200_TAILNET` | Device only, a build with `sdkconfig.tailnet`: join the tailnet (`on` or `off`; see below) | `off` |
+| `E200_TAILNET` | Device only (the CoreS3-SE): join the tailnet (`on` or `off`; see below) | `off` |
 | `E200_TAILNET_AUTH_KEY` | Its auth key, needed only to join the first time; without it the board logs a login URL | none |
 | `E200_TAILNET_NAME` | The device's name on the tailnet (letters, digits and hyphens) | `esp200` |
-| `E200_TAILNET_TEST` | A test service as `host:port`, fetched every 10 s with the times logged | none |
+| `E200_TAILNET_TEST` | A test service as `host:port`, fetched every `E200_TAILNET_TEST_EVERY` seconds with the times logged | none |
+| `E200_TAILNET_TEST_EVERY` | Seconds between those fetches, 1 to 3600 | `10` |
+| `E200_TAILNET_TEST_RELAY` | `on`: the device uses Tailscale's relay only, never a direct path, for checking the relayed path | `off` |
 
 In a key script for `--screenshot`, the word `Wait` waits for a suggestion
 to arrive, so `--keys '"Dear Tom," Wait'` captures the ghost text. This

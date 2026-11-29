@@ -2158,8 +2158,9 @@ Found and fixed on the way:
   RAM after the tailnet started was 22-27 KB with an 11 KB largest
   block, too little for the SSH worker's 16 KB stack: Connect said "Out
   of memory". The tailnet's start takes 58 KB of internal RAM and BLE
-  about 36 KB. Not fixed: SSH with the tailnet needs the source `i2c`
-  (as the final device has) or `none`; see Known limits.
+  about 36 KB. Fixed in step 12 (2026-11-29, "The tailnet through
+  MicroLink"): with BLE scanning, the tailnet and an SSH session running
+  `top`, 41.6 KB stays free, 15 KB the largest block.
 - The host key box lost the fingerprint on the CoreS3-SE: a dialog's
   text rows were centred, and a row wider than the screen (the
   fingerprint is 50 characters, the screen 40) started off its left
@@ -2187,8 +2188,6 @@ Found and fixed on the way:
   removed at the next listing, but its directory entry never pointed to
   them. Syncing the temporary file once after its first block would let
   that removal free them.
-- SSH on the board with the tailnet does not fit in internal RAM while
-  the BLE keyboard source is started (`any` or `ble`): use `i2c`.
 - The app's state is about 9 KB of static internal RAM (the dialog's
   fields, the help state and the paths, 3.3 KB more for the server's
   places and the key file in 19d); 19f found internal RAM enough with it
@@ -2528,10 +2527,12 @@ described in the section given:
 | `E200_WIFI_PASSWORD`, `_2` to `_4` | empty, 8 to 63 characters or 64 hex digits (empty) | device | Device platform and acceptance gates, "The network" |
 | `E200_KEYBOARD` | `us` or `jis` (`us`) | device | Device platform and acceptance gates, "The keyboard" |
 | `E200_KEYBOARD_SOURCE` | `any`, `i2c`, `ble`, `none` (the build's) | device | Keyboard sources |
-| `E200_TAILNET` | `on`/`off` (`off`) | device, tailnet build | The tailnet through MicroLink |
-| `E200_TAILNET_AUTH_KEY` | `tskey-auth-...` (none) | device, tailnet build | The tailnet through MicroLink |
-| `E200_TAILNET_NAME` | a DNS label (`esp200`) | device, tailnet build | The tailnet through MicroLink |
-| `E200_TAILNET_TEST` | `host:port` (none) | device, tailnet build | The tailnet through MicroLink |
+| `E200_TAILNET` | `on`/`off` (`off`) | device | The tailnet through MicroLink |
+| `E200_TAILNET_AUTH_KEY` | `tskey-auth-...` (none) | device | The tailnet through MicroLink |
+| `E200_TAILNET_NAME` | a DNS label (`esp200`) | device | The tailnet through MicroLink |
+| `E200_TAILNET_TEST` | `host:port` (none) | device | The tailnet through MicroLink |
+| `E200_TAILNET_TEST_EVERY` | seconds, 1 to 3600 (`10`) | device | The tailnet through MicroLink |
+| `E200_TAILNET_TEST_RELAY` | `on`/`off` (`off`) | device | The tailnet through MicroLink |
 
 The simulator reads the device-only names without using them, so one file
 serves both. The README's tables list them for the user.
@@ -2648,9 +2649,11 @@ Planned, in execution order (hardware behavior is not yet validated):
    minimal MicroLink compatibility test, including a relay path and reconnects.
    Stress the editor, dictionary, BLE keyboard, display and TLS together with
    MicroLink before committing to full integration. Done for the spike on
-   2026-11-20 ("The tailnet through MicroLink (13i)" below): it works on the
-   pinned v6.1.1 with two build settings, but the device cannot open a
-   relayed connection to an idle peer, and internal RAM is tight.
+   2026-11-20 ("The tailnet through MicroLink" below): it works on the
+   pinned v6.1.1 with two build settings, but the device could not open a
+   relayed connection to an idle peer, and internal RAM was tight. Both
+   fixed in step 12 (2026-11-29, same section), and the tailnet is in the
+   CoreS3-SE's usual build.
 3. **Editor features.** Search, backlinks and heading navigation: built
    2026-11-29 (step 11, "Search, backlinks and headings"), with jumps to a
    `#heading`, task boxes, hanging list items and quotes, and linked-note
@@ -4185,13 +4188,15 @@ then combined-load latency/memory tests and power/resume tests. Preserve the
 firmware configuration, component revisions, card model, note sizes and
 sentence set alongside measurements so later boards can be compared.
 
-#### The tailnet through MicroLink (13i)
+#### The tailnet through MicroLink
 
-A spike, not the integration (step 12): it answers whether MicroLink runs on
+Built in two steps: a spike (13i), which answered whether MicroLink runs on
 the pinned ESP-IDF beside everything else, what it costs, and how it
-behaves on a relay and across reconnects.
+behaves on a relay and across reconnects; then the integration (step 12,
+below the spike's account), which closed the gaps the spike found and put
+the tailnet into the CoreS3-SE's usual build.
 
-**What is built.** MicroLink v2.3.0 (CamM2325/microlink, tag v2.3.0) and
+**What the spike built.** MicroLink v2.3.0 (CamM2325/microlink, tag v2.3.0) and
 cJSON 1.7.19~2 come from the ESP Component Registry, pinned exactly in
 `port/components/e200port/idf_component.yml`. `e200port` always requires MicroLink (the
 build system cannot make a requirement depend on Kconfig), but only
@@ -4300,6 +4305,102 @@ for SSH; the first candidates are MicroLink's net_io and derp_tx stacks
 (22 KB) in PSRAM if they never write to flash, the 30 KB gap between this
 build and 13h's figures, and leaving BLE out where the I2C keyboard is used.
 Funnel stays the fallback for sync only.
+
+**Step 12, the integration** (2026-11-29). MicroLink is now a copy in
+`third_party/microlink` (v2.3.0, the registry's package; nothing upstream
+after the tag touches the changes), an ESP-IDF component of its own that
+both board projects list in `EXTRA_COMPONENT_DIRS`; cJSON still comes from
+the registry. Its README lists six local changes, each marked "ESP200" in
+the source, to be offered upstream:
+
+1. A handshake when data finds no session. A packet from an ordinary lwIP
+   socket to a peer without a WireGuard session was dropped, and MicroLink
+   waited for the peer to start one; only its own `microlink_tcp_connect`
+   asked for a handshake. wireguard-lwip now calls back for such a packet
+   (once per 5 s for a peer, not while it already retries), and wg_mgr
+   posts the same request `microlink_tcp_connect` does: a handshake through
+   DERP, another to a direct path if DISCO has one, and CallMeMaybe. TCP's
+   retransmission then carries the connection, so the terminal, Filer and
+   the core's HTTP code reach an idle peer unchanged.
+2. The tunnel's link stays up. wireguard-lwip marked it down while no peer
+   had a session, and lwIP then routed 100.64.0.0/10 out of Wi-Fi: the
+   first packets to a peer went to the router in clear, and the
+   connection kept the Wi-Fi address as its source, so it never worked
+   once the session came up. This, as much as the missing handshake, was
+   why the spike's relayed fetches all timed out.
+3. A reconnect asked for starts at once. `microlink_rebind` queues a
+   reconnect for the coord task; while the task was backing off after the
+   network went (up to 16 s by then), the command was taken and the
+   backoff still ran in full. That was the spike's 21.6 s; the reconnect
+   itself (DNS, TCP, Noise, register, map) takes about 4 s.
+4. "DERP output cb: not connected" once a minute, not for every keepalive
+   (two lines a second while the network was down).
+5. `CONFIG_ML_NET_STACKS_IN_PSRAM`: `ml_net_io` (8 KB) and `ml_derp_tx`
+   (14 KB) never write to flash, so their stacks go to PSRAM; coord and
+   wg_mgr write keys and peers to NVS and keep theirs internal.
+6. `microlink_set_relay_only`, a test aid: DERP only, direct DISCO and
+   WireGuard packets dropped, so peers must relay too. The setting
+   `E200_TAILNET_TEST_RELAY=on` turns it on, which checks the relayed path
+   without touching the dev machine's firewall; `E200_TAILNET_TEST_EVERY`
+   sets the probe's interval.
+
+Three of MicroLink's larger tables (`pending_probes`, the DISCO shared-key
+cache and the packet filter's flows, 5.9 KB) are marked
+`EXT_RAM_BSS_ATTR`, and `CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY` is on
+for the CoreS3-SE, which also puts the static data of lwIP, Wi-Fi and
+Bluetooth in PSRAM: static internal RAM fell from 196.5 KB to 175.3 KB.
+`sdkconfig.tailnet` is gone: `CONFIG_ESP200_TAILNET`, PPP for esp_netif,
+the DERP region and the PSRAM stacks are in `port/cores3/sdkconfig.defaults`,
+so the usual and the bench builds have the tailnet, joining only with
+`E200_TAILNET=on`. The image is 2.79 MB, 180 KB more than without it. The
+Waveshare project compiles MicroLink but leaves the switch off until its
+W6.
+
+Measured on the PPK2 bench (bench UART build, Wi-Fi at -59 to -65 dBm,
+the dev machine as the peer on the same LAN, region 7 for DERP):
+
+- Relayed, with `E200_TAILNET_TEST_RELAY=on`: the first fetch after
+  joining worked every time, the board starting the handshake itself:
+  connect 0.6-1.0 s, including the handshake through Tokyo's DERP.
+  Before change 2, the first fetch still timed out (its SYN had left over
+  Wi-Fi). After the board had been off for 10 minutes, so that the dev
+  machine's tailscaled had dropped it, the first connect took 717 ms.
+  Later fetches: connect 50-150 ms, a small page 130-330 ms whole; 1 MB
+  in 25.7-27.5 s (about 40 KB/s) with an SSH session running `top` over
+  the same path.
+- Direct: 1 MB in 6.7-7.3 s (about 150 KB/s), the same with the two
+  stacks internal or the static data internal (built and measured both
+  ways), and whether the CPU was at 240 or 80 MHz: lwIP's 5,760-byte TCP
+  window over the tunnel's round trip is the limit, as 19f found for
+  SFTP. (19f's 220-300 KB/s for the same probe was not reproduced.)
+- MicroLink's 25 s keepalive keeps a session with every peer it has
+  talked to, and the peer renews the keys over it, so a peer is cold only
+  after the board has been away for some minutes.
+- Wi-Fi off for 25-40 s and back (bench commands `n`, `N`): the tailnet
+  connected 4.3-4.6 s after Wi-Fi (21.6 s in the spike; DERP itself
+  2.5-2.9 s), the first fetch after it worked, and an SSH session running
+  `top` across the drop carried on.
+- The control server closed the long-poll once, about 60 s after joining;
+  MicroLink registered again within 5 s, the WireGuard sessions staying
+  up (upstream behaviour, not changed).
+- Internal RAM with the keyboard source `any` (BLE scanning) and the
+  tailnet: 59 KB free once joined, largest block 31.7 KB, 42.9 KB at the
+  lowest (19f: 22-27 KB and 11 KB, too little for SSH). With the terminal
+  logged in to the test sshd over the relay and running `top`: 41.6 KB
+  free, 25.8 KB at the lowest, largest block 15 KB, against the step 13
+  limits of 16 KB and 8 KB. Each change's part, measured the same way:
+  the PSRAM stacks 22.5 KB, the PSRAM static data 21.2 KB. With the source
+  `i2c`, before the static data moved: 107 KB free before MicroLink
+  started, 72 KB after (the spike: 98.5 and 40.4 KB), 76 KB once joined.
+- SSH over the relay with BLE scanning: handshake 1,029 ms, key login
+  373 ms. MicroLink's stack margins: net_io 5.2 KB, derp_tx 9.8 KB, coord
+  5.3 KB, wg_mgr 5.4 KB (of 8, 14, 12 and 8).
+
+Not checked here: a BLE keyboard typing with the static data in PSRAM (BLE
+started and scanned, but the bench's XIAO ran the I2C bridge), and the
+combined-load script (`tools/load_bench.py`), which types over the
+console and needs the latency-trace build; the console over the bench's
+bridge drops keys.
 
 ### Sync contract
 

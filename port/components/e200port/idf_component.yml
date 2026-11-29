@@ -1,8 +1,7 @@
 # Components from the ESP Component Registry, pinned to exact versions
 # (dependencies.lock is not kept in the repository).
 dependencies:
-  # The tailnet client (step 13i, tailnet.c). Its source is
-  # https://github.com/CamM2325/microlink, tag v2.3.0.
-  camm2325/microlink: "==2.3.0"
   # MicroLink's JSON parser; on ESP-IDF 6 it is no longer built in.
+  # MicroLink itself (the tailnet client, tailnet.c) is vendored in
+  # third_party/microlink with local changes.
   espressif/cjson: "==1.7.19~2"

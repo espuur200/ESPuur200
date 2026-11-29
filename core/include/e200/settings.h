@@ -73,6 +73,10 @@ typedef struct {
     /* A tailnet service the target checks it can reach, as host:port
      * (a peer's name or 100.x.y.z address); empty for none. */
     char tailnet_test[E200_SETTING_MAX]; /* E200_TAILNET_TEST */
+    int tailnet_test_every;          /* E200_TAILNET_TEST_EVERY: seconds between checks */
+    /* For bench checks of the relay: the target uses DERP only, never a
+     * direct path, so peers reached directly otherwise go through it. */
+    bool tailnet_test_relay;         /* E200_TAILNET_TEST_RELAY=on|off */
 } e200_settings;
 
 void e200_settings_defaults(e200_settings *s);

@@ -28,11 +28,11 @@ idf_component_register(
   PRIV_REQUIRES esp_timer heap freertos log esp_driver_usb_serial_jtag esp_driver_uart
                 esp_driver_gpio fatfs wear_levelling esp_hw_support esp_pm
                 esp_wifi esp_netif esp_event nvs_flash mbedtls bt esp_hid
-                # MicroLink (idf_component.yml) is required whether or not
+                # MicroLink (third_party/microlink) is required whether or not
                 # CONFIG_ESP200_TAILNET is on: this build system cannot
                 # make a requirement depend on Kconfig. Without tailnet.c
                 # nothing calls it and the linker leaves it out.
-                camm2325__microlink
+                microlink
                 # The same for libssh2 and CONFIG_ESP200_SSH (hal_ssh.c).
                 libssh2
   # The core calls the e200_hal_* functions defined here, and this

@@ -168,6 +168,15 @@ static void test_settings(void)
     CHECK(!e200_settings_set(&s, "E200_TAILNET_TEST", "server:70000"));
     CHECK(strcmp(s.tailnet_test, "100.64.0.5:80") == 0);
     CHECK(e200_settings_set(&s, "E200_TAILNET_TEST", ""));
+    CHECK(d.tailnet_test_every == 10 && !d.tailnet_test_relay);
+    CHECK(e200_settings_set(&s, "E200_TAILNET_TEST_EVERY", "400"));
+    CHECK(!e200_settings_set(&s, "E200_TAILNET_TEST_EVERY", "0"));
+    CHECK(!e200_settings_set(&s, "E200_TAILNET_TEST_EVERY", "3601"));
+    CHECK(!e200_settings_set(&s, "E200_TAILNET_TEST_EVERY", "5s"));
+    CHECK(s.tailnet_test_every == 400);
+    CHECK(e200_settings_set(&s, "E200_TAILNET_TEST_RELAY", "on"));
+    CHECK(s.tailnet_test_relay);
+    CHECK(!e200_settings_set(&s, "E200_TAILNET_TEST_RELAY", "yes"));
     CHECK(strcmp(s.keyboard_source, "ble") == 0);
     CHECK(e200_settings_set(&s, "E200_KEYBOARD_SOURCE", "none"));
     CHECK(e200_settings_set(&s, "E200_KEYBOARD_SOURCE", "any"));

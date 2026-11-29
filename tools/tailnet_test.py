@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bench checks of the tailnet through MicroLink (step 13i).
+"""Bench checks of the tailnet through MicroLink (steps 13i and 12).
 
     python3 tools/tailnet_test.py serve
     python3 tools/tailnet_test.py watch --reset --seconds 300
@@ -12,10 +12,13 @@ every GET with a small text body. The board's settings then name it:
     E200_TAILNET_AUTH_KEY=tskey-auth-...   (only to join; or leave it out
                                             and open the URL in the log)
     E200_TAILNET_TEST=<this machine's tailnet name>:8000
+    E200_TAILNET_TEST_EVERY=10             (seconds between fetches)
+    E200_TAILNET_TEST_RELAY=on             (only to check the relayed path:
+                                            the board then never goes direct)
 
 copied in a file of their own beside the usual settings:
 `tools/device_settings.py ~/.config/esp200/settings.env tailnet.env`. The
-firmware is the build with sdkconfig.tailnet (the command is in that file).
+firmware is the CoreS3-SE build (or the bench build, sdkconfig.bench_uart).
 
 `watch` reads the board's log (restarting it first with --reset) and prints
 the tailnet lines as they come: the time to join after Wi-Fi, each probe of

@@ -98,6 +98,12 @@ CONFIG_BT_CTRL_BLE_ADV_REPORT_FLOW_CTRL_NUM=50
 # or DMA memory ask for it by name.
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048
 
+# Static data (.bss) of lwIP, Wi-Fi (net80211, pp) and Bluetooth goes to
+# PSRAM, as do variables marked EXT_RAM_BSS_ATTR (MicroLink's larger tables,
+# third_party/microlink/README.md). Internal RAM is the scarce kind with
+# Wi-Fi, BLE, the tailnet and SSH all running (step 12).
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+
 # Power (step 13j, port/components/e200port/power.c): frequency scaling between 80 and 240 MHz
 # with automatic light sleep while the editor waits for a key. The USB
 # Serial/JTAG console stops working across light sleep, so power.c keeps the
@@ -119,3 +125,24 @@ CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP=y
 # image is still checked at every other start.
 CONFIG_SPIRAM_MEMTEST=n
 CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=y
+
+# The tailnet through MicroLink (steps 13i and 12, port/components/e200port/tailnet.c,
+# third_party/microlink). It joins only with E200_TAILNET=on in the settings;
+# with it off the build costs flash and no RAM to speak of.
+CONFIG_ESP200_TAILNET=y
+# ESP-IDF 6.1's esp_netif watches every lwIP netif's status and, unless
+# LWIP_ESP_NETIF_DATA is on, takes netif->state for its own esp_netif_t.
+# MicroLink's WireGuard netif is not one (its state is WireGuard's), so
+# bringing the tunnel up crashed in netif_callback_fn (esp_netif_lwip.c,
+# LoadProhibited). LWIP_ESP_NETIF_DATA has no option of its own: PPP or the
+# bridge turns it on, and esp_netif then keeps its pointer in lwIP's client
+# data, which a foreign netif leaves NULL. PPP itself is never started.
+CONFIG_LWIP_PPP_SUPPORT=y
+# The home DERP region is set by hand: MicroLink does not measure the
+# regions as Tailscale's own clients do, and its default is Dallas (9).
+# 7 is Tokyo; the boot log names each region of the DERP map
+# ("ml_coord: DERP region N (code)").
+CONFIG_ML_DERP_REGION=7
+# MicroLink's ml_net_io and ml_derp_tx tasks never write to flash, so their
+# stacks (22 KB) go to PSRAM: a local option (third_party/microlink/README.md).
+CONFIG_ML_NET_STACKS_IN_PSRAM=y

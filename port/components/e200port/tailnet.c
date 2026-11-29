@@ -1,4 +1,4 @@
-/* The tailnet through MicroLink (step 13i, a spike: CONFIG_ESP200_TAILNET).
+/* The tailnet through MicroLink (CONFIG_ESP200_TAILNET; steps 13i and 12).
  *
  * With E200_TAILNET=on in the settings, a task waits for Wi-Fi (hal_net.c),
  * then starts MicroLink, which joins the tailnet as E200_TAILNET_NAME: with
@@ -8,9 +8,14 @@
  *
  * The tunnel is an lwIP netif for 100.64.0.0/10 with no default route, so
  * ordinary sockets reach tailnet addresses through it and everything else
- * (completion) goes out as before. To check that, and the path, with
- * E200_TAILNET_TEST=host:port the task fetches that service over HTTP every
- * PROBE_MS with a plain lwIP socket, and logs one line per fetch:
+ * (completion) goes out as before. A socket's first packet to a peer with no
+ * WireGuard session makes MicroLink start one, through the DERP relay and
+ * any direct path (third_party/microlink/README.md), so a connect to an idle
+ * peer works without the peer sending first; TCP's retransmission carries it.
+ *
+ * To check that, and the path, with E200_TAILNET_TEST=host:port the task
+ * fetches that service over HTTP every E200_TAILNET_TEST_EVERY seconds (10 by
+ * default) with a plain lwIP socket, and logs one line per fetch:
  *
  *   tailnet: probe 12 ok, direct, connect 41 ms, first byte 63 ms, all 64 ms,
  *            1234 B; internal free 97000 min 90000 largest 65536
@@ -39,7 +44,6 @@
 
 static const char *TAG = "tailnet";
 
-#define PROBE_MS       10000
 #define CONNECT_MS     15000
 #define READ_MS        15000
 
@@ -48,6 +52,7 @@ static int64_t up_us;            /* when Wi-Fi last came up */
 static char test_host[E200_SETTING_MAX];
 static uint16_t test_port;
 static uint32_t test_ip;         /* the test peer, once known */
+static int64_t probe_ms;         /* E200_TAILNET_TEST_EVERY */
 static _Atomic int shown = E200_TAILNET_NONE; /* port_tailnet_state */
 
 e200_tailnet_state port_tailnet_state(void)
@@ -87,6 +92,20 @@ static void report(const char *what)
              (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+}
+
+/* The stack margins of MicroLink's tasks, found by name. */
+static void report_stacks(void)
+{
+    static const char *const names[] = {"ml_net_io", "ml_derp_tx", "ml_coord", "ml_wg_mgr"};
+    char line[160];
+    int len = snprintf(line, sizeof line, "stack margins:");
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        TaskHandle_t t = xTaskGetHandle(names[i]);
+        len += snprintf(line + len, sizeof line - (size_t)len, " %s %d", names[i] + 3,
+                        t ? (int)uxTaskGetStackHighWaterMark(t) : -1);
+    }
+    ESP_LOGI(TAG, "%s", line);
 }
 
 static void on_state(microlink_t *m, microlink_state_t s, void *ctx)
@@ -226,6 +245,7 @@ static void start_task(void *arg)
     };
     microlink_t *m = microlink_init(&cfg);
     if (m) {
+        if (start_settings->tailnet_test_relay) microlink_set_relay_only(m, true);
         microlink_set_state_callback(m, on_state, NULL);
         microlink_set_peer_callback(m, on_peer, NULL);
         if (microlink_start(m) != ESP_OK) m = NULL;
@@ -283,7 +303,8 @@ static void tailnet_task(void *arg)
             }
             if (test_port && st == ML_STATE_CONNECTED && up && now_ms() >= next_probe) {
                 probe(++n);
-                next_probe = now_ms() + PROBE_MS;
+                next_probe = now_ms() + probe_ms;
+                if (n % 6 == 1) report_stacks();
             }
         }
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -307,10 +328,12 @@ esp_err_t port_tailnet_start(void)
         *colon = '\0';
         strcpy(test_host, s->tailnet_test);
         test_port = (uint16_t)atoi(colon + 1);
+        probe_ms = (int64_t)s->tailnet_test_every * 1000;
     }
-    ESP_LOGI(TAG, "joining as %s once Wi-Fi is up%s%s", s->tailnet_name,
+    ESP_LOGI(TAG, "joining as %s once Wi-Fi is up%s%s%s", s->tailnet_name,
              s->tailnet_auth_key[0] ? " (auth key given)" : " (interactive login)",
-             test_port ? "; a test service is set" : "");
+             test_port ? "; a test service is set" : "",
+             s->tailnet_test_relay ? "; DERP only (test)" : "");
     /* Its stack in PSRAM, as the BLE keyboard's: internal RAM is the scarce
      * kind, and MicroLink's own tasks already take 42 KB of it. */
     atomic_store(&shown, E200_TAILNET_JOINING);

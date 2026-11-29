@@ -21,6 +21,7 @@ void e200_settings_defaults(e200_settings *s)
     s->complete_delay_ms = 400;
     strcpy(s->keyboard, "us");
     strcpy(s->tailnet_name, "esp200");
+    s->tailnet_test_every = 10;
 }
 
 /* A host name or address and a port, "host:port". */
@@ -130,6 +131,15 @@ bool e200_settings_set(e200_settings *s, const char *key, const char *value)
         if (value[0] && !is_host_port(value)) return false;
         return set_text(s->tailnet_test, sizeof s->tailnet_test, value);
     }
+    if (strcmp(key, "E200_TAILNET_TEST_EVERY") == 0) {
+        char *end = NULL;
+        long v = strtol(value, &end, 10);
+        if (end == value || *end != '\0' || v < 1 || v > 3600) return false;
+        s->tailnet_test_every = (int)v;
+        return true;
+    }
+    if (strcmp(key, "E200_TAILNET_TEST_RELAY") == 0)
+        return set_switch(&s->tailnet_test_relay, value);
     if (strcmp(key, "E200_COMPLETE_DELAY_MS") == 0) {
         char *end = NULL;
         long v = strtol(value, &end, 10);
