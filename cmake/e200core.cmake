@@ -58,6 +58,7 @@ set(E200_CORE_FILES
   llmconv.c
   layout.c
   markdown.c
+  notesearch.c
   dialog.c
   menu.c
   net.c

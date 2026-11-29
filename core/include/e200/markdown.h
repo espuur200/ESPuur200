@@ -39,12 +39,48 @@ typedef struct {
     e200_md_link_kind kind;
     size_t start, end;   /* the whole link, brackets included: [start, end) */
     size_t target, target_len; /* the note name or the link destination */
+    /* The part after '#' (a heading, or ^ and a block's id), without the
+     * '#'; frag_len is 0 when there is none. In a wiki link it stops at
+     * '|'. In an inline link it lies inside the target, which keeps it. */
+    size_t frag, frag_len;
 } e200_md_link;
 
 /* Find the link that covers byte offset pos of the line. For a wiki link the
  * target excludes any #heading and |shown part. For an inline link it
  * excludes any title and surrounding angle brackets. */
 bool e200_md_link_at(const char *line, size_t len, size_t pos, e200_md_link *out);
+
+/* The first link that starts at or after byte offset `from`, outside code
+ * spans. Returns false when there is none. */
+bool e200_md_next_link(const char *line, size_t len, size_t from, e200_md_link *out);
+
+/* If the line is an ATX heading (up to three spaces, one to six '#', then
+ * a space or the end), its level, and its text without the markers and the
+ * closing '#'s, trimmed; otherwise 0. */
+int e200_md_heading(const char *line, size_t len, size_t *text, size_t *text_len);
+
+/* True if a link's #fragment names the heading with this text: the same
+ * text ignoring ASCII letter case and the spaces around it, or the
+ * heading's GitHub-style anchor (lower case, spaces as '-', punctuation
+ * but '-' and '_' left out). The fragment is taken as it is: decode any
+ * %XX escapes first. */
+bool e200_md_heading_matches(const char *heading, size_t len, const char *frag, size_t frag_len);
+
+/* The start of a quote or list line, as far as the editor's hanging indent
+ * and checkboxes go. */
+typedef struct {
+    bool quote;    /* one or more '>' markers */
+    bool item;     /* a list item: "-", "*", "+", "1." or "1)" and a space */
+    size_t marker; /* where the item's marker starts (after the indent and quotes) */
+    size_t text;   /* where the text starts: after the markers and any box */
+    int box;       /* a task box after the marker: 0 none, 1 "[ ]", 2 "[x]" or "[X]" */
+    size_t box_at; /* the box's '[' */
+} e200_md_block;
+
+/* Read the start of the line. Returns false, with *out zeroed but for
+ * `text` (where the leading spaces end), when it is neither a quote nor a
+ * list item. */
+bool e200_md_block_start(const char *line, size_t len, e200_md_block *out);
 
 #ifdef __cplusplus
 }

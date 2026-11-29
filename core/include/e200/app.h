@@ -18,6 +18,7 @@
 #include "e200/hal.h"
 #include "e200/ime.h"
 #include "e200/menu.h"
+#include "e200/notesearch.h"
 #include "e200/profile.h"
 #include "e200/vault.h"
 
@@ -41,7 +42,8 @@ typedef enum {
     E200_APP_SWITCHER,       /* quick switcher */
     E200_APP_HELP,           /* the help pages (F1) */
     E200_APP_MENU,           /* the menu bar over the note (Alt alone, Menu) */
-    E200_APP_DIALOG          /* a dialog box over the note (Find, Goto, a message) */
+    E200_APP_DIALOG,         /* a dialog box over the note (Find, Goto, a message) */
+    E200_APP_RESULTS         /* a list of places: notes found, backlinks, headings */
 } e200_app_mode;
 
 typedef struct {
@@ -126,7 +128,7 @@ typedef struct {
     bool insert_file;  /* the quick switcher inserts the note chosen (Insert) */
     char saveas_path[E200_PATH_MAX]; /* Save As waiting for Replace? */
     /* The File menu: its items, with the notes used last at its foot. */
-    e200_menu menus[8];
+    e200_menu menus[9];
     e200_menu_item file_menu[12];
     char recent_label[2][48];
     char recent_path[2][E200_PATH_MAX];
@@ -173,6 +175,24 @@ typedef struct {
     uint64_t session_dirty_since;   /* when the state first differed from the file */
     uint64_t session_retry_at;      /* after a failed write, no new one before this */
     bool session_failed;            /* the last write failed */
+
+    /* Searches of the vault and the note's headings (notesearch.h), shown
+     * as a list of places in E200_APP_RESULTS. The last search or list of
+     * backlinks is kept, to come back to; the headings only while shown. */
+    e200_ns found;
+    int found_kind;              /* 0 none yet, else what `found` holds */
+    size_t found_sel, found_scroll;
+    char found_what[E200_DLG_TEXT_MAX]; /* the text searched for, or the note linked to */
+    char search_text[E200_DLG_TEXT_MAX];
+    bool search_case;
+    e200_ns heads;
+    bool showing_heads; /* the list shown is the headings */
+
+    /* Linked notes for completion: the text sent with each request,
+     * worked out again when the links before the cursor change. */
+    char *linked;
+    size_t linked_len;
+    uint32_t linked_key; /* a hash of the links and the note they came from */
 
     /* The note as a copy of one on a server (rnote.h). */
     const e200_app_remote *remote; /* NULL when there is no Filer; not owned */

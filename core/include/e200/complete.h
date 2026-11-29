@@ -54,6 +54,15 @@ void e200_complete_free(e200_complete *c);
  * Returns false if memory ran out. */
 bool e200_complete_start(e200_complete *c, const char *text, size_t len);
 
+/* Most text of linked notes that goes with a request. */
+#define E200_COMPLETE_LINKED_MAX 2400
+
+/* The same, with the text of notes the note links to beside it, as
+ * background for the model (`linked`, cut to E200_COMPLETE_LINKED_MAX
+ * bytes; NULL or empty for none). */
+bool e200_complete_start_linked(e200_complete *c, const char *linked, size_t linked_len,
+                                const char *text, size_t len);
+
 /* Send a request body made by e200_complete_chat_body in place of a
  * completion, replacing any earlier request. The client takes the body
  * and frees it. Its answer is polled like a completion's. */
@@ -104,6 +113,9 @@ char *e200_complete_chat_body(const e200_settings *s, int max_tokens, const char
 
 /* The JSON body of a request. Returns a string to free(), or NULL. */
 char *e200_complete_request(const e200_settings *s, const char *text, size_t len);
+/* The same with linked notes' text added to the system prompt. */
+char *e200_complete_request_linked(const e200_settings *s, const char *linked,
+                                   size_t linked_len, const char *text, size_t len);
 
 typedef enum {
     E200_STREAM_MORE = 0, /* feed more bytes */

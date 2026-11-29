@@ -10,6 +10,7 @@
 #include "e200/layout.h"
 #include "e200/llmconv.h"
 #include "e200/markdown.h"
+#include "e200/notesearch.h"
 #include "e200/rnote.h"
 #include "e200/session.h"
 #include "e200/utf8.h"
@@ -18,6 +19,10 @@
 /* The largest note Insert reads: as large as a note that opens. */
 #define E200_INSERT_MAX (4u << 20)
 #define E200_RULER_MAX 256
+/* Read so much of the vault in each tick while searching it: keys (Esc)
+ * are still read about ten times a second on the card, as with Filer's
+ * Text Search. */
+#define SEARCH_BUDGET (32 * 1024)
 
 /* ---- Small helpers ------------------------------------------------------ */
 
@@ -332,10 +337,17 @@ static void ask_create(e200_app *app, e200_app_mode resume)
     set_msg(app, create_question(app));
 }
 
-static void follow_wiki(e200_app *app, const char *target, size_t len)
+static void jump_here(e200_app *app, const char *frag, size_t n);
+static bool jump_to_fragment(e200_app *app, const char *frag, size_t n);
+static void heads_close(e200_app *app);
+
+static void follow_wiki(e200_app *app, const char *target, size_t len, const char *frag,
+                        size_t frag_len)
 {
     if (len == 0) {
-        set_msg(app, "No link here"); /* [[#heading]] points into this note */
+        /* [[#heading]] points into this note. */
+        if (frag_len > 0) jump_here(app, frag, frag_len);
+        else set_msg(app, "No link here");
         return;
     }
     e200_vault_index index;
@@ -363,7 +375,7 @@ static void follow_wiki(e200_app *app, const char *target, size_t len)
     if (!fits) {
         set_msg(app, "Bad link");
     } else if (found >= 0) {
-        go_to(app, path, false);
+        if (go_to(app, path, false) && frag_len > 0) jump_to_fragment(app, frag, frag_len);
     } else {
         strcpy(app->pending, path);
         ask_create(app, E200_APP_EDIT);
@@ -384,10 +396,13 @@ static void follow_inline(e200_app *app, const char *target, size_t len)
         return;
     }
     char *hash = strchr(dest, '#');
+    const char *frag = hash ? hash + 1 : "";
     if (hash) *hash = '\0';
     percent_decode(dest);
     if (dest[0] == '\0') {
-        set_msg(app, "No link here"); /* a link to a heading in this note */
+        /* A link to a heading in this note. */
+        if (frag[0]) jump_here(app, frag, strlen(frag));
+        else set_msg(app, "No link here");
         return;
     }
 
@@ -405,7 +420,7 @@ static void follow_inline(e200_app *app, const char *target, size_t len)
     }
     switch (e200_path_stat(path)) {
     case E200_PATH_FILE:
-        go_to(app, path, false);
+        if (go_to(app, path, false) && frag[0]) jump_to_fragment(app, frag, strlen(frag));
         break;
     case E200_PATH_MISSING:
         if (e200_path_is_note(path)) {
@@ -441,7 +456,7 @@ static void follow_link(e200_app *app)
     if (!found)
         set_msg(app, "No link here");
     else if (link.kind == E200_MD_LINK_WIKI)
-        follow_wiki(app, line + link.target, link.target_len);
+        follow_wiki(app, line + link.target, link.target_len, line + link.frag, link.frag_len);
     else
         follow_inline(app, line + link.target, link.target_len);
     free(line);
@@ -845,6 +860,8 @@ static bool ghost_key(e200_app *app, const e200_key_event *ev)
 }
 
 /* Ask for a suggestion at the cursor, if this is a place for one. */
+static void linked_update(e200_app *app, const char *text, size_t n);
+
 static void ai_request(e200_app *app)
 {
     const e200_editor *ed = &app->ed;
@@ -865,7 +882,11 @@ static void ai_request(e200_app *app)
     bool any = false; /* there must be something to continue */
     for (size_t i = 0; i < n && !any; i++)
         any = text[i] != ' ' && text[i] != '\t' && text[i] != '\n';
-    if (any && e200_complete_start(app->ai, text, n)) {
+    const e200_settings *st = e200_complete_settings(app->ai);
+    bool links = st && st->complete_links;
+    if (any && links) linked_update(app, text, n);
+    if (any && e200_complete_start_linked(app->ai, links ? app->linked : NULL,
+                                          links ? app->linked_len : 0, text, n)) {
         size_t keep = n < sizeof app->ai_tail ? n : sizeof app->ai_tail;
         memcpy(app->ai_tail, text + n - keep, keep);
         app->ai_tail_len = keep;
@@ -1034,8 +1055,15 @@ static bool conv_collect(e200_app *app, uint64_t now_ms)
     return e200_ime_offer_text(&app->ime) != NULL;
 }
 
+/* A search of the vault going on in the list shown. */
+static bool searching(const e200_app *app)
+{
+    return app->mode == E200_APP_RESULTS && !app->showing_heads && !app->found.done;
+}
+
 bool e200_app_wants_tick(const e200_app *app)
 {
+    if (searching(app)) return true;
     return app->ai &&
            (app->ai_busy || app->ai_armed || app->ai_touched || app->conv_busy || conv_due(app));
 }
@@ -1069,6 +1097,7 @@ bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
 {
     bool redraw = session_tick(app, now_ms);
     if (remote_tick(app)) redraw = true;
+    if (searching(app) && e200_ns_step(&app->found, SEARCH_BUDGET)) redraw = true;
     if (app->ai_touched) {
         app->ai_touched = false;
         app->ai_idle_from = now_ms;
@@ -1283,6 +1312,8 @@ bool e200_app_open(e200_app *app, const e200_display_profile *profile, const cha
     app->profile = *profile;
     app->font_px = e200_font_by_px(profile->default_font_px) ? profile->default_font_px : 16;
     app->mode = E200_APP_EDIT;
+    e200_ns_init(&app->found);
+    e200_ns_init(&app->heads);
 
     char start[E200_PATH_MAX];
     if (!root || !path || strlen(root) >= sizeof app->root || strlen(path) >= sizeof start) {
@@ -1320,6 +1351,12 @@ void e200_app_close(e200_app *app)
     free(app->matches);
     app->matches = NULL;
     app->match_count = 0;
+    e200_ns_free(&app->found);
+    e200_ns_free(&app->heads);
+    app->found_kind = 0;
+    free(app->linked);
+    app->linked = NULL;
+    app->linked_len = 0;
 }
 
 bool e200_app_open_file(e200_app *app, const char *path)
@@ -1332,6 +1369,7 @@ bool e200_app_open_file(e200_app *app, const char *path)
         return false;
     }
     if (app->mode == E200_APP_SWITCHER) switcher_close(app);
+    if (app->showing_heads) heads_close(app);
     app->mode = E200_APP_EDIT;
     app->menu.open = false;
     return true;
@@ -1343,6 +1381,8 @@ void e200_app_reopen(e200_app *app)
     conv_cancel(app);
     e200_ime_reset(&app->ime);
     if (app->mode == E200_APP_SWITCHER) switcher_close(app);
+    if (app->showing_heads) heads_close(app);
+    e200_ns_stop(&app->found);
     app->mode = E200_APP_EDIT;
     app->msg[0] = '\0';
     if (!app->ed.modified) return;
@@ -1469,6 +1509,11 @@ enum {
     CMD_FORWARD,
     CMD_AI,
     CMD_JAPANESE,
+    CMD_HEADINGS,
+    CMD_SEARCH_NOTES,
+    CMD_RESULTS,
+    CMD_BACKLINKS,
+    CMD_CHECKBOX,
     CMD_HELP,
     CMD_HELP_KEYS,
     CMD_HELP_HELP,
@@ -1501,16 +1546,25 @@ static const e200_menu_item format_items[] = {
     {"&Bold", "F2", CMD_BOLD},
     {"&Underline", "F3", CMD_UNDERLINE},
     {NULL, NULL, 0},
+    {"Toggle &Checkbox", "Ctrl+L", CMD_CHECKBOX},
+    {NULL, NULL, 0},
     {"&Margins...", NULL, CMD_MARGINS},
 };
 static const e200_menu_item search_items[] = {
     {"&Goto Line Number...", NULL, CMD_GOTO},
+    {"Goto &Heading...", "Ctrl+Shift+O", CMD_HEADINGS},
     {NULL, NULL, 0},
     {"&Find...", "F4", CMD_FIND},
     {"Find/&Replace...", "F5", CMD_REPLACE},
     {"Repeat &Last Find", "Shift+F4", CMD_FIND_AGAIN},
     {NULL, NULL, 0},
+    {"Search &Notes...", "Ctrl+Shift+F", CMD_SEARCH_NOTES},
+    {"Search Resul&ts", NULL, CMD_RESULTS},
+};
+static const e200_menu_item links_items[] = {
     {"Follow lin&k", "F6", CMD_LINK},
+    {"Back&links...", "Shift+F6", CMD_BACKLINKS},
+    {NULL, NULL, 0},
     {"&Back", "Alt+Left", CMD_BACK},
     {"For&ward", "Alt+Right", CMD_FORWARD},
 };
@@ -1533,6 +1587,7 @@ static const e200_menu editor_menus[] = {
     {"&View", ITEMS(view_items)},
     {"F&ormat", ITEMS(format_items)},
     {"&Search", ITEMS(search_items)},
+    {"&Links", ITEMS(links_items)},
     {"O&ptions", ITEMS(options_items)},
     {"&Quit", NULL, 0, CMD_EXIT},
     {"&Help", ITEMS(help_items)},
@@ -1600,6 +1655,7 @@ static unsigned menu_flags(const void *ctx, int cmd)
     case CMD_PASTE: off = ed->clip_len == 0; break;
     case CMD_BACK: off = app->back.count == 0; break;
     case CMD_FORWARD: off = app->forward.count == 0; break;
+    case CMD_RESULTS: off = app->found_kind == 0; break;
     case CMD_AI:
         off = !app->ai;
         on = app->ai && app->ai_on;
@@ -1810,7 +1866,7 @@ static void open_help(e200_app *app, const char *page)
 
 /* ---- Find, Replace and Goto --------------------------------------------- */
 
-enum { DLG_FIND = 1, DLG_REPLACE, DLG_GOTO, DLG_NOT_FOUND, DLG_SIZE, DLG_MARGINS, DLG_SAVE_AS, DLG_OVERWRITE };
+enum { DLG_FIND = 1, DLG_REPLACE, DLG_GOTO, DLG_NOT_FOUND, DLG_SIZE, DLG_MARGINS, DLG_SAVE_AS, DLG_OVERWRITE, DLG_SEARCH };
 enum { B_PREV = 1, B_NEXT, B_OK, B_FIND_NEXT, B_REPLACE, B_REPLACE_ALL, B_GOTO, B_YES, B_NO };
 
 /* Memo's dialogs. The index of each control is used below. */
@@ -1851,6 +1907,15 @@ static const e200_dlg_control not_found_controls[] = {
 };
 static const e200_dlg_spec not_found_spec = {"Error", not_found_controls, 2, B_OK, false};
 
+/* Search Notes: Find's dialog for the whole vault. */
+static const e200_dlg_control search_controls[] = {
+    {E200_DLG_FIELD, "&Search for", E200_KEY_NONE, 0},
+    {E200_DLG_CHECK, "&Case sensitive", E200_KEY_NONE, 0},
+    {E200_DLG_BUTTON, "OK", E200_KEY_NONE, B_OK},
+    {E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL},
+};
+static const e200_dlg_spec search_spec = {"Search notes", search_controls, 4, B_OK, false};
+
 static void open_dialog(e200_app *app, const e200_dlg_spec *spec, int kind)
 {
     e200_dialog_open(&app->dlg, spec);
@@ -1878,6 +1943,25 @@ static void open_goto(e200_app *app)
 {
     open_dialog(app, &goto_spec, DLG_GOTO);
     e200_dialog_set_text(&app->dlg, 0, app->goto_text);
+}
+
+/* Search Notes starts from the selection when it is a short piece of one
+ * line, else from the last text searched for in the notes or the note. */
+static void open_search_notes(e200_app *app)
+{
+    char text[E200_DLG_TEXT_MAX];
+    size_t from, to;
+    const e200_buf *b = &app->ed.buf;
+    if (e200_editor_selection(&app->ed, &from, &to) && to - from < sizeof text &&
+        e200_buf_line_end(b, from) >= to) {
+        e200_buf_copy(b, from, to - from, text);
+        text[to - from] = '\0';
+    } else {
+        copy_fitting(text, sizeof text, app->search_text[0] ? app->search_text : app->find_text);
+    }
+    open_dialog(app, &search_spec, DLG_SEARCH);
+    e200_dialog_set_text(&app->dlg, 0, text);
+    app->dlg.checked[1] = app->search_case;
 }
 
 /* Memo's Error box. */
@@ -1972,19 +2056,457 @@ static long replace_all(e200_app *app)
     return done;
 }
 
-static void goto_line(e200_app *app, long line)
+/* The start of logical line `line`, counted from 1; past the end, the
+ * last line, as Memo's Goto. */
+static size_t line_pos(const e200_buf *b, unsigned long line)
 {
-    const e200_buf *b = &app->ed.buf;
     size_t pos = 0, len = e200_buf_len(b);
-    for (long k = 1; k < line; k++) {
+    for (unsigned long k = 1; k < line; k++) {
         size_t e = e200_buf_line_end(b, pos);
-        if (e >= len) break; /* past the end: the last line, as Memo */
+        if (e >= len) break;
         pos = e + 1;
     }
+    return pos;
+}
+
+static void goto_line(e200_app *app, long line)
+{
+    size_t pos = line_pos(&app->ed.buf, (unsigned long)line);
     app->ed.cursor = pos;
     app->ed.selecting = false;
     app->ed.goal_col = -1;
     row_to_top(app, pos);
+}
+
+
+/* ---- Places: headings, notes found, backlinks ---------------------------- */
+
+enum { FOUND_TEXT = 1, FOUND_LINKS };
+/* The longest line looked at for a heading or a block's id. */
+#define HEAD_LINE_MAX 512
+
+/* The cursor at pos, with the n bytes after it selected (none when n is 0
+ * or they run past the line), and its row at the top of the window. */
+static void show_place(e200_app *app, size_t pos, size_t n)
+{
+    e200_editor *ed = &app->ed;
+    place_cursor(app, pos);
+    pos = ed->cursor;
+    if (n > 0 && pos + n <= e200_buf_line_end(&ed->buf, pos)) {
+        ed->anchor = pos;
+        ed->cursor = pos + n;
+        ed->selecting = true;
+    }
+    ed->goal_col = -1;
+    ed->typing_run = false;
+    row_to_top(app, pos);
+}
+
+/* The start of the line a link's #fragment names: a heading (the last
+ * part of "A#B", as Obsidian nests them) or, after '^', a block's id at the
+ * end of a line. Fenced code is passed over. (size_t)-1 if there is none. */
+static size_t find_fragment(const e200_buf *b, const char *frag, size_t n)
+{
+    char want[E200_PATH_MAX];
+    if (n >= sizeof want) return (size_t)-1;
+    memcpy(want, frag, n);
+    want[n] = '\0';
+    percent_decode(want);
+    const char *w = strrchr(want, '#') ? strrchr(want, '#') + 1 : want;
+    size_t wn = strlen(w);
+    bool block = w[0] == '^';
+    if (wn == 0 || (block && wn == 1)) return (size_t)-1;
+
+    char line[HEAD_LINE_MAX];
+    size_t ls = 0, len = e200_buf_len(b);
+    bool fenced = false;
+    for (;;) {
+        size_t le = e200_buf_line_end(b, ls);
+        size_t ln = le - ls;
+        if (block) {
+            /* " ^id" at the end of the line: only its end is needed. */
+            size_t from = ln > sizeof line ? le - sizeof line : ls;
+            size_t k = e200_buf_copy(b, from, le - from, line);
+            while (k > 0 && (line[k - 1] == ' ' || line[k - 1] == '\r')) k--;
+            if (k >= wn && memcmp(line + k - wn, w, wn) == 0 &&
+                (k == wn || line[k - wn - 1] == ' ')) {
+                return ls;
+            }
+        } else {
+            size_t k = e200_buf_copy(b, ls, ln < sizeof line ? ln : sizeof line, line);
+            size_t t, tl;
+            if (e200_md_is_fence(line, k)) fenced = !fenced;
+            else if (!fenced && e200_md_heading(line, k, &t, &tl) > 0 &&
+                     e200_md_heading_matches(line + t, tl, w, wn))
+                return ls;
+        }
+        if (le >= len) return (size_t)-1;
+        ls = le + 1;
+    }
+}
+
+/* After following a link with a #fragment into a note: go to it. */
+static bool jump_to_fragment(e200_app *app, const char *frag, size_t n)
+{
+    size_t at = find_fragment(&app->ed.buf, frag, n);
+    if (at == (size_t)-1) {
+        set_msg(app, "No heading");
+        return false;
+    }
+    show_place(app, at, 0);
+    return true;
+}
+
+/* A link to a heading of this note: there, with the place left kept for
+ * Back. */
+static void jump_here(e200_app *app, const char *frag, size_t n)
+{
+    size_t from = app->ed.cursor;
+    size_t at = find_fragment(&app->ed.buf, frag, n);
+    if (at == (size_t)-1) {
+        set_msg(app, "No heading");
+        return;
+    }
+    nav_push(&app->back, app->path, from);
+    nav_clear(&app->forward);
+    show_place(app, at, 0);
+}
+
+static void heads_close(e200_app *app)
+{
+    e200_ns_free(&app->heads);
+    app->showing_heads = false;
+    app->mode = E200_APP_EDIT;
+}
+
+/* Goto Heading: the note's headings as a list, indented by level, with
+ * the one the cursor is under chosen. */
+static void heads_open(e200_app *app)
+{
+    const e200_buf *b = &app->ed.buf;
+    e200_ns_free(&app->heads);
+    char line[HEAD_LINE_MAX];
+    size_t ls = 0, len = e200_buf_len(b), sel = 0;
+    unsigned long no = 1;
+    bool fenced = false;
+    for (;;) {
+        size_t le = e200_buf_line_end(b, ls);
+        size_t k = e200_buf_copy(b, ls, le - ls < sizeof line ? le - ls : sizeof line, line);
+        size_t t, tl;
+        int level;
+        if (e200_md_is_fence(line, k)) {
+            fenced = !fenced;
+        } else if (!fenced && (level = e200_md_heading(line, k, &t, &tl)) > 0) {
+            char row[E200_NS_ROW_TEXT];
+            size_t ind = (size_t)(level - 1) * 2;
+            size_t cut = tl < sizeof row - ind ? tl : sizeof row - ind;
+            memset(row, ' ', ind);
+            memcpy(row + ind, line + t, cut);
+            if (!e200_ns_add(&app->heads, E200_NS_HERE, no, t, 0, level, row, ind + cut)) break;
+            if (ls <= app->ed.cursor) sel = app->heads.count - 1;
+        }
+        if (le >= len) break;
+        ls = le + 1;
+        no++;
+    }
+    if (app->heads.count == 0) {
+        e200_ns_free(&app->heads);
+        set_msg(app, "No headings");
+        return;
+    }
+    app->showing_heads = true;
+    app->mode = E200_APP_RESULTS;
+    app->sel = sel;
+    app->scroll = 0;
+}
+
+static void found_show(e200_app *app)
+{
+    app->showing_heads = false;
+    app->mode = E200_APP_RESULTS;
+    app->sel = app->found_sel;
+    app->scroll = app->found_scroll;
+}
+
+/* Search the vault for `what` (FOUND_TEXT), or for the links to the note
+ * open (FOUND_LINKS). The note open is searched as it is on screen. */
+static void found_start(e200_app *app, int kind, const char *what)
+{
+    const char *rel = e200_path_inside(app->root, app->path);
+    if (kind == FOUND_LINKS && (!rel || !*rel)) {
+        set_msg(app, "Outside vault");
+        return;
+    }
+    e200_ns_free(&app->found);
+    app->found_kind = 0;
+    bool ok = kind == FOUND_TEXT
+                  ? e200_ns_start_text(&app->found, app->root, what, app->search_case)
+                  : e200_ns_start_links(&app->found, app->root, rel);
+    if (!ok) {
+        set_msg(app, "Cannot read");
+        return;
+    }
+    copy_fitting(app->found_what, sizeof app->found_what, kind == FOUND_TEXT ? what : rel);
+    app->found_kind = kind;
+    if (app->ed.modified && rel && *rel) {
+        size_t len = e200_buf_len(&app->ed.buf);
+        char *text = malloc(len ? len : 1);
+        if (text) {
+            e200_buf_copy(&app->ed.buf, 0, len, text);
+            e200_ns_give(&app->found, rel, text, len);
+            free(text);
+        }
+    }
+    e200_ns_step(&app->found, SEARCH_BUDGET);
+    app->found_sel = app->found_scroll = 0;
+    found_show(app);
+    if (app->found.index.truncated) set_msg(app, "Too many files");
+}
+
+/* Enter in the list: go to the place chosen. A note's own row stands for
+ * its first place. The list of notes found is kept for Search Results. */
+static void results_open(e200_app *app)
+{
+    e200_ns *ns = app->showing_heads ? &app->heads : &app->found;
+    if (app->sel >= ns->count) return;
+    e200_ns_row row = ns->rows[app->sel];
+    if (app->showing_heads) {
+        size_t at = line_pos(&app->ed.buf, row.line);
+        heads_close(app);
+        show_place(app, at, 0);
+        return;
+    }
+    if (row.line == 0 && app->sel + 1 < ns->count && ns->rows[app->sel + 1].note == row.note)
+        row = ns->rows[app->sel + 1];
+    char path[E200_PATH_MAX];
+    if (!e200_path_join(path, sizeof path, app->root, e200_ns_path(ns, &row))) {
+        set_msg(app, "Bad path");
+        return;
+    }
+    if (!ns->done) e200_ns_stop(ns);
+    app->found_sel = app->sel;
+    app->found_scroll = app->scroll;
+    if (!go_to(app, path, false)) return;
+    app->mode = E200_APP_EDIT;
+    if (row.line == 0) return;
+    const e200_buf *b = &app->ed.buf;
+    size_t ls = line_pos(b, row.line), le = e200_buf_line_end(b, ls);
+    size_t at = ls + row.col <= le ? ls + row.col : le;
+    show_place(app, at, row.len);
+}
+
+static void results_close(e200_app *app)
+{
+    if (app->showing_heads) {
+        heads_close(app);
+        return;
+    }
+    app->found_sel = app->sel;
+    app->found_scroll = app->scroll;
+    app->mode = E200_APP_EDIT;
+}
+
+static void handle_results(e200_app *app, const e200_key_event *ev, int page)
+{
+    e200_ns *ns = app->showing_heads ? &app->heads : &app->found;
+    if (list_key(app, ev, ns->count, page)) return;
+    if (ev->key == E200_KEY_ENTER || is_plain(ev, E200_KEY_F10)) {
+        results_open(app);
+    } else if (ev->key == E200_KEY_ESC || is_plain(ev, E200_KEY_F9)) {
+        if (!app->showing_heads && !app->found.done) {
+            e200_ns_stop(&app->found); /* the first Esc stops the search */
+            set_msg(app, "Stopped");
+        } else {
+            results_close(app);
+        }
+    }
+}
+
+/* Ctrl+L: a task's box ticked or cleared; a list item without one gets an
+ * empty box, any other line becomes a task. Every line the selection
+ * touches is done (headings, and empty lines in a selection, aside), as
+ * one undo step. */
+static void toggle_box(e200_app *app)
+{
+    e200_editor *ed = &app->ed;
+    const e200_buf *b = &ed->buf;
+    size_t from, to;
+    bool selected = e200_editor_selection(ed, &from, &to);
+    if (!selected) from = to = ed->cursor;
+    else if (to > from && e200_buf_line_start(b, to) == to) to--; /* a line selected whole */
+    size_t cursor = ed->cursor, anchor = ed->anchor;
+    unsigned step = e200_editor_begin_step(ed);
+    bool ok = true;
+    int changed = 0;
+    size_t first = e200_buf_line_start(b, from);
+    /* From the last line up, so that the earlier lines do not move. */
+    for (size_t ls = e200_buf_line_start(b, to);; ls = e200_buf_line_start(b, ls - 1)) {
+        char head[64];
+        size_t le = e200_buf_line_end(b, ls);
+        size_t n = e200_buf_copy(b, ls, le - ls < sizeof head ? le - ls : sizeof head, head);
+        e200_md_block blk;
+        bool block = e200_md_block_start(head, n, &blk);
+        if (e200_md_heading(head, n, NULL, NULL) == 0 && !(selected && n == 0)) {
+            if (blk.box) {
+                size_t at = ls + blk.box_at + 1;
+                ok = e200_editor_delete_at(ed, step, at, 1) &&
+                     e200_editor_insert_at(ed, step, at, blk.box == 1 ? "x" : " ", 1);
+            } else {
+                const char *add = block && blk.item ? "[ ] " : "- [ ] ";
+                size_t at = ls + blk.text, k = strlen(add);
+                ok = e200_editor_insert_at(ed, step, at, add, k);
+                if (ok) {
+                    cursor = shifted(cursor, at, (long)k);
+                    anchor = shifted(anchor, at, (long)k);
+                }
+            }
+            changed++;
+        }
+        if (!ok || ls <= first) break;
+    }
+    ed->cursor = cursor;
+    ed->anchor = anchor;
+    ed->selecting = selected;
+    ed->typing_run = false;
+    if (!ok) set_msg(app, "Out of memory");
+    else if (changed == 0) set_msg(app, "Not a list");
+}
+
+/* ---- Linked notes for completion ----------------------------------------- */
+
+/* So many of the notes linked from the text before the cursor go with a
+ * request, the links nearest the cursor first, and so much of each. */
+#define LINKED_NOTES 3
+#define LINKED_EACH 800
+
+static uint32_t fnv(uint32_t h, const char *s, size_t n)
+{
+    for (size_t i = 0; i < n; i++) h = (h ^ (unsigned char)s[i]) * 16777619u;
+    return h;
+}
+
+/* The first `cap` bytes of a file, cut at a character boundary. */
+static size_t read_head(const char *path, char *out, size_t cap)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    size_t n = fread(out, 1, cap, f);
+    fclose(f);
+    if (n == cap)
+        while (n > 0 && ((unsigned char)out[n] & 0xC0u) == 0x80u) n--;
+    return n;
+}
+
+/* Work out app->linked for text[0..n), the text a request sends: the
+ * start of each note it links to, as "### path" and its text. Nothing is
+ * read again while the links and the note stay the same. */
+static void linked_update(e200_app *app, const char *text, size_t n)
+{
+    /* On the heap: the folder walk below wants the stack. */
+    struct linked_want {
+        char target[E200_PATH_MAX];
+        bool wiki;
+    } *want = malloc(LINKED_NOTES * sizeof *want);
+    if (!want) return;
+    int count = 0;
+    uint32_t key = fnv(2166136261u, app->path, strlen(app->path));
+    size_t le = n;
+    while (count < LINKED_NOTES) {
+        size_t ls = le;
+        while (ls > 0 && text[ls - 1] != '\n') ls--;
+        e200_md_link links[8];
+        int nl = 0;
+        size_t p = 0;
+        e200_md_link lk;
+        while (nl < 8 && e200_md_next_link(text + ls, le - ls, p, &lk)) {
+            links[nl++] = lk;
+            p = lk.end;
+        }
+        for (int i = nl - 1; i >= 0 && count < LINKED_NOTES; i--) {
+            const char *t = text + ls + links[i].target;
+            size_t tn = links[i].target_len;
+            bool wiki = links[i].kind == E200_MD_LINK_WIKI;
+            if (!wiki && links[i].frag_len > 0) tn -= links[i].frag_len + 1;
+            if (tn == 0 || tn >= E200_PATH_MAX - 4) continue;
+            char name[E200_PATH_MAX];
+            memcpy(name, t, tn);
+            name[tn] = '\0';
+            if (!wiki && (strstr(name, "://") || strncmp(name, "mailto:", 7) == 0)) continue;
+            bool seen = false;
+            for (int k = 0; k < count; k++)
+                seen = seen || (want[k].wiki == wiki && strcmp(want[k].target, name) == 0);
+            if (seen) continue;
+            strcpy(want[count].target, name);
+            want[count].wiki = wiki;
+            key = fnv(key, name, tn + 1) ^ (wiki ? 1u : 0u);
+            count++;
+        }
+        if (ls == 0) break;
+        le = ls - 1;
+    }
+    if (key == app->linked_key || count == 0) {
+        if (count == 0) {
+            free(app->linked);
+            app->linked = NULL;
+            app->linked_len = 0;
+            app->linked_key = key;
+        }
+        free(want);
+        return;
+    }
+    free(app->linked);
+    app->linked = NULL;
+    app->linked_len = 0;
+    app->linked_key = key;
+
+    e200_vault_index index = {0};
+    bool scanned = false;
+    char *out = malloc(E200_COMPLETE_LINKED_MAX + 1);
+    if (!out) {
+        free(want);
+        return;
+    }
+    size_t used = 0;
+    for (int i = 0; i < count; i++) {
+        char path[E200_PATH_MAX];
+        bool fits;
+        if (want[i].wiki) {
+            if (!scanned) scanned = e200_vault_scan(app->root, &index);
+            long at = scanned ? e200_vault_find(&index, want[i].target, strlen(want[i].target)) : -1;
+            fits = at >= 0 && e200_path_join(path, sizeof path, app->root, index.paths[at]);
+        } else {
+            char dir[E200_PATH_MAX];
+            percent_decode(want[i].target);
+            e200_path_dir(app->path, dir, sizeof dir);
+            const char *t = want[i].target;
+            fits = e200_path_join(path, sizeof path, t[0] == '/' ? app->root : dir,
+                                  t[0] == '/' ? t + 1 : t) &&
+                   e200_path_normalize(path) && e200_path_inside(app->root, path);
+        }
+        if (!fits || strcmp(path, app->path) == 0 || !e200_path_is_note(path)) continue;
+        const char *shown = shown_path(app, path);
+        size_t sn = strlen(shown);
+        if (used + sn + 8 >= E200_COMPLETE_LINKED_MAX) break;
+        used += (size_t)snprintf(out + used, E200_COMPLETE_LINKED_MAX + 1 - used, "### %s\n", shown);
+        size_t room = E200_COMPLETE_LINKED_MAX - used - 2;
+        size_t got = read_head(path, out + used, room < LINKED_EACH ? room : LINKED_EACH);
+        while (got > 0 && (out[used + got - 1] == '\n' || out[used + got - 1] == '\r' ||
+                           out[used + got - 1] == ' '))
+            got--;
+        used += got;
+        out[used++] = '\n';
+        out[used++] = '\n';
+        if (used + 16 >= E200_COMPLETE_LINKED_MAX) break;
+    }
+    if (scanned) e200_vault_index_free(&index);
+    free(want);
+    if (used == 0) {
+        free(out);
+        return;
+    }
+    out[used] = '\0';
+    app->linked = out;
+    app->linked_len = used;
 }
 
 /* ---- View, Margins, Save As and Insert ------------------------------------ */
@@ -2237,6 +2759,17 @@ static void handle_dialog(e200_app *app, const e200_key_event *ev)
         dialog_done(app);
         if (cmd == B_YES) save_as(app, app->saveas_path);
         return;
+    case DLG_SEARCH: {
+        char text[E200_DLG_TEXT_MAX];
+        copy_fitting(text, sizeof text, e200_dialog_text(&app->dlg, 0));
+        bool cs = app->dlg.checked[1];
+        dialog_done(app);
+        if (cmd != B_OK || !text[0]) return;
+        strcpy(app->search_text, text);
+        app->search_case = cs;
+        found_start(app, FOUND_TEXT, text);
+        return;
+    }
     default:
         dialog_done(app);
         return;
@@ -2311,6 +2844,14 @@ static bool run_cmd(e200_app *app, int cmd)
     case CMD_LINK: follow_link(app); break;
     case CMD_BACK: go_history(app, &app->back, &app->forward); break;
     case CMD_FORWARD: go_history(app, &app->forward, &app->back); break;
+    case CMD_HEADINGS: heads_open(app); break;
+    case CMD_SEARCH_NOTES: open_search_notes(app); break;
+    case CMD_RESULTS:
+        if (app->found_kind) found_show(app);
+        else set_msg(app, "No search yet");
+        break;
+    case CMD_BACKLINKS: found_start(app, FOUND_LINKS, NULL); break;
+    case CMD_CHECKBOX: toggle_box(app); break;
     case CMD_AI: toggle_ai(app); break;
     case CMD_JAPANESE: toggle_japanese(app); break;
     case CMD_HELP: open_help(app, NULL); break;
@@ -2349,7 +2890,7 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
     case E200_KEY_F3: return run_cmd(app, CMD_UNDERLINE);
     case E200_KEY_F4: return run_cmd(app, shift ? CMD_FIND_AGAIN : CMD_FIND);
     case E200_KEY_F5: return run_cmd(app, CMD_REPLACE);
-    case E200_KEY_F6: return run_cmd(app, CMD_LINK);
+    case E200_KEY_F6: return run_cmd(app, shift ? CMD_BACKLINKS : CMD_LINK);
     case E200_KEY_F7: return run_cmd(app, CMD_PROMOTE);
     case E200_KEY_F8: return run_cmd(app, CMD_DEMOTE);
     case E200_KEY_F9: return run_cmd(app, shift ? CMD_INSERT : CMD_OPEN);
@@ -2363,7 +2904,11 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
             switch (ev->ch) {
             case 'q': case 'Q': return request_quit(app);
             case 's': case 'S': save(app); break;
-            case 'o': case 'O': switcher_open(app); break;
+            case 'o': case 'O': return run_cmd(app, shift ? CMD_HEADINGS : CMD_OPEN);
+            case 'f': case 'F':
+                if (shift) return run_cmd(app, CMD_SEARCH_NOTES);
+                break;
+            case 'l': case 'L': return run_cmd(app, CMD_CHECKBOX);
             case 'z': case 'Z':
                 if (!e200_editor_undo(ed)) set_msg(app, "No more undo");
                 break;
@@ -2459,6 +3004,7 @@ static bool handle_key(e200_app *app, const e200_key_event *ev)
     /* Closing the window always goes through the editor's quit handling. */
     if (ev->key == E200_KEY_QUIT && app->mode != E200_APP_EDIT) {
         if (app->mode == E200_APP_SWITCHER) switcher_close(app);
+        if (app->mode == E200_APP_RESULTS) results_close(app);
         app->menu.open = false;
         app->mode = E200_APP_EDIT;
     }
@@ -2484,6 +3030,9 @@ static bool handle_key(e200_app *app, const e200_key_event *ev)
         return handle_menu(app, ev);
     case E200_APP_DIALOG:
         handle_dialog(app, ev);
+        return true;
+    case E200_APP_RESULTS:
+        handle_results(app, ev, page);
         return true;
     default:
         return handle_edit(app, ev, &v);
@@ -2611,7 +3160,7 @@ static void draw_ruler(const e200_app *app, const e200_grid *g, const e200_layou
     char line[E200_RULER_MAX + 1];
     int n = l->content.cols < E200_RULER_MAX ? l->content.cols : E200_RULER_MAX;
     for (int c = 1; c <= n; c++)
-        line[c - 1] = c % 10 == 0 ? (char)('0' + (c / 10) % 10) : c % 5 == 0 ? ':' : '.';
+        line[c - 1] = (char)(c % 10 == 0 ? '0' + (c / 10) % 10 : c % 5 == 0 ? ':' : '.');
     if (text_cols < n) line[text_cols] = ']';
     line[n] = '\0';
     e200_grid_put(g, l->content.col, row, line, n, E200_ATTR_NORMAL);
@@ -2862,6 +3411,88 @@ static void render_list(e200_app *app, const e200_grid *g, const e200_layout *l,
     e200_keybar_draw(g, l, labels);
 }
 
+/* A row's text with the bytes [mark, mark + n) underlined. Returns the
+ * cells used. */
+static int put_marked(const e200_grid *g, int col, int row, const char *text, size_t mark,
+                      size_t n, int max_cells, unsigned attrs)
+{
+    size_t len = strlen(text);
+    if (mark > len) mark = len;
+    if (n > len - mark) n = len - mark;
+    int used = put_span(g, col, row, text, mark, max_cells, attrs);
+    used += put_span(g, col + used, row, text + mark, n, max_cells - used,
+                     attrs | E200_ATTR_UNDERLINE);
+    used += put_span(g, col + used, row, text + mark + n, len - mark - n, max_cells - used,
+                     attrs);
+    return used;
+}
+
+/* The list of places: the notes found (each note's row bold, its lines
+ * under it with the match underlined), the backlinks, or the headings. */
+static void render_results(e200_app *app, const e200_grid *g, const e200_layout *l)
+{
+    const e200_region c = l->content;
+    const e200_ns *ns = app->showing_heads ? &app->heads : &app->found;
+    bool running = !app->showing_heads && !ns->done;
+    e200_grid_fill(g, c.col, c.row, c.cols, c.rows, E200_ATTR_NORMAL);
+
+    char prompt[E200_PATH_MAX + 32];
+    const char *title;
+    if (app->showing_heads) {
+        title = "Headings";
+        snprintf(prompt, sizeof prompt, "Headings: %s", app->name);
+    } else if (app->found_kind == FOUND_LINKS) {
+        title = "Backlinks";
+        snprintf(prompt, sizeof prompt, "Links to: %s", app->found_what);
+    } else {
+        title = "Search notes";
+        snprintf(prompt, sizeof prompt, "Notes with: %s", app->found_what);
+    }
+    e200_grid_put(g, c.col, c.row, prompt, c.cols, E200_ATTR_BOLD);
+
+    size_t count = ns->count;
+    size_t rows = c.rows > 1 ? (size_t)c.rows - 1 : 0;
+    if (app->sel >= count) app->sel = count ? count - 1 : 0;
+    if (app->sel < app->scroll) app->scroll = app->sel;
+    if (rows > 0 && app->sel >= app->scroll + rows) app->scroll = app->sel - rows + 1;
+    for (size_t i = 0; i < rows && app->scroll + i < count; i++) {
+        size_t item = app->scroll + i;
+        const e200_ns_row *r = &ns->rows[item];
+        unsigned attrs = item == app->sel ? E200_ATTR_INVERSE : E200_ATTR_NORMAL;
+        int row = c.row + 1 + (int)i;
+        e200_grid_fill(g, c.col, row, c.cols, 1, attrs);
+        if (app->showing_heads)
+            e200_grid_put(g, c.col + 1, row, r->text, c.cols - 2, attrs);
+        else if (r->line == 0)
+            e200_grid_put(g, c.col + 1, row, r->text, c.cols - 2, attrs | E200_ATTR_BOLD);
+        else
+            put_marked(g, c.col + 3, row, r->text, r->mark, r->len, c.cols - 4, attrs);
+    }
+    if (count == 0 && rows > 0 && !running)
+        e200_grid_put(g, c.col + 1, c.row + 1,
+                      app->found_kind == FOUND_LINKS ? "(no note links here)" : "(not found)",
+                      c.cols - 2, E200_ATTR_NORMAL);
+
+    char info[40];
+    if (app->msg[0])
+        snprintf(info, sizeof info, "%s", app->msg);
+    else if (running)
+        snprintf(info, sizeof info, "Searching");
+    else if (app->showing_heads)
+        snprintf(info, sizeof info, "%lu/%lu", (unsigned long)(app->sel + 1), (unsigned long)count);
+    else
+        snprintf(info, sizeof info, "%lu%s found", (unsigned long)ns->hits,
+                 ns->truncated ? "+" : "");
+    e200_status_draw(g, l, title, info);
+    static const char *const keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "Close", "Go",
+    };
+    static const char *const stop_keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "Stop", "Go",
+    };
+    e200_keybar_draw(g, l, running ? stop_keys : keys);
+}
+
 void e200_app_render(e200_app *app, e200_fb *fb)
 {
     const e200_font *font = app_font(app);
@@ -2913,6 +3544,9 @@ void e200_app_render(e200_app *app, e200_fb *fb)
         break;
     case E200_APP_HELP:
         e200_help_draw(&app->help, &g, &l);
+        break;
+    case E200_APP_RESULTS:
+        render_results(app, &g, &l);
         break;
     default:
         render_editor(app, &g, &l);

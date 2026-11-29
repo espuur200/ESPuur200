@@ -9,6 +9,7 @@
 #include "e200/app.h"
 #include "e200/grid.h"
 #include "e200/markdown.h"
+#include "e200/notesearch.h"
 #include "e200/session.h"
 #include "e200/vault.h"
 
@@ -937,6 +938,412 @@ static void test_app_session(void)
     remove(SESSION);
 }
 
+/* ---- Headings, blocks and the places lists ------------------------------ */
+
+static bool heading_is(const char *line, int level, const char *text)
+{
+    size_t t = 0, n = 0;
+    int got = e200_md_heading(line, strlen(line), &t, &n);
+    if (got != level) return false;
+    return level == 0 || (n == strlen(text) && memcmp(line + t, text, n) == 0);
+}
+
+static bool matches(const char *heading, const char *frag)
+{
+    return e200_md_heading_matches(heading, strlen(heading), frag, strlen(frag));
+}
+
+static void test_md_parts(void)
+{
+    CHECK(heading_is("# Home", 1, "Home"));
+    CHECK(heading_is("## Day 2 ##", 2, "Day 2"));
+    CHECK(heading_is("   ### x", 3, "x"));
+    CHECK(heading_is("# C#", 1, "C#")); /* a '#' that ends a word stays */
+    CHECK(heading_is("#", 1, ""));
+    CHECK(heading_is("#tag", 0, NULL));
+    CHECK(heading_is("####### seven", 0, NULL));
+    CHECK(heading_is("    # code", 0, NULL));
+
+    CHECK(matches("Day 2", "Day 2"));
+    CHECK(matches("Day 2", "day 2"));
+    CHECK(matches("Day 2", " Day 2 "));
+    CHECK(matches("Day 2", "day-2"));
+    CHECK(matches("What's new?", "whats-new"));
+    CHECK(matches("\xE6\x97\xA5\xE8\xA8\x98 1", "\xE6\x97\xA5\xE8\xA8\x98-1")); /* 日記 1 */
+    CHECK(!matches("Day 2", "Day 3"));
+    CHECK(!matches("Day 2", "day-2-x"));
+    CHECK(!matches("Day 2", ""));
+
+    e200_md_block b;
+    CHECK(e200_md_block_start("- [ ] task", 10, &b));
+    CHECK(b.item && !b.quote && b.box == 1 && b.box_at == 2 && b.text == 6 && b.marker == 0);
+    CHECK(e200_md_block_start("  * [x] done", 12, &b));
+    CHECK(b.item && b.box == 2 && b.box_at == 4 && b.text == 8 && b.marker == 2);
+    CHECK(e200_md_block_start("- [X]", 5, &b));
+    CHECK(b.box == 2 && b.text == 5);
+    CHECK(e200_md_block_start("- [y] no", 8, &b));
+    CHECK(b.item && b.box == 0 && b.text == 2);
+    CHECK(e200_md_block_start("> quote", 7, &b));
+    CHECK(b.quote && !b.item && b.text == 2);
+    CHECK(e200_md_block_start("> > - a", 7, &b));
+    CHECK(b.quote && b.item && b.marker == 4 && b.text == 6);
+    CHECK(e200_md_block_start("12. x", 5, &b));
+    CHECK(b.item && b.text == 4);
+    CHECK(!e200_md_block_start("  plain", 7, &b));
+    CHECK_EQ(b.text, 2);
+    CHECK(!e200_md_block_start("- - -", 5, &b)); /* a rule */
+    CHECK(!e200_md_block_start("-x", 2, &b));
+
+    e200_md_link l;
+    const char *w = "[[Note#Head|shown]]";
+    CHECK(e200_md_link_at(w, strlen(w), 3, &l));
+    CHECK(l.frag_len == 4 && memcmp(w + l.frag, "Head", 4) == 0);
+    const char *in = "[a](b.md#c%20d)";
+    CHECK(e200_md_link_at(in, strlen(in), 1, &l));
+    CHECK(l.target_len == 10 && l.frag_len == 5 && memcmp(in + l.frag, "c%20d", 5) == 0);
+    const char *many = "[[a]] `[[b]]` [c](d) [[e#f]]";
+    CHECK(e200_md_next_link(many, strlen(many), 0, &l) && l.start == 0);
+    CHECK(e200_md_next_link(many, strlen(many), l.end, &l) && l.start == 14);
+    CHECK(e200_md_next_link(many, strlen(many), l.end, &l) && l.start == 21 && l.frag_len == 1);
+    CHECK(!e200_md_next_link(many, strlen(many), l.end, &l));
+    CHECK(e200_md_link_at("[[x]]", 5, 2, &l) && l.frag_len == 0);
+}
+
+static void test_hanging_indent(void)
+{
+    e200_editor ed;
+    e200_editor_init(&ed);
+    ed.markdown = true;
+    const char *text = "- [ ] aaaa bbbb cccc dddd\n> quote quote quote x\nplain plain plain ab";
+    CHECK(e200_editor_insert(&ed, text, strlen(text)));
+    e200_edit_view v = {&e200_font_shinonome16, 14, 10};
+    e200_row r;
+    /* A task goes on under its text, past "- [ ] ". */
+    e200_editor_row_from(&ed, &v, 0, &r);
+    CHECK_EQ(r.indent, 0);
+    CHECK_EQ(r.next, 11);
+    e200_editor_row_from(&ed, &v, r.next, &r);
+    CHECK_EQ(r.indent, 6);
+    CHECK_EQ(r.end, 16); /* "bbbb " from cell 6; "cccc" would not fit */
+    e200_editor_row_of(&ed, &v, 21, &r);
+    CHECK_EQ(r.indent, 6);
+    CHECK(r.ends_line);
+    /* A quote under its text, a paragraph from the edge. */
+    e200_editor_row_of(&ed, &v, 26 + 16, &r);
+    CHECK_EQ(r.indent, 2);
+    e200_editor_row_of(&ed, &v, strlen(text) - 1, &r);
+    CHECK_EQ(r.indent, 0);
+    /* Down from the first cell of the task lands on the first character
+     * of the next row, not in the indent. */
+    ed.cursor = 0;
+    ed.selecting = false;
+    e200_editor_move(&ed, &v, E200_MOVE_DOWN, false);
+    CHECK_EQ(ed.cursor, 11);
+    e200_editor_move(&ed, &v, E200_MOVE_UP, false);
+    CHECK_EQ(ed.cursor, 0);
+    /* Only in a note; and not when the markers take half the row. */
+    ed.markdown = false;
+    e200_editor_row_from(&ed, &v, 11, &r);
+    CHECK_EQ(r.indent, 0);
+    ed.markdown = true;
+    v.cols = 11;
+    e200_editor_row_from(&ed, &v, 0, &r);
+    e200_editor_row_from(&ed, &v, r.next, &r);
+    CHECK_EQ(r.indent, 0);
+    e200_editor_free(&ed);
+}
+
+#define P "tv_places"
+
+static const char *const places_files[] = {
+    P "/Home.md", P "/Trip.md", P "/sub/Notes.md", P "/sub/Other.md", P "/Tasks.md",
+};
+
+static void places_remove(void)
+{
+    for (size_t i = 0; i < sizeof places_files / sizeof places_files[0]; i++)
+        remove(places_files[i]);
+    rmdir(P "/sub");
+    rmdir(P);
+}
+
+#define PLACES_HOME                                                    \
+    "# Home\n"                                                         \
+    "\n"                                                               \
+    "Intro text.\n"                                                    \
+    "\n"                                                               \
+    "## Plans\n"                                                       \
+    "See [[Trip]] and [[trip#Day 2|day two]].\n"                       \
+    "```\n"                                                            \
+    "[[Trip]] in code\n"                                               \
+    "# not a heading\n"                                                \
+    "```\n"                                                            \
+    "### Deep one ##\n"                                                \
+    "Block line ^b1\n"                                                 \
+    "Jump [[#Deep one]], [[#^b1]], [[Trip#Nowhere]], [x](#plans).\n"
+
+static void places_create(void)
+{
+    places_remove();
+    mkdir(P, 0777);
+    mkdir(P "/sub", 0777);
+    put(P "/Home.md", PLACES_HOME);
+    put(P "/Trip.md", "# Trip\n\n## Day 1\nWalk.\n\n## Day 2\nBack [[Home]].\n"
+                      "A [link](Home.md#plans).\n");
+    put(P "/sub/Notes.md", "Nothing about it.\nThe trip was long\r\nTRIP again\n[up](../Trip.md)\n");
+    put(P "/sub/Other.md", "[[sub/Notes]]\n");
+}
+
+static void run_search(e200_ns *s)
+{
+    for (int i = 0; i < 1000 && !s->done; i++) e200_ns_step(s, 16);
+    CHECK(s->done);
+}
+
+static void test_notesearch(void)
+{
+    places_create();
+    e200_ns s;
+    CHECK(e200_ns_start_text(&s, P, "trip", false));
+    run_search(&s);
+    CHECK_EQ(s.notes, 3);
+    CHECK_EQ(s.hits, 7);
+    CHECK_EQ(s.count, 10);
+    if (s.count == 10) {
+        CHECK(s.rows[0].line == 0 && strcmp(s.rows[0].text, "Home.md") == 0);
+        CHECK(s.rows[1].line == 6 && s.rows[1].col == 6 && s.rows[1].len == 4);
+        CHECK(s.rows[2].line == 8); /* code is text too */
+        CHECK(s.rows[3].line == 13);
+        CHECK(s.rows[4].line == 0 && strcmp(e200_ns_path(&s, &s.rows[4]), "sub/Notes.md") == 0);
+        CHECK(s.rows[5].line == 2 && s.rows[5].col == 4);
+        CHECK(strcmp(s.rows[5].text, "The trip was long") == 0); /* no CR */
+        CHECK_EQ(s.rows[5].mark, 4);
+        CHECK(s.rows[6].line == 3 && s.rows[7].line == 4);
+        CHECK(strcmp(s.rows[8].text, "Trip.md") == 0 && s.rows[9].line == 1);
+    }
+    e200_ns_free(&s);
+
+    CHECK(e200_ns_start_text(&s, P, "TRIP", true));
+    run_search(&s);
+    CHECK_EQ(s.hits, 1);
+    e200_ns_free(&s);
+    CHECK(!e200_ns_start_text(&s, P, "", false));
+    CHECK(!e200_ns_start_text(&s, P "/nope", "x", false));
+
+    /* A long line shows from a little before its match. */
+    put(P "/Tasks.md", "0123456789012345678901234567890123456789 needle here\n");
+    CHECK(e200_ns_start_text(&s, P, "needle", false));
+    run_search(&s);
+    CHECK_EQ(s.hits, 1);
+    if (s.count == 2) {
+        CHECK(strncmp(s.rows[1].text, "...", 3) == 0);
+        CHECK(strncmp(s.rows[1].text + s.rows[1].mark, "needle", 6) == 0);
+    }
+    e200_ns_free(&s);
+    remove(P "/Tasks.md");
+
+    /* Text given for the note open stands for its file. */
+    CHECK(e200_ns_start_text(&s, P, "trip", false));
+    e200_ns_give(&s, "home.md", "a trip\n", 7);
+    run_search(&s);
+    CHECK_EQ(s.hits, 5);
+    if (s.count > 1) CHECK(s.rows[1].line == 1 && s.rows[1].col == 2);
+    e200_ns_stop(&s);
+    CHECK(!e200_ns_step(&s, 16)); /* stopped: nothing more is read */
+    e200_ns_free(&s);
+
+    /* Backlinks: wiki links as the editor resolves them, path links from
+     * the note's folder, not in code, not from the note itself. */
+    CHECK(e200_ns_start_links(&s, P, "Trip.md"));
+    run_search(&s);
+    CHECK_EQ(s.notes, 2);
+    CHECK_EQ(s.hits, 3);
+    if (s.count == 5) {
+        CHECK(s.rows[1].line == 6 && s.rows[1].col == 4 && s.rows[1].len == 8);
+        CHECK(s.rows[2].line == 13); /* [[Trip#Nowhere]] */
+        CHECK(s.rows[4].line == 4 && s.rows[4].len == 16);
+    }
+    e200_ns_free(&s);
+    CHECK(e200_ns_start_links(&s, P, "Home.md"));
+    run_search(&s);
+    CHECK_EQ(s.hits, 2); /* both of Trip's; Home's own [[#...]] are not */
+    e200_ns_free(&s);
+    CHECK(e200_ns_start_links(&s, P, "sub/Notes.md"));
+    run_search(&s);
+    CHECK_EQ(s.hits, 1);
+    e200_ns_free(&s);
+
+    /* Rows added by hand: cut to the limit at a character boundary. */
+    e200_ns_init(&s);
+    char longer[300];
+    memset(longer, 'a', sizeof longer);
+    memcpy(longer + E200_NS_ROW_TEXT - 2, "\xE3\x81\x82", 3); /* あ across the limit */
+    CHECK(e200_ns_add(&s, E200_NS_HERE, 1, 0, 0, 1, longer, sizeof longer));
+    CHECK_EQ(strlen(s.rows[0].text), E200_NS_ROW_TEXT - 2);
+    CHECK(strcmp(e200_ns_path(&s, &s.rows[0]), "") == 0);
+    e200_ns_free(&s);
+}
+
+static size_t line_of(size_t pos)
+{
+    size_t line = 1;
+    for (size_t p = 0; p < pos; p++)
+        if (e200_buf_at(&app.ed.buf, p) == '\n') line++;
+    return line;
+}
+
+static bool note_is(const char *text)
+{
+    size_t len = e200_buf_len(&app.ed.buf);
+    char *got = malloc(len + 1);
+    e200_buf_copy(&app.ed.buf, 0, len, got);
+    got[len] = '\0';
+    bool same = strcmp(got, text) == 0;
+    if (!same) fprintf(stderr, "note: \"%s\"\n", got);
+    free(got);
+    return same;
+}
+
+static void settle_search(void)
+{
+    for (int i = 0; i < 1000 && e200_app_wants_tick(&app); i++) e200_app_tick(&app, 1000, false);
+}
+
+static void test_app_places(void)
+{
+    places_create();
+    const e200_display_profile *profile = e200_profile_find("640x200");
+    CHECK_EQ(e200_fb_init(&fb, fb_storage, sizeof fb_storage, 640, 200), 0);
+    CHECK(e200_app_open(&app, profile, P, P "/Home.md"));
+
+    /* Goto Heading: the headings outside code, the one above the cursor
+     * chosen; Enter goes to it. */
+    press(E200_KEY_CHAR, 'O', E200_MOD_CTRL | E200_MOD_SHIFT);
+    CHECK_EQ(app.mode, E200_APP_RESULTS);
+    CHECK_EQ(app.heads.count, 3);
+    CHECK_EQ(app.sel, 0);
+    if (app.heads.count == 3) CHECK(strcmp(app.heads.rows[2].text, "    Deep one") == 0);
+    press(E200_KEY_DOWN, 0, 0);
+    press(E200_KEY_ENTER, 0, 0);
+    CHECK(at_note(P "/Home.md"));
+    CHECK_EQ(line_of(app.ed.cursor), 5);
+    CHECK_EQ(app.heads.count, 0);
+    press(E200_KEY_CHAR, 'o', E200_MOD_CTRL | E200_MOD_SHIFT);
+    CHECK_EQ(app.sel, 1); /* under Plans */
+    press(E200_KEY_ESC, 0, 0);
+    CHECK_EQ(app.mode, E200_APP_EDIT);
+
+    /* Links into headings and blocks, here and in another note. */
+    cursor_in("day two");
+    press(E200_KEY_F6, 0, 0);
+    CHECK(at_note(P "/Trip.md"));
+    CHECK_EQ(line_of(app.ed.cursor), 6);
+    cursor_in("link](Home.md#plans)");
+    press(E200_KEY_F6, 0, 0);
+    CHECK(at_note(P "/Home.md"));
+    CHECK_EQ(line_of(app.ed.cursor), 5);
+    cursor_in("#Deep one]]");
+    size_t from = app.ed.cursor;
+    press(E200_KEY_F6, 0, 0);
+    CHECK_EQ(line_of(app.ed.cursor), 11);
+    press(E200_KEY_LEFT, 0, E200_MOD_ALT); /* Back returns to the link */
+    CHECK_EQ(app.ed.cursor, from);
+    cursor_in("#^b1");
+    press(E200_KEY_F6, 0, 0);
+    CHECK_EQ(line_of(app.ed.cursor), 12);
+    cursor_in("x](#plans)");
+    press(E200_KEY_F6, 0, 0);
+    CHECK_EQ(line_of(app.ed.cursor), 5);
+    cursor_in("Trip#Nowhere");
+    press(E200_KEY_F6, 0, 0);
+    CHECK(at_note(P "/Trip.md"));
+    CHECK(strcmp(app.msg, "No heading") == 0);
+    CHECK_EQ(app.ed.cursor, 0);
+
+    /* Backlinks of Trip, then of Home. */
+    press(E200_KEY_F6, 0, E200_MOD_SHIFT);
+    settle_search();
+    CHECK_EQ(app.mode, E200_APP_RESULTS);
+    CHECK_EQ(app.found.hits, 3);
+    CHECK(strcmp(app.found_what, "Trip.md") == 0);
+    press(E200_KEY_ENTER, 0, 0); /* a note's row: its first place */
+    CHECK(at_note(P "/Home.md"));
+    CHECK_EQ(line_of(app.ed.cursor), 6);
+    CHECK(e200_editor_selection(&app.ed, NULL, NULL)); /* the link, selected */
+
+    /* Search Notes, from the dialog; the note open is searched as shown. */
+    press(E200_KEY_HOME, 0, E200_MOD_CTRL);
+    type("trip ");
+    press(E200_KEY_CHAR, 'f', E200_MOD_CTRL | E200_MOD_SHIFT);
+    CHECK_EQ(app.mode, E200_APP_DIALOG);
+    type("TRIP");
+    press(E200_KEY_ENTER, 0, 0);
+    settle_search();
+    CHECK_EQ(app.mode, E200_APP_RESULTS);
+    CHECK(app.found.done);
+    CHECK_EQ(app.found.hits, 8);
+    CHECK(app.found.count > 1 && app.found.rows[1].line == 1); /* the unsaved "trip " */
+    /* To sub/Notes.md's second line: the match selected. */
+    size_t want = 0;
+    for (size_t i = 0; i < app.found.count; i++)
+        if (app.found.rows[i].line == 2 && app.found.rows[i].note >= 0 &&
+            strcmp(e200_ns_path(&app.found, &app.found.rows[i]), "sub/Notes.md") == 0)
+            want = i;
+    CHECK(want > 0);
+    for (size_t i = 0; i < want; i++) press(E200_KEY_DOWN, 0, 0);
+    press(E200_KEY_F10, 0, 0);
+    CHECK(at_note(P "/sub/Notes.md"));
+    size_t a, b;
+    CHECK(e200_editor_selection(&app.ed, &a, &b));
+    CHECK(a == 22 && b == 26);
+    CHECK(file_is(P "/Home.md", "trip " PLACES_HOME)); /* saved on leaving */
+    /* Search Results comes back to the list as it was left. */
+    press(E200_KEY_MENU, 0, 0);
+    press(E200_KEY_CHAR, 's', 0);
+    press(E200_KEY_CHAR, 't', 0);
+    CHECK_EQ(app.mode, E200_APP_RESULTS);
+    CHECK_EQ(app.sel, want);
+    press(E200_KEY_F9, 0, 0);
+    CHECK_EQ(app.mode, E200_APP_EDIT);
+    /* The dialog starts from the selection (the match), else from the
+     * last text searched for. */
+    press(E200_KEY_CHAR, 'f', E200_MOD_CTRL | E200_MOD_SHIFT);
+    CHECK(strcmp(e200_dialog_text(&app.dlg, 0), "trip") == 0);
+    press(E200_KEY_ESC, 0, 0);
+    press(E200_KEY_RIGHT, 0, 0);
+    press(E200_KEY_CHAR, 'f', E200_MOD_CTRL | E200_MOD_SHIFT);
+    CHECK(strcmp(e200_dialog_text(&app.dlg, 0), "TRIP") == 0);
+    press(E200_KEY_ESC, 0, 0);
+    CHECK_EQ(app.mode, E200_APP_EDIT);
+
+    /* Ctrl+L: a line becomes a task, the box is ticked and cleared, an
+     * item gets a box; a selection does every line, as one undo step. */
+    put(P "/Tasks.md", "buy milk\n- eggs\n\n> quoted");
+    CHECK(e200_app_open_file(&app, P "/Tasks.md"));
+    press(E200_KEY_HOME, 0, E200_MOD_CTRL);
+    press(E200_KEY_CHAR, 'l', E200_MOD_CTRL);
+    CHECK(note_is("- [ ] buy milk\n- eggs\n\n> quoted"));
+    CHECK_EQ(app.ed.cursor, 6);
+    press(E200_KEY_CHAR, 'L', E200_MOD_CTRL);
+    CHECK(note_is("- [x] buy milk\n- eggs\n\n> quoted"));
+    press(E200_KEY_CHAR, 'l', E200_MOD_CTRL);
+    CHECK(note_is("- [ ] buy milk\n- eggs\n\n> quoted"));
+    e200_editor_select_all(&app.ed);
+    press(E200_KEY_CHAR, 'l', E200_MOD_CTRL);
+    CHECK(note_is("- [x] buy milk\n- [ ] eggs\n\n> - [ ] quoted"));
+    press(E200_KEY_CHAR, 'z', E200_MOD_CTRL);
+    CHECK(note_is("- [ ] buy milk\n- eggs\n\n> quoted"));
+    press(E200_KEY_HOME, 0, E200_MOD_CTRL);
+    type("# H");
+    press(E200_KEY_ENTER, 0, 0);
+    press(E200_KEY_UP, 0, 0);
+    press(E200_KEY_CHAR, 'l', E200_MOD_CTRL);
+    CHECK(strcmp(app.msg, "Not a list") == 0);
+
+    e200_app_close(&app);
+    places_remove();
+}
+
 int main(void)
 {
     test_md_style();
@@ -947,5 +1354,9 @@ int main(void)
     test_app_browser_and_switcher();
     test_session_file();
     test_app_session();
+    test_md_parts();
+    test_hanging_indent();
+    test_notesearch();
+    test_app_places();
     return check_report("test_vault");
 }

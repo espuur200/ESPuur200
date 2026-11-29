@@ -47,14 +47,23 @@ static bool link_here(const char *line, size_t len, size_t at, e200_md_link *out
         }
         size_t t0 = inner, t1 = inner;
         while (t1 < close && line[t1] != '#' && line[t1] != '|') t1++;
+        size_t f0 = t1, f1 = t1;
+        if (t1 < close && line[t1] == '#') {
+            f0 = f1 = t1 + 1;
+            while (f1 < close && line[f1] != '|') f1++;
+        }
         while (t0 < t1 && line[t0] == ' ') t0++;
         while (t1 > t0 && line[t1 - 1] == ' ') t1--;
+        while (f0 < f1 && line[f0] == ' ') f0++;
+        while (f1 > f0 && line[f1 - 1] == ' ') f1--;
         if (close == inner) return false; /* "[[]]" is not a link */
         out->kind = E200_MD_LINK_WIKI;
         out->start = at;
         out->end = close + 2;
         out->target = t0;
         out->target_len = t1 - t0;
+        out->frag = f0;
+        out->frag_len = f1 - f0;
         return true;
     }
 
@@ -80,12 +89,17 @@ static bool link_here(const char *line, size_t len, size_t at, e200_md_link *out
     out->end = rp + 1;
     out->target = t0;
     out->target_len = t1 - t0;
+    size_t hash = find_byte(line, t1, t0, '#');
+    out->frag = hash < t1 ? hash + 1 : t1;
+    out->frag_len = hash < t1 ? t1 - hash - 1 : 0;
     return true;
 }
 
-bool e200_md_link_at(const char *line, size_t len, size_t pos, e200_md_link *out)
+/* The first link starting at or after `from` when scanning from `scan`,
+ * which must not lie inside a code span or a link. */
+static bool next_link(const char *line, size_t len, size_t scan, size_t from, e200_md_link *out)
 {
-    size_t i = 0;
+    size_t i = scan;
     while (i < len) {
         char c = line[i];
         if (c == '\\') {
@@ -96,8 +110,8 @@ bool e200_md_link_at(const char *line, size_t len, size_t pos, e200_md_link *out
         } else if (c == '[') {
             e200_md_link link;
             if (link_here(line, len, i, &link)) {
-                if (pos >= link.start && pos < link.end) {
-                    if (out) *out = link;
+                if (link.start >= from) {
+                    *out = link;
                     return true;
                 }
                 i = link.end;
@@ -109,6 +123,128 @@ bool e200_md_link_at(const char *line, size_t len, size_t pos, e200_md_link *out
         }
     }
     return false;
+}
+
+bool e200_md_next_link(const char *line, size_t len, size_t from, e200_md_link *out)
+{
+    /* From the start of the line, so that code spans are known. */
+    return next_link(line, len, 0, from, out);
+}
+
+bool e200_md_link_at(const char *line, size_t len, size_t pos, e200_md_link *out)
+{
+    e200_md_link link;
+    size_t scan = 0;
+    while (next_link(line, len, scan, 0, &link)) {
+        if (pos < link.start) return false;
+        if (pos < link.end) {
+            if (out) *out = link;
+            return true;
+        }
+        scan = link.end;
+    }
+    return false;
+}
+
+int e200_md_heading(const char *line, size_t len, size_t *text, size_t *text_len)
+{
+    size_t i = 0;
+    while (i < len && i < 3 && line[i] == ' ') i++;
+    size_t h = i;
+    while (h < len && line[h] == '#') h++;
+    if (h == i || h - i > 6 || (h < len && line[h] != ' ' && line[h] != '\t')) return 0;
+    size_t t0 = h, t1 = len;
+    while (t0 < t1 && (line[t0] == ' ' || line[t0] == '\t')) t0++;
+    while (t1 > t0 && (line[t1 - 1] == ' ' || line[t1 - 1] == '\t' || line[t1 - 1] == '\r')) t1--;
+    /* A closing run of '#' after a space is not part of the text. */
+    size_t c = t1;
+    while (c > t0 && line[c - 1] == '#') c--;
+    if (c < t1 && (c == t0 || line[c - 1] == ' ' || line[c - 1] == '\t')) {
+        t1 = c;
+        while (t1 > t0 && (line[t1 - 1] == ' ' || line[t1 - 1] == '\t')) t1--;
+    }
+    if (text) *text = t0;
+    if (text_len) *text_len = t1 - t0;
+    return (int)(h - i);
+}
+
+static char lower(char c)
+{
+    return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+}
+
+bool e200_md_heading_matches(const char *heading, size_t len, const char *frag, size_t frag_len)
+{
+    while (frag_len > 0 && frag[0] == ' ') frag++, frag_len--;
+    while (frag_len > 0 && frag[frag_len - 1] == ' ') frag_len--;
+    if (frag_len == 0) return false;
+    if (len == frag_len) {
+        size_t k = 0;
+        while (k < len && lower(heading[k]) == lower(frag[k])) k++;
+        if (k == len) return true;
+    }
+    /* The anchor GitHub makes: letters, digits and anything not ASCII kept
+     * (ASCII in lower case), spaces made '-', '-' and '_' kept, the rest of
+     * ASCII dropped. */
+    size_t f = 0;
+    for (size_t k = 0; k < len; k++) {
+        unsigned char u = (unsigned char)heading[k];
+        char want;
+        if (u == ' ') want = '-';
+        else if (u >= 0x80 || (u >= '0' && u <= '9') || u == '-' || u == '_') want = (char)u;
+        else if ((u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z')) want = lower((char)u);
+        else continue;
+        if (f >= frag_len || lower(frag[f]) != want) return false;
+        f++;
+    }
+    return f == frag_len;
+}
+
+bool e200_md_block_start(const char *line, size_t len, e200_md_block *out)
+{
+    memset(out, 0, sizeof *out);
+    size_t i = 0;
+    while (i < len && (line[i] == ' ' || line[i] == '\t')) i++;
+    while (i < len && line[i] == '>') { /* block quote, possibly nested */
+        out->quote = true;
+        i++;
+        if (i < len && line[i] == ' ') i++;
+        while (i < len && line[i] == ' ') i++; /* "> - item" and "> > x" */
+    }
+    out->marker = i;
+    size_t t = i;
+    if (i + 1 < len && (line[i] == '-' || line[i] == '*' || line[i] == '+') && line[i + 1] == ' ') {
+        t = i + 2;
+    } else {
+        size_t d = i;
+        while (d < len && d - i < 9 && line[d] >= '0' && line[d] <= '9') d++;
+        if (d > i && d + 1 < len && (line[d] == '.' || line[d] == ')') && line[d + 1] == ' ')
+            t = d + 2;
+    }
+    if (t > i) {
+        /* A rule ("- - -", "* * *") is not an item. */
+        size_t k = i, marks = 0;
+        for (; k < len && (line[k] == line[i] || line[k] == ' '); k++)
+            if (line[k] == line[i]) marks++;
+        if (k == len && marks >= 3 && (line[i] == '-' || line[i] == '*')) t = i;
+    }
+    out->item = t > i;
+    if (out->item) {
+        while (t < len && line[t] == ' ') t++;
+        if (t + 2 < len && line[t] == '[' && line[t + 2] == ']' &&
+            (t + 3 == len || line[t + 3] == ' ')) {
+            char m = line[t + 1];
+            if (m == ' ' || m == 'x' || m == 'X') {
+                out->box = m == ' ' ? 1 : 2;
+                out->box_at = t;
+                t += 3;
+                if (t < len) t++;
+            }
+        }
+        i = t;
+    }
+    out->text = i;
+    return out->quote || out->item;
 }
 
 /* Dim the markers at the start of a block and return where its text starts. */

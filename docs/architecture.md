@@ -299,8 +299,9 @@ The editor's menus, with the vault's commands put where they fit Memo's:
 | File | New... (the new note's name, as in the file browser), Open... F9 (the quick switcher), Insert... Shift+F9, Files... (the file browser), Save F10, Save As... Shift+F10, Exit Ctrl+Q, then the last two notes visited (`1`, `2`) |
 | Edit | Undo, Redo, Cut, Copy, Paste, Delete, Select All, Promote F7, Demote F8 |
 | View | Character Size... (a dialog), Ctrl Characters, Ruler, Status (checked while on) |
-| Format | Bold F2, Underline F3, Margins... |
-| Search | Goto Line Number..., Find... F4, Find/Replace... F5, Repeat Last Find Shift+F4, Follow link F6, Back Alt+Left, Forward Alt+Right |
+| Format | Bold F2, Underline F3, Toggle Checkbox Ctrl+L, Margins... |
+| Search | Goto Line Number..., Goto Heading... Ctrl+Shift+O, Find... F4, Find/Replace... F5, Repeat Last Find Shift+F4, Search Notes... Ctrl+Shift+F, Search Results (dimmed until a search) |
+| Links | Follow link F6, Backlinks... Shift+F6, Back Alt+Left, Forward Alt+Right (in Search until step 11) |
 | Options | Text completion (checked when on; dimmed without a client), Japanese input Ctrl+Space (dimmed without a converter) |
 | Quit | Closes the editor, as Ctrl+Q |
 | Help | Keys... F1 |
@@ -566,9 +567,20 @@ Text is soft-wrapped to the width of the window:
 - When a row is exactly full, the end of the line goes on a row of its own.
   This guarantees every cursor position has a cell to be drawn in.
 - A tab advances to the next multiple of four cells.
+- In a note, a list item or a quote hangs (step 11): its later rows start
+  where its text does, past the indent, the quote marks, the list marker
+  and a task box (`e200_md_block_start`), so the marks stand alone at the
+  left. The row records its blank cells (`e200_row.indent`), and moving up
+  and down counts columns from the window's edge, so Down from the start of
+  an item lands on the first character of its next row. No hang when the
+  marks would take more than half the row. Fenced code is not told apart:
+  a line in a fence that starts like an item hangs too.
 
 Rows are computed from the start of the logical line each time they are
-needed. Nothing is cached.
+needed. Nothing is cached. A row knows where its logical line starts
+(`e200_row.line_start`), so walking down the rows does not look back for
+it; only a row asked for by its start alone (`e200_editor_row_from`) in a
+note looks back to its line's start, for the hang.
 
 ### Cursor and selection
 
@@ -653,7 +665,16 @@ characters are drawn, so the cursor always sits on real text. Headings and
 markers around them are dimmed. Code spans and fenced code blocks are left
 as typed. Styling works a line at a time; the only state carried between
 lines is whether a fenced block is open, found by counting fence lines from
-the start of the document.
+the start of the document. Wrapped list items and quotes hang under their
+text ("Wrapping" above).
+
+**Tasks** (step 11): Ctrl+L (Format, Toggle Checkbox; Obsidian's key)
+turns `- [ ]` into `- [x]` (or `[X]`) and back by changing the one
+character, gives a list item without a box `[ ] ` after its marker, and
+makes any other line a task, `- [ ] ` after its indent and quote marks.
+Headings are left alone, and so are empty lines inside a selection; every
+line the selection touches is done, as one undo step, from the last line
+up as Promote does. Nothing changed says `Not a list`.
 
 ### Vault
 
@@ -662,7 +683,21 @@ the editor will not follow a link that leads outside it.
 
 - `[[Note]]` is looked up by name: first as a path from the vault root, then
   as a file name anywhere in the vault, ignoring letter case. The shortest
-  matching path wins. `[[Note#heading]]` and `[[Note|shown]]` open `Note`.
+  matching path wins. `[[Note|shown]]` opens `Note`.
+- A link's `#fragment` (step 11) goes on to a place in the note once it is
+  open: `[[Note#Heading]]`, `[text](note.md#heading)`, and in the note
+  itself `[[#Heading]]` or `[text](#heading)`. A heading matches when its
+  text is the fragment, ASCII letter case and the spaces around aside, or
+  when its GitHub-style anchor is (lower case, spaces made `-`, ASCII
+  punctuation but `-` and `_` dropped, anything not ASCII kept), after
+  `%XX` escapes are decoded (`e200_md_heading_matches`). Of `A#B`, as
+  Obsidian nests headings, the last part is looked for. `#^id` is
+  Obsidian's block reference: the line that ends in ` ^id`. Fenced code is
+  passed over. The cursor goes to the start of the line and the line to the
+  top of the window, as Goto does. A jump within the note is kept in the
+  history, so Back returns to the link; one into another note is part of
+  following the link. A fragment not found says `No heading` and leaves
+  the note at its top.
 - `[text](path)` is a path relative to the note that contains it.
   Percent-escapes are decoded. Web links are recognised and not followed.
 - A link to a note that does not exist offers to create it. If the link
@@ -680,14 +715,77 @@ folders deep. Names that start with a dot are skipped.
 Moving to another note saves the current one first. A history of visited
 notes, with the cursor position in each, gives back and forward.
 
+### Search, backlinks and headings
+
+Step 11, built 2026-11-29 and checked on the CoreS3-SE the same day on a
+few test notes (a search of the card's notes came back before the next
+screenshot; not timed on a large vault).
+`notesearch.c` searches the vault; the editor shows what it finds, and its
+own list of headings, as one kind of list (`E200_APP_RESULTS`).
+
+- **Search Notes** (Ctrl+Shift+F, Search in the menus; Obsidian's and VS
+  Code's key) asks in Find's dialog: Search for, Case sensitive, OK,
+  Cancel. The field starts with the selection when it is a piece of one
+  line, else the last text searched for in the notes, else Find's. The
+  text is matched as Find matches it, byte for byte with ASCII letter case
+  folded unless Case sensitive, within one line (a phrase, not words
+  anywhere in the note); the first match of each line counts.
+- **Backlinks** (Shift+F6, the other way from F6; Links in the menus) are
+  the lines of other notes with a link that leads to the note open: a
+  `[[wiki link]]` that resolves to it as F6 resolves one (the vault's
+  index, `e200_vault_find`), or an inline link whose path, from the
+  linking note's folder or from the root for a leading `/`, decoded and
+  normalised, is the note's path (ASCII case aside). Web links, links in
+  code spans and fenced code, and the note's own links are left out. A
+  note not yet saved for the first time has no backlinks by wiki link (it
+  is not in the index).
+- **How it reads.** A search walks the vault into an index (as the quick
+  switcher does), then reads one note whole at a time, up to 4 MB (larger
+  ones are passed over), lines split at LF with a CR before it dropped, so
+  line numbers are the editor's. It runs from the app's tick, about 32 KB
+  of notes a tick (a note counting 1 KB more for opening it), as Filer's
+  Text Search does, so keys are read about ten times a second on the card;
+  the app asks for ticks while it runs. The note open, when it has unsaved
+  changes, is searched as it is on screen instead of its file
+  (`e200_ns_give`).
+- **The list.** A row for each note found (its path, bold), then a row for
+  each of its lines found: the line from up to 24 bytes before the match
+  (`...` before it when cut), its leading blanks left out and tabs made
+  spaces, cut at 120 bytes, the match (or the link) underlined. Up to
+  1,000 rows; then the search stops and the info field shows `N+ found`.
+  The status row says `Search notes` or `Backlinks` and the first content
+  row what was searched for (`Notes with: trip`, `Links to: Trip.md`).
+  `Searching` shows in the info field while it runs, then `N found` (lines,
+  not notes). Up, Down, PgUp, PgDn, Home and End move; Enter or F10 goes to
+  the place, the match selected and its line at the top, saving the note
+  left as following a link does, and kept in the history; on a note's own
+  row Enter goes to its first place. Esc or F9 stops a search that is
+  still running (`Stopped`), and closes the list when it is not. The key
+  bar has Stop or Close on F9 and Go on F10.
+- **Search Results** (Search) comes back to the last search or backlinks
+  as left, the selection where it was; a search left unfinished by going to
+  a place stays stopped. The places are line and byte offset, so after
+  edits a place may be off (it is kept inside the line).
+- **Goto Heading** (Ctrl+Shift+O, VS Code's "go to symbol"; Search in the
+  menus) lists the note's ATX headings outside fenced code
+  (`e200_md_heading`: up to three spaces, one to six `#`, a space or the
+  end; a closing run of `#` dropped), each indented two cells a level, with
+  the last heading at or before the cursor chosen. Enter goes to it as Goto
+  Line does; Esc or F9 closes. `No headings` when there are none. Setext
+  headings (a line under `===`) are not headings here.
+
 ### Known limits
 
-- Jumping to a `#heading` is not done yet; the note opens at the top.
-- There are no backlinks and no search across notes yet.
 - The switcher matches words anywhere in the path. It does not rank results.
 - A paragraph longer than 16 KB is drawn without styling.
 - Walking the folder for each `[[link]]` and each switcher open is fast on a
-  PC. It has not been measured on an SD card with a large vault.
+  PC. It has not been measured on an SD card with a large vault, and
+  neither have Search Notes and Backlinks, which read every note.
+- Search Notes looks for one phrase within a line; there are no operators
+  (words anywhere in the note, `path:`, regular expressions). Backlinks do
+  not include unlinked mentions, and the note's name is not searched.
+- Rename, move and delete of notes are Filer's (step 19) rather than the
+  editor's file browser's; a rename does not change the links to the note.
 
 ## Text completion
 
@@ -734,7 +832,22 @@ block is drawn plain.
 The request goes to OpenRouter's chat completions endpoint (any OpenAI-style
 endpoint works; the URL is `E200_API_URL`) for the model `E200_MODEL`
 (`openai/gpt-6-luna`), with `stream` set, 80 tokens at most, and the last
-3,000 bytes before the cursor as the user message. Reasoning effort
+3,000 bytes before the cursor as the user message.
+
+**Linked notes** (step 11, `E200_COMPLETE_LINKS`, on by default): the
+start of the notes that the text sent links to goes after the system
+prompt, as background the model is told not to continue: up to three
+notes, the links nearest the cursor first (a line's links from its last),
+each as `### path` and its first 800 bytes with trailing blanks taken off,
+2,400 bytes in all (`E200_COMPLETE_LINKED_MAX`). Wiki links resolve as F6
+resolves them; inline links by their path; web links, missing notes and
+the note itself add nothing. The text is worked out when a request is
+made and kept with a hash of the note's path and the links; while those
+stay the same nothing is read again, so a pause does not walk the vault
+each time. A linked note changed since then is sent as it was until the
+links before the cursor change. The text goes in the system prompt rather
+than the user message, which stays the note itself, so the repeated last
+word and the clean-up below are unchanged. Reasoning effort
 (`E200_REASONING`) is `none` unless set: a reasoning model otherwise spends
 the token limit on thinking, and the suggestion arrives late and cut
 short. `E200_REASONING=off` leaves the field out, for an endpoint that
@@ -790,7 +903,8 @@ of the pause, or Space for a conversion). Never the text or the key.
 
 - The text after the cursor is not sent, so nothing is suggested in the
   middle of a line.
-- Text of linked notes is not added to the request yet.
+- Whether the linked notes make suggestions better has not been measured;
+  they make each request up to 2.4 KB larger.
 - A suggestion that runs past the bottom of the window is cut off there.
 - The model may still answer the note instead of continuing it. What it
   sends is shown as it is, apart from the clean-up above.
@@ -2531,8 +2645,10 @@ Planned, in execution order (hardware behavior is not yet validated):
    2026-11-20 ("The tailnet through MicroLink (13i)" below): it works on the
    pinned v6.1.1 with two build settings, but the device cannot open a
    relayed connection to an idle peer, and internal RAM is tight.
-3. **Editor features.** Search, backlinks and heading navigation. Later,
-   add linked-note context and completion in the middle of a line, and a
+3. **Editor features.** Search, backlinks and heading navigation: built
+   2026-11-29 (step 11, "Search, backlinks and headings"), with jumps to a
+   `#heading`, task boxes, hanging list items and quotes, and linked-note
+   context for completion. Later, completion in the middle of a line, and a
    chat with the language model about the open note, beside the ghost text
    (a pane with streamed answers that can be inserted at the cursor, each
    conversation saved as a note; nothing built yet). Also dictation: a

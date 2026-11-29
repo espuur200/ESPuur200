@@ -31,6 +31,9 @@ typedef struct {
     size_t end;     /* one past the last character shown on the row */
     size_t next;    /* start of the following row, or E200_NO_ROW at the end */
     bool ends_line; /* the row is the last of its logical line */
+    size_t line_start; /* start of its logical line (in a note; else the row's start) */
+    int indent;     /* blank cells before the text: a wrapped list item or quote
+                       goes on under its text, past the marker */
 } e200_row;
 
 typedef struct {

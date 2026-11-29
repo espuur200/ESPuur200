@@ -17,6 +17,7 @@ void e200_settings_defaults(e200_settings *s)
     snprintf(s->fx_url, sizeof s->fx_url, "%s", E200_FX_DEFAULT_URL);
     strcpy(s->reasoning, "none");
     s->complete = true;
+    s->complete_links = true;
     s->complete_delay_ms = 400;
     strcpy(s->keyboard, "us");
     strcpy(s->tailnet_name, "esp200");
@@ -112,6 +113,7 @@ bool e200_settings_set(e200_settings *s, const char *key, const char *value)
         return set_text(s->keyboard_source, sizeof s->keyboard_source, value);
     }
     if (strcmp(key, "E200_COMPLETE") == 0) return set_switch(&s->complete, value);
+    if (strcmp(key, "E200_COMPLETE_LINKS") == 0) return set_switch(&s->complete_links, value);
     if (strcmp(key, "E200_TAILNET") == 0) return set_switch(&s->tailnet, value);
     if (strcmp(key, "E200_TAILNET_AUTH_KEY") == 0)
         return set_text(s->tailnet_auth_key, sizeof s->tailnet_auth_key, value);

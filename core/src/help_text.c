@@ -31,9 +31,10 @@ static const e200_help_page notes_pages[] = {
      "{Menus|menus}, opened with Alt alone or the Menu key.\n"
      "\n"
      "Writing: {Bold and underline|style}, {Promote and demote|outline}, "
-     "{Typeover|typeover}, {Words|words}.\n"
+     "{Lists and tasks|lists}, {Typeover|typeover}, {Words|words}.\n"
      "\n"
-     "Finding: {Find and replace|find}, {Goto line|goto}.\n"
+     "Finding: {Find and replace|find}, {Goto line and heading|goto}, "
+     "{Search notes|search}, {Backlinks|backlinks}.\n"
      "\n"
      "Notes: {Links and the vault|vault}, {Save As and Insert|files}, "
      "{Unsaved text|recovery}.\n"
@@ -49,6 +50,7 @@ static const e200_help_page notes_pages[] = {
      "F4          Find; Shift+F4 again ({more|find})\n"
      "F5          Find and replace\n"
      "F6          Follow the link ({more|vault})\n"
+     "Shift+F6    The notes that link here ({more|backlinks})\n"
      "F7, F8      Promote, demote ({more|outline})\n"
      "F9          Open a note (Ctrl+O)\n"
      "Shift+F9    Insert a note ({more|files})\n"
@@ -62,6 +64,9 @@ static const e200_help_page notes_pages[] = {
      "Ctrl+Z, Ctrl+Y  Undo, redo\n"
      "Ctrl+X, C, V  Cut, copy, paste\n"
      "Ctrl+A      Select all\n"
+     "Ctrl+L      Tick a task ({more|lists})\n"
+     "Ctrl+Shift+O  Go to a heading ({more|goto})\n"
+     "Ctrl+Shift+F  Search the notes ({more|search})\n"
      "Shift+arrows  Select\n"
      "Ctrl+Home, Ctrl+End  Start, end of the note\n"
      "Ctrl+Space  Japanese input ({more|japanese})\n"
@@ -79,8 +84,10 @@ static const e200_help_page notes_pages[] = {
      "File: New, Open, Insert, Files, Save, Save As, Exit, and the last two notes.\n"
      "Edit: Undo, Redo, Cut, Copy, Paste, Delete, Select All, Promote, Demote.\n"
      "View: Character Size, Ctrl Characters, Ruler, Status ({more|view}).\n"
-     "Format: Bold, Underline, Margins.\n"
-     "Search: Goto Line, Find, Find/Replace, Repeat Last Find, Follow link, Back, Forward.\n"
+     "Format: Bold, Underline, Toggle Checkbox, Margins.\n"
+     "Search: Goto Line, Goto Heading, Find, Find/Replace, Repeat Last Find, Search Notes, "
+     "Search Results.\n"
+     "Links: Follow link, Backlinks, Back, Forward.\n"
      "Options: Text completion, Japanese input.\n"
      "\n"
      "A dimmed item cannot be used now; a check mark shows a setting that is on."},
@@ -100,6 +107,15 @@ static const e200_help_page notes_pages[] = {
      "A list item (-, *, + or 1.) gets one level of indent, a tab, less or more.\n"
      "\n"
      "With a selection, every line it touches, as one undo step. Other lines are left alone."},
+    {"lists", "Lists and Tasks",
+     "A list item (-, *, + or 1.) or a quote (>) that runs onto more rows goes on under its "
+     "text, past the marks, so the marks stand out at the left.\n"
+     "\n"
+     "Ctrl+L ticks a task: - [ ] becomes - [x], and back. A list item gets a box, and any "
+     "other line becomes a task. With a selection, every line it touches, as one undo step. "
+     "Also Format, Toggle Checkbox in the menus.\n"
+     "\n"
+     "To indent an item, see {Promote and demote|outline}."},
     {"typeover", "Typeover",
      "Ins switches typeover on and off; REPLACE shows in the status row while it is on (R "
      "before the line on a short screen).\n"
@@ -133,19 +149,44 @@ static const e200_help_page notes_pages[] = {
      "\n"
      "In a dialog, Tab moves between fields and buttons, Alt and an underlined letter goes to "
      "one, and Japanese input works in the fields. See also {Goto line|goto}."},
-    {"goto", "Goto Line",
+    {"goto", "Goto Line and Heading",
      "Search, Goto Line Number in the menus asks for a line and puts it at the top. A number "
-     "past the end goes to the last line. The line number is in the status row (Ln)."},
+     "past the end goes to the last line. The line number is in the status row (Ln).\n"
+     "\n"
+     "Ctrl+Shift+O (Search, Goto Heading) lists the note's headings, indented by level, with "
+     "the one you are under chosen. Enter goes there; Esc or F9 closes the list.\n"
+     "\n"
+     "A link can name a heading: [[Note#Heading]], [text](note.md#heading), or [[#Heading]] "
+     "in the same note. Following it goes to the heading ({more|vault})."},
+    {"search", "Search Notes",
+     "Ctrl+Shift+F (Search, Search Notes) asks for a text and looks for it in every note of "
+     "the vault; Case sensitive tells capitals apart. The selection, if there is one, is "
+     "offered.\n"
+     "\n"
+     "The list shows each note found, then its lines with the text underlined. Up and Down "
+     "choose, Enter goes there with the text selected (on a note's own row: its first). Esc "
+     "stops a search still going, then closes the list.\n"
+     "\n"
+     "Search, Search Results comes back to the last list, as you left it."},
+    {"backlinks", "Backlinks",
+     "Shift+F6 (Links, Backlinks) lists the notes that link to this one, with the lines that "
+     "hold the links: [[wiki links]] by name as F6 follows them, and [text](path.md) links "
+     "whose path leads here. Links in code and in the note itself are left out.\n"
+     "\n"
+     "The list works as {Search notes|search}'s does."},
     {"vault", "Links and the Vault",
      "The notes are files in a folder, the vault. A link is [[Note]] or [text](path.md).\n"
      "\n"
      "F6, Ctrl+Enter  Follow the link at the cursor\n"
+     "Shift+F6    The notes that link here\n"
      "Alt+Left    Back to the note before\n"
      "Alt+Right   Forward again\n"
      "F9          Open a note by part of its name\n"
      "\n"
      "File, Files in the menus shows the folders: Enter opens, Backspace goes up, N makes a "
      "new note. A link to a note that is not there offers to make it.\n"
+     "\n"
+     "A link with #Heading goes to that heading; with #^id, to the line that ends in ^id.\n"
      "\n"
      "Moving to another note saves this one first."},
     {"files", "Save As and Insert",
@@ -177,6 +218,10 @@ static const e200_help_page notes_pages[] = {
      "Tab         Take all of it\n"
      "Ctrl+Right  Take the next word\n"
      "Esc         Leave it (so does any other key)\n"
+     "\n"
+     "The start of up to three notes linked from the text before the cursor goes with each "
+     "request, so that names and facts in them can be used; E200_COMPLETE_LINKS=off in the "
+     "settings sends the note alone.\n"
      "\n"
      "Options, Text completion in the menus turns it off and on. Nothing is sent while it is "
      "off."},

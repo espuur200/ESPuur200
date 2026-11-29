@@ -1085,9 +1085,46 @@ static void test_app(void)
     /* Every request carried the key and went to the right path. */
     CHECK_EQ(srv_get(&srv_auth_ok), srv_get(&srv_requests));
 
+    /* The start of each note linked before the cursor goes with the
+     * request, in the system prompt; a web link or a missing note adds
+     * nothing. */
+    {
+        FILE *f = fopen(V "/Rex.md", "wb");
+        if (f) {
+            fputs("Rex is the dog.\n", f);
+            fclose(f);
+        }
+        f = fopen(V "/Park.md", "wb");
+        if (f) {
+            fputs("The park is by the river.\n", f);
+            fclose(f);
+        }
+    }
+    requests = srv_get(&srv_requests);
+    press(E200_KEY_END, 0, E200_MOD_CTRL);
+    press(E200_KEY_ENTER, 0, 0);
+    type("[[Rex]] at [the park](Park.md) [w](https://x.org) [[Gone]] and");
+    settle();
+    CHECK_EQ(srv_get(&srv_requests), ++requests);
+    CHECK(srv_body_has("They are background only"));
+    CHECK(srv_body_has("### Park.md\\nThe park is by the river.\\n\\n### Rex.md\\nRex is the dog."));
+    CHECK(!srv_body_has("### Gone"));
+    /* E200_COMPLETE_LINKS=off leaves them out. (The stub server serves
+     * one connection at a time, so the client's own copy of the settings
+     * is changed rather than a second client made.) */
+    ((e200_settings *)e200_complete_settings(c))->complete_links = false;
+    press(E200_KEY_ESC, 0, 0);
+    type(" so");
+    settle();
+    CHECK_EQ(srv_get(&srv_requests), ++requests);
+    CHECK(!srv_body_has("background only"));
+    CHECK(srv_body_has("and so\"}]}"));
+
     e200_app_close(&app);
     e200_complete_free(c);
     remove(V "/Note.md");
+    remove(V "/Rex.md");
+    remove(V "/Park.md");
     rmdir(V);
 }
 

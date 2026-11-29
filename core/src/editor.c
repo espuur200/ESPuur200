@@ -115,17 +115,36 @@ static int char_cells(const e200_font *font, uint32_t cp, int col)
     return c > 0 ? c : 1; /* control characters are shown as a one-cell box */
 }
 
-void e200_editor_row_from(const e200_editor *e, const e200_edit_view *v, size_t start,
-                          e200_row *r)
+/* The hanging indent of a note's line that starts at ls: the cells of its
+ * quote and list markers (and task box), so that its wrapped rows go on
+ * under its text. None when that would take more than half the row. */
+static int hang_cells(const e200_editor *e, const e200_edit_view *v, size_t ls)
+{
+    char head[64];
+    size_t end = e200_buf_line_end(&e->buf, ls);
+    size_t n = e200_buf_copy(&e->buf, ls, end - ls < sizeof head ? end - ls : sizeof head, head);
+    e200_md_block blk;
+    if (!e200_md_block_start(head, n, &blk) || blk.text >= n) return 0;
+    int col = 0;
+    for (size_t i = 0; i < blk.text; i++) col += char_cells(v->font, (unsigned char)head[i], col);
+    int cols = v->cols > 0 ? v->cols : 1;
+    return col * 2 > cols ? 0 : col;
+}
+
+/* The row starting at `start` in the logical line starting at `ls`. */
+static void row_at(const e200_editor *e, const e200_edit_view *v, size_t start, size_t ls,
+                   e200_row *r)
 {
     const e200_buf *b = &e->buf;
     size_t len = e200_buf_len(b);
     size_t pos = start, brk = 0;
     bool have_brk = false;
-    int col = 0;
     int cols = v->cols > 0 ? v->cols : 1;
+    int col = (e->markdown && start != ls) ? hang_cells(e, v, ls) : 0;
 
     r->start = start;
+    r->line_start = ls;
+    r->indent = col;
     for (;;) {
         if (pos >= len || e200_buf_at(b, pos) == '\n') {
             if (col >= cols && pos > start) {
@@ -165,16 +184,29 @@ void e200_editor_row_from(const e200_editor *e, const e200_edit_view *v, size_t 
     }
 }
 
+/* The row after r, which must have one. out may be r. */
+static void row_next(const e200_editor *e, const e200_edit_view *v, const e200_row *r,
+                     e200_row *out)
+{
+    size_t next = r->next, ls = r->ends_line ? r->next : r->line_start;
+    row_at(e, v, next, ls, out);
+}
+
+void e200_editor_row_from(const e200_editor *e, const e200_edit_view *v, size_t start,
+                          e200_row *r)
+{
+    /* Only a note's rows can hang, so only then is the line's start needed. */
+    size_t ls = e->markdown ? e200_buf_line_start(&e->buf, start) : start;
+    row_at(e, v, start, ls, r);
+}
+
 void e200_editor_row_of(const e200_editor *e, const e200_edit_view *v, size_t pos, e200_row *r)
 {
     size_t len = e200_buf_len(&e->buf);
     if (pos > len) pos = len;
     size_t s = e200_buf_line_start(&e->buf, pos);
-    for (;;) {
-        e200_editor_row_from(e, v, s, r);
-        if (r->ends_line || pos < r->end) return;
-        s = r->next;
-    }
+    row_at(e, v, s, s, r);
+    while (!r->ends_line && pos >= r->end) row_next(e, v, r, r);
 }
 
 /* The row before the one starting at `start`. Returns false at the top. */
@@ -185,24 +217,19 @@ static bool row_before(const e200_editor *e, const e200_edit_view *v, size_t sta
     if (ls == start) {
         /* First row of its line: take the last row of the previous line. */
         size_t s = e200_buf_line_start(&e->buf, start - 1);
-        for (;;) {
-            e200_editor_row_from(e, v, s, r);
-            if (r->ends_line) return true;
-            s = r->next;
-        }
+        row_at(e, v, s, s, r);
+        while (!r->ends_line) row_next(e, v, r, r);
+        return true;
     }
-    size_t s = ls;
-    for (;;) {
-        e200_editor_row_from(e, v, s, r);
-        if (r->next == start || r->ends_line) return true;
-        s = r->next;
-    }
+    row_at(e, v, ls, ls, r);
+    while (r->next != start && !r->ends_line) row_next(e, v, r, r);
+    return true;
 }
 
 static int col_in_row(const e200_editor *e, const e200_edit_view *v, const e200_row *r,
                       size_t pos)
 {
-    int col = 0;
+    int col = r->indent;
     size_t p = r->start;
     while (p < pos && p < r->end) {
         size_t nx;
@@ -218,7 +245,7 @@ static int col_in_row(const e200_editor *e, const e200_edit_view *v, const e200_
 static size_t pos_at_col(const e200_editor *e, const e200_edit_view *v, const e200_row *r,
                          int goal)
 {
-    int col = 0;
+    int col = r->indent;
     size_t p = r->start, last = r->start;
     while (p < r->end) {
         size_t nx;
@@ -267,7 +294,7 @@ static void move_rows(e200_editor *e, const e200_edit_view *v, int count)
     }
     for (; count > 0; count--) {
         if (r.next == E200_NO_ROW) break;
-        e200_editor_row_from(e, v, r.next, &r);
+        row_next(e, v, &r, &r);
     }
     e->cursor = pos_at_col(e, v, &r, e->goal_col);
 }
@@ -667,7 +694,7 @@ void e200_editor_scroll_to_cursor(e200_editor *e, const e200_edit_view *v)
     for (int i = 0; i < rows; i++) {
         if (r.start == cr.start) return; /* already visible */
         if (r.next == E200_NO_ROW) return;
-        e200_editor_row_from(e, v, r.next, &r);
+        row_next(e, v, &r, &r);
     }
     /* Below the window: make the cursor's row the last visible one. */
     e->top = cr.start;
@@ -782,7 +809,7 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
             style_line(e, &st, r.start);
             new_line = false;
         }
-        int col = 0;
+        int col = r.indent;
         size_t p = r.start;
         while (p < r.end) {
             size_t nx;
@@ -836,7 +863,7 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
             new_line = true;
         }
         if (r.next == E200_NO_ROW) break;
-        e200_editor_row_from(e, &v, r.next, &r);
+        row_next(e, &v, &r, &r);
     }
     free(st.scratch);
 

@@ -36,6 +36,7 @@ typedef struct {
     char reasoning[16];              /* E200_REASONING: effort asked of the model,
                                         or "off" to leave the field out */
     bool complete;                   /* E200_COMPLETE=on|off */
+    bool complete_links;             /* E200_COMPLETE_LINKS=on|off: linked notes in the request */
     int complete_delay_ms;           /* E200_COMPLETE_DELAY_MS: pause before asking */
     int wrap_column;                 /* E200_WRAP_COLUMN: the editor's right margin in
                                         cells, 0 for the window's width */

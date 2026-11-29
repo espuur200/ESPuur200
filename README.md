@@ -28,10 +28,13 @@ exists today:
 - A text editor: soft wrapping for English and Japanese, selection,
   cut/copy/paste, undo and redo, and safe saving.
 - Notes in a folder (a "vault"): Markdown shown as source with light styling,
-  links between notes that can be followed, back and forward, a file browser
-  and a quick switcher that finds a note by name.
+  links between notes that can be followed (to a heading too), back and
+  forward, backlinks, a search of every note's text, a list of the note's
+  headings, task boxes ticked with a key, a file browser and a quick switcher
+  that finds a note by name.
 - Text completion: after a pause in typing, the next words are suggested by
-  an LLM (through OpenRouter) and shown as ghost text that one key accepts.
+  an LLM (through OpenRouter), with the notes linked nearby as background,
+  and shown as ghost text that one key accepts.
 - Japanese input: romaji becomes kana, Space converts it into phrases of
   kanji and kana with a dictionary on the device, and the candidates you
   choose are remembered. When online, an LLM's conversion of the whole
@@ -519,12 +522,16 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | Home, End | Start and end of the paragraph |
 | Ctrl+Home, Ctrl+End | Start and end of the document |
 | F1 | Help, after Memo's: topics with cross-references (underlined). Tab and Shift+Tab choose one, Enter follows it, F8 or Backspace goes back, F1 is the index, F3 how to use help, Esc or F9 closes. The Help menu has Index, Keys, How to Use Help and About. |
-| Alt (pressed and let go alone) or Menu | The menus, after Memo's: File, Edit, View, Format, Search, Options, Quit, Help. Left and Right move along the bar, Down or Enter opens a menu, Up and Down move in it, Enter or F10 chooses, a menu's or an item's underlined letter goes straight to it, Esc or F9 goes back. Items that cannot be used now are dimmed; a check mark shows a setting that is on. `Alt` alone in a key script. |
+| Alt (pressed and let go alone) or Menu | The menus, after Memo's: File, Edit, View, Format, Search, Links, Options, Quit, Help. Left and Right move along the bar, Down or Enter opens a menu, Up and Down move in it, Enter or F10 chooses, a menu's or an item's underlined letter goes straight to it, Esc or F9 goes back. Items that cannot be used now are dimmed; a check mark shows a setting that is on. `Alt` alone in a key script. |
 | Alt and a letter | That menu, opened (Alt+F: File) |
 | F2, F3 | Bold, underline: in Markdown `**` and `_` around the selection, removed again if they are there; with nothing selected, a pair to type between, and pressed again at its end, out of it (Memo's "starts or stops bold"). Also Format in the menus. |
 | F4, Shift+F4 | Find (a dialog: Search for, Case sensitive, Prev F3, Next F4; Enter is Next), and find the same again without the dialog. The match is selected and its line goes to the top. Nothing found: an Error box, OK closes it. Searches do not wrap round. |
 | F5 | Find and Replace: a dialog at the foot of the screen with Search for, Replace with, Case sensitive; Find Next (F4 or Enter), Replace (F5, the match found, then the next), Replace All (F6, from the cursor to the end, one undo step). |
 | Search, Goto Line Number in the menus | Go to a line |
+| Ctrl+Shift+O | Goto Heading (Search in the menus): the note's headings, indented by level, with the one the cursor is under chosen; Enter goes there, Esc or F9 closes the list |
+| Ctrl+Shift+F | Search Notes (Search in the menus): a text in every note of the vault, ASCII letter case aside unless Case sensitive is ticked (the selection is offered). The list shows each note found in bold and its matching lines under it, the match underlined; Enter goes there with the match selected (on a note's row, to its first match), Esc stops a search still running and then closes the list. Search, Search Results reopens the last list where it was left. |
+| Shift+F6 | Backlinks (Links in the menus): the notes that link to this one, in the same list: `[[wiki links]]` that F6 would follow here and `[text](path.md)` links whose path leads here, outside code, the note's own links left out |
+| Ctrl+L | Toggle Checkbox (Format in the menus): `- [ ]` becomes `- [x]` and back; a list item gets a box and any other line becomes a task. Every line of a selection, as one undo step. |
 | Ins | Typeover on or off: `REPLACE` in the status row (`R` before the line number on a short screen). Typing replaces the character at the cursor, Enter goes to the next line, Backspace steps back, Ctrl+Enter breaks the line. |
 | Ctrl+Left, Ctrl+Right | A word left, right (with Shift, selecting); punctuation is passed over and a line end is a stop |
 | F7, F8 | Promote, demote: a heading gets one `#` fewer or more (levels 1-6), a list item one level of indent (a tab) less or more; every line of a selection, as one undo step. Also Edit in the menus. |
@@ -540,8 +547,8 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | Shift+F10 | Save As: the note under another name in the vault, then edited there; a name in use asks first |
 | File, Files in the menus | File browser. Enter or F10 opens, Backspace or F7 goes up a folder, F9 or Esc closes, N or F2 makes a new note; a name like `trip/Day 1` puts it in a folder, created after a Y/N question if it is missing. File, New goes straight to the new note's name; the last two notes visited are at the foot of File, chosen with 1 and 2. |
 | Options in the menus | Text completion on or off; Japanese input on or off |
-| Ctrl+Enter or F6 | Follow the link under the cursor (Search in the menus); in typeover Ctrl+Enter breaks the line instead, as in Memo |
-| Alt+Left, Alt+Right | Back and forward through the notes you visited (Search in the menus) |
+| Ctrl+Enter or F6 | Follow the link under the cursor (Links in the menus); in typeover Ctrl+Enter breaks the line instead, as in Memo |
+| Alt+Left, Alt+Right | Back and forward through the notes you visited (Links in the menus) |
 | Ctrl+Q | Close: back to Applications (the launcher, below); also Quit on the menu bar and File, Exit. Asks first if there are unsaved changes, in Memo's box: Yes (F3 or Y) saves, No (F6 or N) leaves without saving, Cancel (F9 or Esc) stays; changes you choose not to save are dropped, and the note opens as last saved next time. |
 | Ctrl+O or F9 | Quick switcher: type part of a note's name, Enter or F10 opens it |
 | Ctrl+S or F10 | Save |
@@ -563,7 +570,16 @@ A `[[Note]]` link finds the note by name anywhere in the vault; following a
 link to a note that does not exist offers to create it, together with any
 folders in the link that are missing (the question then reads `+Folder? Y/N`). Moving to another
 note saves the current one first. Links that lead outside the vault, and web
-links, are not followed.
+links, are not followed. A link can name a heading, `[[Note#Heading]]`,
+`[text](note.md#heading)` (the heading's text or its GitHub-style anchor),
+or a block, `[[Note#^id]]` (the line ending in `^id`); following it goes
+there, and `[[#Heading]]` goes to a heading of the same note, with Back
+returning to the link. A heading that is not there shows `No heading` and
+leaves the note at its top.
+
+A list item or a quote that wraps goes on under its text, past its marks
+(`- [ ] `, `> `), so the marks stand out at the left; not when the marks
+would take half the row.
 
 The editor starts where it was left: the last note, at the cursor, with
 Japanese input on or off as it was. While a
@@ -630,12 +646,19 @@ keeps the rest; Esc or any other key dismisses it. Options, Text
 completion in the menus turns it off and on. Nothing is sent while it is off, while there is no key, or for
 keys that only move the cursor.
 
+The start of the notes the text before the cursor links to goes with the
+request, as background for the model: up to three of them, the links
+nearest the cursor first, 800 bytes of each and 2,400 in all, so that
+names and facts in them can be used. `E200_COMPLETE_LINKS=off` sends the
+note alone.
+
 | Setting | Meaning | Default |
 |---|---|---|
 | `OPENROUTER_API_KEY` | The API key. Without it completion is off. | none |
 | `E200_MODEL` | Model name, as OpenRouter lists it | `openai/gpt-6-luna` |
 | `E200_COMPLETE` | `on` or `off` | `on` |
 | `E200_COMPLETE_DELAY_MS` | Pause in typing before a suggestion is asked for | `400` |
+| `E200_COMPLETE_LINKS` | `on` or `off`: the start of linked notes goes with each request | `on` |
 | `E200_WRAP_COLUMN` | The editor's right margin: lines wrap at this many cells, or at the window's width if that is less (Format, Margins in the menus changes it until the next start). 0 is the window's width | `0` |
 | `E200_REASONING` | Reasoning effort asked of the model; `off` leaves the field out of the request | `none` |
 | `E200_FX_URL` | Where Currency conversions fetch their rates: a file of the European Central Bank's daily reference rates' form. `off` for none. | The ECB's `eurofxref-daily.xml` |
@@ -1175,12 +1198,14 @@ ctest --test-dir build --output-on-failure
 - `editor` checks the text buffer, file loading and saving, wrapping, cursor
   movement, editing, undo and the editor's key handling. Parts of it run
   random editing sessions and check them against simple invariants.
-- `vault` checks Markdown styling, link parsing, path handling, folder
-  listing, the note index, and the app's link, history, browser and switcher
-  behaviour on a small vault it creates on disk.
-- `complete` checks the settings file, the completion request, the decoding
-  of the streamed answer, the client against a stub server it starts on
-  this machine, and the editor's ghost text. It uses a made-up key and never
+- `vault` checks Markdown styling, link parsing, headings and list
+  markers, path handling, folder listing, the note index, the search of
+  notes' text and backlinks, hanging list items, and the app's link,
+  heading, history, browser, switcher, search and task behaviour on small
+  vaults it creates on disk.
+- `complete` checks the settings file, the completion request (linked
+  notes included), the decoding of the streamed answer, the client against
+  a stub server it starts on this machine, and the editor's ghost text. It uses a made-up key and never
   contacts OpenRouter.
 - `calc` checks the decimal arithmetic (results from Python's `decimal`
   module), the math functions (values from mpmath; `tools/dec_check.py`

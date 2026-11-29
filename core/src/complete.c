@@ -148,8 +148,36 @@ char *e200_complete_chat_body(const e200_settings *s, int max_tokens, const char
 
 char *e200_complete_request(const e200_settings *s, const char *text, size_t len)
 {
-    return e200_complete_chat_body(s, MAX_TOKENS, system_prompt, examples,
-                                   sizeof examples / sizeof examples[0], text, len);
+    return e200_complete_request_linked(s, NULL, 0, text, len);
+}
+
+/* Said before the linked notes, after the system prompt. */
+static const char linked_intro[] =
+    "\n\nThe note links to the notes below. They are background only: use their facts, "
+    "names and terms where they fit, but never continue or quote them.\n\n";
+
+char *e200_complete_request_linked(const e200_settings *s, const char *linked,
+                                   size_t linked_len, const char *text, size_t len)
+{
+    if (!linked || linked_len == 0)
+        return e200_complete_chat_body(s, MAX_TOKENS, system_prompt, examples,
+                                       sizeof examples / sizeof examples[0], text, len);
+    if (linked_len > E200_COMPLETE_LINKED_MAX) {
+        linked_len = E200_COMPLETE_LINKED_MAX;
+        while (linked_len > 0 && ((unsigned char)linked[linked_len] & 0xC0u) == 0x80u)
+            linked_len--;
+    }
+    size_t a = sizeof system_prompt - 1, b = sizeof linked_intro - 1;
+    char *system = malloc(a + b + linked_len + 1);
+    if (!system) return NULL;
+    memcpy(system, system_prompt, a);
+    memcpy(system + a, linked_intro, b);
+    memcpy(system + a + b, linked, linked_len);
+    system[a + b + linked_len] = '\0';
+    char *body = e200_complete_chat_body(s, MAX_TOKENS, system, examples,
+                                         sizeof examples / sizeof examples[0], text, len);
+    free(system);
+    return body;
 }
 
 /* ---- JSON, as much as the answer stream needs --------------------------- */
@@ -930,6 +958,12 @@ void e200_complete_free(e200_complete *c)
 
 bool e200_complete_start(e200_complete *c, const char *text, size_t len)
 {
+    return e200_complete_start_linked(c, NULL, 0, text, len);
+}
+
+bool e200_complete_start_linked(e200_complete *c, const char *linked, size_t linked_len,
+                                const char *text, size_t len)
+{
     if (len > E200_COMPLETE_CONTEXT_MAX) {
         text += len - E200_COMPLETE_CONTEXT_MAX;
         len = E200_COMPLETE_CONTEXT_MAX;
@@ -939,7 +973,7 @@ bool e200_complete_start(e200_complete *c, const char *text, size_t len)
             len--;
         }
     }
-    char *body = e200_complete_request(&c->settings, text, len);
+    char *body = e200_complete_request_linked(&c->settings, linked, linked_len, text, len);
     if (!body) return false;
     e200_complete_send(c, body);
     return true;
