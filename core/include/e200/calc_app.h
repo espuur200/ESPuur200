@@ -161,6 +161,11 @@ typedef struct {
 
 void e200_calc_app_init(e200_calc_app *a, const e200_display_profile *profile);
 
+/* Let go of what the app holds (the Solver, the lists, the plot's points,
+ * a fetch under way), without writing anything. The board never closes
+ * Calc; tests and tools that make one call this when done. */
+void e200_calc_app_free(e200_calc_app *a);
+
 /* Keep it in `file` (NULL for nowhere; the string must outlive the app),
  * and read what the file has. */
 void e200_calc_app_set_file(e200_calc_app *a, const char *file);

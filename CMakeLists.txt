@@ -18,6 +18,23 @@ if(E200_WERROR)
   list(APPEND E200_WARNINGS -Werror)
 endif()
 
+# A build of its own that checks memory use while the tests run (see
+# README, "Tests"): "address" for AddressSanitizer with
+# UndefinedBehaviorSanitizer (bad reads and writes, use after free, leaks,
+# undefined arithmetic), "thread" for ThreadSanitizer (the completion,
+# SSH and currency workers). Empty for none.
+set(E200_SANITIZE "" CACHE STRING "Sanitizers: address (ASan and UBSan), thread (TSan) or empty")
+set_property(CACHE E200_SANITIZE PROPERTY STRINGS "" address thread)
+if(E200_SANITIZE STREQUAL "address")
+  add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+elseif(E200_SANITIZE STREQUAL "thread")
+  add_compile_options(-fsanitize=thread)
+  add_link_options(-fsanitize=thread)
+elseif(NOT E200_SANITIZE STREQUAL "")
+  message(FATAL_ERROR "E200_SANITIZE must be address, thread or empty, not '${E200_SANITIZE}'")
+endif()
+
 # ---- Core sources and fonts --------------------------------------------------
 
 # The source list and the font generation are shared with the device port.

@@ -2566,6 +2566,12 @@ also accepts any `WIDTHxHEIGHT`.
 
 ## Testing
 
+- Every suite also runs clean under AddressSanitizer with
+  UndefinedBehaviorSanitizer and under ThreadSanitizer, in builds of their
+  own (`E200_SANITIZE=address` or `thread`; README, "Tests"). A test frees
+  what it makes, so that a leak report always means something; the
+  calculator's app has `e200_calc_app_free` for that, though the board
+  never closes it.
 - Unit tests cover the core's building blocks.
 - App tests drive the editor with key presses on a small vault created on
   disk, and check which note is open and what was saved.

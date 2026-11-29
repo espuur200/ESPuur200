@@ -35,6 +35,23 @@ void e200_calc_app_init(e200_calc_app *a, const e200_display_profile *profile)
 
 static void apply_startup(e200_calc_app *a);
 
+void e200_calc_app_free(e200_calc_app *a)
+{
+    e200_solver_free(&a->solver);
+    e200_list_free(&a->cflow);
+    e200_list_free(&a->stat);
+    e200_fx_free(a->fx_job);
+    free(a->ed);
+    free(a->plot_vals);
+    free(a->plot_px);
+    free(a->cf_flows);
+    a->fx_job = NULL;
+    a->ed = NULL;
+    a->plot_vals = NULL;
+    a->plot_px = NULL;
+    a->cf_flows = NULL;
+}
+
 void e200_calc_app_set_file(e200_calc_app *a, const char *file)
 {
     a->file = file;

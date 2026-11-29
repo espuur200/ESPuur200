@@ -1193,6 +1193,24 @@ rare words (`--max-cost 7000` gives 16 MB).
 ctest --test-dir build --output-on-failure
 ```
 
+The same tests can also check memory and threads, in builds of their own:
+AddressSanitizer with UndefinedBehaviorSanitizer finds reads and writes out
+of bounds, use after free, leaks and undefined arithmetic;
+ThreadSanitizer finds data races in the workers (completion, SSH,
+currency rates). Every suite should pass under both; run them after
+changing code that allocates or that a worker shares.
+
+```sh
+cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DE200_SANITIZE=address
+cmake --build build-asan -j && ctest --test-dir build-asan --output-on-failure
+cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=Debug -DE200_SANITIZE=thread
+cmake --build build-tsan -j && setarch -R ctest --test-dir build-tsan --output-on-failure
+```
+
+`setarch -R` turns off address randomisation for the run: on recent
+kernels ThreadSanitizer otherwise sometimes stops at start-up with
+"unexpected memory mapping", which is not a finding.
+
 - `core` checks UTF-8 decoding, framebuffer drawing, font lookup, the cell
   grid, layout rules and display profiles.
 - `editor` checks the text buffer, file loading and saving, wrapping, cursor

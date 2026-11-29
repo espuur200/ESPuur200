@@ -447,6 +447,8 @@ static bool render_launcher(e200_fb *fb, const e200_display_profile *p, int font
     e200_host_render(&host, fb);
     e200_app_close(&app);
     e200_term_app_close(&ta);
+    e200_filer_app_close(&filer);
+    e200_calc_app_free(&calc);
     return ok;
 }
 
@@ -630,6 +632,7 @@ static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px,
         e200_calc_host_app.key(&a, &ev);
     }
     e200_calc_host_app.render(&a, fb);
+    e200_calc_app_free(&a);
 }
 
 #define CALC_KEYS "1623N3 2E1.25/ 85.3E27%N+2 1.5eL3"

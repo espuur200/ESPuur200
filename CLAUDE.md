@@ -23,6 +23,8 @@ ctest --test-dir build --output-on-failure        # all tests
 ctest --test-dir build --output-on-failure -R editor   # one suite: core, calc, solve, lists, fx, editor, filer, term, ssh, ssh_live, vault, complete, ime, render, sim_smoke, sim_smoke_demo, sim_keys, sim_keys_bad
 ./build/test_editor                 # or run a test binary directly
 ./build/esp200-sim notes.md         # run the simulator (see README for flags)
+cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DE200_SANITIZE=address   # ASan+UBSan build
+cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=Debug -DE200_SANITIZE=thread    # TSan build
 
 . ~/esp/esp-idf/export.sh           # firmware: once per shell
 idf.py -C port/cores3 build         # build output in port/cores3/build
@@ -31,6 +33,7 @@ idf.py -C port/waveshare5 build     # the Waveshare 5" board, output in port/wav
 ```
 
 - To see a screen, capture it without a window and convert the PBM to PNG (Pillow reads PBM): `./build/esp200-sim --screenshot out.pbm --keys 'F4 Down "text" Ctrl+S' --root DIR FILE`. `--keys` presses keys before the capture; the script syntax is in `--help` and the README. The keys act for real (saving writes the file), so use a scratch copy of any file you care about.
+- After changing code that allocates memory or that a worker thread shares, run the suites in `build-asan` and `build-tsan` too (`setarch -R ctest ...` for TSan, which otherwise can stop at start-up with "unexpected memory mapping"). All of them pass under both; a leak or race there is a finding to fix, in a test's own setup as much as in the core.
 - Each test binary is a single `main` that calls every `test_*` function; there is no per-case filter. To narrow down, run one suite and read the `FAIL file:line` output.
 - The build compiles with `-Wall -Wextra -Wpedantic -Wshadow -Wconversion`. Keep new code free of warnings; there is no separate linter or formatter config.
 - Without SDL2 the simulator and the `sim_smoke*` tests are skipped with a CMake warning; the core and other tests still build. Without OpenSSL (`libssl-dev`) the simulator builds with no https, so completion cannot reach OpenRouter; the tests do not need it. Without libssh2 (`libssh2-1-dev`) the terminal cannot connect and `ssh_live` is not built.
