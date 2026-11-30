@@ -87,6 +87,10 @@ bool e200_settings_set(e200_settings *s, const char *key, const char *value)
     if (strcmp(key, "E200_SSH_HOST") == 0) return set_text(s->ssh_host, sizeof s->ssh_host, value);
     if (strcmp(key, "E200_SSH_KEY") == 0) return set_text(s->ssh_key, sizeof s->ssh_key, value);
     if (strcmp(key, "E200_TZ") == 0) return set_text(s->tz, sizeof s->tz, value);
+    if (strcmp(key, "E200_HUB_URL") == 0) return set_text(s->hub_url, sizeof s->hub_url, value);
+    if (strcmp(key, "E200_HUB_KEY") == 0) return set_text(s->hub_key, sizeof s->hub_key, value);
+    if (strcmp(key, "E200_DEVICE") == 0)
+        return value[0] && set_text(s->device, sizeof s->device, value);
     int net = wifi_index(key, "E200_WIFI_SSID");
     if (net >= 0)
         return value[0] && set_text(s->wifi[net].ssid, sizeof s->wifi[net].ssid, value);

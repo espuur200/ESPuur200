@@ -2,6 +2,7 @@
 
 #include <SDL.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/statvfs.h>
 #include <time.h>
@@ -160,6 +161,8 @@ static e200_key special_from_sdl(SDL_Keycode sym)
     case SDLK_F18: return E200_KEY_APP6;
     case SDLK_F19: return E200_KEY_APP7;
     case SDLK_F20: return E200_KEY_APPS;
+    case SDLK_F21: return E200_KEY_CAPTURE;
+    case SDLK_F22: return E200_KEY_MEMO;
     default: return E200_KEY_NONE;
     }
 }
@@ -204,12 +207,16 @@ static void handle_event(const SDL_Event *e)
         if (scan == SDL_SCANCODE_LANG5 || scan == SDL_SCANCODE_INTERNATIONAL2 ||
             scan == SDL_SCANCODE_LANG1)
             special = E200_KEY_KANA;
-        /* A desktop keyboard has no F13-F20: Ctrl+Alt+1 to 7 are the app
-         * keys and Ctrl+Alt+8 the launcher, as Fn and a digit on the
-         * device's keyboard. */
+        /* A desktop keyboard has no F13-F22: Ctrl+Alt+1 to 7 are the app
+         * keys, Ctrl+Alt+8 the launcher, Ctrl+Alt+9 the capture key and
+         * Ctrl+Alt+0 the memo key, as Fn and a digit on the device's
+         * keyboard. */
         if ((mods & (E200_MOD_CTRL | E200_MOD_ALT)) == (E200_MOD_CTRL | E200_MOD_ALT) &&
-            sym >= SDLK_1 && sym <= SDLK_8) {
-            special = sym == SDLK_8 ? E200_KEY_APPS : (e200_key)(E200_KEY_APP1 + (sym - SDLK_1));
+            sym >= SDLK_0 && sym <= SDLK_9) {
+            special = sym == SDLK_0   ? E200_KEY_MEMO
+                      : sym == SDLK_9 ? E200_KEY_CAPTURE
+                      : sym == SDLK_8 ? E200_KEY_APPS
+                                      : (e200_key)(E200_KEY_APP1 + (sym - SDLK_1));
             mods = 0;
         }
         if (special != E200_KEY_NONE) {
@@ -264,6 +271,72 @@ uint64_t e200_hal_millis(void)
 int64_t e200_hal_unix_time(void)
 {
     return (int64_t)time(NULL);
+}
+
+/* ---- Audio in: the desktop's default microphone through SDL ------------- */
+
+static SDL_AudioDeviceID mic_dev;
+
+static bool mic_start(int rate)
+{
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return false;
+    SDL_AudioSpec want, have;
+    SDL_zero(want);
+    want.freq = rate;
+    want.format = AUDIO_S16SYS;
+    want.channels = 1;
+    want.samples = 512;
+    mic_dev = SDL_OpenAudioDevice(NULL, 1, &want, &have, 0);
+    if (!mic_dev) {
+        fprintf(stderr, "no microphone: %s\n", SDL_GetError());
+        return false;
+    }
+    SDL_PauseAudioDevice(mic_dev, 0);
+    return true;
+}
+
+/* From the recorder's thread; SDL's queue is locked by SDL. */
+static int mic_read(int16_t *buf, size_t n, int timeout_ms)
+{
+    Uint64 end = SDL_GetTicks64() + (Uint64)timeout_ms;
+    for (;;) {
+        Uint32 queued = SDL_GetQueuedAudioSize(mic_dev);
+        if (queued >= 2) {
+            Uint32 want = (Uint32)(n * 2);
+            if (want > queued) want = queued & ~1u;
+            return (int)(SDL_DequeueAudio(mic_dev, buf, want) / 2);
+        }
+        if (SDL_GetTicks64() >= end) return 0;
+        SDL_Delay(5);
+    }
+}
+
+static void mic_stop(void)
+{
+    if (mic_dev) SDL_CloseAudioDevice(mic_dev);
+    mic_dev = 0;
+}
+
+static const e200_audio_ops sim_mic = {mic_start, mic_read, mic_stop};
+
+const e200_audio_ops *e200_hal_audio(void)
+{
+    return &sim_mic;
+}
+
+void e200_hal_random(void *buf, size_t n)
+{
+    FILE *f = fopen("/dev/urandom", "rb");
+    size_t got = f ? fread(buf, 1, n, f) : 0;
+    if (f) fclose(f);
+    /* No /dev/urandom: the time and the C library's generator, which is
+     * still enough for an ID that only has to differ from the others. */
+    static bool seeded;
+    if (got < n && !seeded) {
+        srand((unsigned)time(NULL) ^ (unsigned)SDL_GetTicks());
+        seeded = true;
+    }
+    for (unsigned char *p = buf; got < n; got++) p[got] = (unsigned char)(rand() >> 7);
 }
 
 /* The desktop never powers down. */

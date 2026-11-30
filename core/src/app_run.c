@@ -8,6 +8,7 @@
 
 #include "e200/app.h"
 #include "e200/calc_app.h"
+#include "e200/capture_app.h"
 #include "e200/dict.h"
 #include "e200/filer_app.h"
 #include "e200/fs.h"
@@ -26,6 +27,7 @@ static e200_app app;
 static e200_term_app term_app;
 static e200_calc_app calc_app;
 static e200_filer_app filer_app;
+static e200_capture_app capture_app;
 static e200_host host;
 static e200_launcher launcher;
 
@@ -137,6 +139,13 @@ int e200_app_run(const char *path)
     e200_filer_app_set_editing(&filer_app, editing, &app);
     e200_launcher_init(&launcher, &host, profile, e200_launcher_device_status);
     e200_host_add(&host, &e200_launcher_host_app, &launcher);
+    /* The capture box, over any app by the capture key (capture_app.h). */
+    e200_capture_app_init(&capture_app, profile, root);
+    e200_capture_app_set_env(&capture_app, e200_hal_unix_time, e200_hal_millis, e200_hal_random,
+                             settings.tz, settings.device[0] ? settings.device : settings.tailnet_name);
+    e200_capture_app_set_hub(&capture_app, settings.hub_url, settings.hub_key);
+    e200_capture_app_set_audio(&capture_app, e200_hal_audio());
+    e200_host_add(&host, &e200_capture_host_app, &capture_app);
     memset(&settings, 0, sizeof settings); /* the client has its own copy */
 
     /* Japanese input. Without a dictionary it still gives kana. */
@@ -147,6 +156,8 @@ int e200_app_run(const char *path)
     if (kkc) e200_kkc_set_learn_file(kkc, e200_hal_learn_file());
     e200_app_set_japanese(&app, kkc);
     e200_term_app_set_japanese(&term_app, kkc);
+    e200_capture_app_set_japanese(&capture_app, kkc);
+    e200_capture_app_resume(&capture_app);
 
     /* Back where the last run left off; unsaved text comes back even when
      * another note was asked for. */
@@ -204,6 +215,7 @@ int e200_app_run(const char *path)
     e200_app_close(&app);
     e200_term_app_close(&term_app);
     e200_filer_app_close(&filer_app);
+    e200_capture_app_close(&capture_app);
     e200_complete_free(ai);
     e200_kkc_free(kkc);
     e200_dict_close(dict);

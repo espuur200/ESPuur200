@@ -132,6 +132,39 @@ esp_err_t port_sd_power(bool on)
 
 /* The CS8501 charger reports only to its LEDs, and no free pin reads the
  * battery's voltage. */
+/* The PCF85063 on the bus keeps its time in other registers than the
+ * CoreS3-SE's BM8563; not driven until the board is on the bench. */
+esp_err_t port_rtc_read(int64_t *unix_s)
+{
+    (void)unix_s;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t port_rtc_write(int64_t unix_s)
+{
+    (void)unix_s;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+/* No microphone on this board. */
+esp_err_t port_mic_start(int rate)
+{
+    (void)rate;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+int port_mic_read(int16_t *buf, size_t n, int timeout_ms)
+{
+    (void)buf;
+    (void)n;
+    (void)timeout_ms;
+    return -1;
+}
+
+void port_mic_stop(void)
+{
+}
+
 int port_battery(bool *charging)
 {
     *charging = false;

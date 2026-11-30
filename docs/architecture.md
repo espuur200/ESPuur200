@@ -16,7 +16,9 @@ that do not. It is updated as decisions are made.
 ## Layers
 
 ```
-apps            editor | terminal | calculator
+apps            editor | terminal | calculator | Filer | capture box
+capture         the store on the card, the sender (worker thread), the
+                recorder (reader and writer threads)
 terminal        emulator, SSH client (worker thread), terminal app
 completion      request, answer stream, worker thread
 Japanese input  romaji to kana, conversion, candidates, learning, dictionary file
@@ -36,7 +38,9 @@ implementation of `core/include/e200/hal.h`.
 |---|---|
 | Display | The target reports a display profile and shows the framebuffer on request. It receives the changed rectangle with each flush. |
 | Keyboard | The core waits for key events. An event is a logical key, an optional Unicode character and modifier flags. A wait of 0 returns only a key already waiting; the main loop uses it to take every waiting key before it draws. |
-| Clock | Milliseconds since start, and wall-clock time when known. |
+| Clock | Milliseconds since start, and wall-clock time when known. On the device the wall clock comes from the RTC at start-up and from SNTP once Wi-Fi is up, which also sets the RTC. |
+| Audio in | The microphone: start at a rate, read mono 16-bit samples with a timeout, stop. On the CoreS3-SE the ES7210 and I2S (both microphones summed), with full speed held and deep standby put off while it runs; SDL's capture on the simulator. |
+| Random | Bytes for identifiers that must not collide between devices (capture IDs); the device's hardware generator, `/dev/urandom` on the simulator. |
 | Storage | The target names a root directory. The core uses the C standard library for files beneath it. |
 | Settings | The target names the settings file, which is kept apart from the storage root. |
 | Japanese input | The target names the dictionary file, how much of it to keep in memory, and the file for learned conversions. A key event can be the Kana key. |
@@ -2494,6 +2498,124 @@ OpenSSH asks them, and answered there; typed secrets are not echoed.
   double-width lines, no character sets besides ASCII and line drawing.
 - Ambiguous-width characters are always narrow; a remote set up for
   ambiguous-wide (common with older Japanese setups) will misplace text.
+
+## Capture
+
+Step 20 (2026-11-30): the first part of the Personal Memory Computer
+direction. The owner writes something down from any app, with no name,
+folder or tag to choose; the device keeps it on the card and sends it to the
+Hub on the dev machine, which stores it and hands it to the agent there
+(Hermes). The design reasons are in the project brief; here is what is
+built.
+
+```
+capture key ─► capture box (app_capture.c) ─► pending/ID.json (capture.c, safefile)
+                                                 │  tick, online, Hub set
+                                                 ▼
+                         sender (upload.c, worker) ── PUT /v1/captures/ID ──► Hub
+                                                 │  201 or 200                 │ stores, then answers
+                                                 ▼                             ▼
+                                            sent/ID.json             hermes-inbox/*.md ─► agent
+```
+
+- **The key.** `E200_KEY_CAPTURE` is F21 (HID usage 0x70; kitty's CSI
+  57384 u over the console): Fn+9 on the ZMK keyboard, Sym+C on the Tab5
+  Keyboard, Ctrl+Alt+9 in the simulator. The host keeps it (host.h), also
+  while the app in front asks a question, since a thought must not wait for
+  an answer to a dialog.
+- **The box is a pop-up app.** It is an app on the host with a `capture`
+  function: the host calls it with the name of the app in front and that
+  app's `where` (a new, optional function; the editor gives the note's path
+  in the vault and the cursor's line), then brings the box to the front. It
+  is not listed in the launcher, never the app used last (Ctrl+F10) and
+  never in the front file, so the other apps' keys behave as before. Done
+  (the capture key, F10, Ctrl+Enter) and Cancel (Esc, F9, after a question
+  when there is text) go back with `E200_HOST_LEAVE`.
+- **The box itself.** The editor engine (`editor.c`, no Markdown styling)
+  and an input method of its own on the shared converter, drawn as the
+  editor draws text being composed. Its first row says where the capture
+  was made, after a ` Capture ` title on screens without a status row.
+  The capture's time is the moment the box opened, not the moment it was
+  saved.
+- **Files.** `capture.h` has the format. One JSON file per capture,
+  written through `safefile.c` into `.esp200/captures/pending`; the move to
+  `sent` or `rejected` is a rename, and the device never removes anything
+  from pending. Dot folders are not notes (vault.h), so the switcher, search
+  and backlinks never see them; Filer shows them. Text left in an open box
+  goes to `.esp200/captures/draft.txt` after 2 s without typing, before deep
+  standby and when the program closes, and comes back at the next start.
+- **IDs.** UUID version 7: the time in milliseconds, then random bits from
+  `e200_hal_random`. IDs sort by time, so the queue is the pending folder
+  in name order, and the ID is the idempotency key on the Hub. With no
+  clock (no RTC time and no network since the start) the time part is 0,
+  `captured_at` is null and the Hub's receiving time stands in.
+- **Sending.** The box's tick, on the main thread, lists pending (at most
+  16 IDs) and starts a run of `upload.c` when online with a Hub set; the
+  run is a detached worker that PUTs each file over plain HTTP with the
+  key, oldest first, one connection each, and moves what the Hub took.
+  Only the main thread lists pending, because listing recovers files left
+  half-written, which would be wrong for one the main thread is writing at
+  that moment. The answers and what each does are in `upload.h`. After a
+  failure the next run waits 5 s, doubling to 5 minutes; after success it
+  looks again in 3 s while captures wait and every 30 s otherwise.
+- **The worker's stack** is the pthread default (8 KB on the device), which
+  plain HTTP needs little of; a Hub over https would want
+  `E200_UPLOAD_STACK` set as for the rate fetch. It exists only during a
+  run.
+- **The Hub** (`server/hub`, its README) answers only after the capture is
+  on its disk, so a capture is either still in pending or stored on the
+  server: a reset between the two sends it again, which the Hub answers
+  with 200.
+
+### Voice memos
+
+Step 20f (2026-11-30). The memo key (`E200_KEY_MEMO`, F22: Fn+0, Sym+V,
+Ctrl+Alt+0) goes to the capture app's `memo` function whatever is in
+front, which stays in front: the first press starts, the next stops. The
+memo button planned for the device sends the key at both edges, which
+makes it push to talk without the core knowing about releases. While
+recording, the capture app's `overlay` (drawn by the host over any app,
+after it) shows `● M:SS` and five blocks of 12 dB in the top right
+corner; its tick asks for a redraw when the second or the blocks change.
+
+- **Recording** (`recorder.c`): two threads. The reader only reads the
+  microphone (20 ms at a time) into a ring of 4 s, in PSRAM on the device;
+  the writer moves the ring to `pending/ID.wav.part` in pieces of 4096
+  samples and syncs every 2 s. On the CoreS3-SE one thread doing both lost
+  0.4 s in 10 s to I2S DMA overflows (its 90 ms of DMA buffers do not
+  cover a card sync on the shared SPI bus); split, 10.32 s gave exactly
+  165,120 samples and no overflow. At the end the header gets its sizes
+  and the `.part` is renamed. The capture's JSON (kind `voice`, the audio's
+  size, length and rate, no text) is written after, so a capture in
+  pending always has its whole audio.
+- **Ending**: the key, 5 minutes, the input failing (10 empty reads, 2 s),
+  deep standby (the checkpoint waits for the file) or the program closing.
+- **After a power cut**: at the next start `ID.wav.part` is finished from
+  its length (`e200_wav_repair`) and gets its capture with
+  `"interrupted":true`; an `ID.wav` without a capture gets one too, unless
+  its capture is already in `sent` or `rejected`, where it is moved. Such
+  a capture has the ID's time but not the app it was made over.
+- **Sending**: `upload.c` PUTs the audio to `.../ID/audio` first, read
+  from the card in 4 KB pieces, and the capture only once the Hub stored
+  it; the Hub answers 424 to a voice capture whose audio it has not got.
+  Moving a capture to `sent` moves its audio after it; `tidy` removes both.
+- **On the CoreS3-SE** (M5Unified's settings for the board): the ES7210 at
+  0x40 on the internal bus, I2S master on MCLK G0, BCLK G34, WS G33, data
+  G14, 16-bit stereo, the two microphones summed into mono; 6 DMA buffers
+  of 240 frames (5.6 KB internal). Recording takes about 6 KB more internal
+  RAM at the lowest (43.6 KB left at worst with the tailnet up) and holds
+  full speed (`port_power_transfer`), so no light sleep while it runs. A
+  quiet room measures about -50 dBFS RMS; the first 60 ms are the
+  codec's silence and a click as it starts. The log has `mic:` lines and,
+  at the end, the frames read, the time and the DMA overflows.
+
+Known limits: only text and voice memos so far (dictation and long
+recordings are 20g and 20h); a capture's text is at most 64 KB; the box has no clipboard or Find; a
+capture made over the terminal or Filer says only the app's name; the
+device's Wi-Fi is off in short idle, so captures wait until it comes back
+with the next keys; memos are WAV (about 1.9 MB a minute) until Opus is
+measured (20h); nothing on the device shows captures once sent (they are
+the Hub's and the agent's from then on).
 
 ## Settings and the API key
 

@@ -45,11 +45,13 @@ TILDE = {"insert": 2, "delete": 3, "pgup": 5, "pgdn": 6, "f5": 15, "f6": 17, "f7
          "app1": 25, "app2": 26, "app3": 28, "app4": 29, "app5": 31, "app6": 32,
          "app7": 33, "apps": 34}
 MENU_CODE = 57363
+# Keys sent as kitty's CSI code u: the capture key is F21.
+KITTY = {"capture": 57384, "memo": 57385}
 # The editor's Options menu, Text completion: completion on or off.
 AI_TOGGLE = ("menu", "p", "c")
 ALIASES = {"return": "enter", "escape": "esc", "del": "delete", "ins": "insert",
            "pageup": "pgup", "pagedown": "pgdn", "alt": "menu"}
-OTHER = {"enter", "esc", "backspace", "tab", "kana", "menu", "quit"}
+OTHER = {"enter", "esc", "backspace", "tab", "kana", "menu", "quit", "capture", "memo"}
 
 
 class ScriptError(Exception):
@@ -115,6 +117,8 @@ def encode_key(name, mods, ch=None):
         return "\x1c"
     if name == "menu":
         return csi_u(MENU_CODE, mods)  # kitty's code for the Menu key (keyseq.c)
+    if name in KITTY:
+        return csi_u(KITTY[name], mods)
     code = {"enter": 13, "tab": 9, "backspace": 127, "esc": 27}.get(name)
     if code is not None:
         return csi_u(code, mods)

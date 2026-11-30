@@ -557,6 +557,8 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | Ctrl+Space or Ctrl+\ | Japanese input on or off (see below) |
 | Ctrl+F10 | The app used last (from the editor, usually the SSH terminal; see below) |
 | Fn+8 (Sym+& on the Tab5 Keyboard) | Applications, the launcher (below). Ctrl+Alt+8 in the simulator. |
+| Fn+9 (Sym+C on the Tab5 Keyboard) | Capture: write something down to deal with later, from any app (below). Ctrl+Alt+9 in the simulator. |
+| Fn+0 (Sym+V on the Tab5 Keyboard) | Voice memo: starts recording, and the next press stops it, from any app (below). Ctrl+Alt+0 in the simulator. |
 | Fn+1, Fn+2, Fn+3 | Notes, Terminal, Calc: the apps in the launcher's order. Ctrl+Alt+1, 2, 3 in the simulator. |
 | Ctrl+Alt++, Ctrl+Alt+- | The display brighter, dimmer (`=` and `_` work too), in every app and question, after the HP 200LX's ON with + and -. Nine levels; the board keeps the level for the next start. The simulator leaves its window as it is. |
 
@@ -668,7 +670,10 @@ note alone.
 | `E200_WIFI_SSID` | Device only: the 2.4 GHz Wi-Fi network to join, 1 to 32 bytes. Without it the device stays offline. | none |
 | `E200_WIFI_PASSWORD` | Device only: its password, 8 to 63 characters (or the key as 64 hex digits); empty for an open network | empty |
 | `E200_WIFI_SSID_2` … `_4`, `E200_WIFI_PASSWORD_2` … `_4` | Device only: more networks, tried after the first in this order (see above) | none |
-| `E200_TZ` | Time zone for the launcher's clock, as POSIX's `TZ` (such as `JST-9` or `CET-1CEST,M3.5.0,M10.5.0/3`). The device sets its clock from the network (NTP) once Wi-Fi is up. | the simulator: the desktop's; the device: UTC |
+| `E200_TZ` | Time zone for the launcher's clock, as POSIX's `TZ` (such as `JST-9` or `CET-1CEST,M3.5.0,M10.5.0/3`). The device sets its clock from the network (NTP) once Wi-Fi is up, and from its real-time clock at start-up before that (the CoreS3-SE's BM8563, kept in UTC). Captures carry it. | the simulator: the desktop's; the device: UTC |
+| `E200_HUB_URL` | The Hub that takes captures (`server/hub`), as `http://host:port`; plain http is meant for inside the tailnet. Without it captures wait on the card. | none |
+| `E200_HUB_KEY` | The device's key for the Hub (`esp200_hub.py add-key`) | none |
+| `E200_DEVICE` | The device's name in what it captures | `E200_TAILNET_NAME` |
 | `E200_KEYBOARD` | Device only: the layout of a keyboard (I2C or Bluetooth), `us` or `jis` | `us` |
 | `E200_KEYBOARD_SOURCE` | Device only: the keyboards to start, `any` (every source in the build), `i2c`, `ble` or `none` (the serial console works with each) | the build's, normally `any` |
 | `E200_TAILNET` | Device only (the CoreS3-SE): join the tailnet (`on` or `off`; see below) | `off` |
@@ -1191,6 +1196,45 @@ keeps none unless `--learn` is given.
 `tools/mkdict.py --max-cost N` makes a smaller dictionary by leaving out
 rare words (`--max-cost 7000` gives 16 MB).
 
+### Capture
+
+Fn+9 (Sym+C on the Tab5 Keyboard, F21 on any other keyboard, Ctrl+Alt+9
+in the simulator) opens the capture box over whatever app is in front:
+write something down without choosing a note, a folder or a name. The
+first row shows where it was made (`Notes: ideas.md:12`). Typing is as in a
+note, Japanese input included. Fn+9 again, F10 or Ctrl+Enter keeps it and
+goes back to the app; Esc or F9 goes back too, and asks first whether to
+throw away text already typed.
+
+Each capture is a small JSON file in the card's hidden folder
+`.esp200/captures/pending`, with the time the box opened, the app and the
+note and line it was made over. Saving never needs the network. When Wi-Fi
+is up and `E200_HUB_URL` is set, captures are sent to the Hub in the
+background, oldest first, and moved to `.esp200/captures/sent` once the Hub
+has stored them (the newest 200 are kept there). The capture box's status
+shows how many wait, or why the last send failed (`Hub: no connection`),
+and failed sends are tried again with a growing pause. Text left in an
+open box is kept in `.esp200/captures/draft.txt` after a pause in typing,
+and the next Fn+9 after a restart finds it there.
+
+Fn+0 (Sym+V on the Tab5 Keyboard, F22 on any other keyboard, Ctrl+Alt+0
+in the simulator, which records from the desktop's default microphone)
+records a voice memo over whatever app is in front, which stays in front;
+press it again to stop. A badge in the top right corner shows `● 0:12`
+and a level meter of five blocks (12 dB each) meanwhile, and `Memo 0:12
+saved` after. The memo button planned for the device sends the key when
+pressed and again when let go, so a memo lasts while it is held. A memo
+is at most 5 minutes, 16 kHz mono WAV (`ID.wav` beside its capture in
+`.esp200/captures`), and is sent like a text capture, its audio first; it
+has no text until the Hub transcribes it (step 20g). A memo cut short by a
+power cut keeps what reached the card, up to the last 2 seconds, and is
+finished and queued at the next start. The CoreS3-SE records from its two
+microphones (the ES7210); the Waveshare board has none.
+
+The Hub (`server/hub`, its README has the details) stores each capture
+and writes it as a Markdown file into a folder the agent on the server
+reads (Hermes; the skill is `server/hermes/esp200-inbox`).
+
 ## Tests
 
 ```sh
@@ -1215,6 +1259,15 @@ cmake --build build-tsan -j && setarch -R ctest --test-dir build-tsan --output-o
 kernels ThreadSanitizer otherwise sometimes stops at start-up with
 "unexpected memory mapping", which is not a finding.
 
+- `capture` checks capture IDs and files, the pending, sent and rejected
+  folders, sending to a stand-in Hub (each of its answers), the capture
+  key on the app host, the capture box (saving, the draft after a restart,
+  sending from its tick, backing off), the recorder with a stand-in
+  microphone (its length, stopping, a failing input, WAV repair), and
+  voice memos (the memo key, deep standby while recording, recovery after
+  a power cut, the audio sent before its capture).
+- `hub` runs the Hub's own tests (`server/hub/test_hub.py`) against a Hub it
+  starts on this machine.
 - `core` checks UTF-8 decoding, framebuffer drawing, font lookup, the cell
   grid, layout rules and display profiles.
 - `editor` checks the text buffer, file loading and saving, wrapping, cursor
@@ -1312,6 +1365,8 @@ The images are binary PBM files, which most image viewers open.
 | `tools/test_sshd.sh` | Runs a private sshd on the dev machine's tailnet address, with a key made for it, for the board's Filer and terminal checks without a passphrase. |
 | `tools/hpcalc_compare.py` | Types the same key scripts into HP Calc (the Connectivity Pack's, in DOSBox) and into Calc (`build/calc_oracle`), and compares the answers to 10 digits. |
 | `tests/` | Unit tests and reference images. |
+| `server/hub/` | The Hub: takes captures from the device, stores them and hands them to the agent (Python, standard library only). |
+| `server/hermes/` | The Hermes skill that reads the Hub's folder. |
 | `third_party/shinonome/` | Shinonome bitmap fonts (public domain). |
 | `third_party/misaki/` | Misaki 8-dot bitmap font (free to use, change and distribute). |
 | `third_party/mozc/` | Where the Mozc open-source dictionary is downloaded to. Only its README is checked in. |

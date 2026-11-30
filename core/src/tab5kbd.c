@@ -23,7 +23,9 @@ enum {
     U_F1 = 0x3A,
     U_INSERT = 0x49, U_HOME, U_PGUP, U_DELETE, U_END, U_PGDN,
     U_RIGHT = 0x4F, U_LEFT, U_DOWN, U_UP,
-    U_F20 = 0x6F /* the launcher, the HP 200LX's "&..." key */
+    U_F20 = 0x6F, /* the launcher, the HP 200LX's "&..." key */
+    U_F21 = 0x70, /* the capture key */
+    U_F22 = 0x71  /* the memo key */
 };
 
 #define F(n) K(U_F1 + (n) - 1)
@@ -53,8 +55,8 @@ static const key sym[E200_TAB5KBD_ROWS][E200_TAB5KBD_COLS] = {
      S(U_QUOTE), NONE},
     {NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, K(U_PGUP), K(U_EQUAL),
      NONE},
-    {NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, K(U_COMMA), K(U_HOME), K(U_PGDN),
-     K(U_END), NONE},
+    {NONE, NONE, NONE, NONE, K(U_F21) /* C: capture */, K(U_F22) /* V: memo */, NONE, NONE, NONE, K(U_COMMA),
+     K(U_HOME), K(U_PGDN), K(U_END), NONE},
 };
 
 #define ROW_SYM 3

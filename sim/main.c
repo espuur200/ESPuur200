@@ -14,6 +14,7 @@
 #include "e200/indicator.h"
 #include "e200/kkc.h"
 #include "e200/calc_app.h"
+#include "e200/capture_app.h"
 #include "e200/vault.h"
 #include "e200/filer_app.h"
 #include "e200/launcher.h"
@@ -379,6 +380,14 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         static e200_launcher launcher;
         e200_launcher_init(&launcher, &host, &cfg->profile, e200_launcher_device_status);
         e200_host_add(&host, &e200_launcher_host_app, &launcher);
+        /* The capture box; a capture saved by the keys goes into the root's
+         * .esp200/captures, as a save goes into the note. Nothing is sent. */
+        static e200_capture_app capture_app;
+        e200_capture_app_init(&capture_app, &cfg->profile, cfg->root);
+        e200_capture_app_set_env(&capture_app, e200_hal_unix_time, e200_hal_millis, e200_hal_random,
+                                 "", "esp200-sim");
+        e200_capture_app_set_japanese(&capture_app, kkc);
+        e200_host_add(&host, &e200_capture_host_app, &capture_app);
         /* Completion is set up only for a script that waits for it, so that
          * other screenshots never touch the network. */
         e200_complete *ai = NULL;
@@ -407,6 +416,7 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         e200_app_close(&app);
         e200_term_app_close(&term_app);
         e200_filer_app_close(&filer_app);
+        e200_capture_app_close(&capture_app);
         e200_complete_free(ai);
         e200_kkc_free(kkc);
         e200_dict_close(dict);

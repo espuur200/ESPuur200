@@ -29,6 +29,8 @@
 #define U_F13         0x68 /* to F19: the app keys */
 #define U_F19         0x6E
 #define U_F20         0x6F /* the launcher */
+#define U_F21         0x70 /* the capture key */
+#define U_F22         0x71 /* the memo key */
 #define U_INSERT      0x49
 #define U_HOME        0x4A
 #define U_PAGE_UP     0x4B
@@ -91,6 +93,8 @@ static e200_key special(uint8_t u)
     if (u >= U_F1 && u <= U_F10) return (e200_key)(E200_KEY_F1 + (u - U_F1));
     if (u >= U_F13 && u <= U_F19) return (e200_key)(E200_KEY_APP1 + (u - U_F13));
     if (u == U_F20) return E200_KEY_APPS;
+    if (u == U_F21) return E200_KEY_CAPTURE;
+    if (u == U_F22) return E200_KEY_MEMO;
     switch (u) {
     case U_ENTER:
     case U_KP_ENTER: return E200_KEY_ENTER;

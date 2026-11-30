@@ -78,6 +78,17 @@ typedef enum {
     E200_KEY_APP5,
     E200_KEY_APP6,
     E200_KEY_APP7,
+    /* Starts a capture from any app (capture_app.h), and in the capture
+     * box ends it: F21 (HID usage 0x70, kitty's CSI 57384 u), Fn+9 on the
+     * ZMK keyboard, Sym+C on the Tab5 Keyboard, Ctrl+Alt+9 on a desktop.
+     * The app host keeps it (host.h). */
+    E200_KEY_CAPTURE,
+    /* Starts a voice memo from any app, and stops it at the next press
+     * (capture_app.h): F22 (HID usage 0x71, kitty's CSI 57385 u), Fn+0 on
+     * the ZMK keyboard, Sym+V on the Tab5 Keyboard, Ctrl+Alt+0 on a
+     * desktop. A memo button sends it when pressed and again when let go,
+     * which makes it push to talk. The app host keeps it (host.h). */
+    E200_KEY_MEMO,
     E200_KEY_KANA, /* switches Japanese input on and off */
     E200_KEY_QUIT /* the host asked the program to exit (simulator only) */
 } e200_key;
@@ -108,6 +119,10 @@ uint64_t e200_hal_millis(void);
 
 /* Seconds since 1970-01-01 UTC, or 0 if the time is not known yet. */
 int64_t e200_hal_unix_time(void);
+
+/* Fill buf with n random bytes, good enough for identifiers that must not
+ * collide between devices (capture IDs); not for keys. */
+void e200_hal_random(void *buf, size_t n);
 
 /* ---- Status ----------------------------------------------------------- */
 
@@ -181,6 +196,24 @@ const char *e200_hal_front_file(void);
  * calc.h); NULL for none. Written after a pause in its use, and kept
  * beside the session file. */
 const char *e200_hal_calc_file(void);
+
+/* ---- Audio in ---------------------------------------------------------- */
+
+/* The microphone: mono 16-bit samples, at most one user at a time. The
+ * device holds full speed and stays out of standby while it runs. */
+typedef struct {
+    /* Start capturing at `rate` samples a second. False if there is no
+     * microphone or it cannot start. */
+    bool (*start)(int rate);
+    /* Up to n samples into buf, waiting at most timeout_ms for them.
+     * Returns how many (0 when none came in time), or -1 if the input
+     * failed. */
+    int (*read)(int16_t *buf, size_t n, int timeout_ms);
+    void (*stop)(void);
+} e200_audio_ops;
+
+/* The target's microphone, or NULL if it has none. */
+const e200_audio_ops *e200_hal_audio(void);
 
 /* ---- Network ---------------------------------------------------------- */
 

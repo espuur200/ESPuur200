@@ -168,6 +168,12 @@ static void retry_cb(void *arg)
     if (!atomic_load(&paused)) join();
 }
 
+/* SNTP has set the system clock (in lwIP's task): keep it in the RTC. */
+static void on_time_sync(struct timeval *tv)
+{
+    port_clock_synced((int64_t)tv->tv_sec);
+}
+
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
@@ -206,11 +212,14 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         retry_ms = RETRY_FIRST_MS;
         atomic_store(&failed, false);
         atomic_store(&state, E200_NET_UP);
-        /* The clock, for the launcher: set from the network once it is up,
-         * and kept by SNTP from then on. Nothing else uses the time. */
+        /* The clock, for the launcher and for captures: set from the
+         * network once it is up, kept by SNTP from then on, and written to
+         * the RTC each time SNTP sets it, for the next start without a
+         * network. */
         static bool sntp_started;
         if (!sntp_started) {
             esp_sntp_config_t cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+            cfg.sync_cb = on_time_sync;
             sntp_started = esp_netif_sntp_init(&cfg) == ESP_OK;
         }
     }

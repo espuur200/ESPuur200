@@ -14,6 +14,11 @@
  *              to the app used last
  *   App1-App7  the first to seventh app listed, opened if it was closed
  *   Ctrl+F10   the app used last, other than the launcher
+ *   Capture    the capture box (capture_app.h) over whatever is in front,
+ *              also while that app asks a question; in the box, the key
+ *              goes to it (it ends the capture)
+ *   Memo       a voice memo starts or stops (capture_app.h), whatever is
+ *              in front, which stays in front
  *   Quit       (closing the window) closes the program as below
  *
  * An app is open or closed. Every app starts open. When an app says it is
@@ -31,6 +36,11 @@
  *
  * The app in front can be kept in a file (e200_host_set_front_file), so
  * that the device comes back to it after a restart or deep standby.
+ *
+ * The capture box is an app with a `capture` function. It comes over the
+ * app in front and goes back to it when done (E200_HOST_LEAVE), and is
+ * otherwise out of the way: not listed in the launcher, never the app used
+ * last, never kept in the front file.
  *
  * Like the apps, it needs no hardware layer. */
 #ifndef E200_HOST_H
@@ -86,6 +96,21 @@ typedef struct {
     void (*shown)(void *self);
     /* The launcher: not listed, and where a closed app goes. */
     bool home;
+    /* What it shows, for a capture made over it: a short text such as a
+     * note and its line ("ideas/esp200.md:12"). False for nothing to say.
+     * NULL for none. */
+    bool (*where)(const void *self, char *out, size_t cap);
+    /* The capture box only: a capture starts over the app named `app`,
+     * which showed `where` ("" for nothing); it comes to the front next.
+     * NULL for every other app. */
+    void (*capture)(void *self, const char *app, const char *where);
+    /* The capture box only: the memo key over the app named `app`, which
+     * showed `where`; it stays in front. */
+    void (*memo)(void *self, const char *app, const char *where);
+    /* Drawn over whatever app is in front, after it (the recording
+     * badge); its tick returning true draws the screen again. NULL for
+     * none. */
+    void (*overlay)(void *self, e200_fb *fb);
 } e200_host_app;
 
 typedef struct {

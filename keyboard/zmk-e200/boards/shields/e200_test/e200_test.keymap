@@ -5,9 +5,9 @@
  * From 14 on, the rest of a keyboard, so that a script types anything
  * through the keymap (tools/i2c_keyboard.py --keymap reads the positions
  * from this file), and the keys of a Japanese or Mac keyboard (K5).
- * Position 91 is Fn: with it, 1-7 are the app keys (F13-F19) and 8 the
+ * Position 91 is Fn: with it, 1-7 are the app keys (F13-F19), 8 the
  * launcher (F20), the HP 200LX's "&..." key (docs/architecture.md, "App
- * launcher").
+ * launcher"), 9 the capture key (F21) and 0 the memo key (F22).
  */
 #include <behaviors.dtsi>
 #include <dt-bindings/zmk/keys.h>
@@ -63,10 +63,11 @@
                 &trans &trans &trans &trans &trans &trans &trans &trans &trans &trans
                 &trans &trans &trans &trans &trans &trans &trans &trans &trans &trans
                 &trans &trans &trans &trans &trans &trans
-            //  40-47: Fn+1 to Fn+7 the app keys, Fn+8 the launcher
+            //  40-49: Fn+1 to Fn+7 the app keys, Fn+8 the launcher, Fn+9
+            //  the capture key, Fn+0 the memo key
                 &kp F13 &kp F14 &kp F15 &kp F16 &kp F17 &kp F18 &kp F19 &kp F20
-            //  48-91
-                &trans &trans
+                &kp F21 &kp F22
+            //  50-91
                 &trans &trans &trans &trans &trans &trans &trans
                 &trans &trans &trans &trans
                 &trans &trans &trans &trans &trans &trans &trans &trans

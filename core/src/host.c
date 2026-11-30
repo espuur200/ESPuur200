@@ -6,6 +6,7 @@
 #include "e200/app.h"
 #include "e200/safefile.h"
 #include "e200/term_app.h"
+#include "e200/vault.h"
 
 void e200_host_init(e200_host *h)
 {
@@ -89,23 +90,66 @@ bool e200_host_open_file(e200_host *h, const char *path)
     return false;
 }
 
+static bool is_capture(const e200_host *h, int i)
+{
+    return h->apps[i].app->capture != NULL;
+}
+
 int e200_host_listed(const e200_host *h, int out[E200_HOST_MAX_APPS])
 {
     int n = 0;
     for (int i = 0; i < h->count; i++)
-        if (!h->apps[i].app->home) out[n++] = i;
+        if (!h->apps[i].app->home && !is_capture(h, i)) out[n++] = i;
     return n;
 }
 
-/* The open app used last other than the one in front and the launcher, or
- * -1. */
+/* The open app used last other than the one in front, the launcher and the
+ * capture box, or -1. */
 static int last_used(const e200_host *h)
 {
     for (int k = 0; k < h->count; k++) {
         int i = h->recent[k];
-        if (i != h->front && i != h->home && h->apps[i].open) return i;
+        if (i != h->front && i != h->home && !is_capture(h, i) && h->apps[i].open) return i;
     }
     return -1;
+}
+
+/* The capture key: the box over the app in front, told what that app
+ * showed. It is not put among the apps used last nor in the front file. */
+/* What the app in front shows, for a capture over it. */
+static void front_where(const e200_host *h, char *where, size_t cap)
+{
+    const e200_host_app *from = h->apps[h->front].app;
+    where[0] = '\0';
+    if (from->where && !from->where(h->apps[h->front].self, where, cap)) where[0] = '\0';
+}
+
+static void memo_key(e200_host *h)
+{
+    if (h->closing) return;
+    for (int i = 0; i < h->count; i++) {
+        if (!h->apps[i].app->memo) continue;
+        char where[E200_PATH_MAX + 16];
+        front_where(h, where, sizeof where);
+        h->apps[i].app->memo(h->apps[i].self, h->apps[h->front].app->name, where);
+        return;
+    }
+}
+
+static void start_capture(e200_host *h)
+{
+    int c = -1;
+    for (int i = 0; i < h->count && c < 0; i++)
+        if (is_capture(h, i)) c = i;
+    if (c < 0 || c == h->front || h->closing) return;
+    const e200_host_app *from = h->apps[h->front].app;
+    char where[E200_PATH_MAX + 16];
+    front_where(h, where, sizeof where);
+    h->apps[c].open = true;
+    h->apps[c].app->capture(h->apps[c].self, from->name, where);
+    h->previous = h->front;
+    h->front = c;
+    if (h->apps[c].app->shown) h->apps[c].app->shown(h->apps[c].self);
 }
 
 void e200_host_set_front_file(e200_host *h, const char *file)
@@ -186,6 +230,14 @@ static bool go_on_closing(e200_host *h)
 /* The keys the host keeps. Returns true if `ev` was one. */
 static bool host_key(e200_host *h, const e200_key_event *ev)
 {
+    if (ev->key == E200_KEY_CAPTURE && !is_capture(h, h->front)) {
+        start_capture(h);
+        return true;
+    }
+    if (ev->key == E200_KEY_MEMO) {
+        memo_key(h);
+        return true;
+    }
     if (asking(h, h->front)) return false;
     if (ev->key == E200_KEY_F10 && (ev->mods & E200_MOD_CTRL)) {
         int i = last_used(h);
@@ -249,6 +301,8 @@ void e200_host_render(e200_host *h, e200_fb *fb)
 {
     if (h->count == 0) return;
     h->apps[h->front].app->render(h->apps[h->front].self, fb);
+    for (int i = 0; i < h->count; i++)
+        if (h->apps[i].app->overlay) h->apps[i].app->overlay(h->apps[i].self, fb);
 }
 
 bool e200_host_tick(e200_host *h, uint64_t now_ms, bool online)
@@ -257,7 +311,7 @@ bool e200_host_tick(e200_host *h, uint64_t now_ms, bool online)
     int front = h->front;
     for (int i = 0; i < h->count; i++) {
         bool r = h->apps[i].app->tick(h->apps[i].self, now_ms, online);
-        if (i == h->front) redraw = r;
+        if (i == h->front || (r && h->apps[i].app->overlay)) redraw = redraw || r;
     }
     /* An app's tick can bring another to the front (Filer opening a note
      * from the server in the editor): that one is drawn whole. */
@@ -323,6 +377,19 @@ static bool editor_open_file(void *self, const char *path)
     return e200_app_open_file(self, path);
 }
 
+/* The note, relative to the vault, and the cursor's line. */
+static bool editor_where(const void *self, char *out, size_t cap)
+{
+    const e200_app *app = self;
+    if (!app->path[0]) return false;
+    const char *rel = e200_path_inside(app->root, app->path);
+    if (!rel) rel = app->path;
+    while (*rel == '/') rel++;
+    size_t line = 1 + e200_buf_count(&app->ed.buf, 0, app->ed.cursor, '\n');
+    int n = snprintf(out, cap, "%s:%zu", rel, line);
+    return n > 0 && (size_t)n < cap;
+}
+
 static const uint8_t notes_icon[E200_HOST_ICON_PX * 4] = {
     0x00, 0x00, 0x00, 0x00, 0x04, 0x44, 0x44, 0x00,
     0x0A, 0xAA, 0xAA, 0x00, 0x3F, 0xFF, 0xFF, 0xF0,
@@ -353,6 +420,7 @@ const e200_host_app e200_editor_host_app = {
     .reopen = editor_reopen,
     .icon = notes_icon,
     .open_file = editor_open_file,
+    .where = editor_where,
 };
 
 static e200_host_result term_key(void *self, const e200_key_event *ev)

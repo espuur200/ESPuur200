@@ -35,6 +35,26 @@ esp_err_t port_keyboard_bus(i2c_master_bus_handle_t *bus, const char **where);
  * supported. */
 esp_err_t port_sd_power(bool on);
 
+/* Board: the real-time clock, which its backup supply keeps while the chip
+ * is off, in seconds since 1970 UTC. Reading gives ESP_ERR_INVALID_STATE
+ * when the clock says it lost the time (its supply failed). */
+esp_err_t port_rtc_read(int64_t *unix_s);
+esp_err_t port_rtc_write(int64_t unix_s);
+/* hal_system.c: set the system clock from the RTC at start-up, when the
+ * RTC has the time; logs the outcome. Call after port_board_init. */
+void port_clock_start(void);
+/* hal_net.c's SNTP calls this when it has set the system clock: the time
+ * goes to the RTC too. */
+void port_clock_synced(int64_t unix_s);
+
+/* Board: the microphone, as mono 16-bit samples at `rate` (hal_audio.c
+ * makes it the core's). Read returns the samples got in timeout_ms, 0 for
+ * none, -1 when the input failed. A board without one returns
+ * ESP_ERR_NOT_SUPPORTED from start. */
+esp_err_t port_mic_start(int rate);
+int port_mic_read(int16_t *buf, size_t n, int timeout_ms);
+void port_mic_stop(void);
+
 /* Board: the battery's charge in percent, and whether it is charging; -1
  * when no battery is connected or the board cannot tell. */
 int port_battery(bool *charging);

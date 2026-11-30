@@ -11,6 +11,7 @@ notes.md
 vault/
 reference/
 docs/project_brief.md
+docs/project_brief_2.md
 .gstack/
 # Dictionary sources for Japanese input, downloaded by tools/fetch_mozc.py
 third_party/mozc/*

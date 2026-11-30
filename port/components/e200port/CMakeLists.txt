@@ -5,7 +5,7 @@
 # port.h is the boundary between the two.
 #
 # A keyboard source switched off in menuconfig is left out of the build.
-set(srcs main.c hal_keys.c hal_net.c hal_system.c hal_tls.c
+set(srcs main.c hal_audio.c hal_keys.c hal_net.c hal_system.c hal_tls.c
          settings_upload.c dict_upload.c storage_flash.c storage_test.c calc_bench.c keyboard.c power.c)
 if(CONFIG_ESP200_BLE_KEYBOARD)
   list(APPEND srcs ble_keyboard.c)

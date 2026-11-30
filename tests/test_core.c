@@ -567,6 +567,8 @@ static void test_keyseq(void)
     CHECK(gives("\x1b[1;5R", E200_KEY_F3, 0, C));
     CHECK(gives("\x1bO2P", E200_KEY_F1, 0, S));
     CHECK(gives("\x1b[57363u", E200_KEY_MENU, 0, 0)); /* kitty's Menu key */
+    CHECK(gives("\x1b[57384u", E200_KEY_CAPTURE, 0, 0)); /* kitty's F21 */
+    CHECK(gives("\x1b[57385u", E200_KEY_MEMO, 0, 0));    /* kitty's F22 */
 
     /* CSI u: chords that have no byte of their own. */
     CHECK(gives("\x1b[61;7u", E200_KEY_CHAR, '=', C | A)); /* brighter */
@@ -766,7 +768,9 @@ static void test_hidkbd(void)
     CHECK(hid_gives(US, 0x68, 0, E200_KEY_APP1, 0, 0)); /* F13 */
     CHECK(hid_gives(US, 0x6E, 0, E200_KEY_APP7, 0, 0)); /* F19 */
     CHECK(hid_gives(US, 0x6F, 0, E200_KEY_APPS, 0, 0)); /* F20 */
-    CHECK(hid_gives(US, 0x70, 0, E200_KEY_NONE, 0, 0)); /* F21 */
+    CHECK(hid_gives(US, 0x70, 0, E200_KEY_CAPTURE, 0, 0)); /* F21 */
+    CHECK(hid_gives(US, 0x71, 0, E200_KEY_MEMO, 0, 0));    /* F22 */
+    CHECK(hid_gives(US, 0x72, 0, E200_KEY_NONE, 0, 0));    /* F23 */
     CHECK(hid_gives(US, 0x59, 0, E200_KEY_CHAR, '1', 0));
     CHECK(hid_gives(US, 0x62, 0, E200_KEY_CHAR, '0', 0));
     CHECK(hid_gives(US, 0x63, 0, E200_KEY_CHAR, '.', 0));
@@ -959,6 +963,13 @@ static void test_tab5kbd(void)
     CHECK(next_is(&h, 10, E200_KEY_INSERT, 0, 0));
     CHECK(next_is(&h, 10, E200_KEY_APPS, 0, 0));
     CHECK(next_is(&h, 10, E200_KEY_CHAR, 'q', 0));
+    /* Sym+C: the capture key. */
+    tab5(&t, &h, SYM_R, SYM_C, true, 10);
+    tab5_tap(&t, &h, 4, 4, 10);
+    tab5_tap(&t, &h, 4, 5, 10); /* Sym+V: the memo key */
+    tab5(&t, &h, SYM_R, SYM_C, false, 10);
+    CHECK(next_is(&h, 10, E200_KEY_CAPTURE, 0, 0));
+    CHECK(next_is(&h, 10, E200_KEY_MEMO, 0, 0));
 
     /* Aa held is Shift, also with arrows; Ctrl and Alt are themselves. */
     tab5(&t, &h, AA_R, AA_C, true, 20);

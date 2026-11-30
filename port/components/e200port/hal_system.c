@@ -1,15 +1,20 @@
 /* Clock and storage paths. The notes and the dictionary are on the SD
  * card, the settings and the files kept apart from them in the flash
  * partition (storage.c mounts both). The network is in hal_net.c and hal_tls.c. */
+#include <sys/time.h>
 #include <time.h>
 
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "esp_vfs_fat.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "sdkconfig.h"
 
 #include "e200/hal.h"
 #include "port.h"
+
+static const char *TAG = "clock";
 
 uint64_t e200_hal_millis(void)
 {
@@ -22,6 +27,38 @@ int64_t e200_hal_unix_time(void)
      * later); anything before 2024 means it is not known. */
     time_t now = time(NULL);
     return now >= 1704067200 ? (int64_t)now : 0;
+}
+
+void port_clock_start(void)
+{
+    int64_t t;
+    esp_err_t err = port_rtc_read(&t);
+    if (err == ESP_ERR_NOT_SUPPORTED) return;
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "rtc: no time (%s); waiting for the network", esp_err_to_name(err));
+        return;
+    }
+    if (t < 1704067200) { /* before 2024: not a time it was ever set to */
+        ESP_LOGW(TAG, "rtc: %lld is no time; waiting for the network", (long long)t);
+        return;
+    }
+    struct timeval tv = {.tv_sec = (time_t)t, .tv_usec = 0};
+    settimeofday(&tv, NULL);
+    ESP_LOGI(TAG, "rtc: clock set to %lld", (long long)t);
+}
+
+void port_clock_synced(int64_t unix_s)
+{
+    esp_err_t err = port_rtc_write(unix_s);
+    if (err == ESP_OK) ESP_LOGI(TAG, "rtc: set from the network to %lld", (long long)unix_s);
+    else if (err != ESP_ERR_NOT_SUPPORTED) ESP_LOGW(TAG, "rtc: not set (%s)", esp_err_to_name(err));
+}
+
+void e200_hal_random(void *buf, size_t n)
+{
+    /* The hardware generator; with the radio on it is a true one, and
+     * before that the bootloader's entropy still seeds it. */
+    esp_fill_random(buf, n);
 }
 
 int e200_hal_battery(bool *charging)

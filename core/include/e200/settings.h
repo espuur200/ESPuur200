@@ -77,6 +77,14 @@ typedef struct {
     /* For bench checks of the relay: the target uses DERP only, never a
      * direct path, so peers reached directly otherwise go through it. */
     bool tailnet_test_relay;         /* E200_TAILNET_TEST_RELAY=on|off */
+    /* The Hub that takes captures (capture.h, upload.h): its base URL,
+     * such as http://hub.example:8200 (plain http inside the tailnet), and
+     * the device's key for it. No Hub when the URL is empty: captures then
+     * wait on the card. The key must never be logged or drawn. */
+    char hub_url[E200_SETTING_MAX];  /* E200_HUB_URL */
+    char hub_key[E200_SETTING_MAX];  /* E200_HUB_KEY */
+    /* The device's name in what it records; the tailnet name by default. */
+    char device[64];                 /* E200_DEVICE */
 } e200_settings;
 
 void e200_settings_defaults(e200_settings *s);

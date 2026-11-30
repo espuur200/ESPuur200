@@ -1,0 +1,797 @@
+/* The capture box (capture_app.h). */
+#include "e200/capture_app.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "e200/font.h"
+#include "e200/grid.h"
+#include "e200/ime_ui.h"
+#include "e200/layout.h"
+#include "e200/safefile.h"
+#include "e200/utf8.h"
+
+#define DRAFT_MAGIC "esp200-capture-draft 1"
+/* Between runs while captures wait, and before looking again when none do. */
+#define SEND_AGAIN_MS 3000
+#define LOOK_AGAIN_MS 30000
+#define BACKOFF_FIRST_S 5
+#define BACKOFF_MAX_S 300
+
+static void set_msg(e200_capture_app *a, const char *m)
+{
+    snprintf(a->msg, sizeof a->msg, "%s", m);
+}
+
+static uint64_t now_ms(const e200_capture_app *a)
+{
+    return a->millis ? a->millis() : 0;
+}
+
+void e200_capture_app_init(e200_capture_app *a, const e200_display_profile *profile,
+                           const char *root)
+{
+    memset(a, 0, sizeof *a);
+    a->profile = profile;
+    a->font_px = profile && e200_font_by_px(profile->default_font_px) ? profile->default_font_px
+                                                                      : 16;
+    e200_editor_init(&a->ed);
+    e200_ime_init(&a->ime, NULL);
+    a->have_store = e200_capture_store_init(&a->store, root);
+    if (a->have_store &&
+        snprintf(a->draft_file, sizeof a->draft_file, "%s%s/draft.txt", root, E200_CAPTURE_DIR) >=
+            (int)sizeof a->draft_file)
+        a->draft_file[0] = '\0';
+    snprintf(a->device, sizeof a->device, "esp200");
+    a->waiting = -1;
+}
+
+void e200_capture_app_set_env(e200_capture_app *a, int64_t (*unix_time)(void),
+                              uint64_t (*millis)(void), void (*random)(void *, size_t),
+                              const char *tz, const char *device)
+{
+    a->unix_time = unix_time;
+    a->millis = millis;
+    a->random = random;
+    snprintf(a->tz, sizeof a->tz, "%s", tz ? tz : "");
+    if (device && device[0]) snprintf(a->device, sizeof a->device, "%s", device);
+}
+
+void e200_capture_app_set_hub(e200_capture_app *a, const char *url, const char *key)
+{
+    snprintf(a->hub_url, sizeof a->hub_url, "%s", url ? url : "");
+    snprintf(a->hub_key, sizeof a->hub_key, "%s", key ? key : "");
+}
+
+void e200_capture_app_set_japanese(e200_capture_app *a, e200_kkc *kkc)
+{
+    bool on = a->ime.on;
+    e200_ime_init(&a->ime, kkc);
+    a->ime.on = on && kkc;
+}
+
+int e200_capture_app_waiting(const e200_capture_app *a)
+{
+    return a->waiting;
+}
+
+/* ---- The draft -------------------------------------------------------------- */
+
+static size_t text_len(const e200_capture_app *a)
+{
+    return e200_buf_len(&a->ed.buf);
+}
+
+/* The draft file holds the capture while the box has text: a line of what
+ * it was opened over, then the text. Without text it is removed. */
+static bool write_draft(e200_capture_app *a)
+{
+    if (!a->draft_file[0]) return false;
+    size_t n = text_len(a);
+    if (!a->open || n == 0) {
+        remove(a->draft_file);
+        a->draft_edits = a->ed.edits;
+        return true;
+    }
+    if (!e200_capture_store_ready(&a->store)) return false;
+    char *text = malloc(n + 1);
+    if (!text) return false;
+    e200_buf_copy(&a->ed.buf, 0, n, text);
+    FILE *f = e200_safe_begin(a->draft_file);
+    bool ok = f && fprintf(f, DRAFT_MAGIC "\n%lld\t%llu\t%s\t%s\n", (long long)a->started_ms,
+                           (unsigned long long)a->started_up_ms, a->from_app, a->where) > 0 &&
+              fwrite(text, 1, n, f) == n;
+    free(text);
+    ok = f && e200_safe_finish(f, a->draft_file, ok);
+    if (ok) a->draft_edits = a->ed.edits;
+    return ok;
+}
+
+static void recover_memos(e200_capture_app *a);
+
+void e200_capture_app_resume(e200_capture_app *a)
+{
+    recover_memos(a);
+    if (!a->draft_file[0] || !e200_safe_recover(a->draft_file)) return;
+    FILE *f = fopen(a->draft_file, "rb");
+    if (!f) return;
+    char line[E200_PATH_MAX + 128];
+    bool ok = fgets(line, sizeof line, f) && strcmp(line, DRAFT_MAGIC "\n") == 0 &&
+              fgets(line, sizeof line, f);
+    if (ok) {
+        line[strcspn(line, "\n")] = '\0';
+        char *app = strchr(line, '\t');
+        char *up = NULL, *where = NULL;
+        if (app) {
+            *app++ = '\0';
+            up = app;
+            app = strchr(up, '\t');
+        }
+        if (app) {
+            *app++ = '\0';
+            where = strchr(app, '\t');
+        }
+        if (where) *where++ = '\0';
+        ok = where != NULL;
+        if (ok) {
+            a->started_ms = strtoll(line, NULL, 10);
+            a->started_up_ms = 0; /* that start's clock means nothing now */
+            snprintf(a->from_app, sizeof a->from_app, "%s", app);
+            snprintf(a->where, sizeof a->where, "%s", where);
+        }
+    }
+    char buf[1024];
+    size_t r;
+    while (ok && (r = fread(buf, 1, sizeof buf, f)) > 0)
+        ok = e200_buf_insert(&a->ed.buf, e200_buf_len(&a->ed.buf), buf, r);
+    fclose(f);
+    if (!ok || text_len(a) == 0) {
+        e200_buf_delete(&a->ed.buf, 0, text_len(a));
+        return; /* a damaged draft is left for the next write to replace */
+    }
+    a->ed.cursor = text_len(a);
+    a->open = true;
+    a->draft_edits = a->ed.edits;
+}
+
+/* ---- Saving ------------------------------------------------------------------- */
+
+static void clear(e200_capture_app *a)
+{
+    e200_ime_reset(&a->ime);
+    bool on = a->ime.on;
+    e200_editor_free(&a->ed);
+    e200_editor_init(&a->ed);
+    a->ime.on = on;
+    a->open = false;
+    a->mode = E200_CAPTURE_APP_EDIT;
+    a->from_app[0] = a->where[0] = '\0';
+    write_draft(a); /* no text: the draft goes */
+}
+
+/* Text being composed goes in as it stands, so nothing typed is lost. */
+static void settle_ime(e200_capture_app *a)
+{
+    if (!e200_ime_active(&a->ime)) return;
+    static const e200_key_event enter = {E200_KEY_ENTER, 0, 0};
+    e200_ime_key(&a->ime, &enter);
+    if (a->ime.out_len) e200_editor_insert(&a->ed, a->ime.out, a->ime.out_len);
+    a->ime.out_len = 0;
+    e200_ime_reset(&a->ime);
+}
+
+/* Store the capture in pending. True when it is there (or there was no
+ * text, so nothing to keep). */
+static bool save(e200_capture_app *a)
+{
+    settle_ime(a);
+    size_t n = text_len(a);
+    if (n == 0) {
+        clear(a);
+        return true;
+    }
+    if (!a->have_store) {
+        set_msg(a, "No card");
+        return false;
+    }
+    if (n > E200_CAPTURE_TEXT_MAX) {
+        set_msg(a, "Too long");
+        return false;
+    }
+    char *text = malloc(n + 1);
+    if (!text) {
+        set_msg(a, "No memory");
+        return false;
+    }
+    e200_buf_copy(&a->ed.buf, 0, n, text);
+    uint8_t rnd[10] = {0};
+    if (a->random) a->random(rnd, sizeof rnd);
+    e200_capture c = {
+        .kind = "text",
+        .unix_ms = a->started_ms,
+        .uptime_ms = a->started_up_ms,
+        .tz = a->tz,
+        .device = a->device,
+        .app = a->from_app,
+        .where = a->where,
+        .text = text,
+        .text_len = n,
+    };
+    e200_capture_make_id(c.id, a->started_ms, rnd);
+    bool ok = e200_capture_save(&a->store, &c);
+    free(text);
+    if (!ok) {
+        set_msg(a, "Not saved");
+        return false;
+    }
+    clear(a);
+    if (a->waiting >= 0) a->waiting++;
+    a->next_send_ms = 0; /* send it soon */
+    return true;
+}
+
+/* ---- Sending ------------------------------------------------------------------- */
+
+static void run_ended(e200_capture_app *a, const e200_upload_result *r, uint64_t now)
+{
+    if (r->stopped) {
+        a->backoff_s = a->backoff_s ? a->backoff_s * 2 : BACKOFF_FIRST_S;
+        if (a->backoff_s > BACKOFF_MAX_S) a->backoff_s = BACKOFF_MAX_S;
+        a->next_send_ms = now + (uint64_t)a->backoff_s * 1000u;
+        snprintf(a->hub_state, sizeof a->hub_state, "Hub: %s", r->why);
+    } else {
+        a->backoff_s = 0;
+        a->next_send_ms = now + SEND_AGAIN_MS;
+        a->hub_state[0] = '\0';
+    }
+    if (r->sent > 0) e200_capture_tidy(&a->store, E200_CAPTURE_KEEP_SENT);
+    if (a->waiting >= 0) {
+        a->waiting -= r->sent + r->rejected;
+        if (a->waiting < 0) a->waiting = 0;
+    }
+}
+
+/* Returns true if what the status row shows changed. */
+static bool send_tick(e200_capture_app *a, uint64_t now, bool online)
+{
+    if (a->up) {
+        e200_upload_result r;
+        if (!e200_upload_poll(a->up, &r)) return false;
+        e200_upload_free(a->up);
+        a->up = NULL;
+        run_ended(a, &r, now);
+        return true;
+    }
+    if (!a->have_store || !a->hub_url[0] || !online || now < a->next_send_ms) return false;
+    /* Only this thread lists pending (upload.h). */
+    char ids[E200_UPLOAD_MAX][E200_CAPTURE_ID_SIZE];
+    int was = a->waiting;
+    int n = e200_capture_pending(&a->store, ids, E200_UPLOAD_MAX);
+    a->waiting = n;
+    if (n <= 0) {
+        a->next_send_ms = now + LOOK_AGAIN_MS;
+        return was != a->waiting;
+    }
+    a->up = e200_upload_start(&a->store, a->hub_url, a->hub_key, (const char(*)[E200_CAPTURE_ID_SIZE])ids,
+                              n < E200_UPLOAD_MAX ? n : E200_UPLOAD_MAX);
+    if (!a->up) {
+        a->next_send_ms = now + LOOK_AGAIN_MS;
+        snprintf(a->hub_state, sizeof a->hub_state, "Hub: cannot start");
+    }
+    return was != a->waiting;
+}
+
+/* ---- Keys ------------------------------------------------------------------------ */
+
+static const e200_dlg_control discard_controls[] = {
+    {E200_DLG_TEXT, "Throw away this capture?", E200_KEY_NONE, 0},
+    {E200_DLG_BUTTON, "&Yes", E200_KEY_NONE, 1},
+    {E200_DLG_BUTTON, "&No", E200_KEY_NONE, E200_DLG_CANCEL},
+};
+static const e200_dlg_spec discard_spec = {"Capture", discard_controls, 3, 1, false};
+
+static e200_edit_view view(const e200_capture_app *a)
+{
+    const e200_font *font = e200_font_by_px(a->font_px);
+    if (!font) font = &e200_font_shinonome16;
+    int cols = a->profile ? a->profile->width / font->cell_w : 40;
+    int rows = a->profile ? a->profile->height / font->cell_h - 2 : 10;
+    e200_edit_view v = {font, cols > 0 ? cols : 1, rows > 0 ? rows : 1};
+    return v;
+}
+
+static bool is_save_key(const e200_key_event *ev)
+{
+    return ev->key == E200_KEY_CAPTURE || (ev->key == E200_KEY_F10 && !(ev->mods & E200_MOD_CTRL)) ||
+           (ev->key == E200_KEY_ENTER && (ev->mods & E200_MOD_CTRL));
+}
+
+static bool edit_key(e200_capture_app *a, const e200_key_event *ev)
+{
+    e200_editor *ed = &a->ed;
+    e200_edit_view v = view(a);
+    bool shift = (ev->mods & E200_MOD_SHIFT) != 0, ctrl = (ev->mods & E200_MOD_CTRL) != 0;
+    switch (ev->key) {
+    case E200_KEY_CHAR:
+        if (ctrl) {
+            if (ev->ch == 'z') return e200_editor_undo(ed), true;
+            if (ev->ch == 'y') return e200_editor_redo(ed), true;
+            if (ev->ch == 'a') return e200_editor_select_all(ed), true;
+            return false;
+        }
+        if (ev->mods & E200_MOD_ALT) return false;
+        {
+            char enc[4];
+            int n = e200_utf8_encode(ev->ch, enc);
+            if (!e200_editor_insert(ed, enc, (size_t)n)) set_msg(a, "No memory");
+        }
+        return true;
+    case E200_KEY_ENTER:
+        if (!e200_editor_insert(ed, "\n", 1)) set_msg(a, "No memory");
+        return true;
+    case E200_KEY_TAB:
+        if (!e200_editor_insert(ed, "\t", 1)) set_msg(a, "No memory");
+        return true;
+    case E200_KEY_BACKSPACE: e200_editor_backspace(ed); return true;
+    case E200_KEY_DELETE: e200_editor_delete(ed); return true;
+    case E200_KEY_LEFT:
+        e200_editor_move(ed, &v, ctrl ? E200_MOVE_WORD_LEFT : E200_MOVE_LEFT, shift);
+        return true;
+    case E200_KEY_RIGHT:
+        e200_editor_move(ed, &v, ctrl ? E200_MOVE_WORD_RIGHT : E200_MOVE_RIGHT, shift);
+        return true;
+    case E200_KEY_UP: e200_editor_move(ed, &v, E200_MOVE_UP, shift); return true;
+    case E200_KEY_DOWN: e200_editor_move(ed, &v, E200_MOVE_DOWN, shift); return true;
+    case E200_KEY_HOME:
+        e200_editor_move(ed, &v, ctrl ? E200_MOVE_DOC_START : E200_MOVE_LINE_START, shift);
+        return true;
+    case E200_KEY_END:
+        e200_editor_move(ed, &v, ctrl ? E200_MOVE_DOC_END : E200_MOVE_LINE_END, shift);
+        return true;
+    case E200_KEY_PAGE_UP: e200_editor_move(ed, &v, E200_MOVE_PAGE_UP, shift); return true;
+    case E200_KEY_PAGE_DOWN: e200_editor_move(ed, &v, E200_MOVE_PAGE_DOWN, shift); return true;
+    default: return false;
+    }
+}
+
+static e200_host_result capture_key(void *self, const e200_key_event *ev)
+{
+    e200_capture_app *a = self;
+    if (ev->key == E200_KEY_QUIT) {
+        /* The program closes: the text waits in the draft. */
+        settle_ime(a);
+        write_draft(a);
+        return E200_HOST_EXIT;
+    }
+    if (a->mode == E200_CAPTURE_APP_DISCARD) {
+        int cmd = e200_dialog_key(&a->dlg, ev);
+        if (cmd == 1) {
+            clear(a);
+            return E200_HOST_LEAVE;
+        }
+        if (cmd == E200_DLG_CANCEL) a->mode = E200_CAPTURE_APP_EDIT;
+        return E200_HOST_STAY;
+    }
+    a->msg[0] = '\0';
+    if (is_save_key(ev)) return save(a) ? E200_HOST_LEAVE : E200_HOST_STAY;
+
+    unsigned long edits = a->ed.edits;
+    if (a->ime.kkc) {
+        const e200_edit_view v = view(a);
+        bool used = e200_cand_key(&a->ime, ev, v.font, v.cols) || e200_ime_key(&a->ime, ev);
+        if (a->ime.out_len) {
+            if (!e200_editor_insert(&a->ed, a->ime.out, a->ime.out_len)) set_msg(a, "No memory");
+            a->ime.out_len = 0;
+        }
+        if (used) {
+            if (a->ed.edits != edits) a->typed_ms = now_ms(a);
+            return E200_HOST_STAY;
+        }
+    } else if (e200_ime_is_toggle(ev)) {
+        set_msg(a, "No kana input");
+        return E200_HOST_STAY;
+    }
+    if (ev->key == E200_KEY_ESC || (ev->key == E200_KEY_F9 && !(ev->mods & E200_MOD_CTRL))) {
+        if (text_len(a) == 0) {
+            clear(a);
+            return E200_HOST_LEAVE;
+        }
+        e200_dialog_open(&a->dlg, &discard_spec);
+        a->dlg.focus = 2; /* No: a slip of Enter keeps the text */
+        a->mode = E200_CAPTURE_APP_DISCARD;
+        return E200_HOST_STAY;
+    }
+    edit_key(a, ev);
+    if (a->ed.edits != edits) a->typed_ms = now_ms(a);
+    return E200_HOST_STAY;
+}
+
+/* ---- The host's other calls --------------------------------------------------- */
+
+static void capture_start(void *self, const char *app, const char *where)
+{
+    e200_capture_app *a = self;
+    a->mode = E200_CAPTURE_APP_EDIT;
+    a->msg[0] = '\0';
+    if (a->open && text_len(a) > 0) return; /* a draft left open: go on with it */
+    a->open = true;
+    int64_t t = a->unix_time ? a->unix_time() : 0;
+    a->started_ms = t > 0 ? t * 1000 : 0;
+    a->started_up_ms = now_ms(a);
+    snprintf(a->from_app, sizeof a->from_app, "%s", app ? app : "");
+    snprintf(a->where, sizeof a->where, "%s", where ? where : "");
+}
+
+/* ---- Voice memos --------------------------------------------------------------- */
+
+void e200_capture_app_set_audio(e200_capture_app *a, const e200_audio_ops *mic)
+{
+    a->mic = mic;
+}
+
+bool e200_capture_app_recording(const e200_capture_app *a)
+{
+    return a->rec != NULL;
+}
+
+static void set_badge(e200_capture_app *a, const char *text)
+{
+    snprintf(a->badge, sizeof a->badge, "%s", text);
+    a->badge_until = now_ms(a) + E200_MEMO_BADGE_MS;
+}
+
+/* The milliseconds a capture ID carries (0: the time was not known). */
+static int64_t id_ms(const char *id)
+{
+    int64_t ms = 0;
+    for (int i = 0; i < 13; i++) {
+        if (i == 8) continue;
+        char c = id[i];
+        ms = ms * 16 + (c >= 'a' ? c - 'a' + 10 : c - '0');
+    }
+    return ms;
+}
+
+/* The memo's JSON, once its audio is complete in pending. */
+static bool save_memo(e200_capture_app *a, const char *id, int64_t ms, uint64_t up_ms,
+                      const char *app, const char *where, uint32_t dur_ms, int rate,
+                      bool interrupted)
+{
+    char audio[E200_PATH_MAX];
+    if (!e200_capture_audio_path(&a->store, id, audio, sizeof audio)) return false;
+    FILE *f = fopen(audio, "rb");
+    long size = f && fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (f) fclose(f);
+    if (size <= E200_WAV_HEADER) return false;
+    e200_capture c = {
+        .kind = "voice",
+        .unix_ms = ms,
+        .uptime_ms = up_ms,
+        .tz = a->tz,
+        .device = a->device,
+        .app = app,
+        .where = where,
+        .text = "",
+        .text_len = 0,
+        .audio_bytes = (uint64_t)size,
+        .duration_ms = dur_ms,
+        .sample_rate = rate,
+        .interrupted = interrupted,
+    };
+    snprintf(c.id, sizeof c.id, "%s", id);
+    if (!e200_capture_save(&a->store, &c)) return false;
+    if (a->waiting >= 0) a->waiting++;
+    a->next_send_ms = 0;
+    return true;
+}
+
+static void memo_start(e200_capture_app *a, const char *app, const char *where)
+{
+    if (!a->have_store || !e200_capture_store_ready(&a->store)) {
+        set_badge(a, "Memo: no card");
+        return;
+    }
+    if (!a->mic) {
+        set_badge(a, "Memo: no microphone");
+        return;
+    }
+    int64_t t = a->unix_time ? a->unix_time() : 0;
+    a->memo_ms = t > 0 ? t * 1000 : 0;
+    a->memo_up_ms = now_ms(a);
+    uint8_t rnd[10] = {0};
+    if (a->random) a->random(rnd, sizeof rnd);
+    e200_capture_make_id(a->memo_id, a->memo_ms, rnd);
+    snprintf(a->memo_app, sizeof a->memo_app, "%s", app ? app : "");
+    snprintf(a->memo_where, sizeof a->memo_where, "%s", where ? where : "");
+    char path[E200_PATH_MAX], why[40];
+    if (!e200_capture_audio_path(&a->store, a->memo_id, path, sizeof path)) return;
+    a->rec = e200_recorder_start(a->mic, path, E200_MEMO_RATE, E200_MEMO_MAX_MS, why, sizeof why);
+    if (!a->rec) {
+        char b[48];
+        snprintf(b, sizeof b, "Memo: %s", why);
+        set_badge(a, b);
+        return;
+    }
+    a->badge[0] = '\0';
+    a->memo_shown_s = 0;
+    a->memo_shown_level = -1;
+}
+
+/* The recording has ended (or is made to end, with wait): its capture. */
+static void memo_finish(e200_capture_app *a, bool wait)
+{
+    e200_recorder_status st;
+    if (!wait) {
+        e200_recorder_poll(a->rec, &st);
+        if (st.state == E200_RECORDER_RUNNING) return;
+    }
+    e200_recorder_free(a->rec, &st);
+    a->rec = NULL;
+    char b[48];
+    if (st.state == E200_RECORDER_DONE &&
+        save_memo(a, a->memo_id, a->memo_ms, a->memo_up_ms, a->memo_app, a->memo_where, st.ms,
+                  E200_MEMO_RATE, false)) {
+        snprintf(b, sizeof b, "Memo %lu:%02lu saved%s", (unsigned long)(st.ms / 60000),
+                 (unsigned long)(st.ms / 1000 % 60), st.input_failed ? " (mic stopped)" : "");
+    } else {
+        snprintf(b, sizeof b, "Memo: %s", st.state == E200_RECORDER_FAILED ? st.why : "not saved");
+    }
+    set_badge(a, b);
+}
+
+static void capture_memo(void *self, const char *app, const char *where)
+{
+    e200_capture_app *a = self;
+    if (a->rec) {
+        e200_recorder_stop(a->rec);
+        memo_finish(a, true);
+    } else {
+        memo_start(a, app, where);
+    }
+}
+
+/* Memos a power cut left: a .wav.part is finished and gets its capture;
+ * a .wav without one (cut between the two) gets it too, unless it was
+ * sent already and only the audio was left behind. */
+static void recover_memos(e200_capture_app *a)
+{
+    e200_dir_list list;
+    if (!a->have_store || !e200_dir_read(a->store.pending, &list)) return;
+    for (size_t i = 0; i < list.count; i++) {
+        const char *name = list.items[i].name;
+        size_t n = strlen(name);
+        char id[E200_CAPTURE_ID_SIZE];
+        bool part = n == E200_CAPTURE_ID_SIZE - 1 + 9 && strcmp(name + n - 9, ".wav.part") == 0;
+        bool wav = n == E200_CAPTURE_ID_SIZE - 1 + 4 && strcmp(name + n - 4, ".wav") == 0;
+        if (list.items[i].is_dir || (!part && !wav)) continue;
+        memcpy(id, name, E200_CAPTURE_ID_SIZE - 1);
+        id[E200_CAPTURE_ID_SIZE - 1] = '\0';
+        if (!e200_capture_id_valid(id)) continue;
+        char path[E200_PATH_MAX];
+        if (!e200_capture_audio_path(&a->store, id, path, sizeof path)) continue;
+        uint32_t ms = 0;
+        int rate = E200_MEMO_RATE;
+        if (part) {
+            if (!e200_wav_repair(path, &ms, &rate)) continue;
+        } else {
+            char json[E200_PATH_MAX], other[E200_PATH_MAX + 64];
+            if (!e200_capture_pending_path(&a->store, id, json, sizeof json) ||
+                e200_path_stat(json) == E200_PATH_FILE)
+                continue; /* a whole capture */
+            snprintf(other, sizeof other, "%s/%s.json", a->store.sent, id);
+            bool sent = e200_path_stat(other) == E200_PATH_FILE;
+            snprintf(other, sizeof other, "%s/%s.json", a->store.rejected, id);
+            if (sent || e200_path_stat(other) == E200_PATH_FILE) {
+                char to[E200_PATH_MAX + 64];
+                snprintf(to, sizeof to, "%s/%s.wav", sent ? a->store.sent : a->store.rejected, id);
+                rename(path, to);
+                continue;
+            }
+            FILE *f = fopen(path, "rb");
+            long size = f && fseek(f, 0, SEEK_END) == 0 ? ftell(f) : 0;
+            if (f) fclose(f);
+            ms = size > E200_WAV_HEADER
+                     ? (uint32_t)((uint64_t)(size - E200_WAV_HEADER) / 2u * 1000u / E200_MEMO_RATE)
+                     : 0;
+        }
+        save_memo(a, id, id_ms(id), 0, "", "", ms, rate, true);
+    }
+    e200_dir_free(&list);
+}
+
+/* The meter's blocks: one for each 12 dB above -60 dBFS. */
+static int meter_blocks(int level)
+{
+    return (level + 19) / 20;
+}
+
+static void capture_overlay(void *self, e200_fb *fb)
+{
+    e200_capture_app *a = self;
+    char text[64];
+    if (a->rec) {
+        e200_recorder_status st;
+        e200_recorder_poll(a->rec, &st);
+        /* The level as five blocks of 12 dB, filled to the loudest sample. */
+        char meter[16 * 3 + 1] = "";
+        int filled = meter_blocks(st.level);
+        for (int i = 0; i < 5; i++) strcat(meter, i < filled ? "\xE2\x96\xA0" : "\xE2\x96\xA1");
+        snprintf(text, sizeof text, " \xE2\x97\x8F %lu:%02lu %s ", (unsigned long)(st.ms / 60000),
+                 (unsigned long)(st.ms / 1000 % 60), meter); /* ● and ■□ */
+    } else if (a->badge[0] && now_ms(a) < a->badge_until) {
+        snprintf(text, sizeof text, " %s ", a->badge);
+    } else {
+        return;
+    }
+    const e200_font *font = e200_font_by_px(a->font_px);
+    if (!font) font = &e200_font_shinonome16;
+    e200_grid g;
+    if (e200_grid_init(&g, fb, font) != 0) return;
+    int cells = e200_text_cells(font, text);
+    if (cells > g.cols) cells = g.cols;
+    e200_grid_put(&g, g.cols - cells, 0, text, cells, E200_ATTR_INVERSE);
+}
+
+static bool capture_tick(void *self, uint64_t now, bool online)
+{
+    e200_capture_app *a = self;
+    bool redraw = send_tick(a, now, online);
+    if (a->ed.edits != a->draft_edits && now - a->typed_ms >= E200_CAPTURE_DRAFT_PAUSE_MS &&
+        !e200_ime_active(&a->ime))
+        write_draft(a);
+    if (a->rec) {
+        e200_recorder_status st;
+        e200_recorder_poll(a->rec, &st);
+        if (st.state != E200_RECORDER_RUNNING) {
+            memo_finish(a, false); /* at its longest, or the input failed */
+            return true;
+        }
+        int level = meter_blocks(st.level);
+        if (st.ms / 1000 != a->memo_shown_s || level != a->memo_shown_level) {
+            a->memo_shown_s = st.ms / 1000;
+            a->memo_shown_level = level;
+            redraw = true;
+        }
+    } else if (a->badge[0] && now >= a->badge_until) {
+        a->badge[0] = '\0';
+        redraw = true;
+    }
+    return redraw;
+}
+
+static bool capture_wants_tick(const void *self)
+{
+    (void)self;
+    return false;
+}
+
+static bool capture_checkpoint(void *self)
+{
+    e200_capture_app *a = self;
+    if (a->rec) memo_finish(a, true); /* the power goes: the memo ends here */
+    if (a->ed.edits == a->draft_edits && !e200_ime_active(&a->ime)) return true;
+    settle_ime(a);
+    return write_draft(a);
+}
+
+static bool capture_asking(const void *self)
+{
+    return ((const e200_capture_app *)self)->mode == E200_CAPTURE_APP_DISCARD;
+}
+
+static void capture_render(void *self, e200_fb *fb)
+{
+    e200_capture_app *a = self;
+    const e200_font *font = e200_font_by_px(a->font_px);
+    if (!font) font = &e200_font_shinonome16;
+    e200_grid g;
+    e200_layout lay;
+    if (e200_grid_init(&g, fb, font) != 0 || !e200_layout_compute(&g, &lay)) return;
+    e200_fb_clear(fb);
+
+    /* The row above the text says where the capture was made; the text
+     * fills the rest. */
+    e200_region text = lay.content;
+    if (text.rows > 3) {
+        char head[E200_PATH_MAX + 64];
+        if (a->where[0]) snprintf(head, sizeof head, "%s: %s", a->from_app, a->where);
+        else snprintf(head, sizeof head, "%s", a->from_app);
+        e200_grid_fill(&g, text.col, text.row, text.cols, 1, E200_ATTR_NORMAL);
+        int at = 0;
+        /* Without a status row (short screens) the title goes here. */
+        if (lay.status.rows == 0)
+            at = e200_grid_put(&g, text.col, text.row, " Capture ", text.cols, E200_ATTR_INVERSE) + 1;
+        if (at < text.cols)
+            e200_grid_put(&g, text.col + at, text.row, head, text.cols - at, E200_ATTR_DIM);
+        text.row++;
+        text.rows--;
+    }
+    e200_edit_view v = {font, text.cols, text.rows};
+    e200_editor *ed = &a->ed;
+    char pre[E200_IME_TEXT_MAX];
+    size_t ff = 0, ft = 0;
+    size_t pre_len = e200_ime_preedit(&a->ime, pre, sizeof pre, &ff, &ft);
+    size_t cursor = ed->cursor;
+    bool selecting = ed->selecting;
+    bool composing = pre_len > 0 && e200_buf_insert(&ed->buf, cursor, pre, pre_len);
+    if (composing) {
+        ed->pre_from = cursor;
+        ed->pre_to = cursor + pre_len;
+        ed->pre_focus_from = cursor + ff;
+        ed->pre_focus_to = cursor + ft;
+        ed->cursor = cursor + pre_len;
+        ed->selecting = false;
+    }
+    e200_editor_scroll_to_cursor(ed, &v);
+    e200_editor_draw(ed, &g, text);
+    if (composing) {
+        /* The candidates on the row under the cursor, or over it at the
+         * bottom. */
+        int y = -1;
+        e200_row r;
+        size_t len = e200_buf_len(&ed->buf);
+        e200_editor_row_from(ed, &v, ed->top <= len ? ed->top : len, &r);
+        for (int k = 0; k < v.rows; k++) {
+            if (ed->cursor >= r.start && (r.next == E200_NO_ROW || ed->cursor < r.next)) {
+                y = k;
+                break;
+            }
+            if (r.next == E200_NO_ROW) break;
+            e200_editor_row_from(ed, &v, r.next, &r);
+        }
+        if (y >= 0) {
+            y = y + 1 < v.rows ? y + 1 : y - 1;
+            if (y >= 0) e200_cand_draw(&a->ime, &g, text.col, text.row + y, v.cols);
+        }
+        e200_buf_delete(&ed->buf, cursor, pre_len);
+        ed->cursor = cursor;
+        ed->selecting = selecting;
+        ed->pre_from = ed->pre_to = ed->pre_focus_from = ed->pre_focus_to = 0;
+    }
+
+    char info[80];
+    const char *kana = a->ime.on ? "\xE3\x81\x82 " : ""; /* あ, as in Notes */
+    if (a->msg[0]) snprintf(info, sizeof info, "%s%s", kana, a->msg);
+    else if (a->hub_state[0]) snprintf(info, sizeof info, "%s%s", kana, a->hub_state);
+    else if (a->waiting > 0) snprintf(info, sizeof info, "%s%d to send", kana, a->waiting);
+    else snprintf(info, sizeof info, "%s", kana);
+    e200_status_draw(&g, &lay, "Capture", info);
+    static const char *const keys[E200_KEYBAR_MAX_KEYS] = {
+        "", "", "", "", "", "", "", "", "Cancel", "Save",
+    };
+    e200_keybar_draw(&g, &lay, keys);
+    if (a->mode == E200_CAPTURE_APP_DISCARD) {
+        int free_row = 0;
+        e200_dialog_draw(&a->dlg, &g, &lay, NULL, &free_row);
+    }
+}
+
+void e200_capture_app_close(e200_capture_app *a)
+{
+    if (a->rec) memo_finish(a, true);
+    if (a->ed.edits != a->draft_edits) {
+        settle_ime(a);
+        write_draft(a);
+    }
+    e200_upload_free(a->up);
+    a->up = NULL;
+    memset(a->hub_key, 0, sizeof a->hub_key);
+    e200_editor_free(&a->ed);
+}
+
+static const uint8_t capture_icon[E200_HOST_ICON_PX * 4] = {0};
+
+const e200_host_app e200_capture_host_app = {
+    .name = "Capture",
+    .key = capture_key,
+    .render = capture_render,
+    .tick = capture_tick,
+    .wants_tick = capture_wants_tick,
+    .checkpoint = capture_checkpoint,
+    .asking = capture_asking,
+    .icon = capture_icon,
+    .capture = capture_start,
+    .memo = capture_memo,
+    .overlay = capture_overlay,
+};

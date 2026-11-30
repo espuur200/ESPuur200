@@ -179,6 +179,15 @@ if(E200_BUILD_TESTS)
   target_compile_options(test_filer PRIVATE ${E200_WARNINGS})
   add_test(NAME filer COMMAND test_filer)
 
+  add_executable(test_capture tests/test_capture.c)
+  target_link_libraries(test_capture PRIVATE e200core)
+  target_compile_options(test_capture PRIVATE ${E200_WARNINGS})
+  add_test(NAME capture COMMAND test_capture)
+
+  # The Hub (server/hub), with Python's own unittest.
+  add_test(NAME hub COMMAND ${Python3_EXECUTABLE} -m unittest test_hub
+           WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/server/hub)
+
   add_executable(test_vault tests/test_vault.c)
   target_link_libraries(test_vault PRIVATE e200core)
   target_compile_options(test_vault PRIVATE ${E200_WARNINGS})

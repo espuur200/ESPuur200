@@ -42,6 +42,9 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE E200_SSH_STACK=16384)
 # the ECB took 6.5 KB of the 8 KB default (2026-11-28). Only while a fetch
 # runs.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE E200_FX_STACK=12288)
+# The capture sender (upload.c) keeps the pthread default: plain http to the
+# Hub inside the tailnet needs little. A Hub over https would want the rate
+# fetch's 12 KB (E200_UPLOAD_STACK).
 # A key that ends idle brings Wi-Fi back (power.c), and the tailnet joins
 # again some 15 s later: Enter on the connect screen keeps trying that long.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE E200_SSH_CONNECT_RETRY_MS=30000)

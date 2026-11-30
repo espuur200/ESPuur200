@@ -14,6 +14,7 @@ get_filename_component(E200_ROOT ${CMAKE_CURRENT_LIST_DIR}/.. ABSOLUTE)
 
 set(E200_CORE_FILES
   app_calc.c
+  app_capture.c
   app_editor.c
   app_filer.c
   app_run.c
@@ -23,6 +24,7 @@ set(E200_CORE_FILES
   buf.c
   calc.c
   calcapps.c
+  capture.c
   solve.c
   solver.c
   plot.c
@@ -63,6 +65,7 @@ set(E200_CORE_FILES
   menu.c
   net.c
   profile.c
+  recorder.c
   remote.c
   rnote.c
   romaji.c
@@ -71,6 +74,7 @@ set(E200_CORE_FILES
   settings.c
   ssh.c
   tab5kbd.c
+  upload.c
   term.c
   utf8.c
   vault.c)
