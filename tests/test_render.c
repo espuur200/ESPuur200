@@ -254,6 +254,8 @@ static bool render_chat(e200_fb *fb, const e200_display_profile *p, int font_px,
         e200_app_close(&app);
     }
     remove(RC_FILE);
+    remove(RC "/.esp200/chat-draft.txt");
+    rmdir(RC "/.esp200");
     rmdir(RC "/chat");
     rmdir(RC);
     return ok;

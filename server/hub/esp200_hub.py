@@ -45,6 +45,7 @@ import json
 import os
 import re
 import secrets
+import select
 import socket
 import sys
 import threading
@@ -602,6 +603,7 @@ def transcriber_from_env(store, env=os.environ):
 CHAT_MAX_BODY = 64 * 1024
 CHAT_QUESTION_MAX = 16 * 1024
 CHAT_QUOTES_MAX = 8
+CHAT_WATCH = 0.5  # seconds between looks at the device while Hermes is quiet
 CHAT_QUOTED_MAX = 32 * 1024  # all quotes together, in characters
 CHAT_TITLE_WORDS = 48        # characters of the question in a new session's title
 
@@ -919,11 +921,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
+            self.relayed = (0, None)  # what reached the device, for the log
             self.wfile.write(sse_frame({"session": session, "new": first}, "esp200.session"))
             self.wfile.flush()
             outcome, chars, t_first = self.relay(resp, stop)
         except OSError:  # the device hung up
-            outcome, chars, t_first = "device gone", 0, None
+            outcome, (chars, t_first) = "device gone", getattr(self, "relayed", (0, None))
         finally:
             # Closing the call is what tells Hermes to stop a turn no one
             # waits for any more.
@@ -946,6 +949,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                              daemon=True).start()
         return None
 
+    def device_gone(self):
+        """True if the device has closed its side: it sends nothing after
+        its question, so anything readable is the end."""
+        try:
+            readable, _, _ = select.select([self.connection], [], [], 0)
+            return bool(readable) and self.connection.recv(1, socket.MSG_PEEK) == b""
+        except OSError:
+            return True
+
     def relay(self, resp, stop):
         """Pass Hermes's stream on to the device, translated. Returns the
         outcome ("stop" when the answer is whole), the characters of text
@@ -964,6 +976,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         threading.Thread(target=reader, daemon=True).start()
         chars, t_first, finish, error, done = 0, None, None, None, False
         deadline = time.monotonic() + srv.chat_max_seconds
+        last_write = time.monotonic()
         while True:
             if stop.is_set():
                 error = "replaced by a newer question"
@@ -972,13 +985,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 error = "the answer took too long"
                 break
             try:
-                item = q.get(timeout=srv.chat_keepalive)
+                item = q.get(timeout=min(CHAT_WATCH, srv.chat_keepalive))
             except queue.Empty:
-                # Keeps the device's wait alive and finds a device that
-                # has gone, so that Hermes can be told to stop.
-                self.wfile.write(b": keepalive\n\n")
-                self.wfile.flush()
+                # A device that hangs up (Esc) while Hermes is quiet, in a
+                # tool, is seen at once, so that Hermes is told to stop.
+                if self.device_gone():
+                    raise ConnectionResetError("the device hung up")
+                if time.monotonic() - last_write >= srv.chat_keepalive:
+                    # Keeps the device's wait alive.
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+                    last_write = time.monotonic()
                 continue
+            last_write = time.monotonic()
             if item is None:
                 break
             event, data = item
@@ -1001,6 +1020,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     chars += len(text)
                     self.wfile.write(sse_frame({"choices": [{"delta": {"content": text}}]}))
                     self.wfile.flush()
+                    self.relayed = (chars, t_first)
                 if ch.get("finish_reason"):
                     finish = ch["finish_reason"]
             elif event == "hermes.tool.progress":

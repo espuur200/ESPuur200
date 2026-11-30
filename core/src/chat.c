@@ -26,6 +26,8 @@
 /* The decoder's buffer: the text kept, a byte to tell a longer one, the NUL. */
 #define ANSWER_CAP (E200_CHAT_TEXT_MAX + 2)
 
+void (*e200_chat_trace_extra)(char *out, size_t cap);
+
 /* ---- The request ---------------------------------------------------------- */
 
 typedef struct {
@@ -436,14 +438,20 @@ static void run_job(e200_chat *c, const char *body, unsigned gen)
     static const char *const states[] = {"idle", "busy", "done", "failed"};
     unsigned st = (unsigned)c->w.state;
     bool cancelled = abandoned(c, gen);
+    char extra[96] = "";
+    if (e200_chat_trace_extra) {
+        extra[0] = ';';
+        extra[1] = ' ';
+        e200_chat_trace_extra(extra + 2, sizeof extra - 2);
+    }
     fprintf(stderr,
             "[e200-chat] connect %lu, session %s, first text %s, end %lu ms; %s%s error %d"
-            " http %d, %s session, %u tools, %lu text bytes, %lu body bytes\n",
+            " http %d, %s session, %u tools, %lu text bytes, %lu body bytes%s\n",
             (unsigned long)(c->t_open ? c->t_open - q : 0), session, first,
             (unsigned long)(end - q), cancelled ? "cancelled " : "", st < 4 ? states[st] : "?",
             (int)c->w.error, c->w.http_status, c->w.new_session ? "new" : "continued", c->w.tools,
             (unsigned long)(c->lead_found ? strlen(c->answer) - c->lead : 0),
-            (unsigned long)strlen(body));
+            (unsigned long)strlen(body), extra);
 #endif
 }
 

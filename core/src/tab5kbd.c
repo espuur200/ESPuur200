@@ -23,6 +23,7 @@ enum {
     U_F1 = 0x3A,
     U_INSERT = 0x49, U_HOME, U_PGUP, U_DELETE, U_END, U_PGDN,
     U_RIGHT = 0x4F, U_LEFT, U_DOWN, U_UP,
+    U_F17 = 0x6C, /* App5: Notes' conversation with Hermes */
     U_F20 = 0x6F, /* the launcher, the HP 200LX's "&..." key */
     U_F21 = 0x70, /* the capture key */
     U_F22 = 0x71, /* the memo key */
@@ -51,7 +52,8 @@ static const key base[E200_TAB5KBD_ROWS][E200_TAB5KBD_COLS] = {
 static const key sym[E200_TAB5KBD_ROWS][E200_TAB5KBD_COLS] = {
     {NONE, F(1), F(2), F(3), F(4), F(5), F(6), F(7), F(8), F(9), F(10), F(11), F(12),
      K(U_INSERT)},
-    {S(U_GRAVE), S(U_SLASH), NONE, NONE, NONE, NONE, NONE, K(U_F20), K(U_SLASH), S(U_COMMA),
+    {S(U_GRAVE), S(U_SLASH), NONE, NONE, NONE, K(U_F17) /* %: the conversation */, NONE,
+     K(U_F20), K(U_SLASH), S(U_COMMA),
      S(U_DOT), S(U_LBRACKET), S(U_RBRACKET), S(U_BACKSLASH)},
     {NONE, NONE, NONE, NONE, K(U_F23) /* R: recording on */, K(U_F24) /* T: off */, NONE, NONE,
      NONE, NONE, NONE, S(U_SEMICOLON), S(U_QUOTE), NONE},

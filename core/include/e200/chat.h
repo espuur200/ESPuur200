@@ -120,6 +120,10 @@ e200_chat_state e200_chat_poll(e200_chat *c, e200_chat_status *st, size_t from, 
 /* True while a question is in flight. */
 bool e200_chat_busy(e200_chat *c);
 
+/* With E200_CHAT_TRACE: words the port adds to the end of each trace line,
+ * written on the worker (its stack margin, the heap), or NULL for none. */
+extern void (*e200_chat_trace_extra)(char *out, size_t cap);
+
 /* ---- Exposed for the tests ------------------------------------------------ */
 
 /* The JSON body for a request, as a string to free(), or NULL. Text that

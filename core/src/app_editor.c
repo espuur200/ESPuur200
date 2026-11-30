@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "e200/grid.h"
 #include "e200/ime_ui.h"
@@ -72,8 +73,9 @@ static e200_region chat_region(const e200_app *app, const e200_layout *l)
     return r;
 }
 
+static e200_chatpane *chat_pane(e200_app *app);
 static bool chat_busy(const e200_app *app);
-static bool chat_tick(e200_app *app, bool online);
+static bool chat_tick(e200_app *app, uint64_t now_ms, bool online);
 static bool chat_key(e200_app *app, const e200_key_event *ev);
 static bool note_is_chat(const e200_app *app);
 static void chat_continue(e200_app *app);
@@ -1219,7 +1221,7 @@ bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
     if (dictation_tick(app)) redraw = true;
     if (remote_tick(app)) redraw = true;
     if (searching(app) && e200_ns_step(&app->found, SEARCH_BUDGET)) redraw = true;
-    if (chat_tick(app, online)) redraw = true;
+    if (chat_tick(app, now_ms, online)) redraw = true;
     if (app->ai_touched) {
         app->ai_touched = false;
         app->ai_idle_from = now_ms;
@@ -1306,15 +1308,64 @@ void e200_app_set_session(e200_app *app, const char *file)
     app->session_retry_at = 0;
 }
 
+/* The conversation's draft, beside the captures' on the card. */
+static bool chat_draft_file(const e200_app *app, char *out, size_t cap)
+{
+    int n = snprintf(out, cap, "%s/.esp200/chat-draft.txt", app->root);
+    return n > 0 && (size_t)n < cap;
+}
+
+static bool chat_draft_save(e200_app *app)
+{
+    char file[E200_PATH_MAX + 32], dir[E200_PATH_MAX + 16];
+    if (!app->chat || !chat_draft_file(app, file, sizeof file)) return true;
+    snprintf(dir, sizeof dir, "%s/.esp200", app->root);
+    mkdir(dir, 0777);
+    return e200_chatpane_save_draft(app->chat, file, app->chat_shown, app->chat_focus);
+}
+
+static bool chat_draft_resume(e200_app *app)
+{
+    char file[E200_PATH_MAX + 32];
+    if (!chat_draft_file(app, file, sizeof file)) return false;
+    e200_chatpane *p = app->chat;
+    bool shown, focus;
+    if (!p) {
+        /* Made only when there is a draft for it. */
+        FILE *f = fopen(file, "rb");
+        if (!f) return false;
+        fclose(f);
+        p = chat_pane(app);
+        if (!p) return false;
+    }
+    if (!e200_chatpane_load_draft(p, file, &shown, &focus)) return false;
+    app->chat_saves = p->saves;
+    app->chat_shown = shown;
+    app->chat_focus = shown && focus;
+    return true;
+}
+
 bool e200_app_checkpoint(e200_app *app)
 {
+    if (!chat_draft_save(app)) {
+        set_msg(app, "Backup failed");
+        return false;
+    }
     /* Without a session file, unsaved text has nowhere to go. */
     bool ok = app->session_file ? session_write(app, app->ed.modified) : !app->ed.modified;
     if (!ok) set_msg(app, "Backup failed");
     return ok;
 }
 
+static bool session_resume(e200_app *app, bool keep_note);
+
 bool e200_app_resume(e200_app *app, bool keep_note)
+{
+    bool chat = chat_draft_resume(app);
+    return session_resume(app, keep_note) || chat;
+}
+
+static bool session_resume(e200_app *app, bool keep_note)
 {
     e200_session s;
     e200_session_status st = e200_session_read(app->session_file, &s);
@@ -1485,6 +1536,7 @@ void e200_app_close(e200_app *app)
     app->linked = NULL;
     app->linked_len = 0;
     if (app->chat) {
+        chat_draft_save(app);
         e200_chatpane_free(app->chat);
         free(app->chat);
         app->chat = NULL;
@@ -3295,10 +3347,10 @@ static void chat_continue(e200_app *app)
     e200_app_show_chat(app);
 }
 
-static bool chat_tick(e200_app *app, bool online)
+static bool chat_tick(e200_app *app, uint64_t now_ms, bool online)
 {
     if (!app->chat) return false;
-    bool redraw = e200_chatpane_tick(app->chat, online);
+    bool redraw = e200_chatpane_tick(app->chat, now_ms, online);
     /* The conversation saved over the note on screen (it was continued
      * from it): read the note again, if nothing in it is unsaved. */
     if (app->chat->saves != app->chat_saves) {

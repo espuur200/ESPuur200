@@ -8,6 +8,7 @@
 #include "e200/capture.h"
 #include "e200/font.h"
 #include "e200/ime_ui.h"
+#include "e200/safefile.h"
 #include "e200/utf8.h"
 
 /* Shown while the transcript is empty. */
@@ -166,7 +167,7 @@ static void stop(e200_chatpane *p)
 {
     if (!e200_chatpane_busy(p)) return;
     if (p->chat) e200_chat_cancel(p->chat);
-    finish(p, true, "stopped");
+    finish(p, true, NULL);
     p->state = E200_CHATPANE_READY;
     set_msg(p, "Stopped");
 }
@@ -233,6 +234,11 @@ static void send(e200_chatpane *p, const char *where)
         fail(p, "No Hub set");
         return;
     }
+    if (p->offline) { /* at once, rather than after the connection times out */
+        free(q);
+        fail(p, "Offline");
+        return;
+    }
     if (!p->chat) p->chat = e200_chat_new(p->hub_url, p->hub_key);
     if (!p->chat || !ensure_log(p)) {
         free(q);
@@ -286,10 +292,24 @@ static const char *failure(const e200_chat_status *st)
     }
 }
 
-bool e200_chatpane_tick(e200_chatpane *p, bool online)
+bool e200_chatpane_tick(e200_chatpane *p, uint64_t now_ms, bool online)
 {
-    (void)online;
-    if (!e200_chatpane_busy(p) || !p->chat) return false;
+    p->offline = !online;
+    if (!e200_chatpane_busy(p) || !p->chat) {
+        p->offline_since = 0;
+        return false;
+    }
+    if (online) {
+        p->offline_since = 0;
+    } else if (!p->offline_since) {
+        p->offline_since = now_ms ? now_ms : 1;
+    } else if (now_ms - p->offline_since >= E200_CHATPANE_OFFLINE_MS) {
+        e200_chat_cancel(p->chat);
+        finish(p, true, "Offline");
+        fail(p, "Offline");
+        p->offline_since = 0;
+        return true;
+    }
     bool changed = false;
     e200_chat_status st;
     e200_chat_state s;
@@ -800,4 +820,71 @@ char *e200_chatpane_take(e200_chatpane *p, size_t *len)
     all[end - start] = '\0';
     *len = end - start;
     return all;
+}
+
+/* ---- The draft -------------------------------------------------------------------- */
+
+bool e200_chatpane_save_draft(e200_chatpane *p, const char *file, bool shown, bool focus)
+{
+    if (e200_chatpane_busy(p)) stop(p);
+    save(p);
+    /* Text being composed goes in as it stands. */
+    if (e200_ime_active(&p->ime)) {
+        e200_key_event enter = {E200_KEY_ENTER, 0, 0};
+        e200_ime_key(&p->ime, &enter);
+        if (p->ime.out_len) e200_editor_insert(&p->question, p->ime.out, p->ime.out_len);
+        p->ime.out_len = 0;
+        e200_ime_reset(&p->ime);
+    }
+    size_t len = e200_buf_len(&p->question.buf);
+    char *q = malloc(len + 1);
+    if (!q) return false;
+    e200_buf_copy(&p->question.buf, 0, len, q);
+    FILE *f = e200_safe_begin(file);
+    if (!f) {
+        free(q);
+        return false;
+    }
+    bool ok = fprintf(f, "esp200-chat-draft 1\nshown %d\nfocus %d\nconversation %s\nquestion %zu\n",
+                      shown ? 1 : 0, focus ? 1 : 0, e200_chatpane_path(p), len) > 0 &&
+              fwrite(q, 1, len, f) == len;
+    free(q);
+    return e200_safe_finish(f, file, ok);
+}
+
+bool e200_chatpane_load_draft(e200_chatpane *p, const char *file, bool *shown, bool *focus)
+{
+    e200_safe_recover(file);
+    FILE *f = fopen(file, "rb");
+    if (!f) return false;
+    char line[600];
+    int sh = 0, fo = 0;
+    size_t len = 0;
+    char conv[sizeof line] = "";
+    bool ok = fgets(line, sizeof line, f) && strcmp(line, "esp200-chat-draft 1\n") == 0 &&
+              fgets(line, sizeof line, f) && sscanf(line, "shown %d", &sh) == 1 &&
+              fgets(line, sizeof line, f) && sscanf(line, "focus %d", &fo) == 1 &&
+              fgets(line, sizeof line, f) && strncmp(line, "conversation ", 13) == 0;
+    if (ok) {
+        snprintf(conv, sizeof conv, "%s", line + 13);
+        conv[strcspn(conv, "\n")] = '\0';
+        ok = fgets(line, sizeof line, f) && sscanf(line, "question %zu", &len) == 1 &&
+             len <= 64 * 1024;
+    }
+    char *q = ok ? malloc(len + 1) : NULL;
+    ok = q && fread(q, 1, len, f) == len;
+    fclose(f);
+    if (!ok) {
+        free(q);
+        return false;
+    }
+    char why[48];
+    if (conv[0]) e200_chatpane_continue(p, conv, why, sizeof why);
+    clear_question(p);
+    e200_editor_insert(&p->question, q, len);
+    free(q);
+    p->in_trans = false;
+    *shown = sh != 0;
+    *focus = fo != 0;
+    return true;
 }

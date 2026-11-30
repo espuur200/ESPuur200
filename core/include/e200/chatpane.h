@@ -84,6 +84,8 @@ typedef struct {
     e200_editor question;
     e200_ime ime;
     bool in_trans;       /* the cursor is in the transcript */
+    bool offline;        /* the network was down at the last tick */
+    uint64_t offline_since; /* while an answer arrives: when the network went */
 
     e200_chatpane_state state;
     char why[48];        /* why the last question failed */
@@ -116,8 +118,12 @@ e200_chatpane_key_result e200_chatpane_key(e200_chatpane *p, const e200_key_even
                                            const char *where);
 
 /* Let time pass: take what has arrived. online says whether the network
- * is up. True if the pane needs to be drawn again. */
-bool e200_chatpane_tick(e200_chatpane *p, bool online);
+ * is up; an answer arriving is given up as Offline once it has been down
+ * for E200_CHATPANE_OFFLINE_MS (a short drop can leave the connection
+ * whole). now_ms never goes backwards. True if the pane needs to be drawn
+ * again. */
+#define E200_CHATPANE_OFFLINE_MS 10000
+bool e200_chatpane_tick(e200_chatpane *p, uint64_t now_ms, bool online);
 
 /* True while a question is in flight. */
 bool e200_chatpane_busy(const e200_chatpane *p);
@@ -148,6 +154,26 @@ bool e200_chatpane_quote(e200_chatpane *p, const char *path, int line, const cha
  * without the turn's line and a "Stopped" line. malloc'd, its length in
  * *len; NULL, with a message, when there is none. */
 char *e200_chatpane_take(e200_chatpane *p, size_t *len);
+
+/* The question being typed, the conversation it belongs to and whether
+ * the pane was shown and had the keys, kept in `file` through safefile.c
+ * so that they come back after deep standby or a restart:
+ *
+ *   esp200-chat-draft 1
+ *   shown 0|1
+ *   focus 0|1
+ *   conversation <the conversation's file, or nothing>
+ *   question <length>
+ *   <length bytes of the question>
+ *
+ * An answer arriving is stopped first (and saved as stopped). Quotes
+ * waiting are not kept. False if it could not be written. */
+bool e200_chatpane_save_draft(e200_chatpane *p, const char *file, bool shown, bool focus);
+
+/* Take the draft back: the conversation continued, the question put in.
+ * False if there is none or it cannot be read; *shown and *focus are set
+ * from it otherwise. */
+bool e200_chatpane_load_draft(e200_chatpane *p, const char *file, bool *shown, bool *focus);
 
 /* Text being composed in the question: the editor's settles it first. */
 bool e200_chatpane_composing(const e200_chatpane *p);

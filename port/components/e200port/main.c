@@ -13,6 +13,7 @@
 #include "sdkconfig.h"
 
 #include "e200/app.h"
+#include "e200/chat.h"
 #include "e200/demo.h"
 #include "port.h"
 
@@ -30,8 +31,19 @@ void port_report_memory(const char *when)
              (unsigned)uxTaskGetStackHighWaterMark(NULL));
 }
 
+/* The end of each [e200-chat] line: the conversation worker's stack
+ * margin and the internal heap, measured on that worker. */
+static void chat_trace_extra(char *out, size_t cap)
+{
+    snprintf(out, cap, "internal free %u min %u; worker stack margin %u",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)uxTaskGetStackHighWaterMark(NULL));
+}
+
 void app_main(void)
 {
+    e200_chat_trace_extra = chat_trace_extra;
     /* Keys first: it moves the console's output onto the driver, and the
      * rest of start-up logs through it. */
     esp_err_t err = port_keys_init();

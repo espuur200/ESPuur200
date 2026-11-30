@@ -1039,12 +1039,44 @@ static void test_pane(void)
     for (int i = 0; i < 100 && srv_get(&srv_gone) == gone; i++) sleep_ms(10);
     CHECK_EQ(srv_get(&srv_gone), gone + 1);
     file = slurp(saved);
-    CHECK(file && strstr(file, "Partly\n\n*(Stopped: stopped)*\n\n") != NULL);
+    CHECK(file && strstr(file, "Partly\n\n*(Stopped)*\n\n") != NULL);
     CHECK(file && count(file, "**You**") == 2);
     free(file);
+    /* The network gone while an answer arrives: given up as Offline after
+     * ten seconds, what came kept. */
+    srv_play(slow_answer);
+    key(&app, E200_KEY_CHAR, 'x', 0);
+    key(&app, E200_KEY_F10, 0, 0);
+    for (int i = 0; i < 2000 && app.chat->state != E200_CHATPANE_ANSWERING; i++) {
+        e200_app_tick(&app, clock_ms += 2, true);
+        sleep_ms(1);
+    }
+    e200_app_tick(&app, clock_ms += 2, false);
+    e200_app_tick(&app, clock_ms += 9000, false);
+    CHECK(e200_chatpane_busy(app.chat));
+    e200_app_tick(&app, clock_ms += 1000, false);
+    CHECK(!e200_chatpane_busy(app.chat));
+    CHECK(strcmp(e200_chatpane_status(app.chat), "Offline") == 0);
+    file = slurp(saved);
+    CHECK(file && strstr(file, "Partly\n\n*(Stopped: Offline)*") != NULL);
+    free(file);
+    e200_app_tick(&app, clock_ms += 2, true);
+
     /* Esc again: back to the note. */
     key(&app, E200_KEY_ESC, 0, 0);
     CHECK(!app.chat_focus);
+
+    /* Offline: refused at once, the question kept. */
+    key(&app, E200_KEY_F7, 0, E200_MOD_CTRL);
+    e200_app_tick(&app, clock_ms += 2, false);
+    type_text(&app, "Off?");
+    key(&app, E200_KEY_F10, 0, 0);
+    CHECK(strcmp(e200_chatpane_status(app.chat), "Offline") == 0);
+    CHECK(!e200_chatpane_busy(app.chat));
+    CHECK_EQ(e200_buf_len(&app.chat->question.buf), 4);
+    e200_app_tick(&app, clock_ms += 2, true);
+    for (int i = 0; i < 4; i++) key(&app, E200_KEY_BACKSPACE, 0, 0);
+    key(&app, E200_KEY_ESC, 0, 0);
 
     /* The Hub refuses. */
     static const step refused[] = {{S_STATUS, "401 Unauthorized", 0}, {S_END, NULL, 0}};
@@ -1070,7 +1102,7 @@ static void test_pane(void)
     settle(&app);
     e200_app_tick(&app, clock_ms += 2, true);
     t = buf_text(&app.ed);
-    CHECK(count(t, "**You**") == 4);
+    CHECK(count(t, "**You**") == 5);
     CHECK(strstr(t, "One more") != NULL);
     free(t);
     CHECK(!app.ed.modified);
@@ -1258,6 +1290,75 @@ static void test_transfer(void)
     e200_app_close(&app);
 }
 
+/* ---- The question kept across deep standby ---------------------------------------- */
+
+static void test_draft(void)
+{
+    static const e200_display_profile profile = {"test", 320, 240, 16, 0};
+    static e200_app app;
+    char note[600], url[96], draft[600];
+    snprintf(note, sizeof note, "%s/draft-note.md", root);
+    snprintf(draft, sizeof draft, "%s/.esp200/chat-draft.txt", root);
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/base", srv_port);
+    CHECK(e200_app_open(&app, &profile, root, note));
+    e200_app_set_chat(&app, url, FAKE_KEY, fixed_time, fixed_random);
+
+    /* An answer arriving when the power goes: stopped and saved; the next
+     * question, half typed, comes back with the pane. */
+    static const step slow_answer[] = {
+        {S_HEAD, NULL, 0},
+        {S_SEND, "event: esp200.session\ndata: {\"session\": \"s-draft\", \"new\": true}\n\n", 0},
+        {S_TEXT, "Begun", 0},
+        {S_KEEP, NULL, 5000},
+        {S_END, NULL, 0},
+    };
+    srv_play(slow_answer);
+    key(&app, E200_KEY_F7, 0, E200_MOD_CTRL);
+    type_text(&app, "Draft test");
+    key(&app, E200_KEY_F10, 0, 0);
+    for (int i = 0; i < 2000 && app.chat->state != E200_CHATPANE_ANSWERING; i++) {
+        e200_app_tick(&app, clock_ms += 2, true);
+        sleep_ms(1);
+    }
+    type_text(&app, "half typed");
+    key(&app, E200_KEY_ENTER, 0, 0);
+    type_text(&app, "question");
+    CHECK(e200_app_checkpoint(&app));
+    CHECK(!e200_chatpane_busy(app.chat));
+    char conv[600];
+    snprintf(conv, sizeof conv, "%s", e200_chatpane_path(app.chat));
+    char *file = slurp(conv);
+    CHECK(file && strstr(file, "Begun\n\n*(Stopped)*") != NULL);
+    free(file);
+    file = slurp(draft);
+    CHECK(file && strncmp(file, "esp200-chat-draft 1\nshown 1\nfocus 1\nconversation ", 49) == 0);
+    free(file);
+    e200_app_close(&app);
+
+    /* After the restart. */
+    CHECK(e200_app_open(&app, &profile, root, note));
+    e200_app_resume(&app, true);
+    CHECK(app.chat != NULL && app.chat_shown && app.chat_focus);
+    if (app.chat) {
+        char *q = buf_text(&app.chat->question);
+        CHECK(strcmp(q, "half typed\nquestion") == 0);
+        free(q);
+        CHECK(strcmp(e200_chatpane_path(app.chat), conv) == 0);
+        CHECK(strcmp(e200_chatlog_session(app.chat->log), "s-draft") == 0);
+        char *t = buf_text(&app.chat->trans);
+        CHECK(strstr(t, "Begun") != NULL);
+        free(t);
+    }
+    /* Back in the note when closed: the next start shows the note. */
+    key(&app, E200_KEY_F7, 0, E200_MOD_CTRL);
+    e200_app_close(&app);
+    CHECK(e200_app_open(&app, &profile, root, note));
+    e200_app_resume(&app, true);
+    CHECK(app.chat && app.chat_shown && !app.chat_focus);
+    e200_app_close(&app);
+    remove(draft);
+}
+
 static void remove_tree(const char *dir)
 {
     DIR *d = opendir(dir);
@@ -1298,6 +1399,7 @@ int main(void)
         test_client();
         test_pane();
         test_transfer();
+        test_draft();
         pthread_mutex_lock(&srv_lock);
         srv_stop = true;
         pthread_mutex_unlock(&srv_lock);

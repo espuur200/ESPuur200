@@ -971,9 +971,11 @@ static void test_tab5kbd(void)
     tab5(&t, &h, SYM_R, SYM_C, true, 10);
     tab5_tap(&t, &h, 4, 4, 10);
     tab5_tap(&t, &h, 4, 5, 10); /* Sym+V: the memo key */
+    tab5_tap(&t, &h, 1, 5, 10); /* Sym+%: the conversation (App5) */
     tab5(&t, &h, SYM_R, SYM_C, false, 10);
     CHECK(next_is(&h, 10, E200_KEY_CAPTURE, 0, 0));
     CHECK(next_is(&h, 10, E200_KEY_MEMO, 0, 0));
+    CHECK(next_is(&h, 10, E200_KEY_APP5, 0, 0));
 
     /* Aa held is Shift, also with arrows; Ctrl and Alt are themselves. */
     tab5(&t, &h, AA_R, AA_C, true, 20);

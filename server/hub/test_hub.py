@@ -330,6 +330,28 @@ class ChatTest(unittest.TestCase):
         s.close()
         self.assertTrue(self.hermes.gone.wait(3))
 
+    def test_device_hangs_up_in_a_tool(self):
+        # Esc while Hermes is quiet in a tool: seen at once, not at the next
+        # keepalive.
+        self.srv.chat_keepalive = 30
+        self.use([[("event", "hermes.tool.progress", {"tool": "notes_search", "status": "running",
+                                                       "label": "x"})]
+                  + [("sleep", 0.3)] * 20])
+        s = socket.create_connection(("127.0.0.1", self.port))
+        body = chat_body()
+        s.sendall(b"POST /v1/chat HTTP/1.1\r\nHost: hub\r\nAuthorization: Bearer "
+                  + KEY.encode() + b"\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+        got = b""
+        s.settimeout(3)
+        while b"esp200.tool" not in got:
+            more = s.recv(4096)
+            self.assertTrue(more)
+            got += more
+        t0 = time.monotonic()
+        s.close()
+        self.assertTrue(self.hermes.gone.wait(3))
+        self.assertLess(time.monotonic() - t0, 2)
+
     def test_newer_question_stops_older(self):
         self.use([[("data", delta("slow"))] + [("sleep", 0.2)] * 10, ANSWER])
         out = {}

@@ -556,9 +556,9 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | Ctrl+S or F10 | Save |
 | Ctrl+Space or Ctrl+\ | Japanese input on or off (see below) |
 | Ctrl+D | Dictate: speak, Ctrl+D again, and the text goes in at the cursor once the Hub has transcribed it (Edit, Dictate in the menus; see Capture below) |
-| Ctrl+F7 | The conversation with Hermes beside the note, and back (View, Conversation in the menus; see Asking Hermes below) |
-| Ctrl+F2 | The marked text, or the paragraph at the cursor, to the conversation as a quote; in the conversation, the marked text or the answer at the cursor into the note (see Asking Hermes below) |
-| Fn+5 | The conversation, from any app. Ctrl+Alt+5 in the simulator. |
+| Ctrl+F7 (Ctrl+Sym+7 on the Tab5 Keyboard) | The conversation with Hermes beside the note, and back (View, Conversation in the menus; see Asking Hermes below) |
+| Ctrl+F2 (Ctrl+Sym+2) | The marked text, or the paragraph at the cursor, to the conversation as a quote; in the conversation, the marked text or the answer at the cursor into the note (see Asking Hermes below) |
+| Fn+5 (Sym+% on the Tab5 Keyboard) | The conversation, from any app (F17, the fifth app key). Ctrl+Alt+5 in the simulator. |
 | Ctrl+F10 | The app used last (from the editor, usually the SSH terminal; see below) |
 | Fn+8 (Sym+& on the Tab5 Keyboard) | Applications, the launcher (below). Ctrl+Alt+8 in the simulator. |
 | Fn+9 (Sym+C on the Tab5 Keyboard) | Capture: write something down to deal with later, from any app (below). Ctrl+Alt+9 in the simulator. |
@@ -1275,8 +1275,9 @@ or more the note and the conversation are side by side; on a narrower one
 Ctrl+F7 shows one, then the other.
 
 The pane is the session and its state on its top row (Thinking,
-Searching, Answering, or why it stopped), the conversation, and the
-question at its foot. Type the question (Japanese input works; Enter is
+Searching, Answering, or why it stopped: `Offline`, `Hub offline`, `Hub
+refused`, `No Hermes`, `Timed out`, `Hermes failed`, `Cut off`), the
+conversation, and the question at its foot. Type the question (Japanese input works; Enter is
 a new line) and send it with F10 or Ctrl+Enter, with the note's name and
 the cursor's line; the answer streams in. Esc or F9 stops an answer that
 is arriving, and Esc otherwise goes back to the note. Up from the
@@ -1284,6 +1285,14 @@ question goes into the conversation, to move through it and mark text as
 in a note (Ctrl+C copies, and Ctrl+V pastes it in the note); typing
 there types into the question. No text completion is asked for while an
 answer arrives.
+
+Without the network a question is not sent (`Offline`) and stays in the
+pane; an answer that loses the network is given up after ten seconds,
+with what came of it kept. The question being typed, the conversation and
+where the pane was come back after deep standby or a restart (from
+`.esp200/chat-draft.txt` on the card); an answer still arriving when the
+device goes to sleep is stopped and kept as far as it got. On a Tab5
+Keyboard, F10 is Sym+0 and Esc is its own key.
 
 Ctrl+F2 moves text between the two, as Filer's Copy moves a file between
 its windows, and the keys go with it. In the note it sends the marked
@@ -1301,6 +1310,15 @@ by its start and first question (`chat/2026-12-01 1041 What is Opus.md`),
 with the session in its frontmatter and a `/resume --all` line that
 continues it on Discord. View, Continue Conversation in such a note takes
 it up again; View, New Conversation starts another.
+
+The simulator asks the Hub with the settings' `E200_HUB_URL` and
+`E200_HUB_KEY`; in a `--screenshot` run only when the key script has a
+`Wait`, which then waits for the answer too:
+
+```sh
+./build/esp200-sim --display 800x480 --screenshot out.pbm \
+    --keys 'Ctrl+F7 "What did I write about the keyboard?" F10 Wait' notes.md
+```
 
 ## Tests
 
