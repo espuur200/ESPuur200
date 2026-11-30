@@ -12,6 +12,7 @@
 
 #include "check.h"
 #include "e200/capture.h"
+#include "e200/app.h"
 #include "e200/capture_app.h"
 #include "e200/host.h"
 #include "e200/profile.h"
@@ -193,6 +194,11 @@ static void test_store(void)
 static int srv_fd, srv_port;
 /* The status the Hub gives each request in turn; 0 closes without one. */
 static int answers[16], n_answers, n_requests;
+/* The body of a 200 answer, when set (a transcript). */
+static char answer_body[256];
+/* GETs (transcripts) take their statuses from a queue of their own while
+ * it has any, as the real Hub answers by path. */
+static int get_answers[16], n_get, i_get;
 static char last_request[80000];
 static pthread_mutex_t srv_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -220,14 +226,23 @@ static void *serve(void *arg)
         }
         pthread_mutex_lock(&srv_lock);
         memcpy(last_request, buf, got + 1);
-        int status = n_requests < n_answers ? answers[n_requests] : 500;
-        n_requests++;
+        int status;
+        if (strncmp(buf, "GET ", 4) == 0 && n_get > 0) {
+            status = i_get < n_get ? get_answers[i_get] : get_answers[n_get - 1];
+            i_get++;
+        } else {
+            status = n_requests < n_answers ? answers[n_requests] : 500;
+            n_requests++;
+        }
         pthread_mutex_unlock(&srv_lock);
         if (status) {
-            char out[128];
+            char out[512];
+            pthread_mutex_lock(&srv_lock);
+            const char *body = status == 200 && answer_body[0] ? answer_body : "{}";
             int len = snprintf(out, sizeof out,
-                               "HTTP/1.1 %d X\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
-                               status);
+                               "HTTP/1.1 %d X\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n%s",
+                               status, strlen(body), body);
+            pthread_mutex_unlock(&srv_lock);
             send(fd, out, (size_t)len, 0);
         }
         close(fd);
@@ -882,6 +897,226 @@ static void test_memo(void)
     e200_capture_app_close(&b);
 }
 
+/* ---- Dictation -------------------------------------------------------------------- */
+
+static void test_json_string(void)
+{
+    const char *j = "{\"id\":\"x\",\"n\":[1,{\"text\":\"no\"}],\"text\":\"a\\\"b\\n\\u65e5\\ud83d\\ude00\"}";
+    char *t = e200_json_string(j, strlen(j), "text");
+    CHECK(t != NULL);
+    if (t) CHECK_STR(t, "a\"b\n\xE6\x97\xA5\xF0\x9F\x98\x80");
+    free(t);
+    CHECK(e200_json_string(j, strlen(j), "missing") == NULL);
+    CHECK(e200_json_string("{\"text\":5}", 10, "text") == NULL);
+    CHECK(e200_json_string("[\"text\"]", 8, "text") == NULL);
+    const char *u = "{\"text\":\"\xE6\x98\x8E\xE6\x97\xA5\"}";
+    t = e200_json_string(u, strlen(u), "text");
+    CHECK(t && strcmp(t, "\xE6\x98\x8E\xE6\x97\xA5") == 0);
+    free(t);
+}
+
+static int fetch_transcript(const char *id, uint32_t timeout, char **text, char *why)
+{
+    char url[64];
+    snprintf(url, sizeof url, "http://127.0.0.1:%d", srv_port);
+    e200_transcript *t = e200_transcript_start(url, "devkey", id, timeout);
+    if (!t) return -2;
+    int s;
+    while ((s = e200_transcript_poll(t, text, why, 48)) == 0) usleep(5000);
+    e200_transcript_free(t);
+    return s;
+}
+
+static void test_transcript(void)
+{
+    static const uint8_t rnd[10] = {5};
+    char id[E200_CAPTURE_ID_SIZE];
+    e200_capture_make_id(id, 1796002620000LL, rnd);
+    /* Not stored yet, then being transcribed, then there. */
+    pthread_mutex_lock(&srv_lock);
+    snprintf(answer_body, sizeof answer_body, "{\"id\":\"%s\",\"text\":\"Buy milk.\"}", id);
+    pthread_mutex_unlock(&srv_lock);
+    static const int a1[] = {404, 202, 200};
+    expect(a1, 3);
+    char *text = NULL, why[48] = "";
+    CHECK_EQ(fetch_transcript(id, 10000, &text, why), 1);
+    CHECK(text && strcmp(text, "Buy milk.") == 0);
+    free(text);
+    CHECK_EQ(requests(), 3);
+    char line[128];
+    snprintf(line, sizeof line, "GET /v1/captures/%s/transcript HTTP/1.1\r\n", id);
+    CHECK(strncmp(last_request, line, strlen(line)) == 0);
+    /* A refusal ends it. */
+    static const int a2[] = {401};
+    expect(a2, 1);
+    CHECK_EQ(fetch_transcript(id, 10000, &text, why), -1);
+    CHECK_STR(why, "key refused");
+    /* Waiting too long ends it, saying what it waited for. */
+    static const int a3[] = {202, 202, 202, 202};
+    expect(a3, 4);
+    CHECK_EQ(fetch_transcript(id, 1500, &text, why), -1);
+    CHECK_STR(why, "still transcribing");
+    CHECK(e200_transcript_start("ftp://x", "k", id, 1000) == NULL);
+    CHECK(e200_transcript_start("http://x", "k", "not-an-id", 1000) == NULL);
+    pthread_mutex_lock(&srv_lock);
+    answer_body[0] = '\0';
+    pthread_mutex_unlock(&srv_lock);
+}
+
+static void test_dictation(void)
+{
+    const e200_display_profile *profile = e200_profile_find("640x200");
+    char dir[512];
+    snprintf(dir, sizeof dir, "%s/dictate", root);
+    static e200_capture_app a;
+    e200_capture_app_init(&a, profile, dir);
+    e200_capture_app_set_env(&a, clock_fn, millis_fn, random_fn, "JST-9", "esp200");
+    e200_capture_app_set_audio(&a, &fake_mic);
+    char url[64];
+    snprintf(url, sizeof url, "http://127.0.0.1:%d", srv_port);
+    e200_capture_app_set_hub(&a, url, "devkey");
+
+    CHECK(e200_capture_app_dictate(&a, "notes/a.md:3"));
+    CHECK_EQ(e200_capture_app_dictation(&a, NULL, NULL, 0), E200_DICTATION_RECORDING);
+    CHECK(!e200_capture_app_dictate(&a, "x")); /* busy */
+    usleep(20000);
+    /* Stopped: saved with its use, then sent while its text is asked for. */
+    pthread_mutex_lock(&srv_lock);
+    snprintf(answer_body, sizeof answer_body, "{\"text\":\"Dictated words.\"}");
+    pthread_mutex_unlock(&srv_lock);
+    static const int ans[] = {201, 201};
+    expect(ans, 2);
+    pthread_mutex_lock(&srv_lock);
+    get_answers[0] = 404; /* until the upload has gone */
+    get_answers[1] = 404;
+    get_answers[2] = 200;
+    n_get = 3;
+    i_get = 0;
+    pthread_mutex_unlock(&srv_lock);
+    e200_capture_app_dictate_stop(&a);
+    CHECK_EQ(e200_capture_app_dictation(&a, NULL, NULL, 0), E200_DICTATION_WAITING);
+    CHECK(strncmp(a.badge, "Dictation 0:", 12) == 0 && strstr(a.badge, " sent") != NULL);
+    char ids[4][E200_CAPTURE_ID_SIZE], path[1024];
+    CHECK_EQ(e200_capture_pending(&a.store, ids, 4), 1);
+    e200_capture_pending_path(&a.store, ids[0], path, sizeof path);
+    const char *j = slurp(path, NULL);
+    CHECK(j && strstr(j, "\"use\":\"dictation\",\"text\":\"\"}") != NULL);
+    CHECK(j && strstr(j, "\"app\":\"Notes\",\"where\":\"notes/a.md:3\"") != NULL);
+    char *text = NULL, why[48];
+    e200_dictation_state st = E200_DICTATION_WAITING;
+    for (int i = 0; i < 1000 && st == E200_DICTATION_WAITING; i++) {
+        e200_capture_host_app.tick(&a, fake_ms, true);
+        st = e200_capture_app_dictation(&a, &text, why, sizeof why);
+        usleep(5000);
+    }
+    CHECK_EQ(st, E200_DICTATION_DONE);
+    CHECK(text && strcmp(text, "Dictated words.") == 0);
+    free(text);
+    CHECK_EQ(e200_capture_app_dictation(&a, NULL, NULL, 0), E200_DICTATION_IDLE);
+    CHECK_EQ(requests(), 2); /* the audio and the capture */
+    pthread_mutex_lock(&srv_lock);
+    n_get = 0;
+    pthread_mutex_unlock(&srv_lock);
+
+    /* No Hub: it fails at once, and the memo stays a capture. */
+    e200_capture_app_set_hub(&a, "", "");
+    CHECK(e200_capture_app_dictate(&a, "notes/a.md:3"));
+    usleep(10000);
+    e200_capture_app_dictate_stop(&a);
+    CHECK_EQ(e200_capture_app_dictation(&a, NULL, why, sizeof why), E200_DICTATION_FAILED);
+    CHECK_STR(why, "no Hub");
+    CHECK_EQ(e200_capture_app_dictation(&a, NULL, NULL, 0), E200_DICTATION_IDLE);
+    CHECK_EQ(e200_capture_pending(&a.store, ids, 4), 1);
+    pthread_mutex_lock(&srv_lock);
+    answer_body[0] = '\0';
+    pthread_mutex_unlock(&srv_lock);
+    e200_capture_app_close(&a);
+}
+
+/* The editor's side, with a stand-in dictation. */
+static int fake_state;
+static char *fake_text;
+static char fake_where[128];
+static bool fd_start(void *ctx, const char *where)
+{
+    (void)ctx;
+    snprintf(fake_where, sizeof fake_where, "%s", where);
+    fake_state = E200_APP_DICT_RECORDING;
+    return true;
+}
+static void fd_stop(void *ctx)
+{
+    (void)ctx;
+    fake_state = E200_APP_DICT_WAITING;
+}
+static int fd_poll(void *ctx, char **text, char *why, size_t cap)
+{
+    (void)ctx;
+    int s = fake_state;
+    if (s == E200_APP_DICT_DONE && text) {
+        *text = fake_text;
+        fake_text = NULL;
+        fake_state = E200_APP_DICT_IDLE;
+    }
+    if (s == E200_APP_DICT_FAILED && why) {
+        snprintf(why, cap, "x");
+        fake_state = E200_APP_DICT_IDLE;
+    }
+    return s;
+}
+
+static void test_editor_dictation(void)
+{
+    const e200_display_profile *profile = e200_profile_find("640x200");
+    char dir[512], note[600];
+    snprintf(dir, sizeof dir, "%s/vault", root);
+    e200_path_make_dirs(dir);
+    snprintf(note, sizeof note, "%s/a.md", dir);
+    FILE *f = fopen(note, "wb");
+    fputs("one\ntwo", f);
+    fclose(f);
+    static e200_app app;
+    CHECK(e200_app_open(&app, profile, dir, note));
+    const e200_key_event ctrl_d = {E200_KEY_CHAR, 'd', E200_MOD_CTRL}, end = {E200_KEY_END, 0, E200_MOD_CTRL};
+    /* None set: says so. */
+    e200_app_handle_key(&app, &ctrl_d);
+    CHECK_STR(app.msg, "No dictation");
+    static const e200_app_dictation d = {NULL, fd_start, fd_stop, fd_poll};
+    e200_app_set_dictation(&app, &d);
+    e200_app_handle_key(&app, &end);
+    e200_app_handle_key(&app, &ctrl_d);
+    CHECK_STR(fake_where, "a.md:2");
+    CHECK_STR(app.msg, "Dictating");
+    e200_app_handle_key(&app, &ctrl_d);
+    CHECK_EQ(fake_state, E200_APP_DICT_WAITING);
+    CHECK_STR(app.msg, "Transcribing");
+    /* The text comes: at the cursor, one undo step. */
+    fake_text = strdup(" three");
+    fake_state = E200_APP_DICT_DONE;
+    CHECK(e200_app_tick(&app, 1000, true));
+    char buf[64];
+    size_t n = e200_buf_copy(&app.ed.buf, 0, e200_buf_len(&app.ed.buf), buf);
+    buf[n] = '\0';
+    CHECK_STR(buf, "one\ntwo three");
+    CHECK_EQ(app.ed.cursor, 13);
+    CHECK_STR(app.msg, "Dictated");
+    CHECK(e200_editor_undo(&app.ed));
+    n = e200_buf_copy(&app.ed.buf, 0, e200_buf_len(&app.ed.buf), buf);
+    buf[n] = '\0';
+    CHECK_STR(buf, "one\ntwo");
+    /* Silence: nothing goes in. */
+    fake_text = strdup("");
+    fake_state = E200_APP_DICT_DONE;
+    CHECK(e200_app_tick(&app, 1500, true));
+    CHECK_STR(app.msg, "Nothing heard");
+    CHECK_EQ(e200_buf_len(&app.ed.buf), 7);
+    /* A failure says so. */
+    fake_state = E200_APP_DICT_FAILED;
+    CHECK(e200_app_tick(&app, 2000, true));
+    CHECK_STR(app.msg, "Not dictated");
+    e200_app_close(&app);
+}
+
 int main(void)
 {
     const char *tmp = getenv("TMPDIR");
@@ -899,5 +1134,9 @@ int main(void)
     test_box();
     test_recorder();
     test_memo();
+    test_json_string();
+    test_transcript();
+    test_dictation();
+    test_editor_dictation();
     return check_report("test_capture");
 }

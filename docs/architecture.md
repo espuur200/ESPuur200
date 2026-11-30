@@ -2609,8 +2609,45 @@ corner; its tick asks for a redraw when the second or the blocks change.
   codec's silence and a click as it starts. The log has `mic:` lines and,
   at the end, the frames read, the time and the DMA overflows.
 
-Known limits: only text and voice memos so far (dictation and long
-recordings are 20g and 20h); a capture's text is at most 64 KB; the box has no clipboard or Find; a
+### Transcription and dictation
+
+Step 20g (2026-11-30).
+
+- **The Hub transcribes.** A thread of its own sends each stored voice
+  memo's WAV to an OpenAI-style `audio/transcriptions` endpoint
+  (`ESP200_HUB_STT_URL`, `_KEY`, `_MODEL`, optional `_LANGUAGE`; the
+  owner's choice is Aqua Voice's Avalon, OpenRouter's
+  `openai/gpt-4o-mini-transcribe` stands in until it is set up), keeps the
+  text as `ID.transcript.json` beside the capture, which stays as the
+  device sent it, and then hands the memo to the agent with its text.
+  Failures are tried again after 30 s, doubling to an hour; dictation goes
+  before other memos. A memo with nothing said is kept but not handed on.
+  Measured from the dev machine: 1 to 2 s for 4 to 12 s of English or
+  Japanese.
+- **Dictation** (Ctrl+D in the editor, Edit, Dictate) is a voice memo of
+  the capture app marked `"use":"dictation"`. When it stops, the capture
+  app saves it, sends it at once and starts `e200_transcript` (upload.c),
+  a worker that asks `GET .../ID/transcript` each second: 404 (the upload
+  is still on the way) and 202 (being transcribed) are asked again, 200
+  brings the text, anything else or 60 s plus the audio's time over a slow
+  relay ends it. The editor polls through `e200_app_dictation` (app.h),
+  which the main loop points at the capture app, and puts the text at the
+  cursor as one undo step, after the input method has finished anything
+  being composed; in another note than the one dictated in, into the
+  clipboard. The memo is a capture whatever happens, so a dictation that
+  fails (offline) still reaches the agent later.
+- On the CoreS3-SE (2026-11-30, a quiet room): Ctrl+D, 4.3 s, Ctrl+D; the
+  first ask came before the upload (404), then the audio and the capture
+  were stored, two 202s, and the (empty) text about 3 s after the upload.
+- `E200_SIM_MIC=FILE.wav` makes the simulator's microphone play a file in
+  real time, and `--keys` works in its window's run (one key every 30 ms,
+  `Wait` a second), so a dictation can be run end to end with known
+  speech: `SDL_VIDEODRIVER=dummy E200_SIM_MIC=speech.wav esp200-sim
+  --config FILE --keys 'Ctrl+End Ctrl+D Wait*5 Ctrl+D Wait*10 Ctrl+S'
+  --exit-after-ms 22000 note.md`. Checked that way in English and Japanese.
+
+Known limits: only text and voice memos so far (long recordings are
+20h); a capture's text is at most 64 KB; the box has no clipboard or Find; a
 capture made over the terminal or Filer says only the app's name; the
 device's Wi-Fi is off in short idle, so captures wait until it comes back
 with the next keys; memos are WAV (about 1.9 MB a minute) until Opus is
@@ -4536,6 +4573,13 @@ replayed requests before using real notes. These are planned requirements,
 not features of the current simulator.
 
 ### Device port: settings and the key
+
+The settings upload waits for the board's `[e200-settings ready]` after
+its header before it sends the file (settings_upload.c). Until 2026-11-30
+it sent everything in one write, and when the board missed the command
+byte (still starting) a whole settings file, keys included, was typed into
+the open note as keystrokes. Now a missed command costs at most the
+header's digits.
 
 On the CoreS3-SE the settings file lives in the `settings` partition on
 internal flash, separate from the SD card that holds the vault. Flash

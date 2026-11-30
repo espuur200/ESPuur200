@@ -33,6 +33,8 @@
 #define E200_UPLOAD_H
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #include "e200/capture.h"
 
@@ -67,7 +69,29 @@ int e200_upload_poll(e200_upload *u, e200_upload_result *out);
  * that a stored capture is not left in pending) and then stops. */
 void e200_upload_free(e200_upload *u);
 
+/* ---- A voice memo's text, for dictation ----------------------------------- */
+
+/* Asks the Hub for a capture's transcript (GET BASE/v1/captures/ID/transcript)
+ * every second on a worker thread: 200 brings the text; 202 (being
+ * transcribed) and 404 (not stored yet: its upload may still be on the
+ * way) are asked again; anything else, or timeout_ms passing, ends it. */
+typedef struct e200_transcript e200_transcript;
+
+e200_transcript *e200_transcript_start(const char *hub_url, const char *key, const char *id,
+                                       uint32_t timeout_ms);
+
+/* 0 while asking, 1 with the text (malloc'd, the caller frees it), -1 with
+ * why. */
+int e200_transcript_poll(e200_transcript *t, char **text, char *why, size_t why_cap);
+
+/* Let go; one still asking stops at its next turn. */
+void e200_transcript_free(e200_transcript *t);
+
 /* ---- Exposed for the tests ------------------------------------------------ */
+
+/* The string value of `key` in a JSON object, unescaped, as malloc'd UTF-8,
+ * or NULL. Only the object's own keys are looked at. */
+char *e200_json_string(const char *json, size_t len, const char *key);
 
 /* What an answer's status means for the capture: 1 stored, 2 refused for
  * good, 0 stop the run. */

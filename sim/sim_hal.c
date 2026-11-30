@@ -232,6 +232,24 @@ static void handle_event(const SDL_Event *e)
     }
 }
 
+/* The key script of the window's run (sim.h): due keys into the queue. */
+static size_t script_at;
+static Uint64 script_next;
+
+static void feed_script(void)
+{
+    Uint64 now = SDL_GetTicks64();
+    while (script_at < cfg.script_count && now >= script_next) {
+        e200_key_event k = cfg.script[script_at++];
+        if (k.key == E200_KEY_NONE) {
+            script_next = now + 1000;
+            return;
+        }
+        push(k.key, k.ch, k.mods);
+        script_next = now + 30;
+    }
+}
+
 bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
 {
     Uint64 start = SDL_GetTicks64();
@@ -240,13 +258,14 @@ bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
         while (SDL_PollEvent(&e)) handle_event(&e);
     }
     for (;;) {
+        feed_script();
         if (pop(ev)) return true;
         if (cfg.exit_after_ms > 0 && SDL_GetTicks64() >= (Uint64)cfg.exit_after_ms) {
             cfg.exit_after_ms = 0; /* ask once, like closing the window */
             *ev = (e200_key_event){E200_KEY_QUIT, 0, 0};
             return true;
         }
-        int wait = 50;
+        int wait = script_at < cfg.script_count ? 10 : 50;
         if (timeout_ms >= 0) {
             Uint64 elapsed = SDL_GetTicks64() - start;
             if (elapsed >= (Uint64)timeout_ms) return false;
@@ -277,8 +296,30 @@ int64_t e200_hal_unix_time(void)
 
 static SDL_AudioDeviceID mic_dev;
 
+/* E200_SIM_MIC=FILE.wav: the microphone plays that file (16-bit mono at the
+ * rate asked, after a 44-byte header) in real time, then silence; for
+ * checking memos and dictation with speech known beforehand. */
+static FILE *mic_file;
+static Uint64 mic_t0;
+static uint64_t mic_given;
+static int mic_rate;
+
 static bool mic_start(int rate)
 {
+    const char *path = getenv("E200_SIM_MIC");
+    if (path && *path) {
+        mic_file = fopen(path, "rb");
+        if (!mic_file || fseek(mic_file, 44, SEEK_SET) != 0) {
+            fprintf(stderr, "E200_SIM_MIC: cannot read %s\n", path);
+            if (mic_file) fclose(mic_file);
+            mic_file = NULL;
+            return false;
+        }
+        mic_t0 = SDL_GetTicks64();
+        mic_given = 0;
+        mic_rate = rate;
+        return true;
+    }
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return false;
     SDL_AudioSpec want, have;
     SDL_zero(want);
@@ -299,6 +340,20 @@ static bool mic_start(int rate)
 static int mic_read(int16_t *buf, size_t n, int timeout_ms)
 {
     Uint64 end = SDL_GetTicks64() + (Uint64)timeout_ms;
+    if (mic_file) {
+        for (;;) {
+            uint64_t due = (SDL_GetTicks64() - mic_t0) * (uint64_t)mic_rate / 1000u;
+            if (due > mic_given) {
+                size_t k = due - mic_given < n ? (size_t)(due - mic_given) : n;
+                size_t got = fread(buf, sizeof *buf, k, mic_file);
+                for (size_t i = got; i < k; i++) buf[i] = 0; /* after the end: silence */
+                mic_given += k;
+                return (int)k;
+            }
+            if (SDL_GetTicks64() >= end) return 0;
+            SDL_Delay(5);
+        }
+    }
     for (;;) {
         Uint32 queued = SDL_GetQueuedAudioSize(mic_dev);
         if (queued >= 2) {
@@ -313,6 +368,8 @@ static int mic_read(int16_t *buf, size_t n, int timeout_ms)
 
 static void mic_stop(void)
 {
+    if (mic_file) fclose(mic_file);
+    mic_file = NULL;
     if (mic_dev) SDL_CloseAudioDevice(mic_dev);
     mic_dev = 0;
 }

@@ -4,10 +4,19 @@
  * After the console's command byte 0x1D and 'S' (see hal_keys.c) comes
  *
  *     <length> <FNV-1a of the contents, 8 hex digits>[ <name>]\n
+ *
+ * to which the board answers "[e200-settings ready]", and only then does
+ * the tool send
+ *
  *     <length bytes of the file>
  *
  * and the board answers with one line, "[e200-settings ok]" or
- * "[e200-settings error: <why>]". Without a name the contents replace the
+ * "[e200-settings error: <why>]". The wait for "ready" keeps the contents
+ * (an API key, a password, a private key) from ever being taken as keys:
+ * when the board misses the command byte (still starting, or the byte lost
+ * on the bench's bridge), the tool sees no "ready" and sends nothing more,
+ * so at worst the header's digits are typed (seen 2026-11-30: before this,
+ * a settings file went into an open note as keys). Without a name the contents replace the
  * settings file; with one, the terminal's file of that name (one of
  * FILES below: the host aliases, the SSH private key and its public key).
  * Each is written in the flash partition through safefile.c. The contents
@@ -87,6 +96,7 @@ void port_settings_receive(int (*next_byte)(int timeout_ms))
         answer("error: no memory");
         return;
     }
+    answer("ready");
     uint32_t h = 2166136261u;
     for (size_t i = 0; i < len; i++) {
         int b = next_byte(BYTE_TIMEOUT_MS);

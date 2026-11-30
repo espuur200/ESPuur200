@@ -1093,9 +1093,104 @@ bool e200_app_editing(const e200_app *app, const char *path)
     return app->ed.modified && strcmp(app->path, path) == 0;
 }
 
+/* ---- Dictation ---------------------------------------------------------- */
+
+void e200_app_set_dictation(e200_app *app, const e200_app_dictation *d)
+{
+    app->dictation = d;
+}
+
+/* Ctrl+D: start, or stop and wait for the text. */
+static void dictate(e200_app *app)
+{
+    const e200_app_dictation *d = app->dictation;
+    if (!d) {
+        set_msg(app, "No dictation");
+        return;
+    }
+    int st = d->poll(d->ctx, NULL, NULL, 0);
+    if (st == E200_APP_DICT_RECORDING) {
+        d->stop(d->ctx);
+        set_msg(app, "Transcribing");
+        return;
+    }
+    if (st == E200_APP_DICT_WAITING) {
+        set_msg(app, "Transcribing");
+        return;
+    }
+    char where[E200_PATH_MAX + 16];
+    const char *rel = e200_path_inside(app->root, app->path);
+    if (!rel) rel = app->path;
+    while (*rel == '/') rel++;
+    snprintf(where, sizeof where, "%s:%zu", rel,
+             (size_t)1 + e200_buf_count(&app->ed.buf, 0, app->ed.cursor, '\n'));
+    if (d->start(d->ctx, where)) {
+        snprintf(app->dict_note, sizeof app->dict_note, "%s", app->path);
+        set_msg(app, "Dictating");
+    }
+}
+
+/* The text at the cursor, as one undo step; in another note than the one
+ * it was dictated in, to the clipboard instead. */
+static void dictation_insert(e200_app *app, char *text)
+{
+    e200_editor *ed = &app->ed;
+    size_t n = strlen(text);
+    if (n == 0) {
+        free(text);
+        set_msg(app, "Nothing heard");
+        return;
+    }
+    if (strcmp(app->dict_note, app->path) != 0) {
+        free(ed->clip);
+        ed->clip = text;
+        ed->clip_len = n;
+        set_msg(app, "Dictation: clip");
+        return;
+    }
+    size_t at = ed->cursor;
+    unsigned step = e200_editor_begin_step(ed);
+    bool ok = e200_editor_insert_at(ed, step, at, text, n);
+    check(app, ok);
+    if (ok) {
+        ed->cursor = at + n;
+        set_msg(app, "Dictated");
+    }
+    free(text);
+}
+
+static bool dictation_tick(e200_app *app)
+{
+    const e200_app_dictation *d = app->dictation;
+    if (!d) return false;
+    if (app->dict_pending && !e200_ime_active(&app->ime)) {
+        char *t = app->dict_pending;
+        app->dict_pending = NULL;
+        dictation_insert(app, t);
+        return true;
+    }
+    char *text = NULL, why[48];
+    int st = d->poll(d->ctx, &text, why, sizeof why);
+    bool changed = st != app->dict_seen;
+    app->dict_seen = st;
+    if (st == E200_APP_DICT_DONE && text) {
+        if (e200_ime_active(&app->ime)) app->dict_pending = text;
+        else dictation_insert(app, text);
+        app->dict_seen = E200_APP_DICT_IDLE;
+        return true;
+    }
+    if (st == E200_APP_DICT_FAILED) {
+        set_msg(app, "Not dictated");
+        app->dict_seen = E200_APP_DICT_IDLE;
+        return true;
+    }
+    return changed;
+}
+
 bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
 {
     bool redraw = session_tick(app, now_ms);
+    if (dictation_tick(app)) redraw = true;
     if (remote_tick(app)) redraw = true;
     if (searching(app) && e200_ns_step(&app->found, SEARCH_BUDGET)) redraw = true;
     if (app->ai_touched) {
@@ -1335,6 +1430,8 @@ bool e200_app_open(e200_app *app, const e200_display_profile *profile, const cha
 
 void e200_app_close(e200_app *app)
 {
+    free(app->dict_pending);
+    app->dict_pending = NULL;
     ai_reset(app);
     conv_cancel(app);
     app->ai = NULL;
@@ -1514,6 +1611,7 @@ enum {
     CMD_RESULTS,
     CMD_BACKLINKS,
     CMD_CHECKBOX,
+    CMD_DICTATE,
     CMD_HELP,
     CMD_HELP_KEYS,
     CMD_HELP_HELP,
@@ -1531,6 +1629,7 @@ static const e200_menu_item edit_items[] = {
     {"&Paste", "Ctrl+V", CMD_PASTE},
     {"&Delete", "Del", CMD_DELETE},
     {"Select &All", "Ctrl+A", CMD_SELECT_ALL},
+    {"Dic&tate", "Ctrl+D", CMD_DICTATE},
     {NULL, NULL, 0},
     {"Pro&mote", "F7", CMD_PROMOTE},
     {"D&emote", "F8", CMD_DEMOTE},
@@ -2852,6 +2951,7 @@ static bool run_cmd(e200_app *app, int cmd)
         break;
     case CMD_BACKLINKS: found_start(app, FOUND_LINKS, NULL); break;
     case CMD_CHECKBOX: toggle_box(app); break;
+    case CMD_DICTATE: dictate(app); break;
     case CMD_AI: toggle_ai(app); break;
     case CMD_JAPANESE: toggle_japanese(app); break;
     case CMD_HELP: open_help(app, NULL); break;
@@ -2909,6 +3009,7 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
                 if (shift) return run_cmd(app, CMD_SEARCH_NOTES);
                 break;
             case 'l': case 'L': return run_cmd(app, CMD_CHECKBOX);
+            case 'd': case 'D': return run_cmd(app, CMD_DICTATE);
             case 'z': case 'Z':
                 if (!e200_editor_undo(ed)) set_msg(app, "No more undo");
                 break;

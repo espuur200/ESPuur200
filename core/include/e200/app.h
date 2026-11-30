@@ -82,6 +82,23 @@ typedef struct {
     int (*state)(void *ctx, const char *path);
 } e200_app_remote;
 
+/* Dictation (Ctrl+D): another part records and turns speech into text (the
+ * capture app, capture_app.h); the editor starts and stops it and puts the
+ * text at the cursor when it comes. `poll` answers E200_APP_DICT_*. */
+enum {
+    E200_APP_DICT_IDLE = 0,
+    E200_APP_DICT_RECORDING,
+    E200_APP_DICT_WAITING,
+    E200_APP_DICT_DONE,  /* *text holds the text, the caller's to free */
+    E200_APP_DICT_FAILED /* why says why */
+};
+typedef struct {
+    void *ctx;
+    bool (*start)(void *ctx, const char *where);
+    void (*stop)(void *ctx);
+    int (*poll)(void *ctx, char **text, char *why, size_t why_cap);
+} e200_app_dictation;
+
 typedef struct {
     e200_editor ed;
     e200_display_profile profile;
@@ -198,6 +215,12 @@ typedef struct {
     const e200_app_remote *remote; /* NULL when there is no Filer; not owned */
     bool is_copy;                  /* the note open is such a copy */
     int remote_seen;               /* its state at the last tick */
+
+    /* Dictation. */
+    const e200_app_dictation *dictation; /* NULL for none; not owned */
+    int dict_seen;                       /* its state at the last tick */
+    char dict_note[E200_PATH_MAX];       /* the note it was started in */
+    char *dict_pending;                  /* text waiting for the input method to finish */
 } e200_app;
 
 /* Open `path` with `root` as the vault folder. A path that does not exist
@@ -222,6 +245,9 @@ bool e200_app_open_file(e200_app *app, const char *path);
 
 /* Hear of notes that are copies of a server's (Filer's rnote.h). */
 void e200_app_set_remote(e200_app *app, const e200_app_remote *remote);
+
+/* Dictation for Ctrl+D (NULL: Ctrl+D says there is none). */
+void e200_app_set_dictation(e200_app *app, const e200_app_dictation *d);
 
 /* True if `path` is the note open and it has unsaved changes. */
 bool e200_app_editing(const e200_app *app, const char *path);

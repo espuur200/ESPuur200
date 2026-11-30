@@ -33,7 +33,8 @@ outer fence, and the key is the inner one.
 Other options: `--data DIR` (default `~/.local/share/esp200-hub`),
 `--hermes-dir DIR` (default `DATA/hermes-inbox`), `--tz ZONE` (the IANA time
 zone of the agent's file names and times; default this machine's).
-`esp200-hub.service` is a systemd user unit for it; copy it to
+`esp200-hub.service` is a systemd user unit for it (with the
+transcription's settings in an `EnvironmentFile`, below); copy it to
 `~/.config/systemd/user/`, set the address in it, then
 `systemctl --user enable --now esp200-hub`.
 
@@ -94,12 +95,39 @@ again". The Hub hands a voice memo to the agent only once it has text
 The Hub reads the whole body before it answers. The device reads only the
 status line.
 
+## Transcription
+
+Voice memos are turned into text by any OpenAI-style
+`audio/transcriptions` endpoint, named in the Hub's environment (in a
+systemd unit, an `EnvironmentFile=` of mode 600):
+
+```
+ESP200_HUB_STT_URL=https://openrouter.ai/api/v1/audio/transcriptions
+ESP200_HUB_STT_KEY=...
+ESP200_HUB_STT_MODEL=openai/gpt-4o-mini-transcribe
+ESP200_HUB_STT_LANGUAGE=ja        # optional; the model detects it otherwise
+```
+
+(Aqua Voice's Avalon takes the same form with its own URL, key and model.)
+Without them memos are stored and wait; they are transcribed when the Hub
+next starts with them set. Each memo is sent once it is stored, dictation
+first; a failure is tried again after 30 s, doubling to an hour, with the
+error in the meta file (`transcript_error`). The text goes to
+`ID.transcript.json` (`text`, `model`, `created_at`) and the memo is then
+handed on with it, unless nothing was said.
+
+`GET /v1/captures/ID/transcript` (with the device's key) answers 200
+`{"text": ...}` once there is text, 202 while it is being made, 404 for a
+capture not stored (yet), and 503 when the Hub has no transcription set
+up. The device's dictation asks it every second.
+
 ## What the Hub keeps
 
 ```
 DATA/captures/2026-11/ID.json        the body as sent, byte for byte
 DATA/captures/2026-11/ID.meta.json   received_at, the device's key name, handed_to
 DATA/captures/2026-11/ID.wav         a voice memo's audio, as sent
+DATA/captures/2026-11/ID.transcript.json   its text, once transcribed
 DATA/captures/undated/...            captures whose ID carries no time
 DATA/hermes-inbox/2026-11-30-1037-ID8ID4.md
 ```

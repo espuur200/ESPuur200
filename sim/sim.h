@@ -18,6 +18,10 @@ typedef struct {
     const char *known_hosts; /* SSH host keys the user trusted, or NULL */
     const char *ssh_config;  /* SSH host aliases, or NULL */
     int exit_after_ms;      /* > 0: post a quit after this long (test aid) */
+    /* Keys pressed in the window's run (--keys without --screenshot), one
+     * every 30 ms; a NONE key is a pause of a second. Not owned. */
+    const e200_key_event *script;
+    size_t script_count;
     e200_net_status net;    /* what the status row shows of the network (--net) */
 } sim_config;
 

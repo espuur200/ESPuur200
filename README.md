@@ -555,6 +555,7 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | Ctrl+O or F9 | Quick switcher: type part of a note's name, Enter or F10 opens it |
 | Ctrl+S or F10 | Save |
 | Ctrl+Space or Ctrl+\ | Japanese input on or off (see below) |
+| Ctrl+D | Dictate: speak, Ctrl+D again, and the text goes in at the cursor once the Hub has transcribed it (Edit, Dictate in the menus; see Capture below) |
 | Ctrl+F10 | The app used last (from the editor, usually the SSH terminal; see below) |
 | Fn+8 (Sym+& on the Tab5 Keyboard) | Applications, the launcher (below). Ctrl+Alt+8 in the simulator. |
 | Fn+9 (Sym+C on the Tab5 Keyboard) | Capture: write something down to deal with later, from any app (below). Ctrl+Alt+9 in the simulator. |
@@ -1231,6 +1232,15 @@ power cut keeps what reached the card, up to the last 2 seconds, and is
 finished and queued at the next start. The CoreS3-SE records from its two
 microphones (the ES7210); the Waveshare board has none.
 
+In a note, Ctrl+D dictates: it records as a memo does, and Ctrl+D again
+stops it (`Transcribing` in the key bar). The memo goes to the Hub at once,
+which transcribes it, and the text goes in at the cursor as one step that
+Ctrl+Z takes back (`Dictated`; `Nothing heard` for silence). If you have
+moved to another note meanwhile, the text goes to the clipboard instead
+(`Dictation: clip`). Without a network or a Hub that transcribes, it says
+`Not dictated`, and the memo stays a capture like any other, transcribed
+and handed on later.
+
 The Hub (`server/hub`, its README has the details) stores each capture
 and writes it as a Markdown file into a folder the agent on the server
 reads (Hermes; the skill is `server/hermes/esp200-inbox`).
@@ -1266,6 +1276,8 @@ kernels ThreadSanitizer otherwise sometimes stops at start-up with
   microphone (its length, stopping, a failing input, WAV repair), and
   voice memos (the memo key, deep standby while recording, recovery after
   a power cut, the audio sent before its capture).
+- `capture` also checks dictation: reading the transcript from the
+  stand-in Hub, the capture app's dictation, and Ctrl+D in the editor.
 - `hub` runs the Hub's own tests (`server/hub/test_hub.py`) against a Hub it
   starts on this machine.
 - `core` checks UTF-8 decoding, framebuffer drawing, font lookup, the cell

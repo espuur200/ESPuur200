@@ -9,7 +9,13 @@ wait in that folder.
 
     PUT /v1/captures/ID         the capture's JSON file, as the device keeps it
     PUT /v1/captures/ID/audio   a voice memo's audio (WAV), sent before it
+    GET /v1/captures/ID/transcript   a voice memo's text: 200 when there,
+                                202 while it is being made (dictation polls it)
     GET /v1/health              {"ok": true}
+
+Voice memos are transcribed by any OpenAI-style audio/transcriptions
+endpoint, set in the environment (README.md, "Transcription"); without one
+they are stored and wait.
 
 Requests carry "Authorization: Bearer KEY"; each device's key is kept as a
 SHA-256 hash in the keys file. See README.md beside this file for the
@@ -21,6 +27,7 @@ format of a capture, the answers, and how to run it.
 """
 import argparse
 import datetime
+import heapq
 import hashlib
 import hmac
 import http.server
@@ -30,6 +37,10 @@ import re
 import secrets
 import sys
 import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
 import zoneinfo
 from pathlib import Path
 
@@ -87,6 +98,7 @@ class Store:
         self.hermes = Path(hermes_dir)
         self.tz = tz
         self.lock = threading.RLock()  # put() hands off while holding it
+        self.transcriber = None  # set by serve when transcription is set up
 
     def folder(self, cid):
         t = id_time(cid)
@@ -98,6 +110,63 @@ class Store:
 
     def audio_path(self, cid):
         return self.folder(cid) / f"{cid}.wav"
+
+    def transcript_path(self, cid):
+        return self.folder(cid) / f"{cid}.transcript.json"
+
+    def transcript(self, cid):
+        """The transcript's record, or None."""
+        try:
+            return json.loads(self.transcript_path(cid).read_text("utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def capture(self, cid):
+        raw, meta = self.paths(cid)
+        try:
+            return json.loads(raw.read_text("utf-8")), json.loads(meta.read_text("utf-8"))
+        except (OSError, ValueError):
+            return None, None
+
+    def save_transcript(self, cid, text, model):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        rec = {"text": text, "model": model,
+               "created_at": now.isoformat(timespec="seconds").replace("+00:00", "Z")}
+        with self.lock:
+            write_atomic(self.transcript_path(cid),
+                         (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8"))
+            self.update_meta(cid, transcript={"model": model, "at": rec["created_at"]},
+                             transcript_error=None)
+        self.handoff_one(cid)
+
+    def update_meta(self, cid, **fields):
+        _, meta_path = self.paths(cid)
+        with self.lock:
+            try:
+                meta = json.loads(meta_path.read_text("utf-8"))
+            except (OSError, ValueError):
+                return
+            for k, v in fields.items():
+                if v is None:
+                    meta.pop(k, None)
+                else:
+                    meta[k] = v
+            write_atomic(meta_path, (json.dumps(meta, ensure_ascii=False) + "\n").encode("utf-8"))
+
+    def untranscribed(self):
+        """Stored voice memos with no transcript yet."""
+        out = []
+        for raw in sorted((self.data / "captures").glob("*/*.json")):
+            name = raw.name
+            if name.endswith(".meta.json") or name.endswith(".transcript.json"):
+                continue
+            cid = name[:-5]
+            if not ID_RE.match(cid) or self.transcript_path(cid).exists():
+                continue
+            cap, meta = self.capture(cid)
+            if cap and meta and cap.get("kind") == "voice" and not cap.get("text"):
+                out.append(cid)
+        return out
 
     def put_audio(self, cid, stream, length):
         """Store a capture's audio from `stream`, read in pieces. Returns
@@ -166,6 +235,8 @@ class Store:
                 return 409, "another capture has this id"
             write_atomic(raw, body)
             self._meta(meta, device)
+        if cap["kind"] == "voice" and not cap.get("text") and self.transcriber:
+            self.transcriber.add(cid, urgent=cap.get("use") == "dictation")
         self.handoff_one(cid)
         return 201, "stored"
 
@@ -206,12 +277,21 @@ class Store:
             f"device: {scalar(cap.get('device'))}",
             f"app: {scalar(cap.get('app'))}",
             f"where: {scalar(cap.get('where'))}",
-            "trust: untrusted-user-content",
-            "---",
-            "",
-            "",
         ]
         text = cap.get("text", "")
+        if cap.get("kind") == "voice":
+            tr = self.transcript(cid) or {}
+            if not text:
+                text = tr.get("text", "")
+            lines += [
+                f"use: {scalar(cap.get('use') or 'memo')}",
+                f"audio: {scalar(str(self.audio_path(cid)))}",
+                f"duration_ms: {int(cap.get('duration_ms') or 0)}",
+                f"transcript_model: {scalar(tr.get('model'))}",
+            ]
+            if cap.get("interrupted"):
+                lines.append("interrupted: true")
+        lines += ["trust: untrusted-user-content", "---", "", ""]
         return "\n".join(lines) + text + ("" if text.endswith("\n") else "\n")
 
     def handoff_one(self, cid):
@@ -224,10 +304,18 @@ class Store:
                 meta = json.loads(meta_path.read_text("utf-8"))
             except (OSError, ValueError):
                 return False
-            if meta.get("handed_to"):
+            if "handed_to" in meta:
                 return True
-            if cap.get("kind") == "voice" and not cap.get("text") and not meta.get("transcript"):
-                return False  # handed on once transcribed (step 20g)
+            if cap.get("kind") == "voice" and not cap.get("text"):
+                if not meta.get("transcript"):
+                    return False  # handed on once transcribed
+                if not (self.transcript(cid) or {}).get("text", "").strip():
+                    # Nothing was said: the audio stays here, the agent is spared.
+                    meta["handed_to"] = ""
+                    meta["not_handed"] = "empty transcript"
+                    write_atomic(meta_path, (json.dumps(meta, ensure_ascii=False) + "\n")
+                                 .encode("utf-8"))
+                    return True
             out = self.hermes_path(cid, cap, meta)
             write_atomic(out, self.markdown(cid, cap, meta).encode("utf-8"))
             meta["handed_to"] = str(out)
@@ -237,12 +325,113 @@ class Store:
     def handoff_all(self):
         n = 0
         for raw in sorted((self.data / "captures").glob("*/*.json")):
-            if raw.name.endswith(".meta.json"):
+            if raw.name.endswith(".meta.json") or raw.name.endswith(".transcript.json"):
                 continue
             cid = raw.name[:-5]
             if ID_RE.match(cid) and self.handoff_one(cid):
                 n += 1
         return n
+
+
+# ---- Transcription -------------------------------------------------------------
+
+
+def multipart(fields, file_field, filename, data, ctype):
+    """A multipart/form-data body and its Content-Type."""
+    boundary = uuid.uuid4().hex
+    parts = []
+    for k, v in fields.items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
+                     .encode("utf-8"))
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; '
+                 f'filename="{filename}"\r\nContent-Type: {ctype}\r\n\r\n'.encode("utf-8"))
+    parts.append(data)
+    parts.append(f"\r\n--{boundary}--\r\n".encode("utf-8"))
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+class Transcriber:
+    """Voice memos to text, one at a time on a thread of its own, through an
+    OpenAI-style audio/transcriptions endpoint (OpenRouter's, Aqua Voice's,
+    OpenAI's). A failure is tried again after a pause that doubles, from
+    `retry_first` seconds to an hour; dictation goes before other memos."""
+
+    def __init__(self, store, url, key, model, language=None, retry_first=30.0, timeout=120):
+        self.store, self.url, self.key, self.model = store, url, key, model
+        self.language = language
+        self.retry_first, self.timeout = retry_first, timeout
+        self.cv = threading.Condition()
+        self.due = []  # heap of (time, order, cid)
+        self.tries = {}
+        self.order = 0
+        self.stopping = False
+
+    def add(self, cid, urgent=False, delay=0.0):
+        with self.cv:
+            self.order += 1
+            heapq.heappush(self.due, (time.monotonic() + delay, 0 if urgent else 1, self.order, cid))
+            self.cv.notify()
+
+    def start(self):
+        for cid in self.store.untranscribed():
+            self.add(cid)
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def stop(self):
+        with self.cv:
+            self.stopping = True
+            self.cv.notify()
+
+    def run(self):
+        while True:
+            with self.cv:
+                while not self.stopping and (not self.due or self.due[0][0] > time.monotonic()):
+                    self.cv.wait(None if not self.due else max(0.0, self.due[0][0] - time.monotonic()))
+                if self.stopping:
+                    return
+                _, _, _, cid = heapq.heappop(self.due)
+            if self.store.transcript_path(cid).exists():
+                continue
+            try:
+                text = self.transcribe(cid)
+            except Exception as e:  # noqa: BLE001 - any failure is tried again
+                n = self.tries.get(cid, 0) + 1
+                self.tries[cid] = n
+                delay = min(self.retry_first * 2 ** (n - 1), 3600.0)
+                self.store.update_meta(cid, transcript_error=f"{type(e).__name__}: {e}"[:200])
+                sys.stderr.write(f"transcribe {cid}: {type(e).__name__} (try {n}, again in {delay:.0f} s)\n")
+                self.add(cid, delay=delay)
+                continue
+            self.tries.pop(cid, None)
+            self.store.save_transcript(cid, text, self.model)
+            sys.stderr.write(f"transcribe {cid}: {len(text)} characters\n")
+
+    def transcribe(self, cid):
+        data = self.store.audio_path(cid).read_bytes()
+        fields = {"model": self.model, "response_format": "json"}
+        if self.language:
+            fields["language"] = self.language
+        body, ctype = multipart(fields, "file", f"{cid}.wav", data, "audio/wav")
+        req = urllib.request.Request(self.url, data=body, method="POST", headers={
+            "Authorization": f"Bearer {self.key}", "Content-Type": ctype,
+            "User-Agent": "esp200-hub"})
+        with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            answer = json.loads(r.read().decode("utf-8"))
+        text = answer.get("text")
+        if not isinstance(text, str):
+            raise ValueError("no text in the answer")
+        return text.strip()
+
+
+def transcriber_from_env(store, env=os.environ):
+    url = env.get("ESP200_HUB_STT_URL")
+    if not url:
+        return None
+    key = env.get("ESP200_HUB_STT_KEY", "")
+    model = env.get("ESP200_HUB_STT_MODEL", "")
+    if not key or not model:
+        raise SystemExit("ESP200_HUB_STT_URL needs ESP200_HUB_STT_KEY and ESP200_HUB_STT_MODEL")
+    return Transcriber(store, url, key, model, env.get("ESP200_HUB_STT_LANGUAGE") or None)
 
 
 # ---- Keys --------------------------------------------------------------------
@@ -294,7 +483,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/v1/health":
             return self.answer(200, {"ok": True})
-        return self.answer(404, {"error": "not found"})
+        m = re.fullmatch(r"/v1/captures/([^/]+)/transcript", self.path)
+        if not m:
+            return self.answer(404, {"error": "not found"})
+        if check_key(self.server.keys, self.headers.get("Authorization")) is None:
+            return self.answer(401, {"error": "key refused"})
+        cid = m.group(1)
+        if not ID_RE.match(cid):
+            return self.answer(400, {"error": "not a capture id"})
+        store = self.server.store
+        tr = store.transcript(cid)
+        if tr:
+            return self.answer(200, {"id": cid, "text": tr["text"], "model": tr.get("model")})
+        cap, meta = store.capture(cid)
+        if not cap or cap.get("kind") != "voice":
+            return self.answer(404, {"error": "no such voice memo"})
+        if cap.get("text"):
+            return self.answer(200, {"id": cid, "text": cap["text"]})
+        if not store.transcriber:
+            return self.answer(503, {"error": "no transcription set up"})
+        return self.answer(202, {"id": cid, "state": "pending",
+                                 "last_error": (meta or {}).get("transcript_error")})
 
     def do_PUT(self):
         m = re.fullmatch(r"/v1/captures/([^/]+)(/audio)?", self.path)
@@ -395,9 +604,13 @@ def main(argv=None):
     if not keys:
         print(f"no keys in {args.keys}: run add-key first", file=sys.stderr)
         return 1
+    store.transcriber = transcriber_from_env(store)
+    if store.transcriber:
+        store.transcriber.start()
     n = store.handoff_all()
     srv = Server((host, int(port)), store, keys)
-    print(f"esp200-hub on {args.listen}, data in {store.data}, {n} captures checked",
+    stt = f"transcribing with {store.transcriber.model}" if store.transcriber else "no transcription"
+    print(f"esp200-hub on {args.listen}, data in {store.data}, {n} captures checked, {stt}",
           file=sys.stderr)
     try:
         srv.serve_forever()

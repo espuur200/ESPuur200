@@ -57,6 +57,22 @@ void e200_launcher_device_status(e200_launcher_status *out)
     out->has_memory = e200_hal_memory(&out->free_bytes, &out->total_bytes);
 }
 
+/* The editor's dictation is the capture app's (the states are the same). */
+static bool dict_start(void *ctx, const char *where)
+{
+    return e200_capture_app_dictate(ctx, where);
+}
+
+static void dict_stop(void *ctx)
+{
+    e200_capture_app_dictate_stop(ctx);
+}
+
+static int dict_poll(void *ctx, char **text, char *why, size_t why_cap)
+{
+    return (int)e200_capture_app_dictation(ctx, text, why, why_cap);
+}
+
 /* Filer asks whether the editor has unsaved changes to a note (rnote.h). */
 static bool editing(void *ctx, const char *path)
 {
@@ -146,6 +162,8 @@ int e200_app_run(const char *path)
     e200_capture_app_set_hub(&capture_app, settings.hub_url, settings.hub_key);
     e200_capture_app_set_audio(&capture_app, e200_hal_audio());
     e200_host_add(&host, &e200_capture_host_app, &capture_app);
+    static const e200_app_dictation dictation = {&capture_app, dict_start, dict_stop, dict_poll};
+    e200_app_set_dictation(&app, &dictation);
     memset(&settings, 0, sizeof settings); /* the client has its own copy */
 
     /* Japanese input. Without a dictionary it still gives kana. */

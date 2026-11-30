@@ -456,7 +456,7 @@ static int64_t id_ms(const char *id)
 /* The memo's JSON, once its audio is complete in pending. */
 static bool save_memo(e200_capture_app *a, const char *id, int64_t ms, uint64_t up_ms,
                       const char *app, const char *where, uint32_t dur_ms, int rate,
-                      bool interrupted)
+                      bool interrupted, const char *use)
 {
     char audio[E200_PATH_MAX];
     if (!e200_capture_audio_path(&a->store, id, audio, sizeof audio)) return false;
@@ -478,6 +478,7 @@ static bool save_memo(e200_capture_app *a, const char *id, int64_t ms, uint64_t 
         .duration_ms = dur_ms,
         .sample_rate = rate,
         .interrupted = interrupted,
+        .use = use,
     };
     snprintf(c.id, sizeof c.id, "%s", id);
     if (!e200_capture_save(&a->store, &c)) return false;
@@ -528,16 +529,88 @@ static void memo_finish(e200_capture_app *a, bool wait)
     }
     e200_recorder_free(a->rec, &st);
     a->rec = NULL;
-    char b[48];
-    if (st.state == E200_RECORDER_DONE &&
-        save_memo(a, a->memo_id, a->memo_ms, a->memo_up_ms, a->memo_app, a->memo_where, st.ms,
-                  E200_MEMO_RATE, false)) {
-        snprintf(b, sizeof b, "Memo %lu:%02lu saved%s", (unsigned long)(st.ms / 60000),
-                 (unsigned long)(st.ms / 1000 % 60), st.input_failed ? " (mic stopped)" : "");
+    bool dictation = a->dictating;
+    a->dictating = false;
+    const char *what = dictation ? "Dictation" : "Memo";
+    char b[64];
+    bool saved = st.state == E200_RECORDER_DONE &&
+                 save_memo(a, a->memo_id, a->memo_ms, a->memo_up_ms, a->memo_app, a->memo_where,
+                           st.ms, E200_MEMO_RATE, false, dictation ? "dictation" : NULL);
+    if (saved) {
+        snprintf(b, sizeof b, "%s %lu:%02lu %s%s", what, (unsigned long)(st.ms / 60000),
+                 (unsigned long)(st.ms / 1000 % 60), dictation ? "sent" : "saved",
+                 st.input_failed ? " (mic stopped)" : "");
     } else {
-        snprintf(b, sizeof b, "Memo: %s", st.state == E200_RECORDER_FAILED ? st.why : "not saved");
+        snprintf(b, sizeof b, "%s: %s", what, st.state == E200_RECORDER_FAILED ? st.why : "not saved");
     }
     set_badge(a, b);
+    if (!dictation) return;
+    if (!saved) {
+        a->dict_state = E200_DICTATION_FAILED;
+        snprintf(a->dict_why, sizeof a->dict_why, "%s", st.state == E200_RECORDER_FAILED ? st.why : "not saved");
+        return;
+    }
+    /* Its text: asked for while the upload goes; long enough for the audio
+     * to go over a slow relay (about 20 KB/s) and be transcribed. */
+    uint32_t timeout = 60000u + st.ms * 2u / 3u * 2u; /* WAV: 32 KB a second */
+    a->dict_tr = a->hub_url[0] ? e200_transcript_start(a->hub_url, a->hub_key, a->memo_id, timeout)
+                               : NULL;
+    if (a->dict_tr) {
+        a->dict_state = E200_DICTATION_WAITING;
+    } else {
+        a->dict_state = E200_DICTATION_FAILED;
+        snprintf(a->dict_why, sizeof a->dict_why, "%s", a->hub_url[0] ? "cannot ask" : "no Hub");
+    }
+}
+
+bool e200_capture_app_dictate(e200_capture_app *a, const char *where)
+{
+    if (a->rec || a->dict_state == E200_DICTATION_WAITING) {
+        set_badge(a, "Dictation: busy");
+        return false;
+    }
+    memo_start(a, "Notes", where);
+    if (!a->rec) return false;
+    a->dictating = true;
+    a->dict_state = E200_DICTATION_RECORDING;
+    return true;
+}
+
+void e200_capture_app_dictate_stop(e200_capture_app *a)
+{
+    if (!a->rec || !a->dictating) return;
+    e200_recorder_stop(a->rec);
+    memo_finish(a, true);
+}
+
+e200_dictation_state e200_capture_app_dictation(e200_capture_app *a, char **text, char *why,
+                                                size_t why_cap)
+{
+    if (a->dict_tr) {
+        char *t = NULL, w[48];
+        int s = e200_transcript_poll(a->dict_tr, &t, w, sizeof w);
+        if (s != 0) {
+            e200_transcript_free(a->dict_tr);
+            a->dict_tr = NULL;
+            if (s == 1) {
+                a->dict_text = t;
+                a->dict_state = E200_DICTATION_DONE;
+            } else {
+                snprintf(a->dict_why, sizeof a->dict_why, "%s", w);
+                a->dict_state = E200_DICTATION_FAILED;
+            }
+        }
+    }
+    e200_dictation_state st = (e200_dictation_state)a->dict_state;
+    if (st == E200_DICTATION_DONE && text) {
+        *text = a->dict_text;
+        a->dict_text = NULL;
+        a->dict_state = E200_DICTATION_IDLE;
+    } else if (st == E200_DICTATION_FAILED && why) {
+        snprintf(why, why_cap, "%s", a->dict_why);
+        a->dict_state = E200_DICTATION_IDLE;
+    }
+    return st;
 }
 
 static void capture_memo(void *self, const char *app, const char *where)
@@ -595,7 +668,7 @@ static void recover_memos(e200_capture_app *a)
                      ? (uint32_t)((uint64_t)(size - E200_WAV_HEADER) / 2u * 1000u / E200_MEMO_RATE)
                      : 0;
         }
-        save_memo(a, id, id_ms(id), 0, "", "", ms, rate, true);
+        save_memo(a, id, id_ms(id), 0, "", "", ms, rate, true, NULL);
     }
     e200_dir_free(&list);
 }
@@ -609,7 +682,7 @@ static int meter_blocks(int level)
 static void capture_overlay(void *self, e200_fb *fb)
 {
     e200_capture_app *a = self;
-    char text[64];
+    char text[80];
     if (a->rec) {
         e200_recorder_status st;
         e200_recorder_poll(a->rec, &st);
@@ -770,6 +843,10 @@ static void capture_render(void *self, e200_fb *fb)
 void e200_capture_app_close(e200_capture_app *a)
 {
     if (a->rec) memo_finish(a, true);
+    e200_transcript_free(a->dict_tr);
+    a->dict_tr = NULL;
+    free(a->dict_text);
+    a->dict_text = NULL;
     if (a->ed.edits != a->draft_edits) {
         settle_ime(a);
         write_draft(a);

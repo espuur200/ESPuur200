@@ -37,7 +37,7 @@
  *
  * with "text":"" until the Hub has transcribed it, and "interrupted":true
  * when the recording was cut short (a power cut) and finished at the next
- * start. The JSON file is written last, so a capture is in pending only
+ * start, and "use":"dictation" when it was dictated into a note. The JSON file is written last, so a capture is in pending only
  * once its audio is complete; it is sent after its audio.
  *
  * Needs no hardware layer: the caller gives the time and the random bytes. */
@@ -83,6 +83,9 @@ typedef struct {
     uint32_t duration_ms;
     int sample_rate;
     bool interrupted;
+    /* What a voice memo is for: NULL (a memo) or "dictation" (its text was
+     * asked for to go into a note at the cursor). */
+    const char *use;
 } e200_capture;
 
 /* Set the store's folders under `root` (the storage root). Returns false if

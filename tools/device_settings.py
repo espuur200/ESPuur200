@@ -89,7 +89,22 @@ def send(board, data, name=None):
     if name:
         head += b" " + name.encode()
     board.s.reset_input_buffer()
-    board.s.write(COMMAND + head + b"\n" + data)
+    board.s.write(COMMAND + head + b"\n")
+    board.s.flush()
+    # The contents go only once the board says it took the command: a board
+    # that missed it would type them into the open note as keys.
+    for line in board.lines(5):
+        if line.startswith("[e200-settings "):
+            result = line[len("[e200-settings "):-1]
+            if result == "ready":
+                break
+            raise SystemExit(f"the board said, for {name or 'the settings'}: {result}")
+        board.log(line)
+    else:
+        raise SystemExit("the board did not take the command; nothing secret was sent "
+                         "(is it still starting, or is its firmware older than the \"ready\" "
+                         "answer?); try again")
+    board.s.write(data)
     board.s.flush()
     for line in board.lines(5):
         if line.startswith("[e200-settings "):

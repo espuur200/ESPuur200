@@ -19,6 +19,11 @@
  * after it, kind "voice", with no text until the Hub transcribes it. A
  * recording cut short by a power cut is finished at the next start.
  *
+ * Dictation (the editor's Ctrl+D) is a voice memo too, marked
+ * "use":"dictation": once it is saved it is sent at once and its text is
+ * asked of the Hub (upload.h, e200_transcript) until it comes, for the
+ * editor to put at the cursor; the editor polls e200_capture_app_dictation.
+ *
  * Behind the other apps, its tick sends what waits in pending: when the
  * network is up and a Hub is set, a run of upload.h at most every few
  * seconds while captures wait, backing off after a failure. Nothing is
@@ -106,8 +111,15 @@ typedef struct {
     char memo_where[E200_PATH_MAX + 16];
     uint32_t memo_shown_s;   /* the time the badge shows, to draw it again */
     int memo_shown_level;
-    char badge[48];          /* how the last memo ended, while it shows */
+    char badge[64];          /* how the last memo ended, while it shows */
     uint64_t badge_until;
+
+    /* Dictation. */
+    bool dictating;          /* the recording is a dictation */
+    int dict_state;          /* e200_dictation_state */
+    e200_transcript *dict_tr;
+    char *dict_text;
+    char dict_why[48];
 } e200_capture_app;
 
 /* Start with no capture and nothing to send. `root` is the storage root,
@@ -124,6 +136,28 @@ void e200_capture_app_set_env(e200_capture_app *a, int64_t (*unix_time)(void),
 /* The Hub: its base URL and the device's key (copied). An empty URL sends
  * nothing. */
 void e200_capture_app_set_hub(e200_capture_app *a, const char *url, const char *key);
+
+typedef enum {
+    E200_DICTATION_IDLE = 0,
+    E200_DICTATION_RECORDING,
+    E200_DICTATION_WAITING, /* saved; its text is being asked for */
+    E200_DICTATION_DONE,    /* the text is there, for the editor to take */
+    E200_DICTATION_FAILED   /* no text; the memo stays a capture */
+} e200_dictation_state;
+
+/* Start dictating over `where` (the note and line). False when the
+ * microphone is busy or missing (the badge says why). */
+bool e200_capture_app_dictate(e200_capture_app *a, const char *where);
+
+/* Stop dictating: the memo is saved and sent, and its text asked for. */
+void e200_capture_app_dictate_stop(e200_capture_app *a);
+
+/* Where dictation is. At DONE, *text gets the text (malloc'd, the
+ * caller's) and the state goes back to IDLE; at FAILED, why gets the
+ * reason and the state goes back to IDLE. Either pointer may be NULL to
+ * only look. */
+e200_dictation_state e200_capture_app_dictation(e200_capture_app *a, char **text, char *why,
+                                                size_t why_cap);
 
 /* The microphone for voice memos (NULL: the memo key says there is none). */
 void e200_capture_app_set_audio(e200_capture_app *a, const e200_audio_ops *mic);

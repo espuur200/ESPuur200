@@ -63,7 +63,9 @@ static void usage(const char *argv0)
            "  --screenshot OUT     write the first frame as a PBM image and exit;\n"
            "                       opens no window\n"
            "  --keys SCRIPT        with --screenshot: press these keys first, then\n"
-           "                       write the frame that results. SCRIPT is words\n"
+           "                       write the frame that results; without it, press\n"
+           "                       them in the window, one every 30 ms, where Wait\n"
+           "                       is a pause of a second. SCRIPT is words\n"
            "                       separated by spaces:\n"
            "                         F4, Enter, PgDn...   a key, named as in --help\n"
            "                         Ctrl+S, Shift+Down   a key with modifiers\n"
@@ -72,7 +74,8 @@ static void usage(const char *argv0)
            "                         Down*5               the same key five times\n"
            "                         Wait                 no key: wait for a suggestion\n"
            "                                              to arrive (uses the network)\n"
-           "                       The keys act for real: saving writes the file.\n"
+           "                       The keys act for real: saving writes the file.\n"           "  E200_SIM_MIC=FILE    (environment) the microphone plays this 16 kHz\n"
+           "                       mono 16-bit WAV in real time, then silence\n"
            "  --net WIFI[:DBM][,TAILNET]\n"
            "                       what the status row shows of the network\n"
            "                       (default up:-50): WIFI is up, connecting,\n"
@@ -668,11 +671,14 @@ int main(int argc, char **argv)
 
     check_settings_mode(cfg.settings);
 
-    if (script && !shot) {
-        fprintf(stderr, "--keys needs --screenshot\n");
-        return 2;
-    }
     sim_set_net(&cfg.net);
+    /* Without --screenshot the keys are pressed in the window's run. */
+    static key_list run_keys;
+    if (script && !shot) {
+        if (!parse_keys(script, &run_keys)) return 2;
+        cfg.script = run_keys.items;
+        cfg.script_count = run_keys.count;
+    }
     if (shot) {
         key_list keys = {0};
         if (script && !parse_keys(script, &keys)) {

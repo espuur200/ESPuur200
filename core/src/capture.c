@@ -171,6 +171,7 @@ char *e200_capture_json(const e200_capture *c, size_t *len)
                  c->sample_rate);
         sb_str(&b, num);
         if (c->interrupted) sb_str(&b, ",\"interrupted\":true");
+        if (c->use) sb_field(&b, "use", c->use);
     }
     sb_str(&b, ",\"text\":");
     sb_json(&b, c->text ? c->text : "", c->text ? c->text_len : 0);

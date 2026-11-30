@@ -2,11 +2,13 @@
 them as "hub")."""
 import hashlib
 import http.client
+import http.server
 import json
 import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import zoneinfo
 from pathlib import Path
@@ -25,6 +27,43 @@ def capture(cid=CID, text="hello\n世界", **over):
          "where": "ideas.md:3", "text": text}
     c.update(over)
     return (json.dumps(c, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+class FakeSTT:
+    """An audio/transcriptions endpoint giving, in turn, the texts listed
+    ("500" answers an error)."""
+
+    def __init__(self, answers):
+        self.answers, self.requests = list(answers), []
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                outer.requests.append({"auth": self.headers.get("Authorization"), "body": body})
+                ans = outer.answers.pop(0) if outer.answers else "500"
+                if ans == "500":
+                    self.send_response(500)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                out = json.dumps({"text": ans}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/v1/audio/transcriptions"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
 
 
 class HubTest(unittest.TestCase):
@@ -141,6 +180,94 @@ class HubTest(unittest.TestCase):
         self.assertEqual(self.put(other, capture(cid=other, kind="voice", text="",
                                                  audio=f"{other}.wav", audio_bytes=99))[0], 424)
         self.assertEqual(self.put(other, capture(cid=other, kind="voice", text=""))[0], 400)
+
+    def get_transcript(self, cid, key=KEY):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request("GET", f"/v1/captures/{cid}/transcript", headers={"Authorization": f"Bearer {key}"})
+        r = c.getresponse()
+        out = (r.status, json.loads(r.read() or b"{}"))
+        c.close()
+        return out
+
+    def voice(self, cid=CID, use=None):
+        wav = b"RIFF" + bytes(40) + bytes(range(256)) * 4
+        extra = {"use": use} if use else {}
+        self.assertEqual(self.put(cid, wav, suffix="/audio", ctype="audio/wav")[0], 201)
+        body = capture(cid=cid, kind="voice", text="", audio=f"{cid}.wav", audio_bytes=len(wav),
+                       duration_ms=2000, sample_rate=16000, **extra)
+        self.assertEqual(self.put(cid, body)[0], 201)
+        return wav
+
+    def test_transcription(self):
+        stt = FakeSTT(["500", "明日の会議の資料を準備する。"])
+        self.addCleanup(stt.close)
+        self.assertEqual(self.get_transcript(CID)[0], 404)  # not stored
+        self.voice(use="dictation")
+        self.assertEqual(self.get_transcript(CID)[0], 503)  # none set up yet
+        t = hub.Transcriber(self.store, stt.url, "sttkey", "test/model", retry_first=0.05)
+        self.store.transcriber = t
+        self.assertEqual(self.get_transcript(CID)[0], 202)
+        t.start()  # finds the stored memo
+        self.addCleanup(t.stop)
+        for _ in range(200):
+            status, ans = self.get_transcript(CID)
+            if status == 200:
+                break
+            time.sleep(0.02)
+        self.assertEqual(status, 200)
+        self.assertEqual(ans["text"], "明日の会議の資料を準備する。")
+        self.assertEqual(self.get_transcript(CID, key="wrong")[0], 401)
+        # The first try failed and was tried again; the request was a proper upload.
+        self.assertEqual(len(stt.requests), 2)
+        req = stt.requests[-1]
+        self.assertEqual(req["auth"], "Bearer sttkey")
+        self.assertIn(b'name="model"\r\n\r\ntest/model', req["body"])
+        self.assertIn(f'filename="{CID}.wav"'.encode(), req["body"])
+        # Then it goes to Hermes, with the text and where the audio is.
+        (name,) = self.hermes_files()
+        md = (Path(self.dir.name) / "hermes" / name).read_text("utf-8")
+        self.assertIn('use: "dictation"\n', md)
+        self.assertIn('transcript_model: "test/model"\n', md)
+        self.assertIn(f"{CID}.wav", md)
+        self.assertTrue(md.endswith("---\n\n明日の会議の資料を準備する。\n"))
+        meta = json.loads(self.store.paths(CID)[1].read_text())
+        self.assertNotIn("transcript_error", meta)
+        # The raw capture is as it was sent.
+        self.assertIn(b'"text":""', self.store.paths(CID)[0].read_bytes())
+
+    def test_transcribed_on_arrival(self):
+        stt = FakeSTT(["a memo"])
+        self.addCleanup(stt.close)
+        t = hub.Transcriber(self.store, stt.url, "k", "m", retry_first=0.05)
+        self.store.transcriber = t
+        t.start()
+        self.addCleanup(t.stop)
+        self.voice()
+        for _ in range(200):
+            if self.hermes_files():
+                break
+            time.sleep(0.02)
+        (name,) = self.hermes_files()
+        self.assertIn('use: "memo"', (Path(self.dir.name) / "hermes" / name).read_text("utf-8"))
+
+    def test_silence(self):
+        stt = FakeSTT(["  "])
+        self.addCleanup(stt.close)
+        t = hub.Transcriber(self.store, stt.url, "k", "m", retry_first=0.05)
+        self.store.transcriber = t
+        t.start()
+        self.addCleanup(t.stop)
+        self.voice()
+        for _ in range(200):
+            if self.get_transcript(CID)[0] == 200:
+                break
+            time.sleep(0.02)
+        time.sleep(0.1)
+        self.assertEqual(self.hermes_files(), [])  # nothing said: nothing for the agent
+        meta = json.loads(self.store.paths(CID)[1].read_text())
+        self.assertEqual(meta["not_handed"], "empty transcript")
+        self.assertEqual(self.store.handoff_all(), 1)  # settled, not tried again
+        self.assertEqual(self.hermes_files(), [])
 
     def test_health(self):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
