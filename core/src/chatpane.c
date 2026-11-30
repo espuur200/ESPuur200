@@ -177,6 +177,36 @@ static void clear_question(e200_chatpane *p)
     e200_editor_init(&p->question);
 }
 
+static void drop_quotes(e200_chatpane *p)
+{
+    for (int i = 0; i < p->n_quotes; i++) free(p->quotes[i].text);
+    memset(p->quotes, 0, sizeof p->quotes);
+    p->n_quotes = 0;
+}
+
+bool e200_chatpane_quote(e200_chatpane *p, const char *path, int line, const char *text,
+                         size_t len)
+{
+    if (p->n_quotes >= E200_CHAT_QUOTES_MAX) {
+        set_msg(p, "8 quotes max");
+        return false;
+    }
+    e200_chatpane_quoted *q = &p->quotes[p->n_quotes];
+    q->text = malloc(len + 1);
+    if (!q->text) {
+        set_msg(p, "No memory");
+        return false;
+    }
+    memcpy(q->text, text, len);
+    q->text[len] = '\0';
+    q->len = len;
+    q->line = line;
+    snprintf(q->path, sizeof q->path, "%s", path ? path : "");
+    p->n_quotes++;
+    set_msg(p, "Quoted");
+    return true;
+}
+
 static void send(e200_chatpane *p, const char *where)
 {
     if (e200_chatpane_busy(p)) {
@@ -193,7 +223,7 @@ static void send(e200_chatpane *p, const char *where)
     q[len] = '\0';
     size_t a = 0;
     while (a < len && strchr(" \t\r\n", q[a])) a++;
-    if (a == len) {
+    if (a == len && p->n_quotes == 0) {
         free(q);
         set_msg(p, "Nothing to ask");
         return;
@@ -214,6 +244,12 @@ static void send(e200_chatpane *p, const char *where)
     req.session = e200_chatlog_session(p->log);
     req.question = q;
     req.question_len = len;
+    e200_chat_quote quotes[E200_CHAT_QUOTES_MAX];
+    for (int i = 0; i < p->n_quotes; i++)
+        quotes[i] = (e200_chat_quote){p->quotes[i].path, p->quotes[i].line, p->quotes[i].text,
+                                      p->quotes[i].len};
+    req.quotes = quotes;
+    req.n_quotes = (size_t)p->n_quotes;
     req.app = "Notes";
     req.where = where ? where : "";
     if (!e200_chatlog_ask(p->log, now_s(p), &req) || !e200_chat_ask(p->chat, &req)) {
@@ -223,6 +259,7 @@ static void send(e200_chatpane *p, const char *where)
     }
     free(q);
     clear_question(p);
+    drop_quotes(p);
     p->state = E200_CHATPANE_THINKING;
     p->why[0] = p->tool[0] = '\0';
     p->have = 0;
@@ -325,6 +362,7 @@ void e200_chatpane_new(e200_chatpane *p)
     e200_chatlog_free(p->log);
     p->log = NULL;
     reset_trans(p);
+    drop_quotes(p);
     p->state = E200_CHATPANE_READY;
     p->why[0] = '\0';
     p->in_trans = false;
@@ -355,6 +393,7 @@ void e200_chatpane_free(e200_chatpane *p)
     p->log = NULL;
     e200_editor_free(&p->trans);
     e200_editor_free(&p->question);
+    drop_quotes(p);
     memset(p->hub_key, 0, sizeof p->hub_key);
 }
 
@@ -363,7 +402,9 @@ void e200_chatpane_free(e200_chatpane *p)
 static e200_edit_view trans_view(const e200_chatpane *p)
 {
     e200_edit_view v = {p->font ? p->font : &e200_font_shinonome16, p->cols > 0 ? p->cols : 40,
-                        p->rows - 1 - p->q_rows > 0 ? p->rows - 1 - p->q_rows : 8};
+                        p->rows - 1 - p->q_rows - p->quote_row > 0
+                            ? p->rows - 1 - p->q_rows - p->quote_row
+                            : 8};
     return v;
 }
 
@@ -510,7 +551,16 @@ static e200_chatpane_key_result question_key(e200_chatpane *p, const e200_key_ev
         if (ctrl || alt) return E200_CHATPANE_KEY_IGNORED;
         check(p, e200_editor_insert(q, "\n", 1));
         return E200_CHATPANE_KEY_USED;
-    case E200_KEY_BACKSPACE: check(p, e200_editor_backspace(q)); return E200_CHATPANE_KEY_USED;
+    case E200_KEY_BACKSPACE:
+        if (e200_buf_len(&q->buf) == 0 && p->n_quotes > 0) {
+            p->n_quotes--;
+            free(p->quotes[p->n_quotes].text);
+            memset(&p->quotes[p->n_quotes], 0, sizeof p->quotes[p->n_quotes]);
+            set_msg(p, "Quote dropped");
+            return E200_CHATPANE_KEY_USED;
+        }
+        check(p, e200_editor_backspace(q));
+        return E200_CHATPANE_KEY_USED;
     case E200_KEY_DELETE: check(p, e200_editor_delete(q)); return E200_CHATPANE_KEY_USED;
     case E200_KEY_TAB: return E200_CHATPANE_KEY_USED;
     default: return E200_CHATPANE_KEY_IGNORED;
@@ -628,7 +678,9 @@ void e200_chatpane_draw(e200_chatpane *p, const e200_grid *g, e200_region r, boo
                       E200_ATTR_INVERSE);
 
     /* The transcript. */
-    e200_region t = {r.col, (uint16_t)(r.row + 1), r.cols, (uint16_t)(r.rows - 1 - p->q_rows)};
+    p->quote_row = p->n_quotes > 0 && r.rows - 1 - p->q_rows > 2;
+    e200_region t = {r.col, (uint16_t)(r.row + 1), r.cols,
+                     (uint16_t)(r.rows - 1 - p->q_rows - p->quote_row)};
     if (e200_buf_len(&p->trans.buf) == 0) {
         e200_grid_put(g, t.col, t.row, hint, t.cols, E200_ATTR_DIM);
     } else {
@@ -640,11 +692,112 @@ void e200_chatpane_draw(e200_chatpane *p, const e200_grid *g, e200_region r, boo
     e200_rect line = e200_grid_rect(g, r.col, t.row + t.rows - 1, r.cols, 1);
     e200_fb_hline(g->fb, line.x, line.y + line.h - 1, line.w, 1);
 
-    /* The question, after a prompt. */
+    /* The quotes waiting, then the question after a prompt. */
     int qrow = t.row + t.rows;
+    if (p->quote_row) {
+        char qline[160] = "Quote:";
+        for (int i = 0; i < p->n_quotes; i++) {
+            size_t n = strlen(qline);
+            const char *name = strrchr(p->quotes[i].path, '/');
+            name = name ? name + 1 : p->quotes[i].path;
+            snprintf(qline + n, sizeof qline - n, "%s %s:%d", i ? "," : "",
+                     name[0] ? name : "text", p->quotes[i].line);
+        }
+        e200_grid_put(g, r.col, qrow, qline, r.cols, E200_ATTR_DIM);
+        qrow++;
+    }
     e200_grid_put(g, r.col, qrow, ">", 1, E200_ATTR_BOLD);
     e200_region q = {(uint16_t)(r.col + 2), (uint16_t)qrow, (uint16_t)(r.cols - 2),
                      (uint16_t)p->q_rows};
     p->question.no_cursor = !(focused && !p->in_trans);
     draw_question(p, g, q, qrow - 1);
+}
+
+/* ---- Taking text for the note ------------------------------------------------------ */
+
+static bool turn_at(const char *s, size_t n, const char *who)
+{
+    size_t k = strlen(who);
+    return n >= k && memcmp(s, who, k) == 0 && (n == k || s[k] == ' ' || s[k] == '\n');
+}
+
+char *e200_chatpane_take(e200_chatpane *p, size_t *len)
+{
+    e200_editor *t = &p->trans;
+    size_t from, to;
+    if (p->in_trans && e200_editor_selection(t, &from, &to)) {
+        char *s = malloc(to - from + 1);
+        if (!s) {
+            set_msg(p, "No memory");
+            return NULL;
+        }
+        e200_buf_copy(&t->buf, from, to - from, s);
+        s[to - from] = '\0';
+        *len = to - from;
+        return s;
+    }
+    size_t n = e200_buf_len(&t->buf);
+    char *all = malloc(n + 1);
+    if (!all) {
+        set_msg(p, "No memory");
+        return NULL;
+    }
+    e200_buf_copy(&t->buf, 0, n, all);
+    all[n] = '\0';
+    size_t pos = p->in_trans ? t->cursor : n;
+
+    /* The answer: the turn the cursor is in when it is Hermes's, else the
+     * first of Hermes's after it. */
+    size_t start = (size_t)-1, end = n;
+    bool want_next = false; /* the cursor is in a You turn, or before any */
+    bool found = false;
+    for (size_t at = 0; at < n;) {
+        const char *nl = memchr(all + at, '\n', n - at);
+        size_t le = nl ? (size_t)(nl - all) : n;
+        bool you = turn_at(all + at, le - at, "**You**");
+        bool hermes = turn_at(all + at, le - at, "**Hermes**");
+        if (you || hermes) {
+            if (found) { /* the turn after the answer ends it */
+                end = at;
+                break;
+            }
+            if (at <= pos) {
+                start = hermes ? le + 1 : (size_t)-1;
+                want_next = !hermes;
+            } else if (hermes && (want_next || start == (size_t)-1)) {
+                start = le + 1;
+                found = true;
+            } else {
+                found = start != (size_t)-1;
+                if (found) {
+                    end = at;
+                    break;
+                }
+            }
+        }
+        at = nl ? le + 1 : n;
+    }
+    if (start == (size_t)-1 || start > n) {
+        free(all);
+        set_msg(p, "No answer here");
+        return NULL;
+    }
+    /* Without the blank lines around it and the line saying it stopped. */
+    while (start < end && (all[start] == '\n' || all[start] == '\r')) start++;
+    while (end > start && strchr(" \t\r\n", all[end - 1])) end--;
+    size_t ls = end;
+    while (ls > start && all[ls - 1] != '\n') ls--;
+    if (end - ls > 10 && memcmp(all + ls, "*(Stopped", 9) == 0) {
+        end = ls;
+        while (end > start && strchr(" \t\r\n", all[end - 1])) end--;
+    }
+    if (end <= start) {
+        free(all);
+        set_msg(p, "No answer here");
+        return NULL;
+    }
+    memmove(all, all + start, end - start);
+    all[end - start] = '\0';
+    *len = end - start;
+    return all;
 }

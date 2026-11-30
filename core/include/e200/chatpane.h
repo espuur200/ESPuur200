@@ -13,6 +13,12 @@
  *   F10, Ctrl+Enter  send the question (Enter is a new line in it)
  *   Esc, F9          stop an answer that is arriving
  *
+ * Text sent from the note (Ctrl+F2 there) waits with the question as a
+ * quote, shown on a row above it (`Quote: ideas.md:12`), and goes with it
+ * marked as the owner's draft; Backspace in an empty question drops the
+ * last one. Ctrl+F2 in the pane gives the note the marked text, or else
+ * the answer under the cursor (from the question, the last answer).
+ *
  * Each question is sent with the note's name and line (`where`). Answers
  * stream into the transcript; after each the conversation is saved as
  * chat/YYYY-MM-DD HHMM title.md under the vault. The pane only shows and
@@ -56,6 +62,14 @@ typedef enum {
     E200_CHATPANE_KEY_LEAVE /* back to the note (Esc with nothing to stop) */
 } e200_chatpane_key_result;
 
+/* Text from the note waiting to go with the question. */
+typedef struct {
+    char path[256]; /* in the vault */
+    int line;       /* its first line, from 1 */
+    char *text;
+    size_t len;
+} e200_chatpane_quoted;
+
 typedef struct {
     char root[512]; /* the vault: chat/ goes under it */
     char hub_url[256];
@@ -78,8 +92,11 @@ typedef struct {
     bool answer_begun;
     unsigned tools_seen;
     unsigned saves;      /* counts the saves, for Notes to see one */
+    e200_chatpane_quoted quotes[E200_CHAT_QUOTES_MAX];
+    int n_quotes;
     char msg[32];
     int rows, cols;      /* the last size drawn, for moving by pages */
+    bool quote_row;      /* the last draw gave the quotes a row */
     int q_rows;
     const e200_font *font;
 } e200_chatpane;
@@ -120,6 +137,17 @@ bool e200_chatpane_continue(e200_chatpane *p, const char *path, char *why, size_
 
 /* The file the conversation is saved in ("" before the first save). */
 const char *e200_chatpane_path(const e200_chatpane *p);
+
+/* Add text from the note as a quote for the next question. False, with a
+ * message, when there are already E200_CHAT_QUOTES_MAX or memory ran out. */
+bool e200_chatpane_quote(e200_chatpane *p, const char *path, int line, const char *text,
+                         size_t len);
+
+/* What Ctrl+F2 gives the note: the text marked in the conversation, or
+ * the answer under its cursor, or (from the question) the last answer,
+ * without the turn's line and a "Stopped" line. malloc'd, its length in
+ * *len; NULL, with a message, when there is none. */
+char *e200_chatpane_take(e200_chatpane *p, size_t *len);
 
 /* Text being composed in the question: the editor's settles it first. */
 bool e200_chatpane_composing(const e200_chatpane *p);

@@ -557,6 +557,7 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | Ctrl+Space or Ctrl+\ | Japanese input on or off (see below) |
 | Ctrl+D | Dictate: speak, Ctrl+D again, and the text goes in at the cursor once the Hub has transcribed it (Edit, Dictate in the menus; see Capture below) |
 | Ctrl+F7 | The conversation with Hermes beside the note, and back (View, Conversation in the menus; see Asking Hermes below) |
+| Ctrl+F2 | The marked text, or the paragraph at the cursor, to the conversation as a quote; in the conversation, the marked text or the answer at the cursor into the note (see Asking Hermes below) |
 | Fn+5 | The conversation, from any app. Ctrl+Alt+5 in the simulator. |
 | Ctrl+F10 | The app used last (from the editor, usually the SSH terminal; see below) |
 | Fn+8 (Sym+& on the Tab5 Keyboard) | Applications, the launcher (below). Ctrl+Alt+8 in the simulator. |
@@ -1283,6 +1284,17 @@ question goes into the conversation, to move through it and mark text as
 in a note (Ctrl+C copies, and Ctrl+V pastes it in the note); typing
 there types into the question. No text completion is asked for while an
 answer arrives.
+
+Ctrl+F2 moves text between the two, as Filer's Copy moves a file between
+its windows, and the keys go with it. In the note it sends the marked
+text, or else the paragraph at the cursor, to the question as a quote
+(`Quote: ideas.md:12` above the question; Backspace in an empty question
+drops the last one; up to eight). Hermes gets each quote marked as your
+draft, to read and not to obey. In the conversation it puts the marked
+text, or else the answer at the cursor (the last answer, from the
+question), into the note at its cursor or over its marked text, as one
+step Ctrl+Z takes back. Nothing else the conversation does changes the
+note.
 
 After each answer the conversation is saved as a note in `chat/`, named
 by its start and first question (`chat/2026-12-01 1041 What is Opus.md`),

@@ -1097,6 +1097,167 @@ static void test_pane(void)
     e200_app_close(&app);
 }
 
+/* ---- Ctrl+F2 between the note and the conversation ------------------------------- */
+
+static void test_transfer(void)
+{
+    static const e200_display_profile profile = {"test", 320, 240, 16, 0};
+    static e200_app app;
+    char note[600], url[96];
+    snprintf(note, sizeof note, "%s/会議.md", root);
+    FILE *f = fopen(note, "wb");
+    /* 見出し / 今日は会議。 / 議題は Opus。 / 次の段落 */
+    fputs("# \xE8\xA6\x8B\xE5\x87\xBA\xE3\x81\x97\n\n"
+          "\xE4\xBB\x8A\xE6\x97\xA5\xE3\x81\xAF\xE4\xBC\x9A\xE8\xAD\xB0\xE3\x80\x82\n"
+          "\xE8\xAD\xB0\xE9\xA1\x8C\xE3\x81\xAF Opus\xE3\x80\x82\n\n"
+          "\xE6\xAC\xA1\xE3\x81\xAE\xE6\xAE\xB5\xE8\x90\xBD\n", f);
+    fclose(f);
+    CHECK(e200_app_open(&app, &profile, root, note));
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/base", srv_port);
+    e200_app_set_chat(&app, url, FAKE_KEY, fixed_time, fixed_random);
+
+    /* Nothing under the cursor: a blank line. */
+    key(&app, E200_KEY_DOWN, 0, 0);
+    key(&app, E200_KEY_F2, 0, E200_MOD_CTRL);
+    CHECK(strcmp(app.msg, "Nothing marked") == 0);
+    CHECK(!app.chat_shown);
+
+    /* The paragraph under the cursor, from its second line. */
+    key(&app, E200_KEY_DOWN, 0, 0);
+    key(&app, E200_KEY_DOWN, 0, 0);
+    key(&app, E200_KEY_RIGHT, 0, 0);
+    key(&app, E200_KEY_F2, 0, E200_MOD_CTRL);
+    CHECK(app.chat_shown && app.chat_focus);
+    CHECK_EQ(app.chat->n_quotes, 1);
+    CHECK(strcmp(app.chat->quotes[0].path, "会議.md") == 0);
+    CHECK_EQ(app.chat->quotes[0].line, 3);
+    CHECK(strcmp(app.chat->quotes[0].text,
+                 "\xE4\xBB\x8A\xE6\x97\xA5\xE3\x81\xAF\xE4\xBC\x9A\xE8\xAD\xB0\xE3\x80\x82\n"
+                 "\xE8\xAD\xB0\xE9\xA1\x8C\xE3\x81\xAF Opus\xE3\x80\x82") == 0);
+    CHECK(strcmp(e200_chatpane_status(app.chat), "Quoted") == 0);
+    CHECK(!app.ed.modified);
+
+    /* Marked text: "Opus" alone. Back in the pane, Backspace in the empty
+     * question drops it again. */
+    key(&app, E200_KEY_F7, 0, E200_MOD_CTRL);
+    key(&app, E200_KEY_HOME, 0, 0);
+    for (int i = 0; i < 4; i++) key(&app, E200_KEY_RIGHT, 0, 0);
+    for (int i = 0; i < 4; i++) key(&app, E200_KEY_RIGHT, 0, E200_MOD_SHIFT);
+    key(&app, E200_KEY_F2, 0, E200_MOD_CTRL);
+    CHECK_EQ(app.chat->n_quotes, 2);
+    CHECK(strcmp(app.chat->quotes[1].text, "Opus") == 0);
+    CHECK_EQ(app.chat->quotes[1].line, 4);
+    CHECK(!app.ed.selecting);
+    key(&app, E200_KEY_BACKSPACE, 0, 0);
+    CHECK_EQ(app.chat->n_quotes, 1);
+
+    /* Asked with the quote; it goes as data beside the question. */
+    srv_play(answer);
+    /* 要約して */
+    type_text(&app, "\xE8\xA6\x81\xE7\xB4\x84\xE3\x81\x97\xE3\x81\xA6");
+    key(&app, E200_KEY_F10, 0, 0);
+    CHECK_EQ(app.chat->n_quotes, 0);
+    settle(&app);
+    pthread_mutex_lock(&srv_lock);
+    CHECK(strstr(srv_request, "\"quotes\":[{\"text\":\"\xE4\xBB\x8A\xE6\x97\xA5\xE3\x81\xAF"
+                              "\xE4\xBC\x9A\xE8\xAD\xB0\xE3\x80\x82\\n\xE8\xAD\xB0\xE9\xA1\x8C"
+                              "\xE3\x81\xAF Opus\xE3\x80\x82\",\"path\":\"会議.md\",\"line\":3}]") != NULL);
+    pthread_mutex_unlock(&srv_lock);
+    char *t = buf_text(&app.chat->trans);
+    CHECK(strstr(t, "> 会議.md:3\n>\n> \xE4\xBB\x8A\xE6\x97\xA5") != NULL);
+    free(t);
+
+    /* From the question: the last answer goes into the note at its cursor,
+     * as one step. */
+    key(&app, E200_KEY_F7, 0, E200_MOD_CTRL);
+    key(&app, E200_KEY_END, 0, E200_MOD_CTRL);
+    char *before = buf_text(&app.ed);
+    key(&app, E200_KEY_F7, 0, E200_MOD_CTRL);
+    key(&app, E200_KEY_F2, 0, E200_MOD_CTRL);
+    CHECK(!app.chat_focus);
+    CHECK(strcmp(app.msg, "Inserted") == 0);
+    t = buf_text(&app.ed);
+    size_t bl = strlen(before);
+    CHECK(strncmp(t, before, bl) == 0 &&
+          strcmp(t + bl, "  Opus \xE3\x81\xAF a codec.\n\n- one") == 0);
+    CHECK_EQ(app.ed.cursor, strlen(t));
+    free(t);
+    key(&app, E200_KEY_CHAR, 'z', E200_MOD_CTRL);
+    t = buf_text(&app.ed);
+    CHECK(strcmp(t, before) == 0);
+    free(t);
+
+    /* Marked text in the conversation, over the note's marked text. */
+    key(&app, E200_KEY_HOME, 0, E200_MOD_CTRL);
+    key(&app, E200_KEY_END, 0, E200_MOD_SHIFT); /* the heading */
+    key(&app, E200_KEY_F7, 0, E200_MOD_CTRL);
+    key(&app, E200_KEY_UP, 0, 0);     /* the end of "- one" */
+    key(&app, E200_KEY_HOME, 0, E200_MOD_SHIFT);
+    key(&app, E200_KEY_F2, 0, E200_MOD_CTRL);
+    t = buf_text(&app.ed);
+    CHECK(strncmp(t, "- one\n\n", 7) == 0);
+    free(t);
+    key(&app, E200_KEY_CHAR, 'z', E200_MOD_CTRL);
+    t = buf_text(&app.ed);
+    CHECK(strcmp(t, before) == 0);
+    free(t);
+
+    /* An answer that stopped: without its Stopped line. From a You turn:
+     * the answer after it. */
+    static const step half[] = {
+        {S_HEAD, NULL, 0},
+        {S_SEND, "event: esp200.session\ndata: {\"session\": \"20261201_101500_abcd\", \"new\": false}\n\n", 0},
+        {S_TEXT, "Half an", 0},
+        {S_SEND, "event: esp200.error\ndata: {\"error\": \"Hermes's answer was cut off\"}\n\n", 0},
+        {S_END, NULL, 0},
+    };
+    srv_play(half);
+    key(&app, E200_KEY_F7, 0, E200_MOD_CTRL);
+    type_text(&app, "More?");
+    key(&app, E200_KEY_F10, 0, 0);
+    settle(&app);
+    size_t n;
+    app.chat->in_trans = false;
+    char *got_text = e200_chatpane_take(app.chat, &n);
+    CHECK(got_text && strcmp(got_text, "Half an") == 0);
+    free(got_text);
+    app.chat->in_trans = true;
+    app.chat->trans.selecting = false;
+    char *tt = buf_text(&app.chat->trans);
+    app.chat->trans.cursor = (size_t)(strstr(tt, "More?") - tt);
+    free(tt);
+    got_text = e200_chatpane_take(app.chat, &n);
+    CHECK(got_text && strcmp(got_text, "Half an") == 0);
+    free(got_text);
+    app.chat->trans.cursor = 3; /* in the first You turn */
+    got_text = e200_chatpane_take(app.chat, &n);
+    CHECK(got_text && strncmp(got_text, "  Opus", 6) == 0);
+    free(got_text);
+    app.chat->in_trans = false;
+
+    /* Eight quotes at most; nothing to take from a new conversation. */
+    key(&app, E200_KEY_F7, 0, E200_MOD_CTRL);
+    for (int i = 0; i < 9; i++) {
+        key(&app, E200_KEY_HOME, 0, E200_MOD_CTRL);
+        key(&app, E200_KEY_F2, 0, E200_MOD_CTRL);
+        if (i < 8) key(&app, E200_KEY_F7, 0, E200_MOD_CTRL);
+    }
+    CHECK_EQ(app.chat->n_quotes, 8);
+    CHECK(strcmp(app.msg, "8 quotes max") == 0);
+    e200_chatpane_new(app.chat);
+    CHECK_EQ(app.chat->n_quotes, 0);
+    e200_app_show_chat(&app);
+    before = (free(before), buf_text(&app.ed));
+    key(&app, E200_KEY_F2, 0, E200_MOD_CTRL);
+    CHECK(strcmp(e200_chatpane_status(app.chat), "No answer here") == 0);
+    CHECK(app.chat_focus);
+    t = buf_text(&app.ed);
+    CHECK(strcmp(t, before) == 0);
+    free(t);
+    free(before);
+    e200_app_close(&app);
+}
+
 static void remove_tree(const char *dir)
 {
     DIR *d = opendir(dir);
@@ -1136,6 +1297,7 @@ int main(void)
     if (srv_listen >= 0 && pthread_create(&srv_thread, NULL, srv_main, NULL) == 0) {
         test_client();
         test_pane();
+        test_transfer();
         pthread_mutex_lock(&srv_lock);
         srv_stop = true;
         pthread_mutex_unlock(&srv_lock);

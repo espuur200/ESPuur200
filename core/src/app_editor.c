@@ -3314,6 +3314,89 @@ static bool chat_tick(e200_app *app, bool online)
     return redraw;
 }
 
+static bool blank_line(const e200_buf *b, size_t ls)
+{
+    size_t le = e200_buf_line_end(b, ls);
+    for (size_t i = ls; i < le; i++) {
+        char c = e200_buf_at(b, i);
+        if (c != ' ' && c != '\t' && c != '\r') return false;
+    }
+    return true;
+}
+
+/* Ctrl+F2 in the note: the marked text, or the paragraph under the cursor,
+ * goes to the question as a quote, and the keys go with it. */
+static void note_to_chat(e200_app *app)
+{
+    e200_editor *ed = &app->ed;
+    const e200_buf *b = &ed->buf;
+    size_t from, to;
+    if (!e200_editor_selection(ed, &from, &to)) {
+        from = e200_buf_line_start(b, ed->cursor);
+        if (blank_line(b, from)) {
+            set_msg(app, "Nothing marked");
+            return;
+        }
+        while (from > 0) {
+            size_t prev = e200_buf_line_start(b, from - 1);
+            if (blank_line(b, prev)) break;
+            from = prev;
+        }
+        to = e200_buf_line_end(b, ed->cursor);
+        while (to < e200_buf_len(b) && !blank_line(b, to + 1)) to = e200_buf_line_end(b, to + 1);
+    }
+    while (to > from && (e200_buf_at(b, to - 1) == '\n' || e200_buf_at(b, to - 1) == '\r')) to--;
+    if (to == from) {
+        set_msg(app, "Nothing marked");
+        return;
+    }
+    char *text = malloc(to - from);
+    e200_chatpane *p = chat_pane(app);
+    if (!text || !p) {
+        free(text);
+        set_msg(app, "Out of memory");
+        return;
+    }
+    e200_buf_copy(b, from, to - from, text);
+    const char *rel = e200_path_inside(app->root, app->path);
+    if (!rel) rel = app->path;
+    while (*rel == '/') rel++;
+    int line = (int)(1 + e200_buf_count(b, 0, from, '\n'));
+    bool ok = e200_chatpane_quote(p, rel, line, text, to - from);
+    free(text);
+    if (!ok) {
+        set_msg(app, p->msg);
+        return;
+    }
+    ed->selecting = false;
+    e200_app_show_chat(app);
+}
+
+/* Ctrl+F2 in the conversation: the marked text, or the answer under the
+ * cursor, goes into the note at its cursor or over its selection, as one
+ * step that Ctrl+Z takes back; the keys go with it. */
+static void chat_to_note(e200_app *app)
+{
+    size_t n;
+    char *text = e200_chatpane_take(app->chat, &n);
+    if (!text) return; /* the pane says why */
+    e200_editor *ed = &app->ed;
+    unsigned step = e200_editor_begin_step(ed);
+    size_t at = ed->cursor, from, to;
+    bool ok = true;
+    if (e200_editor_selection(ed, &from, &to)) {
+        ok = e200_editor_delete_at(ed, step, from, to - from);
+        at = from;
+    }
+    ok = ok && e200_editor_insert_at(ed, step, at, text, n);
+    free(text);
+    ed->cursor = ok ? at + n : at;
+    ed->selecting = false;
+    ed->goal_col = -1;
+    chat_focus(app, false);
+    set_msg(app, ok ? "Inserted" : "Out of memory");
+}
+
 /* Keys for the conversation: Ctrl+F7 between the panes, and while the pane
  * has the keys, all but those Notes keeps (the menus, help, closing and
  * saving the note). True if the key was dealt with. */
@@ -3327,6 +3410,14 @@ static bool chat_key(e200_app *app, const e200_key_event *ev)
             e200_app_show_chat(app);
         else
             chat_focus(app, !app->chat_focus);
+        return true;
+    }
+    if (ev->key == E200_KEY_F2 && ctrl && !alt) {
+        app->msg[0] = '\0';
+        if (app->chat && app->chat_shown && app->chat_focus)
+            chat_to_note(app);
+        else
+            note_to_chat(app);
         return true;
     }
     if (!app->chat || !app->chat_shown || !app->chat_focus) return false;

@@ -72,7 +72,8 @@ typedef enum {
     SCREEN_STARTUP,
     SCREEN_CUSTOM,
     SCREEN_CHAT,
-    SCREEN_CHAT_NOTE
+    SCREEN_CHAT_NOTE,
+    SCREEN_CHAT_QUOTE
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -206,7 +207,7 @@ static const char chat_file[] =
     "**Hermes** 10:43\n\nThe wiki page *ESP200* says the recordings are cut every ten "
     "minutes.\n\n*(Stopped: Hermes's answer was cut off)*\n\n";
 
-static bool render_chat(e200_fb *fb, const e200_display_profile *p, int font_px, bool note_front)
+static bool render_chat(e200_fb *fb, const e200_display_profile *p, int font_px, screen kind)
 {
     static e200_app app;
     e200_display_profile profile = *p;
@@ -230,7 +231,21 @@ static bool render_chat(e200_fb *fb, const e200_display_profile *p, int font_px,
             e200_app_handle_key(&app, &ev);
         }
         app.chat->state = E200_CHATPANE_SEARCHING;
-        if (note_front) {
+        if (kind == SCREEN_CHAT_QUOTE) {
+            /* The paragraph at the note's start and a word from it, as
+             * Ctrl+F2 sends them, waiting above the question. */
+            app.chat->state = E200_CHATPANE_READY;
+            e200_key_event ev = {E200_KEY_F7, 0, E200_MOD_CTRL};
+            e200_app_handle_key(&app, &ev);
+            ev = (e200_key_event){E200_KEY_HOME, 0, E200_MOD_CTRL};
+            e200_app_handle_key(&app, &ev);
+            ev = (e200_key_event){E200_KEY_DOWN, 0, 0};
+            e200_app_handle_key(&app, &ev);
+            e200_app_handle_key(&app, &ev);
+            ev = (e200_key_event){E200_KEY_F2, 0, E200_MOD_CTRL};
+            e200_app_handle_key(&app, &ev);
+        }
+        if (kind == SCREEN_CHAT_NOTE) {
             e200_key_event ev = {E200_KEY_F7, 0, E200_MOD_CTRL};
             e200_app_handle_key(&app, &ev);
         }
@@ -824,8 +839,8 @@ static size_t render(screen kind, const char *display, int font_px, int net)
         render_calc(&fb, &p, font_px, CUSTOM_KEYS "@0 2@5@6");
     } else if (kind == SCREEN_CALC_MODES) {
         render_calc(&fb, &p, font_px, CALC_KEYS " #!om");
-    } else if (kind == SCREEN_CHAT || kind == SCREEN_CHAT_NOTE) {
-        if (!render_chat(&fb, &p, font_px, kind == SCREEN_CHAT_NOTE)) return 0;
+    } else if (kind == SCREEN_CHAT || kind == SCREEN_CHAT_NOTE || kind == SCREEN_CHAT_QUOTE) {
+        if (!render_chat(&fb, &p, font_px, kind)) return 0;
     } else if (kind == SCREEN_CALC_TYPING) {
         render_calc(&fb, &p, font_px, "1234567.5L");
     } else if (!render_lists(&fb, &p, font_px, kind))
@@ -952,11 +967,12 @@ int main(void)
         {SCREEN_CUSTOM, "800x480", 16, 0},
         {SCREEN_CHAT, "320x240", 16, 1},   {SCREEN_CHAT, "640x200", 16, 1},
         {SCREEN_CHAT, "800x480", 16, 1},   {SCREEN_CHAT_NOTE, "800x480", 16, 1},
+        {SCREEN_CHAT_QUOTE, "320x240", 16, 1},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
                                            "termhelp", "calc", "calcregs", "calcerror",
-                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes", "calcbus", "calctvm", "calcamort", "calciconv", "calcdate", "solvecat", "solvecalc", "solveedit", "solvesides", "plotconds", "plot", "plotroot", "cflow", "cflowplot", "statedit", "stats", "fcast", "sums", "statplot", "convselect", "conv", "convcur", "curedit", "convtemp", "customkeys", "startup", "custom", "chat", "chatnote"};
+                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes", "calcbus", "calctvm", "calcamort", "calciconv", "calcdate", "solvecat", "solvecalc", "solveedit", "solvesides", "plotconds", "plot", "plotroot", "cflow", "cflowplot", "statedit", "stats", "fcast", "sums", "statplot", "convselect", "conv", "convcur", "curedit", "convtemp", "customkeys", "startup", "custom", "chat", "chatnote", "chatquote"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
