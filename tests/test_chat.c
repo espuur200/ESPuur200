@@ -18,8 +18,11 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "e200/app.h"
 #include "e200/chat.h"
 #include "e200/chatlog.h"
+#include "e200/chatpane.h"
+#include "e200/host.h"
 #include "e200/complete.h"
 
 #define FAKE_KEY "hub-test-key"
@@ -893,6 +896,207 @@ static void test_log_cap(void)
     e200_chatlog_free(log);
 }
 
+/* ---- The pane in Notes ------------------------------------------------------------ */
+
+static int64_t fixed_time(void)
+{
+    return at(0);
+}
+
+static void fixed_random(void *buf, size_t n)
+{
+    memset(buf, 0x5a, n);
+}
+
+static void key(e200_app *app, e200_key k, uint32_t ch, uint8_t mods)
+{
+    e200_key_event ev = {k, ch, mods};
+    e200_app_handle_key(app, &ev);
+}
+
+static void type_text(e200_app *app, const char *s)
+{
+    for (; *s; s++) key(app, E200_KEY_CHAR, (uint32_t)(unsigned char)*s, 0);
+}
+
+static uint64_t clock_ms = 1000;
+
+/* Tick until the pane is no longer busy (at most ten seconds). */
+static void settle(e200_app *app)
+{
+    for (int i = 0; i < 5000; i++) {
+        e200_app_tick(app, clock_ms += 2, true);
+        if (!e200_chatpane_busy(app->chat)) return;
+        sleep_ms(2);
+    }
+}
+
+static char *buf_text(const e200_editor *e)
+{
+    size_t n = e200_buf_len(&e->buf);
+    char *s = malloc(n + 1);
+    e200_buf_copy(&e->buf, 0, n, s);
+    s[n] = '\0';
+    return s;
+}
+
+static void test_pane(void)
+{
+    static const e200_display_profile profile = {"test", 320, 240, 16, 0};
+    static e200_app app;
+    char note[600], url[96];
+    snprintf(note, sizeof note, "%s/ideas.md", root);
+    FILE *f = fopen(note, "wb");
+    fputs("Opus notes\nline two\n", f);
+    fclose(f);
+    CHECK(e200_app_open(&app, &profile, root, note));
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/base", srv_port);
+
+    /* No Hub: the question stays, the pane says so. */
+    key(&app, E200_KEY_F7, 0, E200_MOD_CTRL);
+    CHECK(app.chat != NULL && app.chat_shown && app.chat_focus);
+    type_text(&app, "Hi");
+    key(&app, E200_KEY_F10, 0, 0);
+    CHECK(strcmp(e200_chatpane_status(app.chat), "No Hub set") == 0);
+    CHECK_EQ(e200_buf_len(&app.chat->question.buf), 2);
+
+    e200_app_set_chat(&app, url, FAKE_KEY, fixed_time, fixed_random);
+    key(&app, E200_KEY_BACKSPACE, 0, 0);
+    key(&app, E200_KEY_BACKSPACE, 0, 0);
+    /* Enter is a new line in the question; F10 sends. */
+    type_text(&app, "What is");
+    key(&app, E200_KEY_ENTER, 0, 0);
+    type_text(&app, "Opus?");
+    srv_play(answer);
+    key(&app, E200_KEY_F10, 0, 0);
+    CHECK(e200_chatpane_busy(app.chat));
+    CHECK(e200_app_wants_tick(&app));
+    CHECK_EQ(e200_buf_len(&app.chat->question.buf), 0);
+    settle(&app);
+    CHECK(app.chat->state == E200_CHATPANE_READY);
+    pthread_mutex_lock(&srv_lock);
+    CHECK(strstr(srv_request, "\"question\":\"What is\\nOpus?\"") != NULL);
+    CHECK(strstr(srv_request, "\"app\":\"Notes\",\"where\":\"ideas.md:1\"") != NULL);
+    pthread_mutex_unlock(&srv_lock);
+    char *t = buf_text(&app.chat->trans);
+    CHECK(strstr(t, "**You** 10:41\n\nWhat is\nOpus?\n\n**Hermes** 10:41\n\n  Opus") != NULL);
+    CHECK(strstr(t, "- one\n\n") != NULL);
+    free(t);
+    char saved[600];
+    snprintf(saved, sizeof saved, "%s/chat/2026-12-01 1041 What is.md", root);
+    CHECK(strcmp(e200_chatpane_path(app.chat), saved) == 0);
+    char *file = slurp(saved);
+    CHECK(file && strstr(file, "hermes_session: 20261201_101500_abcd\n") != NULL);
+    free(file);
+
+    /* Up into the answer, mark a line, copy it, take it to the note. */
+    key(&app, E200_KEY_UP, 0, 0);
+    CHECK(app.chat->in_trans);
+    key(&app, E200_KEY_HOME, 0, 0);
+    key(&app, E200_KEY_END, 0, E200_MOD_SHIFT);
+    key(&app, E200_KEY_CHAR, 'c', E200_MOD_CTRL);
+    key(&app, E200_KEY_F7, 0, E200_MOD_CTRL);
+    CHECK(!app.chat_focus && app.chat_shown);
+    key(&app, E200_KEY_END, 0, E200_MOD_CTRL);
+    key(&app, E200_KEY_CHAR, 'v', E200_MOD_CTRL);
+    t = buf_text(&app.ed);
+    CHECK(strcmp(t, "Opus notes\nline two\n- one") == 0);
+    free(t);
+    /* Keys in the note are the note's. */
+    type_text(&app, "!");
+    CHECK(app.ed.modified);
+    CHECK_EQ(e200_buf_len(&app.chat->question.buf), 0);
+
+    /* Typing in the answers goes into the question. */
+    key(&app, E200_KEY_F7, 0, E200_MOD_CTRL);
+    key(&app, E200_KEY_UP, 0, 0);
+    CHECK(app.chat->in_trans);
+    type_text(&app, "And");
+    CHECK(!app.chat->in_trans);
+    t = buf_text(&app.chat->question);
+    CHECK(strcmp(t, "And") == 0);
+    free(t);
+
+    /* Esc stops an answer arriving; the Hub sees the hang-up. */
+    static const step slow_answer[] = {
+        {S_HEAD, NULL, 0},
+        {S_SEND, "event: esp200.session\ndata: {\"session\": \"20261201_101500_abcd\", \"new\": false}\n\n", 0},
+        {S_TEXT, "Partly", 0},
+        {S_KEEP, NULL, 5000},
+        {S_END, NULL, 0},
+    };
+    srv_play(slow_answer);
+    int gone = srv_get(&srv_gone);
+    key(&app, E200_KEY_ENTER, 0, E200_MOD_CTRL);
+    for (int i = 0; i < 2000 && app.chat->state != E200_CHATPANE_ANSWERING; i++) {
+        e200_app_tick(&app, clock_ms += 2, true);
+        sleep_ms(1);
+    }
+    CHECK(app.chat->state == E200_CHATPANE_ANSWERING);
+    key(&app, E200_KEY_ESC, 0, 0);
+    CHECK(!e200_chatpane_busy(app.chat));
+    CHECK(app.chat_focus); /* Esc stopped; it did not leave */
+    for (int i = 0; i < 100 && srv_get(&srv_gone) == gone; i++) sleep_ms(10);
+    CHECK_EQ(srv_get(&srv_gone), gone + 1);
+    file = slurp(saved);
+    CHECK(file && strstr(file, "Partly\n\n*(Stopped: stopped)*\n\n") != NULL);
+    CHECK(file && count(file, "**You**") == 2);
+    free(file);
+    /* Esc again: back to the note. */
+    key(&app, E200_KEY_ESC, 0, 0);
+    CHECK(!app.chat_focus);
+
+    /* The Hub refuses. */
+    static const step refused[] = {{S_STATUS, "401 Unauthorized", 0}, {S_END, NULL, 0}};
+    srv_play(refused);
+    key(&app, E200_KEY_F7, 0, E200_MOD_CTRL);
+    type_text(&app, "Again");
+    key(&app, E200_KEY_F10, 0, 0);
+    settle(&app);
+    CHECK(strcmp(e200_chatpane_status(app.chat), "Hub refused") == 0);
+
+    /* Continue a saved conversation from its note: the menus, View,
+     * Continue Conversation; the note is read again after the next save. */
+    key(&app, E200_KEY_F7, 0, E200_MOD_CTRL);
+    key(&app, E200_KEY_CHAR, 's', E200_MOD_CTRL);
+    CHECK(e200_app_open_file(&app, saved));
+    key(&app, E200_KEY_CHAR, 'v', E200_MOD_ALT);
+    key(&app, E200_KEY_CHAR, 't', 0);
+    CHECK(app.chat_focus);
+    CHECK(strcmp(e200_chatpane_path(app.chat), saved) == 0);
+    srv_play(answer);
+    type_text(&app, "One more");
+    key(&app, E200_KEY_F10, 0, 0);
+    settle(&app);
+    e200_app_tick(&app, clock_ms += 2, true);
+    t = buf_text(&app.ed);
+    CHECK(count(t, "**You**") == 4);
+    CHECK(strstr(t, "One more") != NULL);
+    free(t);
+    CHECK(!app.ed.modified);
+
+    /* View, New Conversation: an empty pane; the next question makes
+     * another file. */
+    key(&app, E200_KEY_MENU, 0, 0);
+    key(&app, E200_KEY_CHAR, 'v', 0);
+    key(&app, E200_KEY_CHAR, 'n', 0);
+    CHECK_EQ(e200_buf_len(&app.chat->trans.buf), 0);
+    CHECK(strcmp(e200_chatpane_path(app.chat), "") == 0);
+
+    /* View, Conversation hides it; Fn+5 (App5) through the host shows it. */
+    key(&app, E200_KEY_MENU, 0, 0);
+    key(&app, E200_KEY_CHAR, 'v', 0);
+    key(&app, E200_KEY_CHAR, 'v', 0);
+    CHECK(!app.chat_shown);
+    e200_host host;
+    e200_host_init(&host);
+    e200_host_add(&host, &e200_editor_host_app, &app);
+    e200_key_event fn5 = {E200_KEY_APP5, 0, 0};
+    e200_host_handle_key(&host, &fn5);
+    CHECK(app.chat_shown && app.chat_focus);
+    e200_app_close(&app);
+}
+
 static void remove_tree(const char *dir)
 {
     DIR *d = opendir(dir);
@@ -925,18 +1129,19 @@ int main(void)
     test_title();
     test_log();
     test_log_cap();
-    remove_tree(root);
     test_body();
     test_events();
     srv_listen = listen_local(&srv_port);
     CHECK(srv_listen >= 0);
     if (srv_listen >= 0 && pthread_create(&srv_thread, NULL, srv_main, NULL) == 0) {
         test_client();
+        test_pane();
         pthread_mutex_lock(&srv_lock);
         srv_stop = true;
         pthread_mutex_unlock(&srv_lock);
         pthread_join(srv_thread, NULL);
         close(srv_listen);
     }
+    remove_tree(root);
     return check_report("chat");
 }

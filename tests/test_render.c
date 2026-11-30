@@ -5,6 +5,7 @@
  * review the changed images before committing them. */
 #define _POSIX_C_SOURCE 200809L
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -69,7 +70,9 @@ typedef enum {
     SCREEN_CONV_TEMP,
     SCREEN_CUSTOM_KEYS,
     SCREEN_STARTUP,
-    SCREEN_CUSTOM
+    SCREEN_CUSTOM,
+    SCREEN_CHAT,
+    SCREEN_CHAT_NOTE
 } screen;
 
 static void render_demo(e200_fb *fb, const e200_display_profile *p, int font_px)
@@ -186,6 +189,59 @@ static bool render_editor(e200_fb *fb, const e200_display_profile *p, int font_p
     e200_app_render(&app, fb);
     e200_app_close(&app);
     return true;
+}
+
+/* The conversation with Hermes: a saved one taken up again, a question
+ * being typed and Hermes searching, beside the note or in its place. */
+#define RC "render-chat-vault"
+#define RC_FILE RC "/chat/2026-12-01 1041 What is Opus.md"
+static const char chat_file[] =
+    "---\ntype: esp200-chat\nconversation: 0190f3a2-7b1c-7d4e-8f00-123456789abc\n"
+    "hermes_session: api-cb603ed4deb1a148\nstarted: 2026-12-01T10:41:00+09:00\n---\n\n"
+    "# What is Opus\n\nContinue on Discord: `/resume --all api-cb603ed4deb1a148`\n\n"
+    "**You** 10:41\n\n> ideas.md:3\n>\n> ESP200 の録音は Opus で\n\nWhat is Opus?\n\n"
+    "**Hermes** 10:41\n\nOpus is an open audio codec. It is good for speech at **16 kbit/s**, "
+    "which is what the ESP200 records.\n\n- low delay\n- 日本語の音声にも向いています。\n\n"
+    "**You** 10:43\n\nAnd the wiki?\n\n"
+    "**Hermes** 10:43\n\nThe wiki page *ESP200* says the recordings are cut every ten "
+    "minutes.\n\n*(Stopped: Hermes's answer was cut off)*\n\n";
+
+static bool render_chat(e200_fb *fb, const e200_display_profile *p, int font_px, bool note_front)
+{
+    static e200_app app;
+    e200_display_profile profile = *p;
+    profile.default_font_px = (uint8_t)font_px;
+    mkdir(RC, 0777);
+    mkdir(RC "/chat", 0777);
+    FILE *f = fopen(RC_FILE, "wb");
+    if (!f) return false;
+    fputs(chat_file, f);
+    fclose(f);
+    bool ok = e200_app_open(&app, &profile, RC, RC "/ideas.md");
+    if (ok) {
+        app.msg[0] = '\0';
+        e200_editor_insert(&app.ed, editor_text, sizeof editor_text - 1);
+        e200_app_set_chat(&app, "", "", NULL, NULL);
+        char why[32];
+        ok = e200_chatpane_continue(app.chat, RC_FILE, why, sizeof why);
+        e200_app_show_chat(&app);
+        for (const char *c = "Which bitrate for memos?"; ok && *c; c++) {
+            e200_key_event ev = {E200_KEY_CHAR, (uint32_t)*c, 0};
+            e200_app_handle_key(&app, &ev);
+        }
+        app.chat->state = E200_CHATPANE_SEARCHING;
+        if (note_front) {
+            e200_key_event ev = {E200_KEY_F7, 0, E200_MOD_CTRL};
+            e200_app_handle_key(&app, &ev);
+        }
+        e200_app_render(&app, fb);
+        app.chat->state = E200_CHATPANE_READY;
+        e200_app_close(&app);
+    }
+    remove(RC_FILE);
+    rmdir(RC "/chat");
+    rmdir(RC);
+    return ok;
 }
 
 /* A suggestion after the cursor: dimmed, wrapped with the paragraph it
@@ -768,6 +824,8 @@ static size_t render(screen kind, const char *display, int font_px, int net)
         render_calc(&fb, &p, font_px, CUSTOM_KEYS "@0 2@5@6");
     } else if (kind == SCREEN_CALC_MODES) {
         render_calc(&fb, &p, font_px, CALC_KEYS " #!om");
+    } else if (kind == SCREEN_CHAT || kind == SCREEN_CHAT_NOTE) {
+        if (!render_chat(&fb, &p, font_px, kind == SCREEN_CHAT_NOTE)) return 0;
     } else if (kind == SCREEN_CALC_TYPING) {
         render_calc(&fb, &p, font_px, "1234567.5L");
     } else if (!render_lists(&fb, &p, font_px, kind))
@@ -892,11 +950,13 @@ int main(void)
         {SCREEN_CUSTOM_KEYS, "320x240", 16, 0}, {SCREEN_CUSTOM_KEYS, "640x200", 16, 0},
         {SCREEN_STARTUP, "320x240", 16, 0}, {SCREEN_CUSTOM, "320x240", 16, 0},
         {SCREEN_CUSTOM, "800x480", 16, 0},
+        {SCREEN_CHAT, "320x240", 16, 1},   {SCREEN_CHAT, "640x200", 16, 1},
+        {SCREEN_CHAT, "800x480", 16, 1},   {SCREEN_CHAT_NOTE, "800x480", 16, 1},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
                                            "termhelp", "calc", "calcregs", "calcerror",
-                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes", "calcbus", "calctvm", "calcamort", "calciconv", "calcdate", "solvecat", "solvecalc", "solveedit", "solvesides", "plotconds", "plot", "plotroot", "cflow", "cflowplot", "statedit", "stats", "fcast", "sums", "statplot", "convselect", "conv", "convcur", "curedit", "convtemp", "customkeys", "startup", "custom"};
+                                           "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes", "calcbus", "calctvm", "calcamort", "calciconv", "calcdate", "solvecat", "solvecalc", "solveedit", "solvesides", "plotconds", "plot", "plotroot", "cflow", "cflowplot", "statedit", "stats", "fcast", "sums", "statplot", "convselect", "conv", "convcur", "curedit", "convtemp", "customkeys", "startup", "custom", "chat", "chatnote"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

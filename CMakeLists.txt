@@ -291,6 +291,15 @@ if(E200_BUILD_TESTS)
       set_tests_properties(ssh_live PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
     endif()
 
+    # The conversation pane: opened, a question typed in kana, sent with no
+    # Hub (it says so), into the transcript and back to the note.
+    add_test(NAME sim_keys_chat COMMAND esp200-sim --no-config --dict ${E200_TEST_DICT}
+      --display 320x240 --root ${CMAKE_CURRENT_BINARY_DIR}
+      --screenshot ${CMAKE_CURRENT_BINARY_DIR}/sim_keys_chat.pbm
+      --keys "Ctrl+F7 \"What is \" Kana \"kisha\" Space F10 Up Ctrl+F7 App5 Esc"
+      ${CMAKE_CURRENT_BINARY_DIR}/sim_keys_missing.md)
+    set_tests_properties(sim_keys_chat PROPERTIES ENVIRONMENT "OPENROUTER_API_KEY=")
+
     add_test(NAME sim_keys_bad COMMAND esp200-sim
       --screenshot ${CMAKE_CURRENT_BINARY_DIR}/sim_keys.pbm --keys "F4 Bogus")
     set_tests_properties(sim_keys_bad PROPERTIES WILL_FAIL TRUE)

@@ -556,6 +556,8 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | Ctrl+S or F10 | Save |
 | Ctrl+Space or Ctrl+\ | Japanese input on or off (see below) |
 | Ctrl+D | Dictate: speak, Ctrl+D again, and the text goes in at the cursor once the Hub has transcribed it (Edit, Dictate in the menus; see Capture below) |
+| Ctrl+F7 | The conversation with Hermes beside the note, and back (View, Conversation in the menus; see Asking Hermes below) |
+| Fn+5 | The conversation, from any app. Ctrl+Alt+5 in the simulator. |
 | Ctrl+F10 | The app used last (from the editor, usually the SSH terminal; see below) |
 | Fn+8 (Sym+& on the Tab5 Keyboard) | Applications, the launcher (below). Ctrl+Alt+8 in the simulator. |
 | Fn+9 (Sym+C on the Tab5 Keyboard) | Capture: write something down to deal with later, from any app (below). Ctrl+Alt+9 in the simulator. |
@@ -1261,6 +1263,33 @@ The Hub (`server/hub`, its README has the details) stores each capture
 and writes it as a Markdown file into a folder the agent on the server
 reads (Hermes; the skill is `server/hermes/esp200-inbox`).
 
+### Asking Hermes
+
+Ctrl+F7 in a note (or Fn+5 from any app) opens a conversation with
+Hermes, the agent on the home server, through the Hub (`E200_HUB_URL`
+and `E200_HUB_KEY`, as for captures). Hermes only reads and answers here:
+it searches the wiki, the filed captures and the meetings, and runs or
+changes nothing (`server/hermes/esp200-read`). On a screen of 77 columns
+or more the note and the conversation are side by side; on a narrower one
+Ctrl+F7 shows one, then the other.
+
+The pane is the session and its state on its top row (Thinking,
+Searching, Answering, or why it stopped), the conversation, and the
+question at its foot. Type the question (Japanese input works; Enter is
+a new line) and send it with F10 or Ctrl+Enter, with the note's name and
+the cursor's line; the answer streams in. Esc or F9 stops an answer that
+is arriving, and Esc otherwise goes back to the note. Up from the
+question goes into the conversation, to move through it and mark text as
+in a note (Ctrl+C copies, and Ctrl+V pastes it in the note); typing
+there types into the question. No text completion is asked for while an
+answer arrives.
+
+After each answer the conversation is saved as a note in `chat/`, named
+by its start and first question (`chat/2026-12-01 1041 What is Opus.md`),
+with the session in its frontmatter and a `/resume --all` line that
+continues it on Discord. View, Continue Conversation in such a note takes
+it up again; View, New Conversation starts another.
+
 ## Tests
 
 ```sh
@@ -1298,7 +1327,12 @@ kernels ThreadSanitizer otherwise sometimes stops at start-up with
   back, repair after a cut), the recorder's segments, and long recordings
   (the record keys, bookmarks, the capture, recovery, the upload order).
 - `hub` runs the Hub's own tests (`server/hub/test_hub.py`) against a Hub it
-  starts on this machine.
+  starts on this machine; `hermes_read` the read-only Hermes tools'.
+- `chat` checks the conversation with Hermes: the request, the stream's
+  events, the client against a stand-in Hub (tools, errors, timeouts,
+  cancel), the conversation saved as a note and taken up again, and the
+  pane in Notes (asking, stopping, marking and copying an answer into the
+  note, Continue, Fn+5).
 - `core` checks UTF-8 decoding, framebuffer drawing, font lookup, the cell
   grid, layout rules and display profiles.
 - `editor` checks the text buffer, file loading and saving, wrapping, cursor

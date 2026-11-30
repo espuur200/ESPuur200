@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "e200/chatpane.h"
 #include "e200/complete.h"
 #include "e200/dialog.h"
 #include "e200/help.h"
@@ -221,6 +222,13 @@ typedef struct {
     int dict_seen;                       /* its state at the last tick */
     char dict_note[E200_PATH_MAX];       /* the note it was started in */
     char *dict_pending;                  /* text waiting for the input method to finish */
+
+    /* The conversation with Hermes beside the note (chatpane.h): shown or
+     * not, and whether it has the keys. Side by side on a wide screen, in
+     * place of the note on a narrow one. */
+    e200_chatpane *chat; /* NULL until set up or first shown */
+    bool chat_shown, chat_focus;
+    unsigned chat_saves; /* the pane's saves seen */
 } e200_app;
 
 /* Open `path` with `root` as the vault folder. A path that does not exist
@@ -262,6 +270,14 @@ void e200_app_render(e200_app *app, e200_fb *fb);
  * it: free it after e200_app_close. delay_ms is the pause in typing before
  * a suggestion is asked for. */
 void e200_app_set_completion(e200_app *app, e200_complete *client, int delay_ms);
+
+/* The conversation pane's Hub (url and key, copied; empty for none), and
+ * the clock and random numbers for a conversation's ID. */
+void e200_app_set_chat(e200_app *app, const char *hub_url, const char *key,
+                       int64_t (*unix_time)(void), void (*random)(void *, size_t));
+
+/* Show the conversation pane with the keys in it (Fn+5). */
+void e200_app_show_chat(e200_app *app);
 
 /* Give the app a converter for Japanese input, or NULL for none. The app
  * does not own it: free it after e200_app_close. */

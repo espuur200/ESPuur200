@@ -867,7 +867,7 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
     }
     free(st.scratch);
 
-    if (cursor_seen && cursor_col < region.cols) {
+    if (cursor_seen && cursor_col < region.cols && !e->no_cursor) {
         if (cursor_col + cursor_w > region.cols) cursor_w = region.cols - cursor_col;
         e200_rect cell = e200_grid_rect(g, region.col + cursor_col, region.row + cursor_row,
                                         cursor_w, 1);

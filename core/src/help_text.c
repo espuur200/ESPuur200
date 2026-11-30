@@ -41,7 +41,8 @@ static const e200_help_page notes_pages[] = {
      "\n"
      "The screen: {View and margins|view}.\n"
      "\n"
-     "Help from the machine: {Text completion|completion}, {Japanese input|japanese}.\n"
+     "Help from the machine: {Text completion|completion}, {Japanese input|japanese}, "
+     "{Asking Hermes|conversation}.\n"
      "\n"
      "{How to use help|help}. {About Notes|about}."},
     {"keys", "Keys",
@@ -57,6 +58,7 @@ static const e200_help_page notes_pages[] = {
      "F10         Save (Ctrl+S)\n"
      "Shift+F10   Save as another name\n"
      "Alt, Menu   The {menus|menus}\n"
+     "Ctrl+F7     The {conversation|conversation} and back\n"
      "Ctrl+Q      Close\n"
      "Ins         Typeover ({more|typeover})\n"
      "Ctrl+Left, Ctrl+Right  A word ({more|words})\n"
@@ -237,6 +239,28 @@ static const e200_help_page notes_pages[] = {
      "Esc         Back to the kana\n"
      "F6, F7      Hiragana, katakana\n"
      "Tab         The language model's sentence, when one is offered"},
+    {"conversation", "Asking Hermes",
+     "The conversation pane asks Hermes, on the home server, through the Hub; it needs the "
+     "network and E200_HUB_URL and E200_HUB_KEY in the settings.\n"
+     "\n"
+     "Ctrl+F7     Between the note and the conversation; it opens the pane\n"
+     "Fn+5        The conversation, from any app\n"
+     "F10         Send the question (also Ctrl+Enter); Enter is a new line\n"
+     "Esc, F9     Stop an answer that is arriving; Esc otherwise back to the note\n"
+     "Up, Down    From the question into the answers and back; move and mark them as "
+     "in a note, Ctrl+C copies\n"
+     "\n"
+     "On a wide screen the note and the conversation are side by side; on a narrow one "
+     "Ctrl+F7 shows one, then the other. The row at the pane's top shows the Hermes "
+     "session and what is happening: Thinking, Searching, Answering, or why it stopped.\n"
+     "\n"
+     "Each question goes with the note's name and the cursor's line. Hermes only reads and "
+     "answers: it searches the wiki, the captures and the meetings, and changes nothing.\n"
+     "\n"
+     "After each answer the conversation is saved as a note in chat/, named by its start "
+     "and first question, with the line that continues it on Discord. View, Continue "
+     "Conversation in such a note takes it up again; View, New Conversation starts "
+     "another. No text completion is asked for while an answer arrives."},
     {"help", "How to Use Help", USING_HELP},
     {"about", "About Notes",
      "Notes is the editor of the ESP200, a pocket writing device after the HP 200LX. Its "

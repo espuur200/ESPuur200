@@ -274,7 +274,17 @@ static bool host_key(e200_host *h, const e200_key_event *ev)
         int listed[E200_HOST_MAX_APPS];
         int n = e200_host_listed(h, listed);
         int k = (int)(ev->key - E200_KEY_APP1);
-        if (k < n) e200_host_open(h, listed[k]);
+        if (k < n) {
+            e200_host_open(h, listed[k]);
+            return true;
+        }
+        for (int i = 0; i < h->count; i++) {
+            const e200_host_app *a = h->apps[i].app;
+            if (a->app_key && a->app_key(h->apps[i].self, k + 1)) {
+                e200_host_open(h, i);
+                break;
+            }
+        }
         return true;
     }
     return false;
@@ -393,6 +403,14 @@ static bool editor_open_file(void *self, const char *path)
     return e200_app_open_file(self, path);
 }
 
+/* Fn+5 (App5): the conversation beside the note. */
+static bool editor_app_key(void *self, int n)
+{
+    if (n != 5) return false;
+    e200_app_show_chat(self);
+    return true;
+}
+
 /* The note, relative to the vault, and the cursor's line. */
 static bool editor_where(const void *self, char *out, size_t cap)
 {
@@ -437,6 +455,7 @@ const e200_host_app e200_editor_host_app = {
     .icon = notes_icon,
     .open_file = editor_open_file,
     .where = editor_where,
+    .app_key = editor_app_key,
 };
 
 static e200_host_result term_key(void *self, const e200_key_event *ev)

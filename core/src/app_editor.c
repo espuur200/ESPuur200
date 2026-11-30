@@ -53,12 +53,38 @@ static bool app_layout(const e200_app *app, const e200_grid *g, e200_layout *l)
     return true;
 }
 
+/* The conversation pane side by side with the note. */
+static bool chat_split(const e200_app *app, const e200_layout *l)
+{
+    return app->chat && app->chat_shown && l->content.cols >= E200_CHATPANE_SPLIT_COLS;
+}
+
+/* Where the conversation pane goes: the right half, or all of the
+ * content when it is shown alone. */
+static e200_region chat_region(const e200_app *app, const e200_layout *l)
+{
+    e200_region r = l->content;
+    if (chat_split(app, l)) {
+        uint16_t w0 = (uint16_t)((r.cols - 1) / 2);
+        r.col = (uint16_t)(r.col + w0 + 1);
+        r.cols = (uint16_t)(r.cols - w0 - 1);
+    }
+    return r;
+}
+
+static bool chat_busy(const e200_app *app);
+static bool chat_tick(e200_app *app, bool online);
+static bool chat_key(e200_app *app, const e200_key_event *ev);
+static bool note_is_chat(const e200_app *app);
+static void chat_continue(e200_app *app);
+
 /* Where the text goes: the content less a ruler row when one is shown,
  * and no wider than the right margin. *ruler is the ruler's row, or -1. */
 static e200_region text_region(const e200_app *app, const e200_layout *l, int *ruler)
 {
     e200_region r = l->content;
     *ruler = -1;
+    if (chat_split(app, l)) r.cols = (uint16_t)((r.cols - 1) / 2);
     if (app->ruler && r.rows > 3) {
         *ruler = r.row;
         r.row++;
@@ -1063,7 +1089,7 @@ static bool searching(const e200_app *app)
 
 bool e200_app_wants_tick(const e200_app *app)
 {
-    if (searching(app)) return true;
+    if (searching(app) || chat_busy(app)) return true;
     return app->ai &&
            (app->ai_busy || app->ai_armed || app->ai_touched || app->conv_busy || conv_due(app));
 }
@@ -1193,6 +1219,7 @@ bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
     if (dictation_tick(app)) redraw = true;
     if (remote_tick(app)) redraw = true;
     if (searching(app) && e200_ns_step(&app->found, SEARCH_BUDGET)) redraw = true;
+    if (chat_tick(app, online)) redraw = true;
     if (app->ai_touched) {
         app->ai_touched = false;
         app->ai_idle_from = now_ms;
@@ -1202,7 +1229,7 @@ bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
     if (conv_due(app)) {
         /* Asked about when the conversion starts or not at all, so that a
          * conversion made offline does not keep the loop awake. */
-        if (online && now_ms >= app->ai_retry_at) {
+        if (online && now_ms >= app->ai_retry_at && !chat_busy(app)) {
             conv_request(app);
         } else {
             memcpy(app->conv_kana, app->ime.kana, app->ime.kana_len);
@@ -1213,7 +1240,9 @@ bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
     if (app->ai_busy) return ai_collect(app, now_ms) || redraw;
     if (app->ai_armed && now_ms - app->ai_idle_from >= (uint64_t)app->ai_delay_ms) {
         app->ai_armed = false;
-        if (app->ai_on && online && now_ms >= app->ai_retry_at) ai_request(app);
+        /* No completion while an answer streams. */
+        if (app->ai_on && online && now_ms >= app->ai_retry_at && !chat_busy(app))
+            ai_request(app);
     }
     return redraw;
 }
@@ -1368,6 +1397,7 @@ bool e200_app_resume(e200_app *app, bool keep_note)
 void e200_app_set_japanese(e200_app *app, e200_kkc *kkc)
 {
     e200_ime_init(&app->ime, kkc);
+    if (app->chat) e200_chatpane_set_japanese(app->chat, kkc);
 }
 
 /* Put the text the input method has settled where the typing goes: into
@@ -1454,6 +1484,11 @@ void e200_app_close(e200_app *app)
     free(app->linked);
     app->linked = NULL;
     app->linked_len = 0;
+    if (app->chat) {
+        e200_chatpane_free(app->chat);
+        free(app->chat);
+        app->chat = NULL;
+    }
 }
 
 bool e200_app_open_file(e200_app *app, const char *path)
@@ -1612,6 +1647,9 @@ enum {
     CMD_BACKLINKS,
     CMD_CHECKBOX,
     CMD_DICTATE,
+    CMD_CHAT,
+    CMD_CHAT_NEW,
+    CMD_CHAT_CONTINUE,
     CMD_HELP,
     CMD_HELP_KEYS,
     CMD_HELP_HELP,
@@ -1640,6 +1678,10 @@ static const e200_menu_item view_items[] = {
     {"&Ctrl Characters", NULL, CMD_SHOW_ENDS},
     {"&Ruler", NULL, CMD_RULER},
     {"&Status", NULL, CMD_STATUS},
+    {NULL, NULL, 0},
+    {"Con&versation", "Ctrl+F7", CMD_CHAT},
+    {"&New Conversation", NULL, CMD_CHAT_NEW},
+    {"Con&tinue Conversation", NULL, CMD_CHAT_CONTINUE},
 };
 static const e200_menu_item format_items[] = {
     {"&Bold", "F2", CMD_BOLD},
@@ -1766,6 +1808,8 @@ static unsigned menu_flags(const void *ctx, int cmd)
     case CMD_SHOW_ENDS: on = app->show_ends; break;
     case CMD_RULER: on = app->ruler; break;
     case CMD_STATUS: on = !app->hide_status; break;
+    case CMD_CHAT: on = app->chat && app->chat_shown; break;
+    case CMD_CHAT_CONTINUE: off = !note_is_chat(app); break;
     default: break;
     }
     return (off ? E200_MENU_DISABLED : 0u) | (on ? E200_MENU_CHECKED : 0u);
@@ -2952,6 +2996,18 @@ static bool run_cmd(e200_app *app, int cmd)
     case CMD_BACKLINKS: found_start(app, FOUND_LINKS, NULL); break;
     case CMD_CHECKBOX: toggle_box(app); break;
     case CMD_DICTATE: dictate(app); break;
+    case CMD_CHAT:
+        if (app->chat && app->chat_shown) {
+            app->chat_shown = app->chat_focus = false;
+        } else {
+            e200_app_show_chat(app);
+        }
+        break;
+    case CMD_CHAT_NEW:
+        e200_app_show_chat(app);
+        if (app->chat) e200_chatpane_new(app->chat);
+        break;
+    case CMD_CHAT_CONTINUE: chat_continue(app); break;
     case CMD_AI: toggle_ai(app); break;
     case CMD_JAPANESE: toggle_japanese(app); break;
     case CMD_HELP: open_help(app, NULL); break;
@@ -3142,6 +3198,155 @@ static bool handle_key(e200_app *app, const e200_key_event *ev)
 
 static bool handle_any_key(e200_app *app, const e200_key_event *ev);
 
+/* ---- The conversation pane ----------------------------------------------- */
+
+static e200_chatpane *chat_pane(e200_app *app)
+{
+    if (app->chat) return app->chat;
+    app->chat = malloc(sizeof *app->chat);
+    if (!app->chat) {
+        set_msg(app, "Out of memory");
+        return NULL;
+    }
+    e200_chatpane_init(app->chat, app->root);
+    e200_chatpane_set_japanese(app->chat, app->ime.kkc);
+    return app->chat;
+}
+
+void e200_app_set_chat(e200_app *app, const char *hub_url, const char *key,
+                       int64_t (*unix_time)(void), void (*random)(void *, size_t))
+{
+    e200_chatpane *p = chat_pane(app);
+    if (!p) return;
+    e200_chatpane_set_hub(p, hub_url, key);
+    e200_chatpane_set_env(p, unix_time, random);
+}
+
+/* The clipboard goes with the keys from one pane to the other. */
+static void pass_clip(e200_editor *from, e200_editor *to)
+{
+    if (!from->clip) return;
+    free(to->clip);
+    to->clip = from->clip;
+    to->clip_len = from->clip_len;
+    from->clip = NULL;
+    from->clip_len = 0;
+}
+
+static void chat_focus(e200_app *app, bool focus)
+{
+    if (!app->chat || app->chat_focus == focus) return;
+    e200_editor *pane = &app->chat->question;
+    if (focus) {
+        pass_clip(&app->ed, pane);
+        app->chat->ime.on = app->ime.on && app->chat->ime.kkc;
+    } else {
+        pass_clip(pane, &app->ed);
+        app->ime.on = app->chat->ime.on && app->ime.kkc;
+    }
+    app->chat_focus = focus;
+}
+
+void e200_app_show_chat(e200_app *app)
+{
+    if (!chat_pane(app)) return;
+    app->chat_shown = true;
+    chat_focus(app, true);
+}
+
+static bool chat_busy(const e200_app *app)
+{
+    return app->chat && e200_chatpane_busy(app->chat);
+}
+
+/* The note and the cursor's line, relative to the vault. */
+static void note_where(const e200_app *app, char *out, size_t cap)
+{
+    const char *rel = e200_path_inside(app->root, app->path);
+    if (!rel) rel = app->path;
+    while (*rel == '/') rel++;
+    size_t line = 1 + e200_buf_count(&app->ed.buf, 0, app->ed.cursor, '\n');
+    snprintf(out, cap, "%s:%zu", rel, line);
+}
+
+static bool note_is_chat(const e200_app *app)
+{
+    char head[1024];
+    size_t n = e200_buf_copy(&app->ed.buf, 0, sizeof head, head);
+    return e200_chatlog_detect(head, n, NULL, 0, NULL, 0);
+}
+
+/* Continue the conversation the open note holds. */
+static void chat_continue(e200_app *app)
+{
+    if (!note_is_chat(app)) {
+        set_msg(app, "Not a chat");
+        return;
+    }
+    if (app->ed.modified && !save(app)) return;
+    e200_chatpane *p = chat_pane(app);
+    char why[48];
+    if (!p) return;
+    if (!e200_chatpane_continue(p, app->path, why, sizeof why)) {
+        set_msg(app, "Cannot read it");
+        return;
+    }
+    app->chat_saves = p->saves;
+    e200_app_show_chat(app);
+}
+
+static bool chat_tick(e200_app *app, bool online)
+{
+    if (!app->chat) return false;
+    bool redraw = e200_chatpane_tick(app->chat, online);
+    /* The conversation saved over the note on screen (it was continued
+     * from it): read the note again, if nothing in it is unsaved. */
+    if (app->chat->saves != app->chat_saves) {
+        app->chat_saves = app->chat->saves;
+        if (strcmp(e200_chatpane_path(app->chat), app->path) == 0 && !app->ed.modified) {
+            char path[E200_PATH_MAX];
+            strcpy(path, app->path);
+            size_t cursor = app->ed.cursor;
+            load_document(app, path, false, cursor);
+            redraw = true;
+        }
+    }
+    return redraw;
+}
+
+/* Keys for the conversation: Ctrl+F7 between the panes, and while the pane
+ * has the keys, all but those Notes keeps (the menus, help, closing and
+ * saving the note). True if the key was dealt with. */
+static bool chat_key(e200_app *app, const e200_key_event *ev)
+{
+    bool ctrl = (ev->mods & E200_MOD_CTRL) != 0;
+    bool alt = (ev->mods & E200_MOD_ALT) != 0;
+    if (ev->key == E200_KEY_F7 && ctrl && !alt) {
+        app->msg[0] = '\0';
+        if (!app->chat || !app->chat_shown)
+            e200_app_show_chat(app);
+        else
+            chat_focus(app, !app->chat_focus);
+        return true;
+    }
+    if (!app->chat || !app->chat_shown || !app->chat_focus) return false;
+    if (ev->key == E200_KEY_QUIT || ev->key == E200_KEY_MENU) return false;
+    if (ev->key == E200_KEY_F1 && !ctrl && !alt) {
+        open_help(app, "conversation");
+        return true;
+    }
+    if (alt && ev->key == E200_KEY_CHAR && !e200_chatpane_composing(app->chat)) return false;
+    if (ctrl && ev->key == E200_KEY_CHAR &&
+        (ev->ch == 'q' || ev->ch == 'Q' || ev->ch == 's' || ev->ch == 'S' || ev->ch == 'o' ||
+         ev->ch == 'O'))
+        return false;
+    app->msg[0] = '\0';
+    char where[E200_PATH_MAX + 16];
+    note_where(app, where, sizeof where);
+    if (e200_chatpane_key(app->chat, ev, where) == E200_CHATPANE_KEY_LEAVE) chat_focus(app, false);
+    return true;
+}
+
 bool e200_app_handle_key(e200_app *app, const e200_key_event *ev)
 {
     bool stay = handle_any_key(app, ev);
@@ -3153,6 +3358,7 @@ bool e200_app_handle_key(e200_app *app, const e200_key_event *ev)
 
 static bool handle_any_key(e200_app *app, const e200_key_event *ev)
 {
+    if (app->mode == E200_APP_EDIT && chat_key(app, ev)) return true;
     app->ai_touched = true;
     unsigned long edits = app->ed.edits;
     bool typing = app->mode == E200_APP_EDIT || app->mode == E200_APP_NEW_NAME ||
@@ -3307,6 +3513,12 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
     e200_edit_view v = {g->font, text.cols, text.rows};
     e200_editor *ed = &app->ed;
     ed->show_ends = app->show_ends;
+    /* The conversation: beside the note, or in its place on a narrow
+     * screen while it has the keys. */
+    bool split = chat_split(app, l);
+    bool pane_keys = app->chat && app->chat_shown && app->chat_focus;
+    bool pane_only = pane_keys && !split;
+    ed->no_cursor = pane_keys;
 
     /* Text being composed is put into the buffer for the length of the
      * draw, like a suggestion, so that it wraps as it will once settled.
@@ -3314,7 +3526,7 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
     char pre[E200_IME_TEXT_MAX];
     size_t focus_from, focus_to;
     /* In a dialog's field the text being composed is the dialog's. */
-    size_t pre_len = app->mode == E200_APP_DIALOG
+    size_t pre_len = app->mode == E200_APP_DIALOG || pane_keys
                          ? 0
                          : e200_ime_preedit(&app->ime, pre, sizeof pre, &focus_from, &focus_to);
     size_t cursor = ed->cursor;
@@ -3331,14 +3543,16 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
 
     /* A suggestion is put into the text for the length of the draw, so that
      * it wraps and is styled exactly as it will be once accepted. */
-    bool ghost = !composing && app->ghost_len > 0 &&
+    bool ghost = !composing && !pane_keys && app->ghost_len > 0 &&
                  e200_buf_insert(&ed->buf, ed->cursor, app->ghost, app->ghost_len);
     ed->ghost_len = ghost ? app->ghost_len : 0;
     e200_editor_scroll_to_cursor(ed, &v);
     e200_grid_fill(g, l->content.col, l->content.row, l->content.cols, l->content.rows,
                    E200_ATTR_NORMAL);
-    e200_editor_draw(ed, g, text);
-    if (ruler >= 0) draw_ruler(app, g, l, ruler, text.cols);
+    if (!pane_only) {
+        e200_editor_draw(ed, g, text);
+        if (ruler >= 0) draw_ruler(app, g, l, ruler, text.cols);
+    }
     if (ghost) e200_buf_delete(&ed->buf, ed->cursor, app->ghost_len);
     ed->ghost_len = 0;
 
@@ -3355,6 +3569,15 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
         ed->cursor = cursor;
         ed->selecting = selecting;
         ed->pre_from = ed->pre_to = ed->pre_focus_from = ed->pre_focus_to = 0;
+    }
+
+    if (split || pane_only) {
+        e200_region cr = chat_region(app, l);
+        e200_chatpane_draw(app->chat, g, cr, pane_keys);
+        if (split) {
+            e200_rect sep = e200_grid_rect(g, cr.col - 1, cr.row, 1, cr.rows);
+            e200_fb_vline(g->fb, (int16_t)(sep.x + sep.w / 2), sep.y, sep.h, 1);
+        }
     }
 
     /* The title is hidden on short screens, so the info field carries the
@@ -3384,6 +3607,12 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
                      app->ed.modified ? "*" : "", (unsigned long)line, col);
     }
     if (app->is_copy && l->status.rows > 0) copy_title(app, g, info, rmark, title, sizeof title);
+    if (pane_keys) {
+        const char *ctitle = app->chat->log ? e200_chatlog_title(app->chat->log) : "";
+        snprintf(title, sizeof title, "%s", ctitle[0] ? ctitle : "Conversation");
+        snprintf(info, sizeof info, "%s%s", app->chat->ime.on ? KANA_MARK " " : "",
+                 app->msg[0] ? app->msg : e200_chatpane_status(app->chat));
+    }
     e200_status_draw(g, l, title, info);
 
     static const char *const labels[E200_KEYBAR_MAX_KEYS] = {
@@ -3412,6 +3641,16 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
     if (app->mode == E200_APP_CONFIRM_QUIT) keys = quit_keys;
     else if (app->mode == E200_APP_CONFIRM_CREATE) keys = yes_no_keys;
     else if (composing) keys = ime_keys;
+    static const char *const chat_keys[E200_KEYBAR_MAX_KEYS] = {
+        "Help", "", "", "", "", "", "", "", "", "Send",
+    };
+    static const char *const chat_busy_keys[E200_KEYBAR_MAX_KEYS] = {
+        "Help", "", "", "", "", "", "", "", "Stop", "Send",
+    };
+    if (pane_keys && app->mode == E200_APP_EDIT)
+        keys = e200_chatpane_composing(app->chat) ? ime_keys
+               : e200_chatpane_busy(app->chat)    ? chat_busy_keys
+                                                  : chat_keys;
     e200_keybar_draw(g, l, keys);
     if (app->mode == E200_APP_MENU) {
         e200_menu_bar bar = menu_bar(app);

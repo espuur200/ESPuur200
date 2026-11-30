@@ -73,7 +73,8 @@ static void usage(const char *argv0)
            "                         \"some text\"          a run of characters\n"
            "                         Down*5               the same key five times\n"
            "                         Wait                 no key: wait for a suggestion\n"
-           "                                              to arrive (uses the network)\n"
+           "                                              or an answer to arrive (uses\n"
+           "                                              the network)\n"
            "                       The keys act for real: saving writes the file.\n"           "  E200_SIM_MIC=FILE    (environment) the microphone plays this 16 kHz\n"
            "                       mono 16-bit WAV in real time, then silence\n"
            "  --net WIFI[:DBM][,TAILNET]\n"
@@ -402,6 +403,9 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
             e200_net_set_tls(e200_hal_tls());
             ai = settings.complete ? e200_complete_new(&settings) : NULL;
             e200_app_set_completion(&app, ai, settings.complete_delay_ms);
+            /* A question in the conversation pane goes to the Hub too. */
+            e200_app_set_chat(&app, settings.hub_url, settings.hub_key, e200_hal_unix_time,
+                              e200_hal_random);
             memset(&settings, 0, sizeof settings);
             if (!ai) fprintf(stderr, "note: completion is not set up, so Wait does nothing\n");
         }

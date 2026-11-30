@@ -166,6 +166,9 @@ int e200_app_run(const char *path)
     e200_host_add(&host, &e200_capture_host_app, &capture_app);
     static const e200_app_dictation dictation = {&capture_app, dict_start, dict_stop, dict_poll};
     e200_app_set_dictation(&app, &dictation);
+    /* The conversation with Hermes beside the note, through the Hub. */
+    e200_app_set_chat(&app, settings.hub_url, settings.hub_key, e200_hal_unix_time,
+                      e200_hal_random);
     memset(&settings, 0, sizeof settings); /* the client has its own copy */
 
     /* Japanese input. Without a dictionary it still gives kana. */

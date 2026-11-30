@@ -12,7 +12,9 @@
  *
  *   Apps       (the 200LX's "&...") the launcher; from the launcher, back
  *              to the app used last
- *   App1-App7  the first to seventh app listed, opened if it was closed
+ *   App1-App7  the first to seventh app listed, opened if it was closed;
+ *              a key past the apps listed goes to the first app that
+ *              takes it (`app_key`: Notes takes App5 for its conversation)
  *   Ctrl+F10   the app used last, other than the launcher
  *   Capture    the capture box (capture_app.h) over whatever is in front,
  *              also while that app asks a question; in the box, the key
@@ -116,6 +118,10 @@ typedef struct {
      * badge); its tick returning true draws the screen again. NULL for
      * none. */
     void (*overlay)(void *self, e200_fb *fb);
+    /* An app key (1-7) that no listed app has: true if this app takes it,
+     * having made ready what it shows for it; it then comes to the front.
+     * NULL for none. */
+    bool (*app_key)(void *self, int n);
 } e200_host_app;
 
 typedef struct {
