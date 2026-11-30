@@ -134,7 +134,15 @@ typedef struct {
     bool text_done;   /* the server said the answer is complete */
     bool until_close; /* the body ends when the connection does */
 
+    /* Named events (an "event:" line before the data, as the Hub sends;
+     * chat.h). Set after init: each data line of a named event goes here,
+     * NUL-terminated, and not to the text. Without it they are skipped.
+     * Data without a name is read as before. */
+    void (*on_event)(void *ctx, const char *name, const char *data, size_t len);
+    void *event_ctx;
+
     /* Private. */
+    char event[40];
     int phase, chunk_phase;
     bool chunked, skip_line;
     size_t remaining;

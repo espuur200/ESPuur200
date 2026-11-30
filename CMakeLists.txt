@@ -202,6 +202,9 @@ if(E200_BUILD_TESTS)
   # The Hub (server/hub), with Python's own unittest.
   add_test(NAME hub COMMAND ${Python3_EXECUTABLE} -m unittest test_hub
            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/server/hub)
+  # Hermes's read-only tools for the device's conversations (server/hermes/esp200-read).
+  add_test(NAME hermes_read COMMAND ${Python3_EXECUTABLE} -m unittest test_esp200_read
+           WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/server/hermes/esp200-read)
 
   add_executable(test_vault tests/test_vault.c)
   target_link_libraries(test_vault PRIVATE e200core)
@@ -231,6 +234,12 @@ if(E200_BUILD_TESTS)
   add_test(NAME complete COMMAND test_complete
            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/run-complete)
   set_tests_properties(complete PROPERTIES TIMEOUT 60)
+
+  add_executable(test_chat tests/test_chat.c)
+  target_link_libraries(test_chat PRIVATE e200core)
+  target_compile_options(test_chat PRIVATE ${E200_WARNINGS})
+  add_test(NAME chat COMMAND test_chat)
+  set_tests_properties(chat PROPERTIES TIMEOUT 60)
 
   add_executable(test_ssh tests/test_ssh.c)
   target_link_libraries(test_ssh PRIVATE e200core)

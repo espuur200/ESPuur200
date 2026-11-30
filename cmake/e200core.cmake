@@ -35,6 +35,7 @@ set(E200_CORE_FILES
   app_solve.c
   app_plot.c
   app_lists.c
+  chat.c
   complete.c
   editor.c
   demo_render.c

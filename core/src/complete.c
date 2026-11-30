@@ -393,10 +393,22 @@ static void on_line(e200_stream *st)
     size_t len = st->line_len;
     if (len > 0 && line[len - 1] == '\r') len--;
     line[len] = '\0';
-    if (len < 5 || memcmp(line, "data:", 5) != 0) return; /* a comment or a blank */
+    if (len == 0) { /* the end of an event */
+        st->event[0] = '\0';
+        return;
+    }
+    if (len > 6 && memcmp(line, "event:", 6) == 0) {
+        const char *name = line + 6;
+        while (*name == ' ') name++;
+        snprintf(st->event, sizeof st->event, "%s", name);
+        return;
+    }
+    if (len < 5 || memcmp(line, "data:", 5) != 0) return; /* a comment */
     const char *p = line + 5, *end = line + len;
     while (p < end && *p == ' ') p++;
-    if (strcmp(p, "[DONE]") == 0)
+    if (st->event[0]) {
+        if (st->on_event) st->on_event(st->event_ctx, st->event, p, (size_t)(end - p));
+    } else if (strcmp(p, "[DONE]") == 0)
         st->text_done = true;
     else if (*p == '{')
         on_data(st, p, end);

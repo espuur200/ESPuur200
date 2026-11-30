@@ -1,0 +1,624 @@
+/* Conversations through the Hub (chat.h): the request body, the decoder's
+ * named events, and the client against a fake Hub on this machine that
+ * plays a script per connection.
+ *
+ * Nothing here contacts a real service, and the key is a made-up one. */
+#define _POSIX_C_SOURCE 200809L
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "check.h"
+#include "e200/chat.h"
+#include "e200/complete.h"
+
+#define FAKE_KEY "hub-test-key"
+#define CONV "0190f3a2-7b1c-7d4e-8f00-123456789abc"
+
+static void sleep_ms(int ms)
+{
+    struct timespec ts = {ms / 1000, (long)(ms % 1000) * 1000000L};
+    nanosleep(&ts, NULL);
+}
+
+/* ---- The request body ------------------------------------------------------ */
+
+static void test_body(void)
+{
+    e200_chat_request req = {0};
+    CHECK(e200_chat_body(&req) == NULL); /* no conversation */
+
+    e200_chat_quote quotes[2] = {
+        {"ideas.md", 12, "line one\n\"two\"\\", 15},
+        {NULL, 0, "x\x01y\xFFz", 5},
+    };
+    req.conversation = CONV;
+    req.question = "What is \"Opus\"?\tSay.";
+    req.question_len = strlen(req.question);
+    req.quotes = quotes;
+    req.n_quotes = 2;
+    req.app = "Notes";
+    req.where = "ideas.md:12";
+    char *b = e200_chat_body(&req);
+    CHECK(b != NULL);
+    if (b) {
+        CHECK(strcmp(b, "{\"conversation\":\"" CONV "\",\"session\":null,"
+                        "\"question\":\"What is \\\"Opus\\\"?\\tSay.\","
+                        "\"quotes\":[{\"text\":\"line one\\n\\\"two\\\"\\\\\",\"path\":\"ideas.md\","
+                        "\"line\":12},{\"text\":\"xy\xEF\xBF\xBDz\",\"path\":\"\",\"line\":0}],"
+                        "\"app\":\"Notes\",\"where\":\"ideas.md:12\"}") == 0);
+        free(b);
+    }
+
+    /* A continued session; no quotes; no app. */
+    req.session = "20261201_101500_abcd";
+    req.n_quotes = 0;
+    req.app = req.where = NULL;
+    b = e200_chat_body(&req);
+    CHECK(b && strstr(b, "\"session\":\"20261201_101500_abcd\""));
+    CHECK(b && strstr(b, "\"quotes\":[],\"app\":\"\",\"where\":\"\"}"));
+    free(b);
+
+    /* Cut to the Hub's limits, on character boundaries: a question of
+     * Japanese, quotes over their budget, more quotes than allowed. */
+    size_t big = 30000;
+    char *ja = malloc(big + 1);
+    for (size_t i = 0; i + 3 <= big; i += 3) memcpy(ja + i, "\xE3\x81\x82", 3); /* あ */
+    ja[big] = '\0';
+    char *nl = malloc(big + 1);
+    memset(nl, '\n', big);
+    nl[big] = '\0';
+    e200_chat_quote many[10];
+    for (int i = 0; i < 10; i++) many[i] = (e200_chat_quote){"a.md", i + 1, nl, big};
+    req.session = NULL;
+    req.question = ja;
+    req.question_len = big;
+    req.quotes = many;
+    req.n_quotes = 10;
+    b = e200_chat_body(&req);
+    CHECK(b != NULL);
+    if (b) {
+        const char *q = strstr(b, "\"question\":\"") + 12;
+        const char *qe = strchr(q, '"');
+        CHECK((size_t)(qe - q) <= E200_CHAT_QUESTION_MAX);
+        CHECK((size_t)(qe - q) > E200_CHAT_QUESTION_MAX - 3);
+        CHECK((qe - q) % 3 == 0);
+        size_t quoted = 0, n = 0;
+        for (const char *p = b; (p = strstr(p, "{\"text\":\"")) != NULL; n++) {
+            p += 9;
+            const char *e = strchr(p, '"');
+            quoted += (size_t)(e - p);
+            p = e;
+        }
+        CHECK_EQ(n, E200_CHAT_QUOTES_MAX);
+        CHECK(quoted <= E200_CHAT_QUOTED_MAX && quoted > E200_CHAT_QUOTED_MAX - 2);
+        CHECK(strlen(b) < 64 * 1024); /* the Hub's body limit */
+        free(b);
+    }
+    free(ja);
+    free(nl);
+}
+
+/* ---- Named events in the decoder ------------------------------------------- */
+
+static char ev_seen[512];
+
+static void ev_add(void *ctx, const char *name, const char *data, size_t len)
+{
+    (void)ctx;
+    size_t n = strlen(ev_seen);
+    snprintf(ev_seen + n, sizeof ev_seen - n, "[%s %.*s]", name, (int)len, data);
+}
+
+static void test_events(void)
+{
+    static const char resp[] =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+        "event: esp200.session\r\ndata: {\"session\":\"s1\",\"new\":true}\r\n\r\n"
+        ": keepalive\n\n"
+        "event: esp200.tool\ndata: {\"tool\":\"notes_search\",\"label\":\"opus\"}\n\n"
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n"
+        "event: esp200.end\ndata: {\"finish\":\"stop\"}\n\n"
+        "data: {\"choices\":[{\"delta\":{\"content\":\" there\"}}]}\n\n"
+        "data: [DONE]\n\n";
+    /* Byte by byte, and whole. */
+    for (size_t step = 1; step <= sizeof resp; step += sizeof resp - 1) {
+        char out[64];
+        e200_stream st;
+        e200_stream_init(&st, out, sizeof out);
+        st.on_event = ev_add;
+        ev_seen[0] = '\0';
+        for (size_t i = 0; i < sizeof resp - 1; i += step) {
+            size_t n = sizeof resp - 1 - i < step ? sizeof resp - 1 - i : step;
+            CHECK(e200_stream_feed(&st, resp + i, n) == E200_STREAM_MORE);
+        }
+        CHECK(strcmp(out, "Hi there") == 0);
+        CHECK(st.text_done);
+        CHECK(strcmp(ev_seen, "[esp200.session {\"session\":\"s1\",\"new\":true}]"
+                              "[esp200.tool {\"tool\":\"notes_search\",\"label\":\"opus\"}]"
+                              "[esp200.end {\"finish\":\"stop\"}]") == 0);
+        e200_stream_free(&st);
+    }
+
+    /* Without a handler, named events are skipped and not taken for text. */
+    char out[64];
+    e200_stream st;
+    e200_stream_init(&st, out, sizeof out);
+    e200_stream_feed(&st, resp, sizeof resp - 1);
+    CHECK(strcmp(out, "Hi there") == 0);
+    e200_stream_free(&st);
+}
+
+/* ---- A fake Hub -------------------------------------------------------------- */
+
+typedef enum {
+    S_END = 0,
+    S_HEAD,   /* the 200 head of the stream */
+    S_SEND,   /* raw text */
+    S_TEXT,   /* a text chunk with this (JSON-escaped) content */
+    S_SLEEP,  /* wait ms, watching for the client hanging up */
+    S_KEEP,   /* ms of keepalives, one every 50 ms */
+    S_STATUS, /* a refusal with this status line */
+} step_kind;
+
+typedef struct {
+    step_kind kind;
+    const char *text;
+    int ms;
+} step;
+
+static int srv_listen = -1, srv_port;
+static pthread_t srv_thread;
+static pthread_mutex_t srv_lock = PTHREAD_MUTEX_INITIALIZER;
+static bool srv_stop;
+static const step *srv_script;
+static int srv_requests, srv_auth_ok, srv_gone, srv_done;
+static char srv_request[8192];
+
+static bool srv_stopping(void)
+{
+    pthread_mutex_lock(&srv_lock);
+    bool stop = srv_stop;
+    pthread_mutex_unlock(&srv_lock);
+    return stop;
+}
+
+static int srv_get(const int *v)
+{
+    pthread_mutex_lock(&srv_lock);
+    int n = *v;
+    pthread_mutex_unlock(&srv_lock);
+    return n;
+}
+
+static void srv_play(const step *script)
+{
+    pthread_mutex_lock(&srv_lock);
+    srv_script = script;
+    pthread_mutex_unlock(&srv_lock);
+}
+
+/* True if the client has hung up. */
+static bool client_gone(int fd)
+{
+    struct pollfd p = {fd, POLLIN, 0};
+    if (poll(&p, 1, 0) <= 0) return false;
+    char b;
+    return recv(fd, &b, 1, MSG_DONTWAIT) == 0;
+}
+
+static bool srv_send(int fd, const char *s)
+{
+    return send(fd, s, strlen(s), MSG_NOSIGNAL) == (ssize_t)strlen(s) && !client_gone(fd);
+}
+
+static bool srv_read_request(int fd)
+{
+    static char buf[70000];
+    size_t len = 0;
+    for (;;) {
+        struct pollfd p = {fd, POLLIN, 0};
+        if (poll(&p, 1, 20) <= 0) {
+            if (srv_stopping()) return false;
+            continue;
+        }
+        ssize_t n = recv(fd, buf + len, sizeof buf - 1 - len, 0);
+        if (n <= 0) return false;
+        len += (size_t)n;
+        buf[len] = '\0';
+        char *end = strstr(buf, "\r\n\r\n");
+        if (!end) continue;
+        const char *cl = strstr(buf, "Content-Length: ");
+        size_t body_len = cl && cl < end ? (size_t)strtoul(cl + 16, NULL, 10) : 0;
+        if (len < (size_t)(end + 4 - buf) + body_len) continue;
+        pthread_mutex_lock(&srv_lock);
+        srv_requests++;
+        const char *auth = strstr(buf, "Authorization: Bearer " FAKE_KEY "\r\n");
+        if (auth && auth < end && strncmp(buf, "POST /base/v1/chat HTTP/1.1\r\n", 29) == 0)
+            srv_auth_ok++;
+        size_t keep = len < sizeof srv_request - 1 ? len : sizeof srv_request - 1;
+        memcpy(srv_request, buf, keep);
+        srv_request[keep] = '\0';
+        pthread_mutex_unlock(&srv_lock);
+        return true;
+    }
+}
+
+static void srv_respond(int fd)
+{
+    pthread_mutex_lock(&srv_lock);
+    const step *s = srv_script;
+    pthread_mutex_unlock(&srv_lock);
+    bool ok = true;
+    for (; ok && s && s->kind != S_END; s++) {
+        char buf[4096];
+        switch (s->kind) {
+        case S_HEAD:
+            ok = srv_send(fd, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                              "Cache-Control: no-cache\r\nConnection: close\r\n\r\n");
+            break;
+        case S_SEND: ok = srv_send(fd, s->text); break;
+        case S_TEXT:
+            snprintf(buf, sizeof buf, "data: {\"choices\":[{\"delta\":{\"content\":\"%s\"}}]}\n\n",
+                     s->text);
+            ok = srv_send(fd, buf);
+            break;
+        case S_STATUS:
+            snprintf(buf, sizeof buf,
+                     "HTTP/1.1 %s\r\nContent-Type: application/json\r\nContent-Length: 19\r\n"
+                     "Connection: close\r\n\r\n{\"error\":\"refused\"}",
+                     s->text);
+            ok = srv_send(fd, buf);
+            break;
+        case S_SLEEP:
+        case S_KEEP:
+            for (int t = 0; ok && t < s->ms; t += 10) {
+                sleep_ms(10);
+                if (client_gone(fd) || srv_stopping()) ok = false;
+                if (ok && s->kind == S_KEEP && t % 50 == 40) ok = srv_send(fd, ": keepalive\n\n");
+            }
+            break;
+        default: break;
+        }
+    }
+    pthread_mutex_lock(&srv_lock);
+    if (ok)
+        srv_done++;
+    else
+        srv_gone++;
+    pthread_mutex_unlock(&srv_lock);
+}
+
+static void *srv_main(void *arg)
+{
+    (void)arg;
+    while (!srv_stopping()) {
+        struct pollfd p = {srv_listen, POLLIN, 0};
+        if (poll(&p, 1, 20) <= 0) continue;
+        int fd = accept(srv_listen, NULL, NULL);
+        if (fd < 0) continue;
+        if (srv_read_request(fd)) srv_respond(fd);
+        close(fd);
+    }
+    return NULL;
+}
+
+static int listen_local(int *port)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof addr;
+    if (fd < 0 || bind(fd, (struct sockaddr *)&addr, sizeof addr) != 0 || listen(fd, 8) != 0 ||
+        getsockname(fd, (struct sockaddr *)&addr, &len) != 0) {
+        if (fd >= 0) close(fd);
+        return -1;
+    }
+    *port = ntohs(addr.sin_port);
+    return fd;
+}
+
+/* ---- The client --------------------------------------------------------------- */
+
+static e200_chat_status got;
+static char text[E200_CHAT_TEXT_MAX + 1];
+static size_t text_len;
+
+/* Poll as an app does, appending what is new, until the question is no
+ * longer in flight (at most ten seconds). */
+static e200_chat_state wait_answer(e200_chat *c)
+{
+    e200_chat_state state = E200_CHAT_BUSY;
+    text_len = 0;
+    text[0] = '\0';
+    for (int i = 0; i < 10000 && state == E200_CHAT_BUSY; i++) {
+        size_t n;
+        /* A small buffer, to see that the text is gathered in parts. */
+        char part[7];
+        state = e200_chat_poll(c, &got, text_len, part, sizeof part, &n);
+        memcpy(text + text_len, part, n + 1);
+        text_len += n;
+        if (n == 0 && state == E200_CHAT_BUSY) sleep_ms(1);
+    }
+    /* What is left after the end. */
+    size_t n;
+    do {
+        char part[64];
+        e200_chat_poll(c, &got, text_len, part, sizeof part, &n);
+        memcpy(text + text_len, part, n + 1);
+        text_len += n;
+    } while (n > 0);
+    return state;
+}
+
+static e200_chat_request question(const char *q, const char *session)
+{
+    e200_chat_request r = {0};
+    r.conversation = CONV;
+    r.session = session;
+    r.question = q;
+    r.question_len = strlen(q);
+    r.app = "Notes";
+    r.where = "a.md:1";
+    return r;
+}
+
+static const step answer[] = {
+    {S_HEAD, NULL, 0},
+    {S_SEND, "event: esp200.session\ndata: {\"session\": \"20261201_101500_abcd\", \"new\": true}\n\n", 0},
+    {S_SEND, "event: esp200.tool\ndata: {\"tool\": \"notes_search\", \"label\": \"wiki: opus\"}\n\n", 0},
+    {S_KEEP, NULL, 60},
+    {S_SEND, "event: esp200.tool\ndata: {\"tool\": \"notes_read\", \"label\": \"wiki/opus.md\"}\n\n", 0},
+    {S_TEXT, "\\n\\n", 0},
+    {S_TEXT, "  ", 0},
+    {S_TEXT, "\\n  Opus \\u306f", 0}, /* は */
+    {S_TEXT, " a codec.\\n\\n- one", 0},
+    {S_SEND, "event: esp200.end\ndata: {\"finish\": \"stop\"}\n\ndata: [DONE]\n\n", 0},
+    {S_END, NULL, 0},
+};
+
+static void test_client(void)
+{
+    char url[96];
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/base/", srv_port);
+
+    CHECK(e200_chat_new("ftp://x/", FAKE_KEY) == NULL);
+    CHECK(e200_chat_new(url, "") == NULL);
+    CHECK(e200_chat_new(url, "key\r\nX: y") == NULL);
+
+    e200_chat *c = e200_chat_new(url, FAKE_KEY);
+    CHECK(c != NULL);
+    if (!c) return;
+    CHECK(e200_chat_poll(c, NULL, 0, NULL, 0, NULL) == E200_CHAT_IDLE);
+    CHECK(!e200_chat_busy(c));
+
+    /* A whole answer: session, tools, keepalives, leading blank lines left out. */
+    srv_play(answer);
+    e200_chat_request r = question("What is Opus?", NULL);
+    CHECK(e200_chat_ask(c, &r));
+    CHECK(e200_chat_busy(c));
+    CHECK(wait_answer(c) == E200_CHAT_DONE);
+    CHECK_EQ(got.error, E200_CHAT_OK);
+    CHECK_EQ(got.http_status, 200);
+    CHECK(strcmp(text, "  Opus \xE3\x81\xAF a codec.\n\n- one") == 0);
+    CHECK_EQ(got.text_len, strlen(text));
+    CHECK(!got.cut);
+    CHECK(strcmp(got.session, "20261201_101500_abcd") == 0);
+    CHECK(got.new_session);
+    CHECK_EQ(got.tools, 2);
+    CHECK(strcmp(got.tool, "notes_read") == 0);
+    CHECK(strcmp(got.label, "wiki/opus.md") == 0);
+    CHECK(!e200_chat_busy(c));
+    CHECK_EQ(srv_get(&srv_auth_ok), 1);
+    pthread_mutex_lock(&srv_lock);
+    CHECK(strstr(srv_request, "\"session\":null,\"question\":\"What is Opus?\"") != NULL);
+    CHECK(strstr(srv_request, "Connection: close\r\n") != NULL);
+    pthread_mutex_unlock(&srv_lock);
+
+    /* The next question continues the session. */
+    static const step continued[] = {
+        {S_HEAD, NULL, 0},
+        {S_SEND, "event: esp200.session\ndata: {\"session\": \"20261201_101500_abcd\", \"new\": false}\n\n", 0},
+        {S_TEXT, "No.", 0},
+        {S_SEND, "event: esp200.end\ndata: {\"finish\": \"stop\"}\n\ndata: [DONE]\n\n", 0},
+        {S_END, NULL, 0},
+    };
+    srv_play(continued);
+    r = question("And?", got.session);
+    CHECK(e200_chat_ask(c, &r));
+    CHECK(wait_answer(c) == E200_CHAT_DONE);
+    CHECK(strcmp(text, "No.") == 0);
+    CHECK(!got.new_session);
+    CHECK_EQ(got.tools, 0);
+    pthread_mutex_lock(&srv_lock);
+    CHECK(strstr(srv_request, "\"session\":\"20261201_101500_abcd\"") != NULL);
+    pthread_mutex_unlock(&srv_lock);
+
+    /* An error from Hermes after some text: the text is kept. */
+    static const step failing[] = {
+        {S_HEAD, NULL, 0},
+        {S_SEND, "event: esp200.session\ndata: {\"session\": \"s2\", \"new\": true}\n\n", 0},
+        {S_TEXT, "Half an", 0},
+        {S_SEND, "event: esp200.error\ndata: {\"error\": \"Hermes's answer was cut off\"}\n\n"
+                 "data: [DONE]\n\n", 0},
+        {S_END, NULL, 0},
+    };
+    srv_play(failing);
+    CHECK(e200_chat_ask(c, &r));
+    CHECK(wait_answer(c) == E200_CHAT_FAILED);
+    CHECK_EQ(got.error, E200_CHAT_ERR_HERMES);
+    CHECK(strcmp(got.why, "Hermes's answer was cut off") == 0);
+    CHECK(strcmp(text, "Half an") == 0);
+
+    /* The connection cut before the end. */
+    static const step cut[] = {
+        {S_HEAD, NULL, 0},
+        {S_SEND, "event: esp200.session\ndata: {\"session\": \"s3\", \"new\": true}\n\n", 0},
+        {S_TEXT, "Part", 0},
+        {S_END, NULL, 0},
+    };
+    srv_play(cut);
+    CHECK(e200_chat_ask(c, &r));
+    CHECK(wait_answer(c) == E200_CHAT_FAILED);
+    CHECK_EQ(got.error, E200_CHAT_ERR_PROTOCOL);
+    CHECK(strcmp(text, "Part") == 0);
+    CHECK(strcmp(got.session, "s3") == 0);
+
+    /* Refused. */
+    static const step refused[] = {{S_STATUS, "401 Unauthorized", 0}, {S_END, NULL, 0}};
+    srv_play(refused);
+    CHECK(e200_chat_ask(c, &r));
+    CHECK(wait_answer(c) == E200_CHAT_FAILED);
+    CHECK_EQ(got.error, E200_CHAT_ERR_HTTP);
+    CHECK_EQ(got.http_status, 401);
+    CHECK_EQ(text_len, 0);
+    static const step bad_gateway[] = {{S_STATUS, "502 Bad Gateway", 0}, {S_END, NULL, 0}};
+    srv_play(bad_gateway);
+    CHECK(e200_chat_ask(c, &r));
+    CHECK(wait_answer(c) == E200_CHAT_FAILED);
+    CHECK_EQ(got.http_status, 502);
+
+    /* Timeouts: nothing at all, then silence after the session. Keepalives
+     * keep a quiet answer alive. */
+    e200_chat_set_timeouts(c, 300, 200);
+    static const step silent[] = {{S_SLEEP, NULL, 2000}, {S_END, NULL, 0}};
+    srv_play(silent);
+    int gone = srv_get(&srv_gone);
+    CHECK(e200_chat_ask(c, &r));
+    CHECK(wait_answer(c) == E200_CHAT_FAILED);
+    CHECK_EQ(got.error, E200_CHAT_ERR_TIMEOUT);
+    static const step stalls[] = {
+        {S_HEAD, NULL, 0},
+        {S_SEND, "event: esp200.session\ndata: {\"session\": \"s4\", \"new\": true}\n\n", 0},
+        {S_TEXT, "Wait", 0},
+        {S_SLEEP, NULL, 2000},
+        {S_END, NULL, 0},
+    };
+    srv_play(stalls);
+    CHECK(e200_chat_ask(c, &r));
+    CHECK(wait_answer(c) == E200_CHAT_FAILED);
+    CHECK_EQ(got.error, E200_CHAT_ERR_TIMEOUT);
+    CHECK(strcmp(text, "Wait") == 0);
+    static const step quiet[] = {
+        {S_HEAD, NULL, 0},
+        {S_SEND, "event: esp200.session\ndata: {\"session\": \"s5\", \"new\": true}\n\n", 0},
+        {S_KEEP, NULL, 600},
+        {S_TEXT, "Here.", 0},
+        {S_SEND, "event: esp200.end\ndata: {\"finish\": \"stop\"}\n\n", 0},
+        {S_END, NULL, 0},
+    };
+    srv_play(quiet);
+    CHECK(e200_chat_ask(c, &r));
+    CHECK(wait_answer(c) == E200_CHAT_DONE);
+    CHECK(strcmp(text, "Here.") == 0);
+    /* The Hub saw the two timed-out questions hang up. */
+    for (int i = 0; i < 200 && srv_get(&srv_gone) < gone + 2; i++) sleep_ms(10);
+    CHECK_EQ(srv_get(&srv_gone), gone + 2);
+    e200_chat_set_timeouts(c, 120000, 60000);
+
+    /* Cancel hangs up at once, and the Hub sees it. */
+    static const step slow[] = {
+        {S_HEAD, NULL, 0},
+        {S_SEND, "event: esp200.session\ndata: {\"session\": \"s6\", \"new\": true}\n\n", 0},
+        {S_TEXT, "Slow", 0},
+        {S_KEEP, NULL, 5000},
+        {S_END, NULL, 0},
+    };
+    srv_play(slow);
+    gone = srv_get(&srv_gone);
+    CHECK(e200_chat_ask(c, &r));
+    for (int i = 0; i < 2000; i++) {
+        e200_chat_poll(c, &got, 0, NULL, 0, NULL);
+        if (got.text_len > 0) break;
+        sleep_ms(1);
+    }
+    CHECK_EQ(got.text_len, 4);
+    e200_chat_cancel(c);
+    CHECK(e200_chat_poll(c, &got, 0, text, sizeof text, &text_len) == E200_CHAT_IDLE);
+    CHECK_EQ(text_len, 0);
+    CHECK(got.session[0] == '\0');
+    for (int i = 0; i < 100 && srv_get(&srv_gone) == gone; i++) sleep_ms(10);
+    CHECK_EQ(srv_get(&srv_gone), gone + 1);
+    sleep_ms(50);
+    CHECK(e200_chat_poll(c, NULL, 0, NULL, 0, NULL) == E200_CHAT_IDLE); /* nothing late */
+
+    /* A newer question replaces one in flight. */
+    srv_play(slow);
+    gone = srv_get(&srv_gone);
+    CHECK(e200_chat_ask(c, &r));
+    sleep_ms(100);
+    srv_play(continued);
+    r = question("Instead?", "s6");
+    CHECK(e200_chat_ask(c, &r));
+    CHECK(wait_answer(c) == E200_CHAT_DONE);
+    CHECK(strcmp(text, "No.") == 0);
+    CHECK_EQ(srv_get(&srv_gone), gone + 1);
+
+    /* An answer longer than the client keeps. */
+    static char long_text[2100];
+    memset(long_text, 'a', 2000);
+    long_text[2000] = '\0';
+    static step longer[24];
+    longer[0] = (step){S_HEAD, NULL, 0};
+    for (int i = 1; i <= 20; i++) longer[i] = (step){S_TEXT, long_text, 0};
+    longer[21] = (step){S_SEND, "event: esp200.end\ndata: {\"finish\": \"stop\"}\n\n", 0};
+    longer[22] = (step){S_END, NULL, 0};
+    srv_play(longer);
+    CHECK(e200_chat_ask(c, &r));
+    CHECK(wait_answer(c) == E200_CHAT_DONE);
+    CHECK(got.cut);
+    CHECK_EQ(text_len, E200_CHAT_TEXT_MAX);
+
+    e200_chat_free(c);
+
+    /* No Hub there. */
+    int fd = listen_local(&(int){0});
+    int dead_port = 0;
+    {
+        struct sockaddr_in a;
+        socklen_t len = sizeof a;
+        getsockname(fd, (struct sockaddr *)&a, &len);
+        dead_port = ntohs(a.sin_port);
+        close(fd);
+    }
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/", dead_port);
+    c = e200_chat_new(url, FAKE_KEY);
+    CHECK(c != NULL);
+    if (c) {
+        CHECK(e200_chat_ask(c, &r));
+        CHECK(wait_answer(c) == E200_CHAT_FAILED);
+        CHECK_EQ(got.error, E200_CHAT_ERR_CONNECT);
+        e200_chat_free(c);
+    }
+    c = e200_chat_new(url, FAKE_KEY);
+    if (c) {
+        CHECK(e200_chat_ask(c, &r));
+        e200_chat_free(c);
+    }
+    sleep_ms(200); /* let the workers go */
+}
+
+int main(void)
+{
+    test_body();
+    test_events();
+    srv_listen = listen_local(&srv_port);
+    CHECK(srv_listen >= 0);
+    if (srv_listen >= 0 && pthread_create(&srv_thread, NULL, srv_main, NULL) == 0) {
+        test_client();
+        pthread_mutex_lock(&srv_lock);
+        srv_stop = true;
+        pthread_mutex_unlock(&srv_lock);
+        pthread_join(srv_thread, NULL);
+        close(srv_listen);
+    }
+    return check_report("chat");
+}

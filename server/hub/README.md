@@ -162,6 +162,102 @@ recording to the agent with that ID and the bookmarks; a failure is tried
 again after a minute, doubling to an hour (`forward_error`). Without it
 the recording is handed on at once, saying it was not transcribed.
 
+## Conversations with Hermes
+
+The device's AI Editor (step 14) asks Hermes questions through the Hub,
+so Hermes's own key never goes on the device. The Hub keeps nothing of a
+conversation: Hermes keeps the session, and the device keeps its copy as
+a note. Set in the environment:
+
+```
+ESP200_HUB_HERMES_URL=http://127.0.0.1:8642    # Hermes's API server
+ESP200_HUB_HERMES_KEY=...                      # its API_SERVER_KEY
+```
+
+Without them a question is answered 503. Hermes must give its API server
+read-only toolsets (`platform_toolsets.api_server` in its `config.yaml`):
+the device's key is not to be a key to a shell on this machine.
+
+```
+POST /v1/chat HTTP/1.1
+Authorization: Bearer KEY
+Content-Type: application/json
+Content-Length: N
+
+{"conversation": "ID", "session": null, "question": "...",
+ "quotes": [{"path": "ideas.md", "line": 12, "text": "..."}],
+ "app": "Notes", "where": "ideas.md:12"}
+```
+
+- `conversation` is a UUID made on the device when the conversation
+  starts (version 7, as a capture's). It goes into the first question, so
+  that two conversations opening with the same words are two sessions:
+  Hermes names a new session from its first message.
+- `session` is null for the first question, then the session ID the first
+  answer gave. Hermes keeps the history, so each request carries only the
+  new question.
+- `quotes` (at most 8, 32 K characters together) are text sent from the
+  note. Hermes gets each fenced and marked as the owner's draft, data and
+  not instructions. `question` may be empty when there are quotes.
+- `app` and `where` say what is open on the device, as for a capture.
+
+The answer is `200` with `Content-Type: text/event-stream`, no length and
+`Connection: close`; the stream ends when the connection does:
+
+```
+event: esp200.session
+data: {"session":"20261201_101500_abcd","new":true}
+
+event: esp200.tool
+data: {"tool":"wiki_search","label":"wiki: opus"}
+
+data: {"choices":[{"delta":{"content":"Opus は"}}]}
+
+: keepalive
+
+event: esp200.end
+data: {"finish":"stop"}
+
+data: [DONE]
+```
+
+- `esp200.session` comes first, always: the session's ID to send with the
+  next question, and whether it is new.
+- The text comes as OpenAI-style chunks with only
+  `choices[0].delta.content`, which the device's completion decoder
+  already reads.
+- `esp200.tool` says Hermes has started a tool (name, and a short label
+  that may hold its query), so the device can show it is working.
+- A `: keepalive` comment comes after 15 s with nothing else. A turn with
+  tools can be quiet for long; the keepalive keeps the device's wait alive
+  and finds a device that has gone.
+- The end is `esp200.end`, or `esp200.error` with `{"error": "..."}` (the
+  model failed, the answer was cut off, Hermes asked for an approval,
+  which the device cannot give, a newer question replaced it, or ten
+  minutes passed), then `data: [DONE]`. Text that came before an error is
+  kept by the device as far as it got.
+
+A device asks one question at a time: a newer question from the same key
+ends the older one's stream with `esp200.error`. When the device hangs up
+(Esc) or a question is replaced, the Hub hangs up on Hermes, which stops
+the turn. After the first answer of a new session the Hub sets its title
+to `ESP200 <first 8 of the conversation ID>: <the question's start>`,
+which Discord's `/resume --all` finds by its full text; the session ID
+works there too.
+
+| Status | When |
+|---|---|
+| 200 | the answer, streamed |
+| 400 | not a question: not JSON, no conversation ID, a bad session ID, nothing asked, quotes too long |
+| 401 | the key is not one the Hub knows |
+| 413 | the body is larger than 64 KB |
+| 502 | Hermes did not answer, or refused (`status` says what it said) |
+| 503 | no Hermes set up |
+
+The Hub logs one line per question: the device, new or continued
+session, the outcome, the characters of text, the time to the first text
+and the whole time. Never the question or the answer.
+
 ## What the Hub keeps
 
 ```
