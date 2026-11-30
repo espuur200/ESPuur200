@@ -2666,6 +2666,29 @@ not a toggle, so two keys: on when on does nothing, as off when off.
   (`e200_recorder_stack_hint`, `e200_hal_slow_stacks`). A 57.7 s recording
   with typing in the capture box meanwhile: no I2S overflow, 921,920
   samples, 90 KB; internal RAM at its lowest 39.7 KB.
+- **Measured on the PPK2 bench** (2026-11-30, 5 V in, no USB data, the
+  owner's settings with the tailnet). A 25.5 min recording (speech from a
+  podcast, two bookmarks, a capture typed meanwhile): 24,453,440 samples in
+  1,528,366 ms, no overflow; three segments (1.21, 1.21, 0.66 MB) decoding
+  to 9,600,000 + 9,600,000 + 5,253,440 samples, the microphone's count
+  exactly, so nothing is lost or doubled at a segment's end; ffmpeg joined
+  them in 32 s; slices across the first cut transcribed cleanly. The
+  board stayed out of light sleep and standby throughout, and went idle and
+  dropped Wi-Fi as usual. Current at 5 V:
+
+  | | not recording | recording |
+  |---|---|---|
+  | active | 47 mA | 108 mA |
+  | idle, Wi-Fi on | 35 mA | 85 mA |
+  | idle, Wi-Fi off | 10.5 mA | 65 mA |
+  | the 25.5 min as a whole | | 77 mA (0.39 W) |
+
+  The upload after it (3 MB) averaged 90 mA for about 30 s. Most of the
+  extra 55 mA is the CPU held at 240 MHz for the whole recording (the
+  transfer lock), not the encoding (half a core). Power cuts (the PPK2's
+  output off): a recording cut at about 75.5 s came back with 74.0 s, its
+  bookmark and `"interrupted":true`; a memo cut at about 20.3 s with
+  20.0 s.
 - **Files.** The recorder (`e200_recorder_open`) writes `ID.000.opus`,
   `ID.001.opus`... in `pending`, each ten minutes long and finished (last
   page, sync, rename from `.part`) as the next begins; up to 12 hours.
@@ -2686,8 +2709,16 @@ not a toggle, so two keys: on when on does nothing, as off when off.
   it hands it on at once, saying it was not transcribed.
 
 Known limits: segments are sent only after the recording ends; the device
-stays at full speed while recording (no light sleep), so a long recording
-costs battery, not yet measured; the badge covers part of the status row
+stays at full speed while recording (no light sleep), about 55 mA more
+than idle (above; holding full speed only while a frame is encoded, with
+light sleep merely blocked between, would save part of it, not tried); a
+power cut loses about 1.5 s, not the 1 s the 2 s sync suggests; a
+recording made 2.7 min after another ended was stamped 18 s early (its ID
+and bookmarks; captures before and after had the right time, and nothing
+set the clock between; the board's uptime runs about 5% fast in light
+sleep on the internal RC slow clock, `RTC_CLK_SRC_INT_RC`, perhaps
+related; not yet reproduced); dictated text goes in at the cursor with no
+space after the sentence before it; the badge covers part of the status row
 on narrow screens; bookmarks have no note of their own; a capture's text is at most 64 KB; the box has no clipboard or Find; a
 capture made over the terminal or Filer says only the app's name; the
 device's Wi-Fi is off in short idle, so captures wait until it comes back

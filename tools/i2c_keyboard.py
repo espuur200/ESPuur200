@@ -101,7 +101,7 @@ SIM = os.path.join(HERE, "..", "build", "esp200-sim")
 ZMK_USAGES = {c: 0x04 + i for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ")}
 ZMK_USAGES.update({f"N{d}": 0x1E + (d - 1) % 10 for d in range(10)})
 ZMK_USAGES.update({f"F{i}": 0x3A + i - 1 for i in range(1, 11)})
-ZMK_USAGES.update({f"F{i}": 0x68 + i - 13 for i in range(13, 21)})  # app keys, launcher
+ZMK_USAGES.update({f"F{i}": 0x68 + i - 13 for i in range(13, 25)})  # app keys, launcher, capture keys
 ZMK_USAGES.update(ENTER=0x28, ESC=0x29, BSPC=0x2A, TAB=0x2B, SPACE=0x2C, MINUS=0x2D,
                   EQUAL=0x2E, LBKT=0x2F, RBKT=0x30, BSLH=0x31, SEMI=0x33, SQT=0x34,
                   GRAVE=0x35, COMMA=0x36, DOT=0x37, FSLH=0x38, HOME=0x4A, PG_UP=0x4B,
