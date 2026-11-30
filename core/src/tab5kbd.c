@@ -25,7 +25,9 @@ enum {
     U_RIGHT = 0x4F, U_LEFT, U_DOWN, U_UP,
     U_F20 = 0x6F, /* the launcher, the HP 200LX's "&..." key */
     U_F21 = 0x70, /* the capture key */
-    U_F22 = 0x71  /* the memo key */
+    U_F22 = 0x71, /* the memo key */
+    U_F23 = 0x72, /* recording on, off */
+    U_F24 = 0x73
 };
 
 #define F(n) K(U_F1 + (n) - 1)
@@ -51,8 +53,8 @@ static const key sym[E200_TAB5KBD_ROWS][E200_TAB5KBD_COLS] = {
      K(U_INSERT)},
     {S(U_GRAVE), S(U_SLASH), NONE, NONE, NONE, NONE, NONE, K(U_F20), K(U_SLASH), S(U_COMMA),
      S(U_DOT), S(U_LBRACKET), S(U_RBRACKET), S(U_BACKSLASH)},
-    {NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, S(U_SEMICOLON),
-     S(U_QUOTE), NONE},
+    {NONE, NONE, NONE, NONE, K(U_F23) /* R: recording on */, K(U_F24) /* T: off */, NONE, NONE,
+     NONE, NONE, NONE, S(U_SEMICOLON), S(U_QUOTE), NONE},
     {NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, K(U_PGUP), K(U_EQUAL),
      NONE},
     {NONE, NONE, NONE, NONE, K(U_F21) /* C: capture */, K(U_F22) /* V: memo */, NONE, NONE, NONE, K(U_COMMA),

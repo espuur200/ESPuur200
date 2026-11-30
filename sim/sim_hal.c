@@ -163,6 +163,8 @@ static e200_key special_from_sdl(SDL_Keycode sym)
     case SDLK_F20: return E200_KEY_APPS;
     case SDLK_F21: return E200_KEY_CAPTURE;
     case SDLK_F22: return E200_KEY_MEMO;
+    case SDLK_F23: return E200_KEY_REC_ON;
+    case SDLK_F24: return E200_KEY_REC_OFF;
     default: return E200_KEY_NONE;
     }
 }
@@ -217,6 +219,12 @@ static void handle_event(const SDL_Event *e)
                       : sym == SDLK_9 ? E200_KEY_CAPTURE
                       : sym == SDLK_8 ? E200_KEY_APPS
                                       : (e200_key)(E200_KEY_APP1 + (sym - SDLK_1));
+            mods = 0;
+        }
+        /* And Ctrl+Alt+[ and ] a long recording on and off (F23, F24). */
+        if ((mods & (E200_MOD_CTRL | E200_MOD_ALT)) == (E200_MOD_CTRL | E200_MOD_ALT) &&
+            (sym == SDLK_LEFTBRACKET || sym == SDLK_RIGHTBRACKET)) {
+            special = sym == SDLK_LEFTBRACKET ? E200_KEY_REC_ON : E200_KEY_REC_OFF;
             mods = 0;
         }
         if (special != E200_KEY_NONE) {
@@ -375,6 +383,12 @@ static void mic_stop(void)
 }
 
 static const e200_audio_ops sim_mic = {mic_start, mic_read, mic_stop};
+
+/* The desktop's stacks are all alike. */
+void e200_hal_slow_stacks(bool slow)
+{
+    (void)slow;
+}
 
 const e200_audio_ops *e200_hal_audio(void)
 {

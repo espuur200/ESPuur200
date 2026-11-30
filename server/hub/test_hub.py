@@ -4,7 +4,9 @@ import hashlib
 import http.client
 import http.server
 import json
+import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -59,6 +61,36 @@ class FakeSTT:
 
         self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/v1/audio/transcriptions"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+class FakeMyvault:
+    """the meeting service's /api/upload/: answers each upload with a meeting id."""
+
+    def __init__(self):
+        self.requests = []
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                outer.requests.append({"key": self.headers.get("X-API-Key"), "body": body})
+                out = json.dumps({"success": True, "meeting_id": 42}).encode()
+                self.send_response(201)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/api/upload/"
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
     def close(self):
@@ -268,6 +300,72 @@ class HubTest(unittest.TestCase):
         self.assertEqual(meta["not_handed"], "empty transcript")
         self.assertEqual(self.store.handoff_all(), 1)  # settled, not tried again
         self.assertEqual(self.hermes_files(), [])
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_recording(self):
+        # Two segments of Ogg Opus, as the device makes them.
+        segs = []
+        for n, f in enumerate((440, 660)):
+            out = Path(self.dir.name) / f"s{n}.opus"
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                            f"sine=frequency={f}:duration=2", "-ar", "16000", "-ac", "1",
+                            "-c:a", "libopus", "-b:a", "16k", "-f", "ogg", str(out)], check=True)
+            segs.append(out.read_bytes())
+        seglist = [{"file": f"{CID}.{n:03d}.opus", "bytes": len(b)} for n, b in enumerate(segs)]
+        marks = [{"at_ms": 1500, "at": "2026-11-30T01:37:01.500Z"}, {"at_ms": 3200, "at": None}]
+        body = capture(kind="recording", text="", audio_format="ogg-opus", bitrate=16000,
+                       segment_ms=600000, duration_ms=4000, segments=seglist, bookmarks=marks)
+        mv = FakeMyvault()
+        self.addCleanup(mv.close)
+        fw = hub.Forwarder(self.store, mv.url, "mvkey", retry_first=0.05)
+        self.store.forwarder = fw
+        fw.start()
+        self.addCleanup(fw.stop)
+        put_seg = lambda n, data: self.put(CID, data, suffix=f"/audio/{n:03d}", ctype="audio/ogg")[0]
+        self.assertEqual(put_seg(0, segs[0]), 201)
+        self.assertEqual(self.put(CID, body)[0], 424)  # segment 1 not here yet
+        self.assertEqual(put_seg(1, segs[1]), 201)
+        self.assertEqual(put_seg(1, segs[1]), 200)
+        self.assertEqual(self.put(CID, body)[0], 201)
+        for _ in range(300):
+            if self.hermes_files():
+                break
+            time.sleep(0.05)
+        (name,) = self.hermes_files()
+        md = (Path(self.dir.name) / "hermes" / name).read_text("utf-8")
+        self.assertIn("kind: recording\n", md)
+        self.assertIn('myvault_meeting_id: 42\n', md)
+        self.assertIn("transcribed by myvault as meeting 42", md)
+        self.assertIn("- 0:00:01 (2026-11-30T10:37:01+09:00)", md)
+        self.assertIn("- 0:00:03\n", md)
+        # myvault got one Ogg Opus file of both segments, under the capture's id.
+        (req,) = mv.requests
+        self.assertEqual(req["key"], "mvkey")
+        self.assertIn(f'name="client_ref"\r\n\r\n{CID}'.encode(), req["body"])
+        self.assertIn(b'name="recording_start_datetime"\r\n\r\n2026-11-30T10:37:00+09:00', req["body"])
+        self.assertIn(b"OggS", req["body"])
+        joined = self.store.folder(CID) / f"{CID}.ogg"
+        dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                    "-of", "csv=p=0", str(joined)], capture_output=True, text=True,
+                                   check=True).stdout)
+        self.assertAlmostEqual(dur, 4.0, delta=0.15)
+        meta = json.loads(self.store.paths(CID)[1].read_text())
+        self.assertEqual(meta["forwarded"]["meeting_id"], 42)
+        # A recording naming its segments wrongly is refused.
+        other = "01a22a19-22db-7fff-bfff-fffffffffffe"
+        bad = capture(cid=other, kind="recording", text="", audio_format="ogg-opus",
+                      segments=[{"file": "x.opus", "bytes": 1}])
+        self.assertEqual(self.put(other, bad)[0], 400)
+
+    def test_recording_without_myvault(self):
+        seg = b"OggS" + bytes(100)
+        self.assertEqual(self.put(CID, seg, suffix="/audio/000", ctype="audio/ogg")[0], 201)
+        body = capture(kind="recording", text="", audio_format="ogg-opus", duration_ms=600000,
+                       segments=[{"file": f"{CID}.000.opus", "bytes": len(seg)}], bookmarks=[])
+        self.assertEqual(self.put(CID, body)[0], 201)
+        (name,) = self.hermes_files()  # handed on at once, saying it was not transcribed
+        md = (Path(self.dir.name) / "hermes" / name).read_text("utf-8")
+        self.assertIn("A recording of 0:10:00, not transcribed (no myvault set up).", md)
 
     def test_health(self):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)

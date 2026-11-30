@@ -559,7 +559,8 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | Ctrl+F10 | The app used last (from the editor, usually the SSH terminal; see below) |
 | Fn+8 (Sym+& on the Tab5 Keyboard) | Applications, the launcher (below). Ctrl+Alt+8 in the simulator. |
 | Fn+9 (Sym+C on the Tab5 Keyboard) | Capture: write something down to deal with later, from any app (below). Ctrl+Alt+9 in the simulator. |
-| Fn+0 (Sym+V on the Tab5 Keyboard) | Voice memo: starts recording, and the next press stops it, from any app (below). Ctrl+Alt+0 in the simulator. |
+| Fn+0 (Sym+V on the Tab5 Keyboard) | Voice memo: starts recording, and the next press stops it, from any app (below); while a long recording runs, a bookmark. Ctrl+Alt+0 in the simulator. |
+| Fn+- and Fn+= (Sym+R and Sym+T) | A long recording on and off (the slide switch planned for the device; below). Ctrl+Alt+[ and ] in the simulator. |
 | Fn+1, Fn+2, Fn+3 | Notes, Terminal, Calc: the apps in the launcher's order. Ctrl+Alt+1, 2, 3 in the simulator. |
 | Ctrl+Alt++, Ctrl+Alt+- | The display brighter, dimmer (`=` and `_` work too), in every app and question, after the HP 200LX's ON with + and -. Nine levels; the board keeps the level for the next start. The simulator leaves its window as it is. |
 
@@ -1232,6 +1233,21 @@ power cut keeps what reached the card, up to the last 2 seconds, and is
 finished and queued at the next start. The CoreS3-SE records from its two
 microphones (the ES7210); the Waveshare board has none.
 
+Fn+- (Sym+R on the Tab5 Keyboard, F23 on any other keyboard, Ctrl+Alt+[
+in the simulator) starts a long recording, for a meeting or a
+conversation, over whatever app is in front, and Fn+= (Sym+T, F24,
+Ctrl+Alt+]) stops it: the two positions of the slide switch planned for
+the device. Start a recording only once everyone present has agreed to
+it. While it runs the badge shows `● REC 0:12:34`, the bookmarks and the
+level, and the memo key sets a bookmark (`◆ Bookmark 3`) instead of
+recording a memo: a moment to come back to. It is Ogg Opus at 16 kbit/s
+(about 7 MB an hour) in files of ten minutes, up to 12 hours; a power cut
+loses at most the last page (about a second), and the recording is
+finished at the next start. It goes to the Hub like a memo, which passes
+it on to the meeting service for transcription with speakers when that is
+set up, and then to the agent with its bookmarks. While it records the
+device stays at full speed and out of standby, which costs battery.
+
 In a note, Ctrl+D dictates: it records as a memo does, and Ctrl+D again
 stops it (`Transcribing` in the key bar). The memo goes to the Hub at once,
 which transcribes it, and the text goes in at the cursor as one step that
@@ -1278,6 +1294,9 @@ kernels ThreadSanitizer otherwise sometimes stops at start-up with
   a power cut, the audio sent before its capture).
 - `capture` also checks dictation: reading the transcript from the
   stand-in Hub, the capture app's dictation, and Ctrl+D in the editor.
+- `capture` also checks Ogg Opus writing (pages, CRCs, the end, decoding
+  back, repair after a cut), the recorder's segments, and long recordings
+  (the record keys, bookmarks, the capture, recovery, the upload order).
 - `hub` runs the Hub's own tests (`server/hub/test_hub.py`) against a Hub it
   starts on this machine.
 - `core` checks UTF-8 decoding, framebuffer drawing, font lookup, the cell
@@ -1384,6 +1403,7 @@ The images are binary PBM files, which most image viewers open.
 | `third_party/mozc/` | Where the Mozc open-source dictionary is downloaded to. Only its README is checked in. |
 | `third_party/libssh2/` | libssh2 at a pinned, unmerged revision with mbedTLS 4 support and three local fixes, for the device's terminal; its README says which and why. |
 | `port/components/libssh2/` | Builds it as an ESP-IDF component. |
+| `third_party/opus/` | libopus 1.5.2 (BSD 3-clause), the encoder for long recordings, built in fixed point for both targets (`cmake/opus.cmake`); the parts of the release the build uses, unchanged. |
 | `third_party/naga10/` | Naga10 10-dot bitmap font, the complete upstream archive (its own terms; see below). |
 | `docs/` | Design notes. |
 | `hardware/case/` | Printed cases that join M5Stack's Tab5 Keyboard to the CoreS3-SE, or to Waveshare's ESP32-S3-Touch-LCD-5 with a battery, as build123d scripts (straight, tilting and clamshell for each). Its README has the wiring and the build. |

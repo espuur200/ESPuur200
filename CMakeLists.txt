@@ -68,13 +68,28 @@ else()
                   "only. To get them: python3 tools/fetch_mozc.py")
 endif()
 
+# ---- libopus ------------------------------------------------------------------
+
+# Fixed point, as on the device (cmake/opus.cmake); its own warnings only.
+include(cmake/opus.cmake)
+e200_opus_sources(E200_OPUS_SOURCES)
+add_library(e200opus STATIC ${E200_OPUS_SOURCES})
+target_include_directories(e200opus PUBLIC ${E200_OPUS_DIR}/include
+                           PRIVATE ${E200_OPUS_INCLUDE_DIRS})
+target_compile_definitions(e200opus PRIVATE ${E200_OPUS_DEFINITIONS})
+target_compile_options(e200opus PRIVATE -w)
+find_library(E200_LIBM m)
+if(E200_LIBM)
+  target_link_libraries(e200opus PUBLIC ${E200_LIBM})
+endif()
+
 # ---- Portable core ----------------------------------------------------------
 
 add_library(e200core STATIC ${E200_CORE_SOURCES} ${E200_FONT_SOURCES})
 target_include_directories(e200core PUBLIC ${E200_CORE_INCLUDE_DIR})
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
-target_link_libraries(e200core PUBLIC Threads::Threads)
+target_link_libraries(e200core PUBLIC Threads::Threads e200opus)
 target_compile_options(e200core PRIVATE ${E200_WARNINGS})
 
 # ---- Desktop simulator ------------------------------------------------------

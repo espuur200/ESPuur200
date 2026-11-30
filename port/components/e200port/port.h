@@ -131,6 +131,9 @@ bool port_storage_flash_ready(void);
 /* storage_test.c: bench checks of storage (CONFIG_ESP200_STORAGE_TEST). */
 void port_storage_test(void);
 
+/* opus_bench.c: Opus encoding timed (CONFIG_ESP200_OPUS_BENCH). */
+void port_opus_bench(void);
+
 /* calc_bench.c: the calculator's functions timed (CONFIG_ESP200_CALC_BENCH). */
 void port_calc_bench(void);
 

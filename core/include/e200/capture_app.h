@@ -19,6 +19,15 @@
  * after it, kind "voice", with no text until the Hub transcribes it. A
  * recording cut short by a power cut is finished at the next start.
  *
+ * The recording keys (RecOn and RecOff, the slide switch) start and stop a
+ * long recording over whatever is in front: Ogg Opus at 16 kbit/s in
+ * files of ten minutes (recorder.h), up to 12 hours. While it runs the
+ * memo key sets a bookmark instead of recording a memo (the time from the
+ * start, appended to ID.bookmarks.jsonl at once), the badge shows `● REC`,
+ * the time, the bookmarks and the level, and dictation waits. When it
+ * stops, its capture (kind "recording") lists the files and bookmarks; one
+ * cut short by a power cut is finished at the next start.
+ *
  * Dictation (the editor's Ctrl+D) is a voice memo too, marked
  * "use":"dictation": once it is saved it is sent at once and its text is
  * asked of the Hub (upload.h, e200_transcript) until it comes, for the
@@ -56,6 +65,12 @@ extern "C" {
 #define E200_MEMO_MAX_MS (5u * 60u * 1000u)
 /* How long the badge says how a memo ended. */
 #define E200_MEMO_BADGE_MS 2500
+/* Long recordings. */
+#define E200_REC_SEGMENT_MS (10u * 60u * 1000u)
+#define E200_REC_MAX_MS (12u * 60u * 60u * 1000u)
+#define E200_REC_BITRATE 16000
+#define E200_REC_COMPLEXITY 3
+#define E200_REC_BOOKMARKS_MAX 256
 
 typedef enum {
     E200_CAPTURE_APP_EDIT,
@@ -114,6 +129,16 @@ typedef struct {
     char badge[64];          /* how the last memo ended, while it shows */
     uint64_t badge_until;
 
+    /* A long recording (rec is then its recorder). */
+    bool recording;
+    char rec_id[E200_CAPTURE_ID_SIZE];
+    int64_t rec_ms;          /* when it started, UTC; 0 when not known */
+    uint64_t rec_up_ms;
+    char rec_app[32];
+    char rec_where[E200_PATH_MAX + 16];
+    e200_capture_bookmark bookmarks[E200_REC_BOOKMARKS_MAX];
+    int nbookmarks;
+
     /* Dictation. */
     bool dictating;          /* the recording is a dictation */
     int dict_state;          /* e200_dictation_state */
@@ -162,8 +187,11 @@ e200_dictation_state e200_capture_app_dictation(e200_capture_app *a, char **text
 /* The microphone for voice memos (NULL: the memo key says there is none). */
 void e200_capture_app_set_audio(e200_capture_app *a, const e200_audio_ops *mic);
 
-/* True while a memo is being recorded. */
+/* True while a memo or a long recording is being recorded. */
 bool e200_capture_app_recording(const e200_capture_app *a);
+
+/* True while a long recording runs. */
+bool e200_capture_app_long_recording(const e200_capture_app *a);
 
 /* Japanese input, with the converter the other apps share (not owned). */
 void e200_capture_app_set_japanese(e200_capture_app *a, e200_kkc *kkc);

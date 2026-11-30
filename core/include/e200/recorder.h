@@ -43,16 +43,49 @@ typedef struct {
     bool input_failed; /* it stopped because the microphone failed */
     bool hit_max;      /* it stopped at max_ms */
     uint32_t dropped;  /* samples lost because the card fell behind the ring */
+    int segments;      /* files finished (segment_ms), or 1 for the one file */
     char why[40];      /* when FAILED */
 } e200_recorder_status;
 
 typedef struct e200_recorder e200_recorder;
 
-/* Start recording `rate` samples a second into `path` (via path.part), for
- * at most max_ms (0 for no limit). NULL if the microphone or the file
- * cannot start, with the reason in why. */
+typedef enum {
+    E200_REC_WAV = 0,
+    E200_REC_OPUS /* Ogg Opus (oggopus.h); the rate must be 16 kHz */
+} e200_rec_format;
+
+typedef struct {
+    int rate;
+    uint32_t max_ms;          /* 0 for no limit */
+    e200_rec_format format;
+    int bitrate, complexity;  /* Opus */
+    /* 0: one file named `path`. Otherwise files path.000.EXT, path.001.EXT
+     * and so on (EXT wav or opus), a new one every segment_ms, each
+     * finished (and renamed from its .part) as the next begins, so that a
+     * long recording loses at most the file being written. */
+    uint32_t segment_ms;
+} e200_rec_options;
+
+/* Start recording into `path` with the options. NULL if the microphone or
+ * the file cannot start, with the reason in why. */
+e200_recorder *e200_recorder_open(const e200_audio_ops *mic, const char *path,
+                                  const e200_rec_options *opt, char *why, size_t why_cap);
+
+/* One WAV file at `rate` for at most max_ms (0 for no limit). */
 e200_recorder *e200_recorder_start(const e200_audio_ops *mic, const char *path, int rate,
                                    uint32_t max_ms, char *why, size_t why_cap);
+
+/* "wav" or "opus". */
+const char *e200_rec_ext(e200_rec_format f);
+
+/* The name of segment `index` of a recording at `base`. */
+bool e200_recorder_segment_path(char *out, size_t cap, const char *base, int index,
+                                e200_rec_format f);
+
+/* Called with true just before the Opus writer's thread is made and false
+ * after: the device puts that thread's stack (40 KB) in PSRAM, which the
+ * writer can use as it touches only the card. NULL for nothing. */
+extern void (*e200_recorder_stack_hint)(bool slow);
 
 /* What it is doing. */
 void e200_recorder_poll(e200_recorder *r, e200_recorder_status *out);

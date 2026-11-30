@@ -2646,8 +2646,49 @@ Step 20g (2026-11-30).
   --config FILE --keys 'Ctrl+End Ctrl+D Wait*5 Ctrl+D Wait*10 Ctrl+S'
   --exit-after-ms 22000 note.md`. Checked that way in English and Japanese.
 
-Known limits: only text and voice memos so far (long recordings are
-20h); a capture's text is at most 64 KB; the box has no clipboard or Find; a
+### Long recordings
+
+Step 20h (2026-11-30). The recording keys (`E200_KEY_REC_ON`, `_OFF`:
+F23 and F24, the slide switch's two positions) go to the capture app's
+`record` through the host, whatever is in front. A switch gives a state,
+not a toggle, so two keys: on when on does nothing, as off when off.
+
+- **Format.** Ogg Opus (`oggopus.c` over libopus 1.5.2 in `third_party/opus`,
+  fixed point on both targets, `cmake/opus.cmake`), 16 kHz mono, 16 kbit/s
+  VBR, complexity 3, 20 ms frames, a page about every second. An hour is
+  about 7 MB instead of WAV's 115 MB. Decoded and transcribed, the test
+  speech came back word for word in English and Japanese.
+- **Cost on the CoreS3-SE** (`CONFIG_ESP200_OPUS_BENCH`, 240 MHz, encoder's
+  stack in PSRAM): a 20 ms frame takes 7.6 ms at complexity 0, 9.9 ms at 3,
+  13.1 ms at 5 and 19 ms at 8 (16 and 24 kbit/s alike): complexity 3 is
+  half a core. The encoder's state is 24.5 KB (in PSRAM) and its stack
+  peaks at 27 KB, so the writer thread gets 40 KB in PSRAM
+  (`e200_recorder_stack_hint`, `e200_hal_slow_stacks`). A 57.7 s recording
+  with typing in the capture box meanwhile: no I2S overflow, 921,920
+  samples, 90 KB; internal RAM at its lowest 39.7 KB.
+- **Files.** The recorder (`e200_recorder_open`) writes `ID.000.opus`,
+  `ID.001.opus`... in `pending`, each ten minutes long and finished (last
+  page, sync, rename from `.part`) as the next begins; up to 12 hours.
+  Pages reach the card at each 2 s sync, so a power cut loses about a
+  second; at the next start `e200_oggopus_repair` trims the file to its
+  last page whose CRC checks, and the recording gets its capture with
+  `"interrupted":true`.
+- **Bookmarks.** The memo key while recording appends `{"at_ms":..,
+  "unix_ms":..}` to `ID.bookmarks.jsonl` and syncs it at once, and the
+  capture lists them. Dictation waits while a recording runs; the memo or
+  dictation running when the switch goes on is finished first.
+- **Sending.** Segments go to `.../ID/audio/NNN` in order before the
+  capture; the Hub answers 424 to a capture whose segments it lacks. The
+  Hub joins them with ffmpeg into `ID.ogg` and posts that to
+  the meeting service's `/api/upload/` with the ID as `client_ref`
+  (`ESP200_HUB_MYVAULT_URL`, `_KEY`), then hands the recording to the agent
+  with the meeting's ID and the bookmarks in local time; without myvault
+  it hands it on at once, saying it was not transcribed.
+
+Known limits: segments are sent only after the recording ends; the device
+stays at full speed while recording (no light sleep), so a long recording
+costs battery, not yet measured; the badge covers part of the status row
+on narrow screens; bookmarks have no note of their own; a capture's text is at most 64 KB; the box has no clipboard or Find; a
 capture made over the terminal or Filer says only the app's name; the
 device's Wi-Fi is off in short idle, so captures wait until it comes back
 with the next keys; memos are WAV (about 1.9 MB a minute) until Opus is

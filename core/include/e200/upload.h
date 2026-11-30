@@ -17,7 +17,9 @@
  * with the capture's file as the body. A voice memo's audio goes first,
  * the same way to BASE/v1/captures/ID/audio with Content-Type audio/wav,
  * read from the card in pieces; its answer is judged as the capture's,
- * and the capture follows only when the audio was stored. The Hub answers
+ * and the capture follows only when the audio was stored. A long
+ * recording's segments go the same way, in order, to .../ID/audio/000,
+ * .../ID/audio/001 and so on (Content-Type audio/ogg). The Hub answers
  * 201 when it has stored it, and 200 when it had it already (a send
  * repeated after an answer that was lost), so sending twice is harmless. Its answer decides
  * the rest:

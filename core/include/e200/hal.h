@@ -89,6 +89,14 @@ typedef enum {
      * desktop. A memo button sends it when pressed and again when let go,
      * which makes it push to talk. The app host keeps it (host.h). */
     E200_KEY_MEMO,
+    /* A long recording starts and stops (capture_app.h): the slide switch
+     * planned for the device sends RecOn when moved on and RecOff when
+     * moved off. F23 and F24 (HID 0x72 and 0x73, kitty's CSI 57386 u and
+     * 57387 u), Fn+- and Fn+= on the ZMK keyboard, Sym+R and Sym+T on the
+     * Tab5 Keyboard, Ctrl+Alt+[ and Ctrl+Alt+] on a desktop. Kept by the
+     * app host (host.h). */
+    E200_KEY_REC_ON,
+    E200_KEY_REC_OFF,
     E200_KEY_KANA, /* switches Japanese input on and off */
     E200_KEY_QUIT /* the host asked the program to exit (simulator only) */
 } e200_key;
@@ -214,6 +222,12 @@ typedef struct {
 
 /* The target's microphone, or NULL if it has none. */
 const e200_audio_ops *e200_hal_audio(void);
+
+/* Threads the calling thread makes from now on get their stacks in the
+ * target's slower, larger memory (true; PSRAM on the device), or back in
+ * the usual place (false). Only for threads that never write internal
+ * flash, which cannot be done from a stack in PSRAM. */
+void e200_hal_slow_stacks(bool slow);
 
 /* ---- Network ---------------------------------------------------------- */
 

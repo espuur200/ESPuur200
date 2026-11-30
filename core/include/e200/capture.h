@@ -37,7 +37,18 @@
  *
  * with "text":"" until the Hub has transcribed it, and "interrupted":true
  * when the recording was cut short (a power cut) and finished at the next
- * start, and "use":"dictation" when it was dictated into a note. The JSON file is written last, so a capture is in pending only
+ * start, and "use":"dictation" when it was dictated into a note.
+ *
+ * A long recording (kind "recording") is Ogg Opus in segments of ten
+ * minutes, ID.000.opus, ID.001.opus..., with its bookmarks appended to
+ * ID.bookmarks.jsonl as they are set; its JSON, written last, adds
+ *
+ *   "audio_format":"ogg-opus","bitrate":16000,"segment_ms":600000,
+ *   "duration_ms":3600000,"segments":[{"file":"ID.000.opus","bytes":N},...],
+ *   "bookmarks":[{"at_ms":12345,"at":"2026-11-30T01:37:12.000Z"},...]
+ *
+ * ("at" null when the clock was not known). Its segments are sent before
+ * it, in order. The JSON file is written last, so a capture is in pending only
  * once its audio is complete; it is sent after its audio.
  *
  * Needs no hardware layer: the caller gives the time and the random bytes. */
@@ -67,9 +78,16 @@ typedef struct {
     char rejected[E200_PATH_MAX];
 } e200_capture_store;
 
+/* A moment marked in a long recording: from its start, and when (UTC ms,
+ * 0 when the clock was not known). */
+typedef struct {
+    uint32_t at_ms;
+    int64_t unix_ms;
+} e200_capture_bookmark;
+
 typedef struct {
     char id[E200_CAPTURE_ID_SIZE];
-    const char *kind;     /* "text" */
+    const char *kind;     /* "text", "voice", "recording" */
     int64_t unix_ms;      /* when it was made, UTC; 0 when not known */
     uint64_t uptime_ms;   /* milliseconds since the device started */
     const char *tz;       /* the time zone as POSIX's TZ, or "" */
@@ -86,6 +104,14 @@ typedef struct {
     /* What a voice memo is for: NULL (a memo) or "dictation" (its text was
      * asked for to go into a note at the cursor). */
     const char *use;
+    /* A long recording: its segments' sizes (Ogg Opus), their length, the
+     * bitrate, and its bookmarks. segments 0 for anything else. */
+    int segments;
+    const uint64_t *segment_bytes;
+    uint32_t segment_ms;
+    int bitrate;
+    const e200_capture_bookmark *bookmarks;
+    int nbookmarks;
 } e200_capture;
 
 /* Set the store's folders under `root` (the storage root). Returns false if
@@ -125,6 +151,13 @@ bool e200_capture_pending_path(const e200_capture_store *st, const char *id, cha
 /* The full path of a capture's audio in pending (ID.wav). */
 bool e200_capture_audio_path(const e200_capture_store *st, const char *id, char *out,
                              size_t cap);
+
+/* A recording's files in pending: segment i (ID.NNN.opus), and its
+ * bookmarks (ID.bookmarks.jsonl). */
+bool e200_capture_segment_path(const e200_capture_store *st, const char *id, int i, char *out,
+                               size_t cap);
+bool e200_capture_bookmarks_path(const e200_capture_store *st, const char *id, char *out,
+                                 size_t cap);
 
 /* The Hub has the capture (rejected false) or refused it for good (true):
  * move it out of pending, its audio after it. False if it could not be moved; it then stays in

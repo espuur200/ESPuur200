@@ -31,6 +31,8 @@
 #define U_F20         0x6F /* the launcher */
 #define U_F21         0x70 /* the capture key */
 #define U_F22         0x71 /* the memo key */
+#define U_F23         0x72 /* recording on */
+#define U_F24         0x73 /* recording off */
 #define U_INSERT      0x49
 #define U_HOME        0x4A
 #define U_PAGE_UP     0x4B
@@ -95,6 +97,8 @@ static e200_key special(uint8_t u)
     if (u == U_F20) return E200_KEY_APPS;
     if (u == U_F21) return E200_KEY_CAPTURE;
     if (u == U_F22) return E200_KEY_MEMO;
+    if (u == U_F23) return E200_KEY_REC_ON;
+    if (u == U_F24) return E200_KEY_REC_OFF;
     switch (u) {
     case U_ENTER:
     case U_KP_ENTER: return E200_KEY_ENTER;

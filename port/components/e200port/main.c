@@ -65,6 +65,9 @@ void app_main(void)
 #if CONFIG_ESP200_CALC_BENCH
     port_calc_bench();
 #endif
+#if CONFIG_ESP200_OPUS_BENCH
+    port_opus_bench();
+#endif
 
     /* Quitting the editor (F8, Ctrl+Q) starts it again: there is nothing
      * else to go to yet. If it cannot start at all, show the demo. */

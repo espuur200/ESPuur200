@@ -18,7 +18,9 @@
  *              also while that app asks a question; in the box, the key
  *              goes to it (it ends the capture)
  *   Memo       a voice memo starts or stops (capture_app.h), whatever is
- *              in front, which stays in front
+ *              in front, which stays in front; a bookmark while a long
+ *              recording runs
+ *   RecOn, RecOff  a long recording starts, stops (the slide switch)
  *   Quit       (closing the window) closes the program as below
  *
  * An app is open or closed. Every app starts open. When an app says it is
@@ -107,6 +109,9 @@ typedef struct {
     /* The capture box only: the memo key over the app named `app`, which
      * showed `where`; it stays in front. */
     void (*memo)(void *self, const char *app, const char *where);
+    /* The capture box only: a long recording on (true) or off, over the
+     * app named `app`, which showed `where`; it stays in front. */
+    void (*record)(void *self, bool on, const char *app, const char *where);
     /* Drawn over whatever app is in front, after it (the recording
      * badge); its tick returning true draws the screen again. NULL for
      * none. */

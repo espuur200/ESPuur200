@@ -16,7 +16,10 @@
 #include "e200/capture_app.h"
 #include "e200/host.h"
 #include "e200/profile.h"
+#include "e200/oggopus.h"
 #include "e200/recorder.h"
+#include "opus.h"
+#include <math.h>
 #include "e200/upload.h"
 
 #define CHECK_STR(a, b)                                                          \
@@ -1117,6 +1120,274 @@ static void test_editor_dictation(void)
     e200_app_close(&app);
 }
 
+/* ---- Ogg Opus ---------------------------------------------------------------------- */
+
+/* The pages of an Ogg file: each one's flags, granule and packets. */
+typedef struct {
+    int pages, packets, bad_crc;
+    uint8_t first_flags, last_flags;
+    uint64_t last_granule;
+    int pre_skip;
+} ogg_info;
+
+/* Walk the file's pages, checking each CRC, and decode its audio packets
+ * into out (up to cap samples at 16 kHz). Returns the samples decoded. */
+static size_t ogg_read(const char *path, ogg_info *info, int16_t *out, size_t cap)
+{
+    memset(info, 0, sizeof *info);
+    size_t len;
+    const uint8_t *d = (const uint8_t *)slurp(path, &len);
+    int err;
+    OpusDecoder *dec = opus_decoder_create(16000, 1, &err);
+    size_t got = 0, pos = 0;
+    while (d && pos + 27 <= len && memcmp(d + pos, "OggS", 4) == 0) {
+        size_t nl = d[pos + 26], hl = 27 + nl, dl = 0;
+        for (size_t i = 0; i < nl; i++) dl += d[pos + 27 + i];
+        uint8_t page[27 + 255 + 65536];
+        memcpy(page, d + pos, hl + dl);
+        uint32_t want = page[22] | page[23] << 8 | page[24] << 16 | (uint32_t)page[25] << 24;
+        page[22] = page[23] = page[24] = page[25] = 0;
+        if (e200_ogg_crc(page, hl + dl) != want) info->bad_crc++;
+        if (info->pages == 0) {
+            info->first_flags = d[pos + 5];
+            info->pre_skip = d[pos + hl + 10] | d[pos + hl + 11] << 8;
+        }
+        info->last_flags = d[pos + 5];
+        info->last_granule = 0;
+        for (int i = 7; i >= 0; i--) info->last_granule = info->last_granule << 8 | d[pos + 6 + i];
+        /* Packets: lacing values that end below 255 close one. */
+        size_t off = pos + hl, start = off, plen = 0;
+        for (size_t i = 0; i < nl; i++) {
+            plen += d[pos + 27 + i];
+            if (d[pos + 27 + i] < 255) {
+                if (info->pages >= 2) {
+                    int n = opus_decode(dec, d + start, (opus_int32)plen, out + got,
+                                        (int)(cap - got), 0);
+                    if (n > 0) got += (size_t)n;
+                    info->packets++;
+                }
+                start += plen;
+                plen = 0;
+            }
+        }
+        (void)off;
+        info->pages++;
+        pos += hl + dl;
+    }
+    opus_decoder_destroy(dec);
+    return got;
+}
+
+static void test_oggopus(void)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/tone.opus", root);
+    FILE *f = fopen(path, "wb");
+    e200_oggopus *o = e200_oggopus_open(f, 16000, 5, 1234);
+    CHECK(o != NULL);
+    /* 2.5 s of a 440 Hz tone, in pieces of odd sizes. */
+    enum { N = 40000 };
+    static int16_t in[N];
+    for (int i = 0; i < N; i++) in[i] = (int16_t)(8000.0 * sin(2 * 3.14159265 * 440.0 * i / 16000.0));
+    for (size_t i = 0; i < N; i += 333) CHECK(e200_oggopus_write(o, in + i, i + 333 <= N ? 333 : N - i));
+    CHECK_EQ(e200_oggopus_samples(o), N);
+    uint64_t bytes = 0;
+    CHECK(e200_oggopus_close(o, &bytes));
+    fclose(f);
+    CHECK_EQ(file_size(path), (long)bytes);
+    CHECK(bytes < 7000); /* about 16 kbit/s: 5 KB for 2.5 s */
+
+    static int16_t out[N + 16000];
+    ogg_info info;
+    size_t got = ogg_read(path, &info, out, sizeof out / sizeof out[0]);
+    CHECK_EQ(info.bad_crc, 0);
+    CHECK_EQ(info.first_flags, 2); /* begins the stream */
+    CHECK_EQ(info.last_flags, 4);  /* ends it */
+    CHECK(info.pages >= 5);        /* two headers, then about a page a second */
+    CHECK(info.pre_skip > 0);
+    /* The last granule: the delay and exactly the samples written. */
+    CHECK_EQ(info.last_granule, (uint64_t)info.pre_skip + (uint64_t)N * 3u);
+    CHECK(got * 3 >= (size_t)info.pre_skip + (size_t)N * 3u);
+    /* The tone comes back: the same loudness, give or take, after the delay. */
+    double e_in = 0, e_out = 0;
+    int skip = info.pre_skip / 3;
+    for (int i = 8000; i < 32000; i++) {
+        e_in += (double)in[i] * in[i];
+        e_out += (double)out[i + skip] * out[i + skip];
+    }
+    double ratio = e_out / e_in;
+    CHECK(ratio > 0.7 && ratio < 1.4);
+
+    /* Cut short in the middle of a page: repair keeps the whole pages. */
+    long whole = file_size(path);
+    FILE *t = fopen(path, "r+b");
+    CHECK(t && ftruncate(fileno(t), whole - 100) == 0);
+    fclose(t);
+    int64_t kept = e200_oggopus_repair(path);
+    CHECK(kept > 0 && kept < N);
+    got = ogg_read(path, &info, out, sizeof out / sizeof out[0]);
+    CHECK_EQ(info.bad_crc, 0);
+    CHECK(info.pages >= 3);
+    /* Only the headers: no audio, still a stream. */
+    snprintf(path, sizeof path, "%s/empty.opus", root);
+    f = fopen(path, "wb");
+    o = e200_oggopus_open(f, 16000, 0, 1);
+    CHECK(e200_oggopus_close(o, NULL));
+    fclose(f);
+    got = ogg_read(path, &info, out, 100);
+    CHECK_EQ(info.bad_crc, 0);
+    CHECK_EQ(info.last_flags, 4);
+    CHECK(e200_oggopus_repair("/proc/no-such-file") < 0);
+}
+
+/* ---- Long recordings ---------------------------------------------------------------- */
+
+static void test_recorder_segments(void)
+{
+    char base[512], path[600], why[40];
+    snprintf(base, sizeof base, "%s/seg", root);
+    const e200_rec_options opt = {.rate = 16000, .max_ms = 1300, .format = E200_REC_OPUS,
+                                  .bitrate = 16000, .complexity = 0, .segment_ms = 500};
+    mic_next = 0;
+    e200_recorder *r = e200_recorder_open(&fake_mic, base, &opt, why, sizeof why);
+    CHECK(r != NULL);
+    e200_recorder_status st;
+    do {
+        usleep(2000);
+        e200_recorder_poll(r, &st);
+    } while (st.state == E200_RECORDER_RUNNING);
+    e200_recorder_free(r, &st);
+    CHECK_EQ(st.state, E200_RECORDER_DONE);
+    CHECK_EQ(st.ms, 1300);
+    CHECK_EQ(st.segments, 3); /* 500 + 500 + 300 ms */
+    static int16_t out[16000];
+    for (int i = 0; i < 3; i++) {
+        CHECK(e200_recorder_segment_path(path, sizeof path, base, i, E200_REC_OPUS));
+        ogg_info info;
+        size_t got = ogg_read(path, &info, out, sizeof out / sizeof out[0]);
+        CHECK_EQ(info.bad_crc, 0);
+        CHECK_EQ(info.last_flags, 4);
+        uint64_t want = i < 2 ? 8000 : 4800;
+        CHECK_EQ(info.last_granule, (uint64_t)info.pre_skip + want * 3u);
+        CHECK(got > 0);
+    }
+    CHECK(e200_recorder_segment_path(path, sizeof path, base, 3, E200_REC_OPUS));
+    CHECK_EQ(file_size(path), -1);
+}
+
+static void test_recording(void)
+{
+    const e200_display_profile *profile = e200_profile_find("640x200");
+    char dir[512];
+    snprintf(dir, sizeof dir, "%s/rec", root);
+    static e200_capture_app a;
+    e200_capture_app_init(&a, profile, dir);
+    e200_capture_app_set_env(&a, clock_fn, millis_fn, random_fn, "JST-9", "esp200");
+    e200_capture_app_set_audio(&a, &fake_mic);
+    static const e200_host_app notes = {.name = "Notes", .key = stub_key, .render = stub_render,
+                                        .tick = stub_tick, .wants_tick = stub_wants,
+                                        .where = stub_where};
+    stub sn = {0};
+    e200_host h;
+    e200_host_init(&h);
+    e200_host_add(&h, &notes, &sn);
+    e200_host_add(&h, &e200_capture_host_app, &a);
+    const e200_key_event on = {E200_KEY_REC_ON, 0, 0}, off = {E200_KEY_REC_OFF, 0, 0},
+                         memo = {E200_KEY_MEMO, 0, 0};
+    /* Off when off: nothing. */
+    CHECK(e200_host_handle_key(&h, &off));
+    CHECK(!e200_capture_app_long_recording(&a));
+    CHECK(e200_host_handle_key(&h, &on));
+    CHECK(e200_capture_app_long_recording(&a));
+    CHECK_EQ(h.front, 0);
+    CHECK(e200_host_handle_key(&h, &on)); /* on again: the same recording */
+    usleep(20000);
+    /* The memo key marks the moment, on the card at once. */
+    CHECK(e200_host_handle_key(&h, &memo));
+    CHECK(e200_capture_app_long_recording(&a));
+    CHECK_EQ(a.nbookmarks, 1);
+    CHECK(strstr(a.badge, "Bookmark 1") != NULL);
+    char bpath[1024];
+    e200_capture_bookmarks_path(&a.store, a.rec_id, bpath, sizeof bpath);
+    char mark[64];
+    snprintf(mark, sizeof mark, "\"unix_ms\":%lld000}", (long long)fake_time);
+    CHECK(slurp(bpath, NULL) && strstr(slurp(bpath, NULL), mark) != NULL);
+    usleep(20000);
+    CHECK(e200_host_handle_key(&h, &memo));
+    CHECK_EQ(a.nbookmarks, 2);
+    /* Dictation waits while it records. */
+    CHECK(!e200_capture_app_dictate(&a, "x.md:1"));
+    CHECK(e200_host_handle_key(&h, &off));
+    CHECK(!e200_capture_app_long_recording(&a));
+    CHECK(strncmp(a.badge, "Recording 0:", 12) == 0 && strstr(a.badge, " saved") != NULL);
+    char ids[4][E200_CAPTURE_ID_SIZE], path[1024];
+    CHECK_EQ(e200_capture_pending(&a.store, ids, 4), 1);
+    e200_capture_pending_path(&a.store, ids[0], path, sizeof path);
+    const char *j = slurp(path, NULL);
+    CHECK(j && strstr(j, "\"kind\":\"recording\"") != NULL);
+    CHECK(j && strstr(j, "\"app\":\"Notes\",\"where\":\"a.md:7\"") != NULL);
+    CHECK(j && strstr(j, "\"audio_format\":\"ogg-opus\",\"bitrate\":16000,\"segment_ms\":600000") != NULL);
+    char want[160];
+    snprintf(want, sizeof want, "\"segments\":[{\"file\":\"%s.000.opus\",\"bytes\":", ids[0]);
+    CHECK(j && strstr(j, want) != NULL);
+    CHECK(j && strstr(j, "\"bookmarks\":[{\"at_ms\":") != NULL);
+    CHECK(j && strstr(j, "\"at\":\"2026-11-30T02:37:00.000Z\"},{") != NULL); /* the clock moved on */
+
+    /* Sent: the segment, then the capture; everything moves to sent. */
+    char url[64];
+    snprintf(url, sizeof url, "http://127.0.0.1:%d", srv_port);
+    static const int ok[] = {201, 201};
+    expect(ok, 2);
+    e200_upload_result r;
+    e200_upload *u = e200_upload_start(&a.store, url, "devkey",
+                                       (const char(*)[E200_CAPTURE_ID_SIZE])ids, 1);
+    while (u && !e200_upload_poll(u, &r)) usleep(2000);
+    e200_upload_free(u);
+    CHECK_EQ(r.sent, 1);
+    CHECK_EQ(requests(), 2);
+    char line[160];
+    snprintf(line, sizeof line, "PUT /v1/captures/%s HTTP/1.1\r\n", ids[0]);
+    CHECK(strncmp(last_request, line, strlen(line)) == 0);
+    char moved[1100];
+    snprintf(moved, sizeof moved, "%s/%s.000.opus", a.store.sent, ids[0]);
+    CHECK(file_size(moved) > 0);
+    snprintf(moved, sizeof moved, "%s/%s.bookmarks.jsonl", a.store.sent, ids[0]);
+    CHECK(file_size(moved) > 0);
+
+    /* A power cut while recording: the segment cut short and no capture.
+     * The next start trims the segment and writes the capture. */
+    CHECK(e200_host_handle_key(&h, &on));
+    usleep(30000);
+    CHECK(e200_host_handle_key(&h, &memo));
+    char id[E200_CAPTURE_ID_SIZE];
+    memcpy(id, a.rec_id, sizeof id);
+    CHECK(e200_host_handle_key(&h, &off));
+    /* Undo what the stop wrote: the capture goes, the segment is cut. */
+    e200_capture_pending_path(&a.store, id, path, sizeof path);
+    CHECK(remove(path) == 0);
+    char seg[1100], part[1200];
+    e200_capture_segment_path(&a.store, id, 0, seg, sizeof seg);
+    snprintf(part, sizeof part, "%s.part", seg);
+    long whole = file_size(seg);
+    CHECK(rename(seg, part) == 0);
+    FILE *t = fopen(part, "r+b");
+    CHECK(t && ftruncate(fileno(t), whole - 10) == 0);
+    fclose(t);
+    e200_capture_app_close(&a);
+    static e200_capture_app b;
+    e200_capture_app_init(&b, profile, dir);
+    e200_capture_app_set_env(&b, clock_fn, millis_fn, random_fn, "JST-9", "esp200");
+    e200_capture_app_resume(&b);
+    CHECK_EQ(file_size(part), -1);
+    CHECK(file_size(seg) > 0 && file_size(seg) < whole);
+    e200_capture_pending_path(&b.store, id, path, sizeof path);
+    j = slurp(path, NULL);
+    CHECK(j && strstr(j, "\"kind\":\"recording\"") != NULL);
+    CHECK(j && strstr(j, "\"interrupted\":true") != NULL);
+    CHECK(j && strstr(j, "\"bookmarks\":[{\"at_ms\":") != NULL);
+    e200_capture_app_close(&b);
+}
+
 int main(void)
 {
     const char *tmp = getenv("TMPDIR");
@@ -1138,5 +1409,8 @@ int main(void)
     test_transcript();
     test_dictation();
     test_editor_dictation();
+    test_oggopus();
+    test_recorder_segments();
+    test_recording();
     return check_report("test_capture");
 }

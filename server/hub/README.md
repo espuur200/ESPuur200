@@ -121,6 +121,39 @@ handed on with it, unless nothing was said.
 capture not stored (yet), and 503 when the Hub has no transcription set
 up. The device's dictation asks it every second.
 
+## Long recordings
+
+A long recording (`kind: "recording"`) is Ogg Opus in segments of ten
+minutes, sent first one by one:
+
+```
+PUT /v1/captures/ID/audio/000 HTTP/1.1      (Content-Type: audio/ogg)
+PUT /v1/captures/ID/audio/001 HTTP/1.1
+PUT /v1/captures/ID HTTP/1.1
+```
+
+Its capture names them, `"segments": [{"file": "ID.000.opus", "bytes":
+N}, ...]`, with `"duration_ms"`, `"segment_ms"`, `"bitrate"` and
+`"bookmarks": [{"at_ms": 12345, "at": "...Z"}, ...]` (`at` null when the
+device had no clock). A capture whose segments are not all there with
+those sizes is answered 424.
+
+With the meeting service set in the environment
+
+```
+ESP200_HUB_MYVAULT_URL=https://myvault.example/api/upload/
+ESP200_HUB_MYVAULT_KEY=...
+ESP200_HUB_MYVAULT_LANGUAGE=ja-JP     # optional
+```
+
+the Hub joins the segments into `ID.ogg` (ffmpeg, Opus 16 kbit/s mono),
+posts it there (`audio_file`, `recording_start_datetime` in local time,
+`title`, `client_ref` = the ID, so a repeated post is the same meeting),
+keeps the meeting's ID in the meta file (`forwarded`), and then hands the
+recording to the agent with that ID and the bookmarks; a failure is tried
+again after a minute, doubling to an hour (`forward_error`). Without it
+the recording is handed on at once, saying it was not transcribed.
+
 ## What the Hub keeps
 
 ```
@@ -128,6 +161,8 @@ DATA/captures/2026-11/ID.json        the body as sent, byte for byte
 DATA/captures/2026-11/ID.meta.json   received_at, the device's key name, handed_to
 DATA/captures/2026-11/ID.wav         a voice memo's audio, as sent
 DATA/captures/2026-11/ID.transcript.json   its text, once transcribed
+DATA/captures/2026-11/ID.000.opus    a recording's segments, as sent
+DATA/captures/2026-11/ID.ogg         the segments joined, for myvault
 DATA/captures/undated/...            captures whose ID carries no time
 DATA/hermes-inbox/2026-11-30-1037-ID8ID4.md
 ```

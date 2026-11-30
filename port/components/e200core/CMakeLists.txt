@@ -18,7 +18,7 @@ idf_component_register(
   INCLUDE_DIRS ../../../core/include
   # Sockets and name lookup (net.c), threads (complete.c, ssh.c), files,
   # folders and poll() (buf.c, vault.c, net.c).
-  REQUIRES lwip pthread vfs)
+  REQUIRES lwip pthread vfs opus)
 
 # The desktop build's warnings, so that the core stays clean on both
 # compilers; ESP-IDF already adds -Wall and -Werror. -Wpedantic is left out

@@ -30,6 +30,8 @@
 #define KITTY_MENU 57363u /* the Menu key's code in kitty's keyboard protocol */
 #define KITTY_F21 57384u  /* F21, the capture key, there */
 #define KITTY_F22 57385u  /* F22, the memo key */
+#define KITTY_F23 57386u  /* F23 and F24: recording on and off */
+#define KITTY_F24 57387u
 
 void e200_keyseq_init(e200_keyseq *ks)
 {
@@ -183,6 +185,8 @@ static bool csi_u(unsigned code, uint8_t mods, e200_key_event *ev)
     case KITTY_MENU: return emit(ev, E200_KEY_MENU, 0, mods);
     case KITTY_F21: return emit(ev, E200_KEY_CAPTURE, 0, mods);
     case KITTY_F22: return emit(ev, E200_KEY_MEMO, 0, mods);
+    case KITTY_F23: return emit(ev, E200_KEY_REC_ON, 0, mods);
+    case KITTY_F24: return emit(ev, E200_KEY_REC_OFF, 0, mods);
     default: break;
     }
     if (code < 0x20 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) return false;

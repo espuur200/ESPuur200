@@ -199,6 +199,24 @@ static void *worker(void *arg)
             if (status == 0 && !why[0]) snprintf(why, sizeof why, "audio unreadable");
             fclose(af);
         }
+        /* A long recording's segments, in order, the same way. */
+        for (int k = 0; k < 1000 && e200_upload_verdict(status) == 1; k++) {
+            char seg[E200_PATH_MAX];
+            FILE *sf = e200_capture_segment_path(&u->store, u->ids[i], k, seg, sizeof seg)
+                           ? fopen(seg, "rb")
+                           : NULL;
+            if (!sf) break;
+            long slen = fseek(sf, 0, SEEK_END) == 0 ? ftell(sf) : -1;
+            char suffix[16];
+            snprintf(suffix, sizeof suffix, "/audio/%03d", k);
+            if (slen >= 0 && fseek(sf, 0, SEEK_SET) == 0)
+                status = put_one(u, u->ids[i], suffix, "audio/ogg", NULL, sf, (uint64_t)slen, why,
+                                 sizeof why);
+            else
+                status = 0;
+            if (status == 0 && !why[0]) snprintf(why, sizeof why, "audio unreadable");
+            fclose(sf);
+        }
         if (e200_upload_verdict(status) == 1)
             status = put_one(u, u->ids[i], "", "application/json", body, NULL, len, why,
                              sizeof why);

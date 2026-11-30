@@ -126,6 +126,19 @@ static void sb_json(strbuf *b, const char *s, size_t n)
     sb_add(b, "\"", 1);
 }
 
+/* A time as a JSON value: a quoted ISO 8601 UTC string, or null. */
+static void iso_ms(char *out, size_t cap, int64_t unix_ms)
+{
+    time_t t = (time_t)(unix_ms / 1000);
+    struct tm tm;
+    if (unix_ms > 0 && gmtime_r(&t, &tm))
+        snprintf(out, cap, "\"%04d-%02d-%02dT%02d:%02d:%02d.%03dZ\"", tm.tm_year + 1900,
+                 tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec,
+                 (int)(unix_ms % 1000));
+    else
+        snprintf(out, cap, "null");
+}
+
 static void sb_field(strbuf *b, const char *name, const char *value)
 {
     sb_str(b, ",\"");
@@ -137,26 +150,14 @@ static void sb_field(strbuf *b, const char *name, const char *value)
 char *e200_capture_json(const e200_capture *c, size_t *len)
 {
     strbuf b = {0};
-    char num[64];
+    char num[128];
     snprintf(num, sizeof num, "{\"schema\":%d,\"id\":", E200_CAPTURE_SCHEMA);
     sb_str(&b, num);
     sb_json(&b, c->id, strlen(c->id));
     sb_field(&b, "kind", c->kind ? c->kind : "text");
     sb_str(&b, ",\"captured_at\":");
-    if (c->unix_ms > 0) {
-        time_t t = (time_t)(c->unix_ms / 1000);
-        struct tm tm;
-        if (gmtime_r(&t, &tm)) {
-            snprintf(num, sizeof num, "\"%04d-%02d-%02dT%02d:%02d:%02d.%03dZ\"",
-                     tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min,
-                     tm.tm_sec, (int)(c->unix_ms % 1000));
-            sb_str(&b, num);
-        } else {
-            sb_str(&b, "null");
-        }
-    } else {
-        sb_str(&b, "null");
-    }
+    iso_ms(num, sizeof num, c->unix_ms);
+    sb_str(&b, num);
     sb_field(&b, "tz", c->tz);
     snprintf(num, sizeof num, ",\"uptime_ms\":%llu", (unsigned long long)c->uptime_ms);
     sb_str(&b, num);
@@ -172,6 +173,29 @@ char *e200_capture_json(const e200_capture *c, size_t *len)
         sb_str(&b, num);
         if (c->interrupted) sb_str(&b, ",\"interrupted\":true");
         if (c->use) sb_field(&b, "use", c->use);
+    }
+    if (c->segments > 0) {
+        snprintf(num, sizeof num, ",\"audio_format\":\"ogg-opus\",\"bitrate\":%d", c->bitrate);
+        sb_str(&b, num);
+        snprintf(num, sizeof num, ",\"segment_ms\":%lu,\"duration_ms\":%lu",
+                 (unsigned long)c->segment_ms, (unsigned long)c->duration_ms);
+        sb_str(&b, num);
+        sb_str(&b, ",\"segments\":[");
+        for (int i = 0; i < c->segments; i++) {
+            snprintf(num, sizeof num, "%s{\"file\":\"%s.%03d.opus\",\"bytes\":%llu}", i ? "," : "",
+                     c->id, i, (unsigned long long)c->segment_bytes[i]);
+            sb_str(&b, num);
+        }
+        sb_str(&b, "],\"bookmarks\":[");
+        for (int i = 0; i < c->nbookmarks; i++) {
+            char at[40];
+            iso_ms(at, sizeof at, c->bookmarks[i].unix_ms);
+            snprintf(num, sizeof num, "%s{\"at_ms\":%lu,\"at\":%s}", i ? "," : "",
+                     (unsigned long)c->bookmarks[i].at_ms, at);
+            sb_str(&b, num);
+        }
+        sb_str(&b, "]");
+        if (c->interrupted) sb_str(&b, ",\"interrupted\":true");
     }
     sb_str(&b, ",\"text\":");
     sb_json(&b, c->text ? c->text : "", c->text ? c->text_len : 0);
@@ -198,6 +222,42 @@ static bool file_in(const char *dir, const char *id, char *out, size_t cap)
 bool e200_capture_audio_path(const e200_capture_store *st, const char *id, char *out, size_t cap)
 {
     return e200_capture_id_valid(id) && file_in_ext(st->pending, id, ".wav", out, cap);
+}
+
+bool e200_capture_segment_path(const e200_capture_store *st, const char *id, int i, char *out,
+                               size_t cap)
+{
+    char ext[16];
+    snprintf(ext, sizeof ext, ".%03d.opus", i);
+    return e200_capture_id_valid(id) && i >= 0 && i < 1000 &&
+           file_in_ext(st->pending, id, ext, out, cap);
+}
+
+bool e200_capture_bookmarks_path(const e200_capture_store *st, const char *id, char *out,
+                                 size_t cap)
+{
+    return e200_capture_id_valid(id) && file_in_ext(st->pending, id, ".bookmarks.jsonl", out, cap);
+}
+
+static bool move_file(const char *pending, const char *dir, const char *id, const char *ext);
+
+/* Move (or with to NULL remove) a recording's segments and bookmarks. */
+static bool move_recording(const char *from_dir, const char *to_dir, const char *id)
+{
+    bool ok = true;
+    for (int i = 0; i < 1000; i++) {
+        char ext[16], path[E200_PATH_MAX];
+        snprintf(ext, sizeof ext, ".%03d.opus", i);
+        if (!file_in_ext(from_dir, id, ext, path, sizeof path) ||
+            e200_path_stat(path) != E200_PATH_FILE)
+            break;
+        if (to_dir) ok = move_file(from_dir, to_dir, id, ext) && ok;
+        else remove(path);
+    }
+    char path[E200_PATH_MAX];
+    if (to_dir) ok = move_file(from_dir, to_dir, id, ".bookmarks.jsonl") && ok;
+    else if (file_in_ext(from_dir, id, ".bookmarks.jsonl", path, sizeof path)) remove(path);
+    return ok;
 }
 
 /* Move pending/ID.EXT to DIR, if it is there. */
@@ -272,7 +332,8 @@ bool e200_capture_done(const e200_capture_store *st, const char *id, bool reject
     /* The JSON first: once it has gone, the capture is no longer pending,
      * and audio left behind (a cut between the two) is moved at the next
      * start (e200_capture_recover). */
-    return move_file(st->pending, dir, id, ".json") && move_file(st->pending, dir, id, ".wav");
+    return move_file(st->pending, dir, id, ".json") && move_file(st->pending, dir, id, ".wav") &&
+           move_recording(st->pending, dir, id);
 }
 
 int e200_capture_tidy(const e200_capture_store *st, int keep)
@@ -289,6 +350,7 @@ int e200_capture_tidy(const e200_capture_store *st, int keep)
         char id[E200_CAPTURE_ID_SIZE], path[E200_PATH_MAX];
         if (list.items[i].is_dir || !id_of(list.items[i].name, id)) continue;
         if (file_in_ext(st->sent, id, ".wav", path, sizeof path)) remove(path);
+        move_recording(st->sent, NULL, id);
         if (file_in(st->sent, id, path, sizeof path) && remove(path) == 0) removed++;
         else break;
     }

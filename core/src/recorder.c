@@ -1,5 +1,5 @@
 #define _POSIX_C_SOURCE 200809L /* fileno, fsync */
-/* Recording to WAV on a worker thread (recorder.h). */
+/* Recording to WAV or Ogg Opus on worker threads (recorder.h). */
 #include "e200/recorder.h"
 
 #include <pthread.h>
@@ -8,6 +8,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "e200/oggopus.h"
 #include "e200/vault.h"
 
 /* Samples per read: 20 ms at 16 kHz. */
@@ -24,6 +25,10 @@
 #ifndef E200_RECORDER_STACK
 #define E200_RECORDER_STACK 0
 #endif
+/* The writer's stack when it encodes Opus. */
+#ifndef E200_RECORDER_OPUS_STACK
+#define E200_RECORDER_OPUS_STACK (40 * 1024)
+#endif
 
 struct e200_recorder {
     pthread_mutex_t lock;
@@ -35,14 +40,34 @@ struct e200_recorder {
     bool reading;       /* the reader runs */
     bool write_failed;  /* the writer gave up: the reader stops too */
     const e200_audio_ops *mic;
+    e200_rec_options opt;
+    char base[E200_PATH_MAX];
+    /* The file being written. */
     FILE *f;
-    char path[E200_PATH_MAX];
-    char part[E200_PATH_MAX + 8];
+    e200_oggopus *ogg;
+    int seg;            /* its number */
+    uint64_t seg_samples;
+    char path[E200_PATH_MAX + 16];
+    char part[E200_PATH_MAX + 24];
     int rate;
     uint32_t max_ms;
     bool stop;
     e200_recorder_status st;
 };
+
+void (*e200_recorder_stack_hint)(bool slow);
+
+const char *e200_rec_ext(e200_rec_format f)
+{
+    return f == E200_REC_OPUS ? "opus" : "wav";
+}
+
+bool e200_recorder_segment_path(char *out, size_t cap, const char *base, int index,
+                                e200_rec_format f)
+{
+    int n = snprintf(out, cap, "%s.%03d.%s", base, index, e200_rec_ext(f));
+    return n > 0 && (size_t)n < cap;
+}
 
 static void put32(uint8_t *p, uint32_t v)
 {
@@ -162,13 +187,77 @@ static void *reader(void *arg)
     return NULL;
 }
 
+/* ---- The files ---------------------------------------------------------------- */
+
+/* Open file number r->seg (its .part); false when the card refuses. */
+static bool seg_open(e200_recorder *r)
+{
+    if (r->opt.segment_ms == 0)
+        snprintf(r->path, sizeof r->path, "%s", r->base);
+    else if (!e200_recorder_segment_path(r->path, sizeof r->path, r->base, r->seg, r->opt.format))
+        return false;
+    snprintf(r->part, sizeof r->part, "%s" E200_RECORDER_PART, r->path);
+    r->seg_samples = 0;
+    r->f = fopen(r->part, "wb");
+    if (!r->f) return false;
+    if (r->opt.format == E200_REC_OPUS) {
+        r->ogg = e200_oggopus_open(r->f, r->opt.bitrate, r->opt.complexity, (uint32_t)r->seg + 1u);
+        if (r->ogg) return true;
+    } else {
+        uint8_t h[E200_WAV_HEADER];
+        e200_wav_header(h, r->rate, 0);
+        if (fwrite(h, 1, sizeof h, r->f) == sizeof h) return true;
+    }
+    fclose(r->f);
+    r->f = NULL;
+    remove(r->part);
+    return false;
+}
+
+static bool seg_write(e200_recorder *r, const int16_t *buf, size_t n)
+{
+    r->seg_samples += n;
+    if (r->ogg) return e200_oggopus_write(r->ogg, buf, n);
+    /* Little-endian on both targets; written as it is. */
+    return fwrite(buf, sizeof *buf, n, r->f) == n;
+}
+
+static bool seg_sync(e200_recorder *r)
+{
+    return (!r->ogg || e200_oggopus_flush(r->ogg)) && sync_file(r->f);
+}
+
+/* Finish the file: its header or last page, then the rename. A file with
+ * no samples is removed. */
+static bool seg_close(e200_recorder *r, bool ok)
+{
+    bool closed;
+    if (r->ogg) {
+        closed = e200_oggopus_close(r->ogg, NULL) && sync_file(r->f);
+        closed = fclose(r->f) == 0 && closed;
+        r->ogg = NULL;
+    } else {
+        closed = finish_file(r->f, r->rate, (uint32_t)(r->seg_samples * 2u));
+    }
+    r->f = NULL;
+    if (ok && closed && r->seg_samples > 0 && rename(r->part, r->path) == 0) {
+        pthread_mutex_lock(&r->lock);
+        r->st.segments++;
+        pthread_mutex_unlock(&r->lock);
+        return true;
+    }
+    remove(r->part);
+    return r->seg_samples == 0 && ok && closed;
+}
+
 /* The writer: the ring to the card, until the reader has ended and the ring
- * is empty; then the header and the rename. */
+ * is empty, a new file each segment_ms; then the last file is finished. */
 static void *worker(void *arg)
 {
     e200_recorder *r = arg;
     int16_t *buf = malloc(WRITE_CHUNK * sizeof *buf);
     uint64_t samples = 0, since_sync = 0;
+    uint64_t seg_max = (uint64_t)r->opt.segment_ms * (uint64_t)r->rate / 1000u;
     bool failed_io = buf == NULL;
     pthread_t rd;
     pthread_attr_t attr;
@@ -198,14 +287,23 @@ static void *worker(void *arg)
         r->count -= n;
         bool more = r->reading || r->count > 0;
         pthread_mutex_unlock(&r->lock);
-        if (n && !failed_io) {
-            /* Little-endian on both targets; written as it is. */
-            if (fwrite(buf, sizeof *buf, n, r->f) != n) failed_io = true;
-            samples += n;
-            since_sync += n;
-            if (!failed_io &&
-                since_sync * 1000u >= (uint64_t)E200_RECORDER_SYNC_MS * (uint64_t)r->rate) {
-                if (!sync_file(r->f)) failed_io = true;
+        size_t done = 0;
+        while (done < n && !failed_io) {
+            size_t take = n - done;
+            if (seg_max && r->seg_samples + take > seg_max) take = (size_t)(seg_max - r->seg_samples);
+            if (!seg_write(r, buf + done, take)) failed_io = true;
+            done += take;
+            samples += take;
+            since_sync += take;
+            if (!failed_io && since_sync * 1000u >= (uint64_t)E200_RECORDER_SYNC_MS * (uint64_t)r->rate) {
+                if (!seg_sync(r)) failed_io = true;
+                since_sync = 0;
+            }
+            /* The segment is full: on to the next file. */
+            if (!failed_io && seg_max && r->seg_samples >= seg_max) {
+                if (!seg_close(r, true)) failed_io = true;
+                r->seg++;
+                if (!failed_io && !seg_open(r)) failed_io = true;
                 since_sync = 0;
             }
         }
@@ -213,17 +311,16 @@ static void *worker(void *arg)
     }
     if (have_reader) pthread_join(rd, NULL);
     free(buf);
-    uint32_t bytes = (uint32_t)(samples * 2u);
-    bool ok = finish_file(r->f, r->rate, bytes) && !failed_io && samples > 0 &&
-              rename(r->part, r->path) == 0;
-    r->f = NULL;
+    bool ok = r->f ? seg_close(r, !failed_io) : !failed_io;
+    ok = ok && !failed_io && samples > 0;
     pthread_mutex_lock(&r->lock);
     r->st.ms = (uint32_t)(samples * 1000u / (uint64_t)r->rate);
     r->st.level = 0;
-    if (ok) {
+    /* Segments already finished stand even if the last one failed. */
+    if (ok || (r->opt.segment_ms && r->st.segments > 0)) {
         r->st.state = E200_RECORDER_DONE;
+        if (!ok) snprintf(r->st.why, sizeof r->st.why, "%s", "card write failed");
     } else {
-        remove(r->part);
         r->st.state = E200_RECORDER_FAILED;
         snprintf(r->st.why, sizeof r->st.why, "%s",
                  failed_io ? "card write failed" : samples == 0 ? "no sound came" : "not saved");
@@ -232,8 +329,8 @@ static void *worker(void *arg)
     return NULL;
 }
 
-e200_recorder *e200_recorder_start(const e200_audio_ops *mic, const char *path, int rate,
-                                   uint32_t max_ms, char *why, size_t why_cap)
+e200_recorder *e200_recorder_open(const e200_audio_ops *mic, const char *path,
+                                  const e200_rec_options *opt, char *why, size_t why_cap)
 {
     if (!mic) {
         snprintf(why, why_cap, "no microphone");
@@ -245,46 +342,43 @@ e200_recorder *e200_recorder_start(const e200_audio_ops *mic, const char *path, 
         return NULL;
     }
     r->mic = mic;
-    r->rate = rate;
-    r->max_ms = max_ms;
-    snprintf(r->path, sizeof r->path, "%s", path);
-    snprintf(r->part, sizeof r->part, "%s" E200_RECORDER_PART, path);
-    r->f = fopen(r->part, "wb");
-    uint8_t h[E200_WAV_HEADER];
-    e200_wav_header(h, rate, 0);
-    if (!r->f || fwrite(h, 1, sizeof h, r->f) != sizeof h) {
-        if (r->f) fclose(r->f);
-        remove(r->part);
+    r->opt = *opt;
+    r->rate = opt->rate;
+    r->max_ms = opt->max_ms;
+    snprintf(r->base, sizeof r->base, "%s", path);
+    if (!seg_open(r)) {
         free(r);
         snprintf(why, why_cap, "no card");
         return NULL;
     }
-    if (!mic->start(rate)) {
-        fclose(r->f);
-        remove(r->part);
-        free(r);
-        snprintf(why, why_cap, "no microphone");
-        return NULL;
-    }
-    r->cap = (size_t)rate * RING_SECONDS;
+    r->cap = (size_t)r->rate * RING_SECONDS;
     r->ring = malloc(r->cap * sizeof *r->ring); /* in PSRAM on the device */
-    if (!r->ring) {
-        mic->stop();
+    if (!r->ring || !mic->start(r->rate)) {
+        bool mem = r->ring == NULL;
+        if (r->ogg) e200_oggopus_close(r->ogg, NULL);
         fclose(r->f);
         remove(r->part);
+        free(r->ring);
         free(r);
-        snprintf(why, why_cap, "no memory");
+        snprintf(why, why_cap, "%s", mem ? "no memory" : "no microphone");
         return NULL;
     }
     pthread_mutex_init(&r->lock, NULL);
     pthread_cond_init(&r->more, NULL);
     pthread_attr_t attr;
     pthread_attr_init(&attr);
-    if (E200_RECORDER_STACK > 0) pthread_attr_setstacksize(&attr, E200_RECORDER_STACK);
+    /* Opus needs room on the writer's stack for libopus's scratch arrays
+     * (27 KB measured on the CoreS3-SE), which may be in slower memory. */
+    bool opus = opt->format == E200_REC_OPUS;
+    size_t stack = opus ? E200_RECORDER_OPUS_STACK : E200_RECORDER_STACK;
+    if (stack > 0) pthread_attr_setstacksize(&attr, stack);
+    if (opus && e200_recorder_stack_hint) e200_recorder_stack_hint(true);
     int rc = pthread_create(&r->thread, &attr, worker, r);
+    if (opus && e200_recorder_stack_hint) e200_recorder_stack_hint(false);
     pthread_attr_destroy(&attr);
     if (rc != 0) {
         mic->stop();
+        if (r->ogg) e200_oggopus_close(r->ogg, NULL);
         fclose(r->f);
         remove(r->part);
         pthread_mutex_destroy(&r->lock);
@@ -295,6 +389,13 @@ e200_recorder *e200_recorder_start(const e200_audio_ops *mic, const char *path, 
         return NULL;
     }
     return r;
+}
+
+e200_recorder *e200_recorder_start(const e200_audio_ops *mic, const char *path, int rate,
+                                   uint32_t max_ms, char *why, size_t why_cap)
+{
+    const e200_rec_options opt = {.rate = rate, .max_ms = max_ms, .format = E200_REC_WAV};
+    return e200_recorder_open(mic, path, &opt, why, why_cap);
 }
 
 void e200_recorder_poll(e200_recorder *r, e200_recorder_status *out)

@@ -46,12 +46,12 @@ TILDE = {"insert": 2, "delete": 3, "pgup": 5, "pgdn": 6, "f5": 15, "f6": 17, "f7
          "app7": 33, "apps": 34}
 MENU_CODE = 57363
 # Keys sent as kitty's CSI code u: the capture key is F21.
-KITTY = {"capture": 57384, "memo": 57385}
+KITTY = {"capture": 57384, "memo": 57385, "recon": 57386, "recoff": 57387}
 # The editor's Options menu, Text completion: completion on or off.
 AI_TOGGLE = ("menu", "p", "c")
 ALIASES = {"return": "enter", "escape": "esc", "del": "delete", "ins": "insert",
            "pageup": "pgup", "pagedown": "pgdn", "alt": "menu"}
-OTHER = {"enter", "esc", "backspace", "tab", "kana", "menu", "quit", "capture", "memo"}
+OTHER = {"enter", "esc", "backspace", "tab", "kana", "menu", "quit", "capture", "memo", "recon", "recoff"}
 
 
 class ScriptError(Exception):

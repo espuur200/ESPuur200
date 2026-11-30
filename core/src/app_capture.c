@@ -1,14 +1,17 @@
+#define _POSIX_C_SOURCE 200809L /* fileno, fsync */
 /* The capture box (capture_app.h). */
 #include "e200/capture_app.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "e200/font.h"
 #include "e200/grid.h"
 #include "e200/ime_ui.h"
 #include "e200/layout.h"
+#include "e200/oggopus.h"
 #include "e200/safefile.h"
 #include "e200/utf8.h"
 
@@ -109,9 +112,11 @@ static bool write_draft(e200_capture_app *a)
 }
 
 static void recover_memos(e200_capture_app *a);
+static void recover_recordings(e200_capture_app *a);
 
 void e200_capture_app_resume(e200_capture_app *a)
 {
+    recover_recordings(a);
     recover_memos(a);
     if (!a->draft_file[0] || !e200_safe_recover(a->draft_file)) return;
     FILE *f = fopen(a->draft_file, "rb");
@@ -613,9 +618,255 @@ e200_dictation_state e200_capture_app_dictation(e200_capture_app *a, char **text
     return st;
 }
 
+/* ---- Long recordings ---------------------------------------------------------- */
+
+bool e200_capture_app_long_recording(const e200_capture_app *a)
+{
+    return a->recording;
+}
+
+/* The sizes of a recording's segments in pending; how many there are. */
+static int segment_sizes(e200_capture_app *a, const char *id, uint64_t *bytes, int max)
+{
+    int n = 0;
+    for (; n < max; n++) {
+        char path[E200_PATH_MAX];
+        if (!e200_capture_segment_path(&a->store, id, n, path, sizeof path)) break;
+        FILE *f = fopen(path, "rb");
+        if (!f) break;
+        long size = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+        fclose(f);
+        if (size < 0) break;
+        bytes[n] = (uint64_t)size;
+    }
+    return n;
+}
+
+static bool save_recording(e200_capture_app *a, const char *id, int64_t ms, uint64_t up_ms,
+                           const char *app, const char *where, uint32_t dur_ms,
+                           const e200_capture_bookmark *marks, int nmarks, bool interrupted)
+{
+    static uint64_t bytes[1000];
+    int n = segment_sizes(a, id, bytes, 1000);
+    if (n == 0) return false;
+    e200_capture c = {
+        .kind = "recording",
+        .unix_ms = ms,
+        .uptime_ms = up_ms,
+        .tz = a->tz,
+        .device = a->device,
+        .app = app,
+        .where = where,
+        .text = "",
+        .duration_ms = dur_ms,
+        .interrupted = interrupted,
+        .segments = n,
+        .segment_bytes = bytes,
+        .segment_ms = E200_REC_SEGMENT_MS,
+        .bitrate = E200_REC_BITRATE,
+        .bookmarks = marks,
+        .nbookmarks = nmarks,
+    };
+    snprintf(c.id, sizeof c.id, "%s", id);
+    if (!e200_capture_save(&a->store, &c)) return false;
+    if (a->waiting >= 0) a->waiting++;
+    a->next_send_ms = 0;
+    return true;
+}
+
+static void record_finish(e200_capture_app *a)
+{
+    e200_recorder_status st;
+    e200_recorder_free(a->rec, &st);
+    a->rec = NULL;
+    a->recording = false;
+    char b[64];
+    if (st.state == E200_RECORDER_DONE &&
+        save_recording(a, a->rec_id, a->rec_ms, a->rec_up_ms, a->rec_app, a->rec_where, st.ms,
+                       a->bookmarks, a->nbookmarks, false))
+        snprintf(b, sizeof b, "Recording %lu:%02lu:%02lu saved%s", (unsigned long)(st.ms / 3600000),
+                 (unsigned long)(st.ms / 60000 % 60), (unsigned long)(st.ms / 1000 % 60),
+                 st.input_failed ? " (mic stopped)" : "");
+    else
+        snprintf(b, sizeof b, "Recording: %s", st.state == E200_RECORDER_FAILED ? st.why : "not saved");
+    set_badge(a, b);
+}
+
+static void record_start(e200_capture_app *a, const char *app, const char *where)
+{
+    if (a->rec) {
+        /* A memo or dictation in progress ends first; the switch wins. */
+        e200_recorder_stop(a->rec);
+        memo_finish(a, true);
+    }
+    if (!a->have_store || !e200_capture_store_ready(&a->store)) {
+        set_badge(a, "Recording: no card");
+        return;
+    }
+    if (!a->mic) {
+        set_badge(a, "Recording: no microphone");
+        return;
+    }
+    int64_t t = a->unix_time ? a->unix_time() : 0;
+    a->rec_ms = t > 0 ? t * 1000 : 0;
+    a->rec_up_ms = now_ms(a);
+    uint8_t rnd[10] = {0};
+    if (a->random) a->random(rnd, sizeof rnd);
+    e200_capture_make_id(a->rec_id, a->rec_ms, rnd);
+    snprintf(a->rec_app, sizeof a->rec_app, "%s", app ? app : "");
+    snprintf(a->rec_where, sizeof a->rec_where, "%s", where ? where : "");
+    a->nbookmarks = 0;
+    char base[E200_PATH_MAX + 48], why[40];
+    snprintf(base, sizeof base, "%s/%s", a->store.pending, a->rec_id);
+    const e200_rec_options opt = {
+        .rate = E200_MEMO_RATE,
+        .max_ms = E200_REC_MAX_MS,
+        .format = E200_REC_OPUS,
+        .bitrate = E200_REC_BITRATE,
+        .complexity = E200_REC_COMPLEXITY,
+        .segment_ms = E200_REC_SEGMENT_MS,
+    };
+    a->rec = e200_recorder_open(a->mic, base, &opt, why, sizeof why);
+    if (!a->rec) {
+        char b[64];
+        snprintf(b, sizeof b, "Recording: %s", why);
+        set_badge(a, b);
+        return;
+    }
+    a->recording = true;
+    a->badge[0] = '\0';
+    a->memo_shown_s = 0;
+    a->memo_shown_level = -1;
+}
+
+/* The memo key while recording: the moment is marked, at once on the card. */
+static void bookmark(e200_capture_app *a)
+{
+    e200_recorder_status st;
+    e200_recorder_poll(a->rec, &st);
+    if (a->nbookmarks >= E200_REC_BOOKMARKS_MAX) {
+        set_badge(a, "No more bookmarks");
+        return;
+    }
+    int64_t t = a->unix_time ? a->unix_time() : 0;
+    e200_capture_bookmark b = {st.ms, t > 0 ? t * 1000 : 0};
+    a->bookmarks[a->nbookmarks++] = b;
+    char path[E200_PATH_MAX];
+    if (e200_capture_bookmarks_path(&a->store, a->rec_id, path, sizeof path)) {
+        FILE *f = fopen(path, "ab");
+        if (f) {
+            fprintf(f, "{\"at_ms\":%lu,\"unix_ms\":%lld}\n", (unsigned long)b.at_ms,
+                    (long long)b.unix_ms);
+            fflush(f);
+            fsync(fileno(f));
+            fclose(f);
+        }
+    }
+    char text[48];
+    snprintf(text, sizeof text, "\xE2\x97\x86 Bookmark %d", a->nbookmarks); /* ◆ */
+    set_badge(a, text);
+    a->badge_until = now_ms(a) + 1500;
+}
+
+static void capture_record(void *self, bool on, const char *app, const char *where)
+{
+    e200_capture_app *a = self;
+    if (on && !a->recording) record_start(a, app, where);
+    else if (!on && a->recording) {
+        e200_recorder_stop(a->rec);
+        record_finish(a);
+    }
+}
+
+/* Recordings a power cut left: an unfinished segment is trimmed to its last
+ * whole page, and a recording with no capture gets one. */
+static void recover_recordings(e200_capture_app *a)
+{
+    e200_dir_list list;
+    if (!a->have_store || !e200_dir_read(a->store.pending, &list)) return;
+    for (size_t i = 0; i < list.count; i++) {
+        const char *name = list.items[i].name;
+        size_t n = strlen(name);
+        const size_t idn = E200_CAPTURE_ID_SIZE - 1;
+        /* ID.NNN.opus.part */
+        if (n == idn + 14 && strcmp(name + idn + 4, ".opus.part") == 0) {
+            char part[E200_PATH_MAX + 64], whole[E200_PATH_MAX + 64];
+            snprintf(part, sizeof part, "%s/%s", a->store.pending, name);
+            size_t wl = strlen(part) - 5; /* without ".part" */
+            memcpy(whole, part, wl);
+            whole[wl] = '\0';
+            if (e200_oggopus_repair(part) > 0) rename(part, whole);
+            else remove(part);
+        }
+    }
+    for (size_t i = 0; i < list.count; i++) {
+        const char *name = list.items[i].name;
+        size_t n = strlen(name);
+        const size_t idn = E200_CAPTURE_ID_SIZE - 1;
+        if (n < idn + 9 || strncmp(name + idn, ".000.opus", 9) != 0) continue;
+        char id[E200_CAPTURE_ID_SIZE];
+        memcpy(id, name, idn);
+        id[idn] = '\0';
+        if (!e200_capture_id_valid(id) || (a->recording && strcmp(id, a->rec_id) == 0)) continue;
+        char json[E200_PATH_MAX], other[E200_PATH_MAX + 64];
+        if (!e200_capture_pending_path(&a->store, id, json, sizeof json) ||
+            e200_path_stat(json) == E200_PATH_FILE)
+            continue;
+        snprintf(other, sizeof other, "%s/%s.json", a->store.sent, id);
+        bool sent = e200_path_stat(other) == E200_PATH_FILE;
+        snprintf(other, sizeof other, "%s/%s.json", a->store.rejected, id);
+        if (sent || e200_path_stat(other) == E200_PATH_FILE) {
+            /* Sent already; the files were left behind by a cut. */
+            for (int k = 0; k < 1000; k++) {
+                char from[E200_PATH_MAX], to[E200_PATH_MAX + 64];
+                if (!e200_capture_segment_path(&a->store, id, k, from, sizeof from) ||
+                    e200_path_stat(from) != E200_PATH_FILE)
+                    break;
+                snprintf(to, sizeof to, "%s/%s.%03d.opus", sent ? a->store.sent : a->store.rejected,
+                         id, k);
+                rename(from, to);
+            }
+            continue;
+        }
+        /* Its length: whole segments, and the samples of the last. */
+        int segs = 0;
+        int64_t last = 0;
+        for (; segs < 1000; segs++) {
+            char path[E200_PATH_MAX];
+            if (!e200_capture_segment_path(&a->store, id, segs, path, sizeof path) ||
+                e200_path_stat(path) != E200_PATH_FILE)
+                break;
+            last = e200_oggopus_repair(path);
+        }
+        uint32_t dur = segs > 0 ? (uint32_t)(segs - 1) * E200_REC_SEGMENT_MS +
+                                      (uint32_t)(last > 0 ? last * 1000 / E200_MEMO_RATE : 0)
+                                : 0;
+        static e200_capture_bookmark marks[E200_REC_BOOKMARKS_MAX];
+        int nmarks = 0;
+        char bpath[E200_PATH_MAX];
+        FILE *bf = e200_capture_bookmarks_path(&a->store, id, bpath, sizeof bpath)
+                       ? fopen(bpath, "rb")
+                       : NULL;
+        char line[128];
+        while (bf && nmarks < E200_REC_BOOKMARKS_MAX && fgets(line, sizeof line, bf)) {
+            unsigned long at;
+            long long u;
+            if (sscanf(line, "{\"at_ms\":%lu,\"unix_ms\":%lld}", &at, &u) == 2)
+                marks[nmarks++] = (e200_capture_bookmark){(uint32_t)at, (int64_t)u};
+        }
+        if (bf) fclose(bf);
+        save_recording(a, id, id_ms(id), 0, "", "", dur, marks, nmarks, true);
+    }
+    e200_dir_free(&list);
+}
+
 static void capture_memo(void *self, const char *app, const char *where)
 {
     e200_capture_app *a = self;
+    if (a->recording) {
+        bookmark(a);
+        return;
+    }
     if (a->rec) {
         e200_recorder_stop(a->rec);
         memo_finish(a, true);
@@ -682,8 +933,19 @@ static int meter_blocks(int level)
 static void capture_overlay(void *self, e200_fb *fb)
 {
     e200_capture_app *a = self;
-    char text[80];
-    if (a->rec) {
+    char text[128];
+    if (a->rec && a->recording && !(a->badge[0] && now_ms(a) < a->badge_until)) {
+        e200_recorder_status st;
+        e200_recorder_poll(a->rec, &st);
+        char meter[16 * 3 + 1] = "";
+        int filled = meter_blocks(st.level);
+        for (int i = 0; i < 5; i++) strcat(meter, i < filled ? "\xE2\x96\xA0" : "\xE2\x96\xA1");
+        char marks[16] = "";
+        if (a->nbookmarks) snprintf(marks, sizeof marks, "\xE2\x97\x86%d ", a->nbookmarks);
+        snprintf(text, sizeof text, " \xE2\x97\x8F REC %lu:%02lu:%02lu %s%s ",
+                 (unsigned long)(st.ms / 3600000), (unsigned long)(st.ms / 60000 % 60),
+                 (unsigned long)(st.ms / 1000 % 60), marks, meter);
+    } else if (a->rec && !a->recording) {
         e200_recorder_status st;
         e200_recorder_poll(a->rec, &st);
         /* The level as five blocks of 12 dB, filled to the loudest sample. */
@@ -717,7 +979,9 @@ static bool capture_tick(void *self, uint64_t now, bool online)
         e200_recorder_status st;
         e200_recorder_poll(a->rec, &st);
         if (st.state != E200_RECORDER_RUNNING) {
-            memo_finish(a, false); /* at its longest, or the input failed */
+            /* At its longest, or the input failed. */
+            if (a->recording) record_finish(a);
+            else memo_finish(a, false);
             return true;
         }
         int level = meter_blocks(st.level);
@@ -742,7 +1006,9 @@ static bool capture_wants_tick(const void *self)
 static bool capture_checkpoint(void *self)
 {
     e200_capture_app *a = self;
-    if (a->rec) memo_finish(a, true); /* the power goes: the memo ends here */
+    /* The power goes: a memo or recording ends here. */
+    if (a->rec && a->recording) record_finish(a);
+    else if (a->rec) memo_finish(a, true);
     if (a->ed.edits == a->draft_edits && !e200_ime_active(&a->ime)) return true;
     settle_ime(a);
     return write_draft(a);
@@ -842,7 +1108,8 @@ static void capture_render(void *self, e200_fb *fb)
 
 void e200_capture_app_close(e200_capture_app *a)
 {
-    if (a->rec) memo_finish(a, true);
+    if (a->rec && a->recording) record_finish(a);
+    else if (a->rec) memo_finish(a, true);
     e200_transcript_free(a->dict_tr);
     a->dict_tr = NULL;
     free(a->dict_text);
@@ -870,5 +1137,6 @@ const e200_host_app e200_capture_host_app = {
     .icon = capture_icon,
     .capture = capture_start,
     .memo = capture_memo,
+    .record = capture_record,
     .overlay = capture_overlay,
 };

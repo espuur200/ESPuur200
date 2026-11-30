@@ -63,6 +63,8 @@ NAMED["apps"] = 0x6F
 NAMED.update({f"app{i}": 0x68 + i - 1 for i in range(1, 8)})
 NAMED["capture"] = 0x70  # F21
 NAMED["memo"] = 0x71  # F22
+NAMED["recon"] = 0x72  # F23
+NAMED["recoff"] = 0x73  # F24
 
 # Characters on a US layout: usage, and whether Shift is needed.
 US = {" ": (0x2C, False)}

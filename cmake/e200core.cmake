@@ -61,6 +61,7 @@ set(E200_CORE_FILES
   layout.c
   markdown.c
   notesearch.c
+  oggopus.c
   dialog.c
   menu.c
   net.c

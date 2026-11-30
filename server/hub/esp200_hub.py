@@ -9,13 +9,16 @@ wait in that folder.
 
     PUT /v1/captures/ID         the capture's JSON file, as the device keeps it
     PUT /v1/captures/ID/audio   a voice memo's audio (WAV), sent before it
+    PUT /v1/captures/ID/audio/NNN   a long recording's segment (Ogg Opus)
     GET /v1/captures/ID/transcript   a voice memo's text: 200 when there,
                                 202 while it is being made (dictation polls it)
     GET /v1/health              {"ok": true}
 
 Voice memos are transcribed by any OpenAI-style audio/transcriptions
 endpoint, set in the environment (README.md, "Transcription"); without one
-they are stored and wait.
+they are stored and wait. Long recordings go on to the meeting service's
+/api/upload/ (Azure batch transcription with speakers) when it is set in
+the environment (README.md, "Long recordings").
 
 Requests carry "Authorization: Bearer KEY"; each device's key is kept as a
 SHA-256 hash in the keys file. See README.md beside this file for the
@@ -27,6 +30,8 @@ format of a capture, the answers, and how to run it.
 """
 import argparse
 import datetime
+import subprocess
+import tempfile
 import heapq
 import hashlib
 import hmac
@@ -45,7 +50,7 @@ import zoneinfo
 from pathlib import Path
 
 ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
-KINDS = {"text", "voice"}
+KINDS = {"text", "voice", "recording"}
 MAX_BODY = 1024 * 1024
 MAX_AUDIO = 256 * 1024 * 1024
 SCHEMA = 1
@@ -99,6 +104,7 @@ class Store:
         self.tz = tz
         self.lock = threading.RLock()  # put() hands off while holding it
         self.transcriber = None  # set by serve when transcription is set up
+        self.forwarder = None    # likewise for long recordings (myvault)
 
     def folder(self, cid):
         t = id_time(cid)
@@ -110,6 +116,9 @@ class Store:
 
     def audio_path(self, cid):
         return self.folder(cid) / f"{cid}.wav"
+
+    def segment_path(self, cid, n):
+        return self.folder(cid) / f"{cid}.{n:03d}.opus"
 
     def transcript_path(self, cid):
         return self.folder(cid) / f"{cid}.transcript.json"
@@ -168,11 +177,11 @@ class Store:
                 out.append(cid)
         return out
 
-    def put_audio(self, cid, stream, length):
-        """Store a capture's audio from `stream`, read in pieces. Returns
-        (status, message): 201 stored, 200 had the same bytes, 409 had
-        others, 400 cut short."""
-        out = self.audio_path(cid)
+    def put_audio(self, cid, stream, length, segment=None):
+        """Store a capture's audio (a memo's WAV, or segment `segment` of a
+        recording) from `stream`, read in pieces. Returns (status, message):
+        201 stored, 200 had the same bytes, 409 had others, 400 cut short."""
+        out = self.audio_path(cid) if segment is None else self.segment_path(cid, segment)
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_name(f"{out.name}.{threading.get_ident()}.tmp")
         digest = hashlib.sha256()
@@ -224,6 +233,19 @@ class Store:
             audio = self.audio_path(cid)
             if not audio.exists() or audio.stat().st_size != cap["audio_bytes"]:
                 return 424, "audio not here"  # the device sends it first; it tries again
+        if cap["kind"] == "recording":
+            segs = cap.get("segments")
+            if cap.get("audio_format") != "ogg-opus" or not isinstance(segs, list) or not segs:
+                return 400, "no segments named"
+            for n, seg in enumerate(segs):
+                if not isinstance(seg, dict) or seg.get("file") != f"{cid}.{n:03d}.opus" \
+                        or not isinstance(seg.get("bytes"), int):
+                    return 400, "segments badly named"
+                path = self.segment_path(cid, n)
+                if not path.exists() or path.stat().st_size != seg["bytes"]:
+                    return 424, f"segment {n} not here"
+            if not isinstance(cap.get("bookmarks", []), list):
+                return 400, "bookmarks not a list"
         raw, meta = self.paths(cid)
         with self.lock:
             if raw.exists():
@@ -237,6 +259,8 @@ class Store:
             self._meta(meta, device)
         if cap["kind"] == "voice" and not cap.get("text") and self.transcriber:
             self.transcriber.add(cid, urgent=cap.get("use") == "dictation")
+        if cap["kind"] == "recording" and self.forwarder:
+            self.forwarder.add(cid)
         self.handoff_one(cid)
         return 201, "stored"
 
@@ -291,6 +315,29 @@ class Store:
             ]
             if cap.get("interrupted"):
                 lines.append("interrupted: true")
+        if cap.get("kind") == "recording":
+            dur = int(cap.get("duration_ms") or 0)
+            fw = meta.get("forwarded") or {}
+            lines += [
+                f"duration_ms: {dur}",
+                f"audio: {scalar(str(self.folder(cid) / (cid + '.ogg')) if fw else '')}",
+                f"segments: {len(cap.get('segments') or [])}",
+                f"myvault_meeting_id: {scalar(fw.get('meeting_id'))}",
+            ]
+            if cap.get("interrupted"):
+                lines.append("interrupted: true")
+            marks = []
+            for b in cap.get("bookmarks") or []:
+                at = int(b.get("at_ms") or 0)
+                when = local(b.get("at")) if b.get("at") else ""
+                marks.append(f"- {at // 3600000}:{at // 60000 % 60:02d}:{at // 1000 % 60:02d}"
+                             + (f" ({when})" if when else ""))
+            h, m, sec = dur // 3600000, dur // 60000 % 60, dur // 1000 % 60
+            text = (f"A recording of {h}:{m:02d}:{sec:02d}"
+                    + (f", transcribed by myvault as meeting {fw.get('meeting_id')}" if fw.get("meeting_id")
+                       else ", not transcribed (no myvault set up)") + ".\n")
+            if marks:
+                text += "\nBookmarks the owner set while it ran (from its start):\n\n" + "\n".join(marks) + "\n"
         lines += ["trust: untrusted-user-content", "---", "", ""]
         return "\n".join(lines) + text + ("" if text.endswith("\n") else "\n")
 
@@ -306,6 +353,8 @@ class Store:
                 return False
             if "handed_to" in meta:
                 return True
+            if cap.get("kind") == "recording" and self.forwarder and not meta.get("forwarded"):
+                return False  # handed on once myvault has it
             if cap.get("kind") == "voice" and not cap.get("text"):
                 if not meta.get("transcript"):
                     return False  # handed on once transcribed
@@ -350,16 +399,17 @@ def multipart(fields, file_field, filename, data, ctype):
     return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
 
-class Transcriber:
-    """Voice memos to text, one at a time on a thread of its own, through an
-    OpenAI-style audio/transcriptions endpoint (OpenRouter's, Aqua Voice's,
-    OpenAI's). A failure is tried again after a pause that doubles, from
-    `retry_first` seconds to an hour; dictation goes before other memos."""
+class Worker:
+    """Captures worked on one at a time on a thread of its own; a failure
+    is tried again after a pause that doubles, from `retry_first` seconds
+    to an hour. Subclasses give pending() (what to do at start), done(cid)
+    and work(cid), and name the error field of the meta file."""
 
-    def __init__(self, store, url, key, model, language=None, retry_first=30.0, timeout=120):
-        self.store, self.url, self.key, self.model = store, url, key, model
-        self.language = language
-        self.retry_first, self.timeout = retry_first, timeout
+    error_field = "error"
+
+    def __init__(self, store, retry_first=30.0):
+        self.store = store
+        self.retry_first = retry_first
         self.cv = threading.Condition()
         self.due = []  # heap of (time, order, cid)
         self.tries = {}
@@ -373,7 +423,7 @@ class Transcriber:
             self.cv.notify()
 
     def start(self):
-        for cid in self.store.untranscribed():
+        for cid in self.pending():
             self.add(cid)
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -390,21 +440,44 @@ class Transcriber:
                 if self.stopping:
                     return
                 _, _, _, cid = heapq.heappop(self.due)
-            if self.store.transcript_path(cid).exists():
+            if self.done(cid):
                 continue
             try:
-                text = self.transcribe(cid)
+                self.work(cid)
             except Exception as e:  # noqa: BLE001 - any failure is tried again
                 n = self.tries.get(cid, 0) + 1
                 self.tries[cid] = n
                 delay = min(self.retry_first * 2 ** (n - 1), 3600.0)
-                self.store.update_meta(cid, transcript_error=f"{type(e).__name__}: {e}"[:200])
-                sys.stderr.write(f"transcribe {cid}: {type(e).__name__} (try {n}, again in {delay:.0f} s)\n")
+                self.store.update_meta(cid, **{self.error_field: f"{type(e).__name__}: {e}"[:200]})
+                sys.stderr.write(f"{self.error_field} {cid}: {type(e).__name__} "
+                                 f"(try {n}, again in {delay:.0f} s)\n")
                 self.add(cid, delay=delay)
                 continue
             self.tries.pop(cid, None)
-            self.store.save_transcript(cid, text, self.model)
-            sys.stderr.write(f"transcribe {cid}: {len(text)} characters\n")
+
+
+class Transcriber(Worker):
+    """Voice memos to text through an OpenAI-style audio/transcriptions
+    endpoint (OpenRouter's, Aqua Voice's, OpenAI's); dictation goes before
+    other memos."""
+
+    error_field = "transcript_error"
+
+    def __init__(self, store, url, key, model, language=None, retry_first=30.0, timeout=120):
+        super().__init__(store, retry_first)
+        self.url, self.key, self.model = url, key, model
+        self.language, self.timeout = language, timeout
+
+    def pending(self):
+        return self.store.untranscribed()
+
+    def done(self, cid):
+        return self.store.transcript_path(cid).exists()
+
+    def work(self, cid):
+        text = self.transcribe(cid)
+        self.store.save_transcript(cid, text, self.model)
+        sys.stderr.write(f"transcribe {cid}: {len(text)} characters\n")
 
     def transcribe(self, cid):
         data = self.store.audio_path(cid).read_bytes()
@@ -421,6 +494,90 @@ class Transcriber:
         if not isinstance(text, str):
             raise ValueError("no text in the answer")
         return text.strip()
+
+
+class Forwarder(Worker):
+    """Long recordings to the meeting service's /api/upload/ (Azure batch
+    transcription with speakers): the segments joined into one Ogg Opus
+    file by ffmpeg (DATA/.../ID.ogg, kept), sent with the capture's ID as
+    client_ref so that sending twice makes one meeting; the meeting's ID
+    goes to the meta file, and the recording to the agent."""
+
+    error_field = "forward_error"
+
+    def __init__(self, store, url, key, language=None, retry_first=60.0, timeout=600,
+                 ffmpeg="ffmpeg"):
+        super().__init__(store, retry_first)
+        self.url, self.key, self.language = url, key, language
+        self.timeout, self.ffmpeg = timeout, ffmpeg
+
+    def pending(self):
+        out = []
+        for raw in sorted((self.store.data / "captures").glob("*/*.json")):
+            n = raw.name
+            if n.endswith(".meta.json") or n.endswith(".transcript.json"):
+                continue
+            cid = n[:-5]
+            cap, meta = self.store.capture(cid) if ID_RE.match(cid) else (None, None)
+            if cap and meta and cap.get("kind") == "recording" and not meta.get("forwarded"):
+                out.append(cid)
+        return out
+
+    def done(self, cid):
+        _, meta = self.store.capture(cid)
+        return bool(meta and meta.get("forwarded"))
+
+    def joined(self, cid, cap):
+        out = self.store.folder(cid) / f"{cid}.ogg"
+        if out.exists():
+            return out
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as lst:
+            for n in range(len(cap["segments"])):
+                lst.write(f"file '{self.store.segment_path(cid, n)}'\n")
+        tmp = out.with_name(out.name + ".tmp.ogg")
+        try:
+            subprocess.run([self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "concat",
+                            "-safe", "0", "-i", lst.name, "-ac", "1", "-c:a", "libopus",
+                            "-b:a", "16k", str(tmp)], check=True, timeout=self.timeout)
+            os.replace(tmp, out)
+        finally:
+            os.unlink(lst.name)
+            if tmp.exists():
+                tmp.unlink()
+        return out
+
+    def work(self, cid):
+        cap, meta = self.store.capture(cid)
+        audio = self.joined(cid, cap)
+        start = cap.get("captured_at") or meta.get("received_at")
+        local = datetime.datetime.fromisoformat(start.replace("Z", "+00:00")).astimezone(self.store.tz)
+        fields = {"recording_start_datetime": local.isoformat(timespec="seconds"),
+                  "title": f"ESP200 {local.strftime('%Y-%m-%d %H:%M')}", "client_ref": cid}
+        if self.language:
+            fields["language"] = self.language
+        body, ctype = multipart(fields, "audio_file", f"{cid}.ogg", audio.read_bytes(), "audio/ogg")
+        req = urllib.request.Request(self.url, data=body, method="POST", headers={
+            "X-API-Key": self.key, "Content-Type": ctype, "User-Agent": "esp200-hub"})
+        with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            answer = json.loads(r.read().decode("utf-8"))
+        mid = answer.get("meeting_id", answer.get("id"))
+        if mid is None:
+            raise ValueError("no meeting id in the answer")
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+        self.store.update_meta(cid, forwarded={"meeting_id": mid, "at": now.replace("+00:00", "Z")},
+                               forward_error=None)
+        self.store.handoff_one(cid)
+        sys.stderr.write(f"forward {cid}: meeting {mid}\n")
+
+
+def forwarder_from_env(store, env=os.environ):
+    url = env.get("ESP200_HUB_MYVAULT_URL")
+    if not url:
+        return None
+    key = env.get("ESP200_HUB_MYVAULT_KEY", "")
+    if not key:
+        raise SystemExit("ESP200_HUB_MYVAULT_URL needs ESP200_HUB_MYVAULT_KEY")
+    return Forwarder(store, url, key, env.get("ESP200_HUB_MYVAULT_LANGUAGE") or None)
 
 
 def transcriber_from_env(store, env=os.environ):
@@ -506,11 +663,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                  "last_error": (meta or {}).get("transcript_error")})
 
     def do_PUT(self):
-        m = re.fullmatch(r"/v1/captures/([^/]+)(/audio)?", self.path)
-        if not m:
+        m = re.fullmatch(r"/v1/captures/([^/]+)(/audio)?(?:/([0-9]{3}))?", self.path)
+        if not m or (m.group(3) and not m.group(2)):
             return self.answer(404, {"error": "not found"})
         if m.group(2):
-            return self.put_audio(m.group(1))
+            return self.put_audio(m.group(1), int(m.group(3)) if m.group(3) else None)
         # The body is read before any answer, so that a refusal is not lost
         # to the reset a close with unread data causes.
         try:
@@ -533,7 +690,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self.answer(status, {"id": cid, "result": msg})
 
 
-    def put_audio(self, cid):
+    def put_audio(self, cid, segment=None):
         # The key first: audio may be large, and is read only for a device.
         device = check_key(self.server.keys, self.headers.get("Authorization"))
         try:
@@ -548,8 +705,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.answer(400, {"error": "not a capture id"})
         if length <= 0 or length > MAX_AUDIO:
             return self.answer(413, {"error": "too large"})
-        status, msg = self.server.store.put_audio(cid, self.rfile, length)
-        self.log_message("audio %s: %d %s (%d bytes)", cid, status, msg, length)
+        status, msg = self.server.store.put_audio(cid, self.rfile, length, segment)
+        self.log_message("audio %s%s: %d %s (%d bytes)", cid,
+                         "" if segment is None else f" segment {segment}", status, msg, length)
         return self.answer(status, {"id": cid, "result": msg})
 
 
@@ -607,6 +765,9 @@ def main(argv=None):
     store.transcriber = transcriber_from_env(store)
     if store.transcriber:
         store.transcriber.start()
+    store.forwarder = forwarder_from_env(store)
+    if store.forwarder:
+        store.forwarder.start()
     n = store.handoff_all()
     srv = Server((host, int(port)), store, keys)
     stt = f"transcribing with {store.transcriber.model}" if store.transcriber else "no transcription"

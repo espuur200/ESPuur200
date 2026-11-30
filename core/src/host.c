@@ -124,6 +124,18 @@ static void front_where(const e200_host *h, char *where, size_t cap)
     if (from->where && !from->where(h->apps[h->front].self, where, cap)) where[0] = '\0';
 }
 
+static void record_key(e200_host *h, bool on)
+{
+    if (h->closing && on) return;
+    for (int i = 0; i < h->count; i++) {
+        if (!h->apps[i].app->record) continue;
+        char where[E200_PATH_MAX + 16];
+        front_where(h, where, sizeof where);
+        h->apps[i].app->record(h->apps[i].self, on, h->apps[h->front].app->name, where);
+        return;
+    }
+}
+
 static void memo_key(e200_host *h)
 {
     if (h->closing) return;
@@ -236,6 +248,10 @@ static bool host_key(e200_host *h, const e200_key_event *ev)
     }
     if (ev->key == E200_KEY_MEMO) {
         memo_key(h);
+        return true;
+    }
+    if (ev->key == E200_KEY_REC_ON || ev->key == E200_KEY_REC_OFF) {
+        record_key(h, ev->key == E200_KEY_REC_ON);
         return true;
     }
     if (asking(h, h->front)) return false;

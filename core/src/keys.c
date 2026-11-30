@@ -40,6 +40,8 @@ const char *e200_key_name(e200_key key)
     case E200_KEY_APP7: return "App7";
     case E200_KEY_CAPTURE: return "Capture";
     case E200_KEY_MEMO: return "Memo";
+    case E200_KEY_REC_ON: return "RecOn";
+    case E200_KEY_REC_OFF: return "RecOff";
     case E200_KEY_KANA: return "Kana";
     case E200_KEY_QUIT: return "Quit";
     }

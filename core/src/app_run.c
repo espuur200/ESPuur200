@@ -9,6 +9,7 @@
 #include "e200/app.h"
 #include "e200/calc_app.h"
 #include "e200/capture_app.h"
+#include "e200/recorder.h"
 #include "e200/dict.h"
 #include "e200/filer_app.h"
 #include "e200/fs.h"
@@ -161,6 +162,7 @@ int e200_app_run(const char *path)
                              settings.tz, settings.device[0] ? settings.device : settings.tailnet_name);
     e200_capture_app_set_hub(&capture_app, settings.hub_url, settings.hub_key);
     e200_capture_app_set_audio(&capture_app, e200_hal_audio());
+    e200_recorder_stack_hint = e200_hal_slow_stacks;
     e200_host_add(&host, &e200_capture_host_app, &capture_app);
     static const e200_app_dictation dictation = {&capture_app, dict_start, dict_stop, dict_poll};
     e200_app_set_dictation(&app, &dictation);

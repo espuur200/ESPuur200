@@ -4,7 +4,9 @@
  * standby, as while files move (power.c). */
 #include <stdatomic.h>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_pthread.h"
 
 #include "e200/hal.h"
 #include "port.h"
@@ -40,6 +42,16 @@ static void mic_stop(void)
 }
 
 static const e200_audio_ops ops = {mic_start, mic_read, mic_stop};
+
+/* For the recorder's Opus writer (recorder.h, 40 KB): its stack in PSRAM,
+ * where the encoder ran as fast in opus_bench.c. ESP-IDF's pthreads take
+ * the stack's memory from the calling thread's pthread settings. */
+void e200_hal_slow_stacks(bool slow)
+{
+    esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
+    if (slow) cfg.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    esp_pthread_set_cfg(&cfg);
+}
 
 const e200_audio_ops *e200_hal_audio(void)
 {
