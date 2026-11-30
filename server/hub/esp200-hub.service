@@ -10,8 +10,9 @@ After=network-online.target tailscaled.service
 Wants=network-online.target
 
 [Service]
-# The transcription's URL, key and model (README.md, "Transcription"), mode 600.
-EnvironmentFile=-%h/.config/esp200-hub/stt.env
+# The transcription's and myvault's URLs and keys (README.md,
+# "Transcription" and "Long recordings"), mode 600.
+EnvironmentFile=-%h/.config/esp200-hub/hub.env
 ExecStart=/usr/bin/python3 %h/ESP200/server/hub/esp200_hub.py serve --listen TAILNET_ADDRESS:8200
 Restart=on-failure
 RestartSec=5

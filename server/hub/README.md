@@ -34,7 +34,8 @@ Other options: `--data DIR` (default `~/.local/share/esp200-hub`),
 `--hermes-dir DIR` (default `DATA/hermes-inbox`), `--tz ZONE` (the IANA time
 zone of the agent's file names and times; default this machine's).
 `esp200-hub.service` is a systemd user unit for it (with the
-transcription's settings in an `EnvironmentFile`, below); copy it to
+transcription's and myvault's settings in `~/.config/esp200-hub/hub.env`,
+mode 600, below); copy it to
 `~/.config/systemd/user/`, set the address in it, then
 `systemctl --user enable --now esp200-hub`.
 
@@ -108,7 +109,14 @@ ESP200_HUB_STT_MODEL=openai/gpt-4o-mini-transcribe
 ESP200_HUB_STT_LANGUAGE=ja        # optional; the model detects it otherwise
 ```
 
-(Aqua Voice's Avalon takes the same form with its own URL, key and model.)
+Aqua Voice's Avalon takes the same form, and handles WAV and Ogg Opus in
+English and Japanese without a language set (checked 2026-11-30):
+
+```
+ESP200_HUB_STT_URL=https://api.aquavoice.com/v1/audio/transcriptions
+ESP200_HUB_STT_KEY=...
+ESP200_HUB_STT_MODEL=avalon-v1.5
+```
 Without them memos are stored and wait; they are transcribed when the Hub
 next starts with them set. Each memo is sent once it is stored, dictation
 first; a failure is tried again after 30 s, doubling to an hour, with the

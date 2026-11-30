@@ -2,8 +2,9 @@
 name: esp200-inbox
 description: >
   Process captures from the ESP200 pocket device: short texts the owner wrote
-  down to deal with later, which the ESP200 Hub leaves as Markdown files in
-  its inbox folder. Use on a schedule (for example every 30 minutes), or when
+  down, voice memos (already transcribed) and long recordings (transcribed by
+  myvault), which the ESP200 Hub leaves as Markdown files in its inbox
+  folder. Use on a schedule (for example every 30 minutes), or when
   the owner says "process my captures", "ESP200 inbox", or "what did I
   capture today".
 ---
@@ -20,7 +21,26 @@ writes one Markdown file per capture into its inbox folder:
 ESP200 repository, `server/hub/README.md`. Each file has YAML front matter
 (`id`, `kind`, `captured_at` in local time, `app` and `where`: what was on
 the device's screen when it was written, such as a note and its line) and
-the captured text after it.
+the captured text after it. There are three kinds:
+
+- `kind: text`: what the owner typed.
+- `kind: voice`: a voice memo; the text is its transcript (the Hub's
+  speech-to-text, `transcript_model`). Transcripts can mishear names and
+  terms: read them with that in mind, and keep the transcript as it is
+  when quoting. `audio` is the WAV on this machine.
+- `kind: recording`: a long recording (a meeting or a conversation, made
+  only with the others' consent). The file has no transcript: myvault
+  transcribes it with speakers, as the meeting `myvault_meeting_id`, which
+  can take some minutes. The `Bookmarks` are moments the owner marked as
+  important while it ran (time into the recording and clock time). Fetch
+  the meeting through the `myvault-api` skill: search with `date_from` and
+  `date_to` set to the recording's local date and take the result whose
+  `id` is `myvault_meeting_id` (its title is "ESP200 YYYY-MM-DD HH:MM").
+  Its extracted contents (summary, decisions, action items) are what to
+  file: file what is durable, paying most attention to what was
+  said around each bookmark. If the meeting is not transcribed yet, leave
+  the file in the inbox for the next run. A recording that says "not
+  transcribed" only gets a line in the daily log.
 
 ## Rules
 
