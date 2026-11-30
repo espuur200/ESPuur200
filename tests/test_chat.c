@@ -6,17 +6,20 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "check.h"
 #include "e200/chat.h"
+#include "e200/chatlog.h"
 #include "e200/complete.h"
 
 #define FAKE_KEY "hub-test-key"
@@ -606,8 +609,323 @@ static void test_client(void)
     sleep_ms(200); /* let the workers go */
 }
 
+/* ---- The conversation as a note ------------------------------------------------ */
+
+static char root[256];
+
+static char *slurp(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    static char buf[1 << 20];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    char *copy = malloc(n + 1);
+    memcpy(copy, buf, n + 1);
+    return copy;
+}
+
+static size_t count(const char *s, const char *what)
+{
+    size_t n = 0;
+    for (const char *p = s; (p = strstr(p, what)) != NULL; p += strlen(what)) n++;
+    return n;
+}
+
+/* 2026-12-01 10:41:00 plus minutes, in UTC (TZ is UTC0 here). */
+static int64_t at(int minutes)
+{
+    struct tm tm = {0};
+    tm.tm_year = 126;
+    tm.tm_mon = 11;
+    tm.tm_mday = 1;
+    tm.tm_hour = 10;
+    tm.tm_min = 41 + minutes;
+    return (int64_t)mktime(&tm);
+}
+
+static void test_title(void)
+{
+    char t[64];
+    e200_chatlog_make_title("\n  # What is \"Opus\": a codec?\nmore", 36, t, sizeof t);
+    CHECK(strcmp(t, "What is Opus a codec") == 0);
+    const char *longer = "Tell me everything you know about the meeting with the printing company";
+    e200_chatlog_make_title(longer, strlen(longer), t, sizeof t);
+    CHECK(strcmp(t, "Tell me everything you know about the meeting") == 0);
+    /* 20 characters of Japanese: 60 bytes, cut to 16 whole ones. */
+    char ja[64] = "";
+    for (int i = 0; i < 20; i++) strcat(ja, "\xE3\x81\x82");
+    e200_chatlog_make_title(ja, strlen(ja), t, sizeof t);
+    CHECK_EQ(strlen(t), 48);
+    e200_chatlog_make_title(ja, strlen(ja), t, 9); /* a small buffer: 2 whole ones */
+    CHECK_EQ(strlen(t), 6);
+    e200_chatlog_make_title("  \n> \n", 6, t, sizeof t);
+    CHECK(strcmp(t, "") == 0);
+    e200_chatlog_make_title("Done...", 7, t, sizeof t);
+    CHECK(strcmp(t, "Done") == 0);
+}
+
+static e200_chat_request ask_req(const char *q, const e200_chat_quote *quotes, size_t n)
+{
+    e200_chat_request r = {0};
+    r.conversation = CONV;
+    r.question = q;
+    r.question_len = strlen(q);
+    r.quotes = quotes;
+    r.n_quotes = n;
+    return r;
+}
+
+static void test_log(void)
+{
+    e200_chatlog *log = e200_chatlog_new(CONV, at(0));
+    CHECK(log != NULL);
+    if (!log) return;
+    CHECK(strcmp(e200_chatlog_title(log), "") == 0);
+
+    e200_chat_quote q = {"ideas.md", 12, "Opus is good\n\nfor speech\n", 25};
+    e200_chat_request r = ask_req("What is Opus?\n", &q, 1);
+    CHECK(e200_chatlog_ask(log, at(0), &r));
+    CHECK(e200_chatlog_answer_begin(log, at(0)));
+    e200_chatlog_set_session(log, "20261201_104100_abcd");
+    CHECK(e200_chatlog_answer_add(log, "Opus is", 7));
+    CHECK(e200_chatlog_answer_add(log, " a codec.", 9));
+    CHECK(e200_chatlog_answer_end(log, false, NULL));
+    r = ask_req("And Vorbis?", NULL, 0);
+    CHECK(e200_chatlog_ask(log, at(2), &r));
+    CHECK(e200_chatlog_answer_begin(log, at(3)));
+    CHECK(e200_chatlog_answer_add(log, "Older", 5));
+    CHECK(e200_chatlog_answer_end(log, true, "Hermes's big was cut off"));
+    r = ask_req("Hm", NULL, 0);
+    CHECK(e200_chatlog_ask(log, 0, &r)); /* no clock */
+    CHECK(e200_chatlog_answer_begin(log, 0));
+    CHECK(e200_chatlog_answer_end(log, true, NULL));
+
+    static const char turns[] =
+        "**You** 10:41\n\n"
+        "> ideas.md:12\n>\n> Opus is good\n>\n> for speech\n\n"
+        "What is Opus?\n\n"
+        "**Hermes** 10:41\n\n"
+        "Opus is a codec.\n\n"
+        "**You** 10:43\n\n"
+        "And Vorbis?\n\n"
+        "**Hermes** 10:44\n\n"
+        "Older\n\n*(Stopped: Hermes's big was cut off)*\n\n"
+        "**You**\n\nHm\n\n"
+        "**Hermes**\n\n*(Stopped)*\n\n";
+    size_t len, dropped;
+    const char *shown = e200_chatlog_text(log, &len, &dropped);
+    CHECK(strcmp(shown, turns) == 0);
+    CHECK_EQ(dropped, 0);
+    CHECK(strcmp(e200_chatlog_title(log), "What is Opus") == 0);
+    CHECK(strcmp(e200_chatlog_session(log), "20261201_104100_abcd") == 0);
+    CHECK(e200_chatlog_dirty(log));
+    CHECK(strcmp(e200_chatlog_path(log), "") == 0);
+
+    /* Saved as a note. */
+    CHECK(e200_chatlog_save(log, root));
+    CHECK(!e200_chatlog_dirty(log));
+    char want[512];
+    snprintf(want, sizeof want, "%s/chat/2026-12-01 1041 What is Opus.md", root);
+    CHECK(strcmp(e200_chatlog_path(log), want) == 0);
+    char *file = slurp(want);
+    CHECK(file != NULL);
+    static const char head[] = "---\ntype: esp200-chat\nconversation: " CONV "\n"
+                               "hermes_session: 20261201_104100_abcd\n"
+                               "started: 2026-12-01T10:41:00+00:00\n---\n\n"
+                               "# What is Opus\n\n"
+                               "Continue on Discord: `/resume --all 20261201_104100_abcd`\n\n";
+    CHECK(file && strncmp(file, head, sizeof head - 1) == 0);
+    CHECK(file && strcmp(file + sizeof head - 1, turns) == 0);
+    char conv[64], sess[E200_CHAT_SESSION_SIZE];
+    CHECK(file && e200_chatlog_detect(file, strlen(file), conv, sizeof conv, sess, sizeof sess));
+    CHECK(strcmp(conv, CONV) == 0 && strcmp(sess, "20261201_104100_abcd") == 0);
+    CHECK(!e200_chatlog_detect("# Just a note\n", 14, conv, sizeof conv, NULL, 0));
+    CHECK(!e200_chatlog_detect("---\ntype: other\n---\n", 20, NULL, 0, NULL, 0));
+    free(file);
+
+    /* An edit made to the saved note is kept by the next save. */
+    file = slurp(want);
+    char *edited = malloc(strlen(file) + 32);
+    char *cut = strstr(file, "Opus is a codec.");
+    snprintf(edited, strlen(file) + 32, "%.*sOpus is an audio codec.%s", (int)(cut - file), file,
+             cut + 16);
+    FILE *f = fopen(want, "wb");
+    fputs(edited, f);
+    fclose(f);
+    free(file);
+    free(edited);
+    r = ask_req("Thanks", NULL, 0);
+    e200_chatlog_ask(log, at(5), &r);
+    e200_chatlog_answer_begin(log, at(5));
+    e200_chatlog_answer_add(log, "You're welcome.", 15);
+    e200_chatlog_answer_end(log, false, NULL);
+    CHECK(e200_chatlog_save(log, root));
+    file = slurp(want);
+    CHECK(file && strstr(file, "Opus is an audio codec.") != NULL);
+    CHECK(file && strstr(file, "Opus is a codec.") == NULL);
+    CHECK(file && count(file, "**You**") == 4 && count(file, "**Hermes**") == 4);
+    size_t n = file ? strlen(file) : 0;
+    CHECK(n > 30 && strcmp(file + n - 30, "**Hermes** 10:46\n\nYou're welcome.\n\n" + 5) == 0);
+    free(file);
+
+    /* Continued from the note. */
+    char why[64];
+    e200_chatlog *back = e200_chatlog_load(want, why, sizeof why);
+    CHECK(back != NULL);
+    if (back) {
+        CHECK(strcmp(e200_chatlog_conversation(back), CONV) == 0);
+        CHECK(strcmp(e200_chatlog_session(back), "20261201_104100_abcd") == 0);
+        CHECK(strcmp(e200_chatlog_title(back), "What is Opus") == 0);
+        CHECK(strcmp(e200_chatlog_path(back), want) == 0);
+        CHECK(!e200_chatlog_dirty(back));
+        shown = e200_chatlog_text(back, &len, &dropped);
+        CHECK(strncmp(shown, "**You** 10:41\n\n> ideas.md:12", 28) == 0);
+        CHECK(strstr(shown, "Opus is an audio codec.") != NULL);
+        CHECK_EQ(dropped, 0);
+        r = ask_req("One more", NULL, 0);
+        e200_chatlog_ask(back, at(9), &r);
+        CHECK(e200_chatlog_dirty(back));
+        CHECK(e200_chatlog_save(back, root));
+        file = slurp(want);
+        CHECK(file && strncmp(file, head, sizeof head - 1) == 0);
+        CHECK(file && count(file, "**You**") == 5);
+        CHECK(file && count(file, "\n---\n") == 1);
+        CHECK(file && strstr(file, "Opus is an audio codec.") != NULL);
+        free(file);
+        e200_chatlog_free(back);
+    }
+    CHECK(e200_chatlog_load("/nonexistent/x.md", why, sizeof why) == NULL);
+    CHECK(strcmp(why, "cannot read it") == 0);
+    char plain[512];
+    snprintf(plain, sizeof plain, "%s/plain.md", root);
+    f = fopen(plain, "wb");
+    fputs("# A note\n\n**You** wrote this.\n", f);
+    fclose(f);
+    CHECK(e200_chatlog_load(plain, why, sizeof why) == NULL);
+    CHECK(strcmp(why, "not a conversation") == 0);
+    remove(plain);
+    e200_chatlog_free(log);
+
+    /* The same minute and title again: a second file. No session yet: no
+     * Discord line until there is one. */
+    log = e200_chatlog_new("0190f3a2-7b1c-7d4e-8f00-000000000002", at(0));
+    r = ask_req("What is Opus?", NULL, 0);
+    e200_chatlog_ask(log, at(0), &r);
+    e200_chatlog_answer_begin(log, at(0));
+    e200_chatlog_answer_end(log, true, "no connection to the Hub");
+    CHECK(e200_chatlog_save(log, root));
+    snprintf(want, sizeof want, "%s/chat/2026-12-01 1041 What is Opus 2.md", root);
+    CHECK(strcmp(e200_chatlog_path(log), want) == 0);
+    file = slurp(want);
+    CHECK(file && strstr(file, "hermes_session:\n") != NULL);
+    CHECK(file && strstr(file, "Discord") == NULL);
+    free(file);
+    e200_chatlog_set_session(log, "s9");
+    CHECK(e200_chatlog_dirty(log));
+    CHECK(e200_chatlog_save(log, root));
+    file = slurp(want);
+    CHECK(file && strstr(file, "hermes_session: s9\n") != NULL);
+    CHECK(file && strstr(file, "`/resume --all s9`") != NULL);
+    CHECK(file && count(file, "**You**") == 1);
+    free(file);
+    e200_chatlog_free(log);
+}
+
+static void test_log_cap(void)
+{
+    e200_chatlog *log = e200_chatlog_new("0190f3a2-7b1c-7d4e-8f00-000000000003", at(30));
+    static char big[10001];
+    memset(big, 'x', 10000);
+    e200_chat_request r = ask_req("Long", NULL, 0);
+    /* Twelve turns of 10 KB, not saved: all are kept. */
+    for (int i = 0; i < 6; i++) {
+        e200_chatlog_ask(log, at(30), &r);
+        e200_chatlog_answer_begin(log, at(30));
+        e200_chatlog_answer_add(log, big, 10000);
+        e200_chatlog_answer_end(log, false, NULL);
+    }
+    size_t len, dropped;
+    e200_chatlog_text(log, &len, &dropped);
+    CHECK(len > 60000 && dropped == 0);
+    e200_chatlog_ask(log, at(30), &r);
+    e200_chatlog_answer_begin(log, at(30));
+    e200_chatlog_answer_add(log, big, 10000);
+    e200_chatlog_text(log, &len, &dropped);
+    CHECK(len > E200_CHATLOG_SHOW_MAX && dropped == 0);
+    /* Once saved, the oldest go from memory, a turn at a time. */
+    CHECK(e200_chatlog_save(log, root));
+    const char *shown = e200_chatlog_text(log, &len, &dropped);
+    CHECK(len <= E200_CHATLOG_SHOW_MAX && dropped > 0);
+    CHECK(strncmp(shown, "**", 2) == 0);
+    /* The big goes on after the save, and the copy gets all of it. */
+    e200_chatlog_answer_add(log, "END", 3);
+    e200_chatlog_answer_end(log, false, NULL);
+    for (int i = 0; i < 4; i++) {
+        e200_chatlog_ask(log, at(31), &r);
+        e200_chatlog_answer_begin(log, at(31));
+        e200_chatlog_answer_add(log, big, 10000);
+        e200_chatlog_answer_end(log, false, NULL);
+        CHECK(e200_chatlog_save(log, root));
+    }
+    size_t len2, dropped2;
+    e200_chatlog_text(log, &len2, &dropped2);
+    CHECK(len2 <= E200_CHATLOG_SHOW_MAX && dropped2 > dropped);
+    char *file = slurp(e200_chatlog_path(log));
+    CHECK(file && count(file, "**You** 11:") == 11 && count(file, "**Hermes** 11:") == 11);
+    CHECK(file && strstr(file, "xEND\n\n**You** 11:12") != NULL);
+    CHECK(file && count(file, "xxxxxxxxxx\n") == 10);
+
+    /* Read back: the last turns that fit, starting at a turn. */
+    char why[32];
+    e200_chatlog *back = e200_chatlog_load(e200_chatlog_path(log), why, sizeof why);
+    CHECK(back != NULL);
+    if (back) {
+        size_t blen, bdropped;
+        shown = e200_chatlog_text(back, &blen, &bdropped);
+        CHECK(blen <= E200_CHATLOG_SHOW_MAX && blen > E200_CHATLOG_SHOW_MAX - 12000);
+        CHECK(strncmp(shown, "**You** 11:", 11) == 0);
+        CHECK(file && strcmp(file + strlen(file) - blen, shown) == 0);
+        e200_chatlog_free(back);
+    }
+    free(file);
+    e200_chatlog_free(log);
+}
+
+static void remove_tree(const char *dir)
+{
+    DIR *d = opendir(dir);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        char p[600];
+        snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        struct stat st;
+        if (stat(p, &st) == 0 && S_ISDIR(st.st_mode))
+            remove_tree(p);
+        else
+            remove(p);
+    }
+    closedir(d);
+    rmdir(dir);
+}
+
 int main(void)
 {
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    const char *tmp = getenv("TMPDIR");
+    snprintf(root, sizeof root, "%s/e200chatXXXXXX", tmp && *tmp ? tmp : "/tmp");
+    if (!mkdtemp(root)) {
+        perror("mkdtemp");
+        return 1;
+    }
+    test_title();
+    test_log();
+    test_log_cap();
+    remove_tree(root);
     test_body();
     test_events();
     srv_listen = listen_local(&srv_port);

@@ -36,6 +36,7 @@ set(E200_CORE_FILES
   app_plot.c
   app_lists.c
   chat.c
+  chatlog.c
   complete.c
   editor.c
   demo_render.c
