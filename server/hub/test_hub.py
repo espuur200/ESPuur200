@@ -364,6 +364,37 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(out["old"][1][-2],
                          ("esp200.error", {"error": "replaced by a newer question"}))
 
+    def test_session_moved(self):
+        # A session resumed on Discord: Hermes refuses it from the API
+        # server; the Hub asks again in a new one, which the device takes.
+        refused = [("data", {"error": {"message": "permission_denied",
+                                       "type": "RuntimeStoreError"}}), ("raw", b"data: [DONE]\n\n")]
+        self.use([refused, ANSWER])
+        status, events = self.ask(chat_body("Still there?", session="api-old"))
+        self.assertEqual(status, 200)
+        self.assertEqual(events[0][1], {"session": "api-old", "new": False})
+        self.assertEqual(events[1], ("esp200.session",
+                                     {"session": "20261201_101500_abcd", "new": True}))
+        self.assertEqual(events[-2], ("esp200.end", {"finish": "stop"}))
+        old, new = self.hermes.requests
+        self.assertEqual(old["session"], "api-old")
+        self.assertIsNone(new["session"])
+        text = new["body"]["messages"][1]["content"]
+        self.assertIn("ESP200 conversation " + CONV, text)
+        self.assertIn("session api-old", text)
+        self.assertIn("Still there?", text)
+        # The new session gets its title.
+        for _ in range(50):
+            if self.hermes.patches:
+                break
+            time.sleep(0.05)
+        self.assertEqual(len(self.hermes.patches), 1)
+        # Refused again in the new one: no third try.
+        self.use([refused, refused])
+        status, events = self.ask(chat_body("Again?", session="api-old"))
+        self.assertEqual(events[-2], ("esp200.error", {"error": "permission_denied"}))
+        self.assertEqual(len(self.hermes.requests), 2)  # use() made a new fake
+
     def test_fence(self):
         self.assertEqual(hub.fence_for("plain"), "```")
         self.assertEqual(hub.fence_for("a ````` b"), "``````")

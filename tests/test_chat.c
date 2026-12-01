@@ -448,6 +448,22 @@ static void test_client(void)
     CHECK(strstr(srv_request, "\"session\":\"20261201_101500_abcd\"") != NULL);
     pthread_mutex_unlock(&srv_lock);
 
+    /* The Hub moved the question to a new session (the old one was taken
+     * up on Discord): the later session event is the one kept. */
+    static const step moved[] = {
+        {S_HEAD, NULL, 0},
+        {S_SEND, "event: esp200.session\ndata: {\"session\": \"api-old\", \"new\": false}\n\n", 0},
+        {S_SEND, "event: esp200.session\ndata: {\"session\": \"api-new\", \"new\": true}\n\n", 0},
+        {S_TEXT, "Yes.", 0},
+        {S_SEND, "event: esp200.end\ndata: {\"finish\": \"stop\"}\n\ndata: [DONE]\n\n", 0},
+        {S_END, NULL, 0},
+    };
+    srv_play(moved);
+    CHECK(e200_chat_ask(c, &r));
+    CHECK(wait_answer(c) == E200_CHAT_DONE);
+    CHECK(strcmp(got.session, "api-new") == 0);
+    CHECK(got.new_session);
+
     /* An error from Hermes after some text: the text is kept. */
     static const step failing[] = {
         {S_HEAD, NULL, 0},

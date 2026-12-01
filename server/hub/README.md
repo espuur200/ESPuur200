@@ -223,6 +223,11 @@ data: [DONE]
 
 - `esp200.session` comes first, always: the session's ID to send with the
   next question, and whether it is new.
+  A second one can follow, before any text, with a new session: Hermes
+  would not continue the one sent (resuming a session on Discord moves it
+  there, after which the API server answers `permission_denied`), so the
+  Hub asked again in a new session, telling Hermes the old one's ID. The
+  device keeps the last one it got.
 - The text comes as OpenAI-style chunks with only
   `choices[0].delta.content`, which the device's completion decoder
   already reads.

@@ -2797,7 +2797,10 @@ XIAO, Wi-Fi, the tailnet direct to the dev machine, the dictionary open),
 Hermes holds the sessions the device makes, titled by the Hub
 (`ESP200 01a22e85: What is Opus? One sentence.`), and the owner continued
 the board's conversation on Discord with `/resume --all <session>`
-(2026-12-01). Hermes's own time
+(2026-12-01). Resuming moves the session to Discord: Hermes's API server then
+refuses it (`permission_denied`), which stranded the device's
+conversation in the field the same day. The Hub now asks again in a new
+session when that happens and tells the device the new ID. Hermes's own time
 dominates: the device and the Hub add tens of milliseconds.
 
 ## Settings and the API key

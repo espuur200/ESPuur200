@@ -604,6 +604,10 @@ CHAT_MAX_BODY = 64 * 1024
 CHAT_QUESTION_MAX = 16 * 1024
 CHAT_QUOTES_MAX = 8
 CHAT_WATCH = 0.5  # seconds between looks at the device while Hermes is quiet
+# What Hermes answers, before any text, for a session it will not continue
+# from its API server: one that was resumed on Discord has moved there
+# (seen 2026-12-01), and one deleted is gone. The Hub starts a new one.
+CHAT_SESSION_REFUSED = ("permission_denied", "not_found")
 CHAT_QUOTED_MAX = 32 * 1024  # all quotes together, in characters
 CHAT_TITLE_WORDS = 48        # characters of the question in a new session's title
 
@@ -633,6 +637,11 @@ def chat_message(req, first):
         # is given, so the conversation's own ID keeps two conversations
         # that start with the same question apart.
         parts.append(f"[ESP200 conversation {req['conversation']}]")
+        if req.get("moved_from"):
+            parts.append(f"[This continues the conversation of Hermes session "
+                         f"{req['moved_from']}, which was taken up elsewhere (Discord) and "
+                         f"cannot be continued from the device; look it up with session "
+                         f"search if the question depends on it.]")
     where = req.get("where") or ""
     if where:
         parts.append(f"[Open on the device: {req.get('app') or 'Notes'}, {where}]")
@@ -924,7 +933,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.relayed = (0, None)  # what reached the device, for the log
             self.wfile.write(sse_frame({"session": session, "new": first}, "esp200.session"))
             self.wfile.flush()
-            outcome, chars, t_first = self.relay(resp, stop)
+            outcome, chars, t_first = self.relay(resp, stop, retry=not first)
+            if outcome == "retry":
+                # The session cannot be continued from here: the same
+                # question in a new one, which the device takes up.
+                moved = session
+                try:
+                    if conn.sock:
+                        conn.sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                conn.close()
+                req = dict(req, moved_from=moved)
+                first = True
+                conn, resp = srv.hermes.open(req, True)
+                if resp.status != 200:
+                    resp.read(4096)
+                    self.wfile.write(sse_frame({"error": f"Hermes refused ({resp.status})"},
+                                               "esp200.error"))
+                    self.wfile.write(b"data: [DONE]\n\n")
+                    self.wfile.flush()
+                    outcome, chars, t_first = f"Hermes refused {resp.status}", 0, None
+                else:
+                    session = resp.getheader("X-Hermes-Session-Id") or ""
+                    self.wfile.write(sse_frame({"session": session, "new": True},
+                                               "esp200.session"))
+                    self.wfile.flush()
+                    self.log_message("chat %s: session %s refused; new session %s", device,
+                                     moved, session)
+                    outcome, chars, t_first = self.relay(resp, stop)
         except OSError:  # the device hung up
             outcome, (chars, t_first) = "device gone", getattr(self, "relayed", (0, None))
         finally:
@@ -958,10 +995,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except OSError:
             return True
 
-    def relay(self, resp, stop):
+    def relay(self, resp, stop, retry=False):
         """Pass Hermes's stream on to the device, translated. Returns the
         outcome ("stop" when the answer is whole), the characters of text
-        passed on, and when the first came."""
+        passed on, and when the first came. With retry, a refusal of the
+        session before any text ends nothing: the outcome is "retry", and
+        the caller asks again in a new session."""
         srv = self.server
         q = queue.Queue()
 
@@ -969,8 +1008,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 for ev in sse_events(resp):
                     q.put(ev)
-            except (OSError, ValueError, http.client.HTTPException):
-                pass
+            except (OSError, ValueError, AttributeError, http.client.HTTPException):
+                pass  # the call was closed under it (the device left, a retry)
             q.put(None)
 
         threading.Thread(target=reader, daemon=True).start()
@@ -1036,6 +1075,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif event == "approval.request":
                 error = "Hermes asked for an approval, which the device cannot give"
                 break
+        if retry and chars == 0 and error in CHAT_SESSION_REFUSED:
+            return "retry", 0, None
         if error is None and not done:
             error = "Hermes's answer was cut off"
         if error is None and finish not in (None, "stop"):
