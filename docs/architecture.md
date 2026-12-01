@@ -4307,6 +4307,71 @@ rows), wider than the body.
 - Keycaps sit on the φ3 mm plunger, so they need a socket or glue joint
   for it rather than the 6×6 switch's stem.
 
+**Key switch chosen for now (2026-12-01): ALPS Alpine SKRWAME030
+(LCSC C19724052), a metal dome switch,** in place of the EVQQ2B03W above.
+A metal dome may give a click closer to the 200LX's
+than a tactile switch. KeebDeck Basic (github.com/solderparty/keebdeck_basic_hw)
+shows a simple stack with metal domes under a silicone keypad, but its
+domes are a sheet made to its own layout, which is hard to have made for
+another layout. The SKRW is a single dome switch placed like any SMD part:
+3.7 × 3.7 × 0.35 mm, 0.15 mm travel, "sharp feeling type", reflow at most
+twice.
+
+| Model | Force | Rated life | Supply |
+|---|---|---|---|
+| SKRWANE030 | 1.27 N | 1,000,000 | not on LCSC when looked up; datasheet on DigiKey |
+| SKRWAME030 | 1.57 N | 1,000,000 | LCSC C19724052 (chosen) |
+| SKRWAEE030 | 1.57 N | 500,000 | LCSC C110294 |
+| SKRWADE030 | 2.35 N | 50,000 (Alps; JLCPCB's page says 500,000) | LCSC, JLCPCB C110290 |
+
+- Force. All are much stiffer than the EVQQ2B03W's 0.5 N, and a keycap with
+  a nub over the dome passes the force through unchanged. Whether 1.27-1.57
+  N feels like the 200LX or tiring is the first thing to try. The ADE030's
+  2.35 N and (by Alps) 50,000 presses rule it out for typing keys; at most
+  for the on/off key.
+- Room on the board. At 10.6 mm pitch about 7 mm is left between switches,
+  so the diodes and backlight LEDs go beside each key again, as on the 5×5
+  board, and the EVQQ2's pad crowding goes away.
+- Keycaps carry the design. Alps asks for stemless types to be pressed at
+  the centre and warns that a hinged actuator shifts the activation point,
+  so a cap of about 10 mm over a 3.7 mm dome needs a nub over the dome's
+  centre (the datasheet's operating range is a 0.7 mm circle, so the nub
+  must be within about 0.35 mm of it), guidance that keeps it level when
+  pressed off centre, and
+  something to hold it, as the dome's 0.15 mm stroke does not. The custom
+  part moves from the dome sheet to the keypad: a cast silicone mat with
+  nubs (KeebDeck's stack with single domes), or a printed face plate with a
+  guide per key and caps with a nub and a retaining lip.
+- Assembly. No washing, no flux on the switch's top and no flux on the
+  board before soldering (flux under a dome kills the click), so one reflow
+  pass at JLCPCB with the switches in it. The footprint in
+  `hardware/keyboard_pcb` is drawn from the land dimensions in the
+  datasheet on DigiKey (four 0.6 × 0.65 mm pads at x ±1.55, y ±1.375 mm;
+  pins 1-3 and 2-4 joined inside), as EasyEDA's could not be downloaded;
+  check it against EasyEDA's, and the AME030's JLCPCB part number, before
+  ordering. The force-stroke curve is members-only.
+- Debounce. The datasheet leaves bounce to the firmware per model; ZMK's
+  debounce settings may need a look once real switches are on a board.
+
+Next step: a small test board, for example one row at 10.6 mm pitch with
+AME030 (and ANE030 if it can be had) beside EVQQ2B03W, with one or two
+keycap designs printed in build123d, pressed side by side with the owner's
+200LX. `hardware/keyboard_pcb` already has the 83 switches on the 5×5
+board's grid and outline (no circuit yet) and a 3D assembly with the
+Waveshare 5 inch display beside it.
+
+Keypad (2026-12-02, `hardware/keyboard_pcb/keypad.py`): one printed part
+(PA11 or PETG) after the 200LX's, whose keypad is one moulding with each
+key hung from the frame by two thin strips at its front edge, the stem
+under its rear edge over the contact, and the top rising toward the rear.
+Modelled the same way over the SKRW, with the stem over the switch's centre.
+A beam estimate puts the click at about 1.9 N pressed at the rear edge and
+2.5 N mid-key, with about 0.12 mm of stroke mid-key against the 200LX's
+0.5 mm (the 200LX's dome is a plastic dome sheet, softer and longer than
+the SKRW). Stroke, printing and fixing are open; see the folder's README.
+The 200LX's keypad, layer by layer, with the teardown it comes from:
+`hardware/keyboard_pcb/hp200lx_keypad.md`.
+
 **Controller module under consideration (2026-11-24): Raytac
 MDBT50Q-1MV2.** An nRF52840 module (10.5 × 15.5 × 2.05 mm, 61 SMD pads,
 chip antenna, 48 GPIOs, USB, NFC, certified in the main markets
