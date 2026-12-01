@@ -17,10 +17,14 @@ set(E200_CORE_FILES
   app_capture.c
   app_editor.c
   app_filer.c
+  app_setup.c
   app_run.c
   app_term.c
   host.c
   launcher.c
+  lock.c
+  datefmt.c
+  tzones.c
   buf.c
   calc.c
   calcapps.c

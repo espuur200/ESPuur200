@@ -8,6 +8,7 @@
 #include "esp_log.h"
 #include "esp_vfs_fat.h"
 #include "esp_random.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "sdkconfig.h"
 
@@ -54,6 +55,18 @@ void port_clock_synced(int64_t unix_s)
     else if (err != ESP_ERR_NOT_SUPPORTED) ESP_LOGW(TAG, "rtc: not set (%s)", esp_err_to_name(err));
 }
 
+bool e200_hal_set_time(int64_t unix_s)
+{
+    struct timeval tv = {.tv_sec = (time_t)unix_s, .tv_usec = 0};
+    if (settimeofday(&tv, NULL) != 0) return false;
+    esp_err_t err = port_rtc_write(unix_s);
+    if (err == ESP_OK)
+        ESP_LOGI(TAG, "rtc: set by hand to %lld", (long long)unix_s);
+    else if (err != ESP_ERR_NOT_SUPPORTED)
+        ESP_LOGW(TAG, "rtc: not set (%s)", esp_err_to_name(err));
+    return true;
+}
+
 void e200_hal_random(void *buf, size_t n)
 {
     /* The hardware generator; with the radio on it is a true one, and
@@ -91,6 +104,17 @@ bool e200_hal_storage_free(const char *path, uint64_t *out)
 static const char *flash_file(const char *path)
 {
     return port_storage_flash_ready() ? path : NULL;
+}
+
+bool e200_hal_can_restart(void)
+{
+    return true;
+}
+
+void e200_hal_restart(void)
+{
+    ESP_LOGI("e200", "restart asked for (Setup)");
+    esp_restart();
 }
 
 const char *e200_hal_settings_file(void)

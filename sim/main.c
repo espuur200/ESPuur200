@@ -19,7 +19,10 @@
 #include "e200/filer_app.h"
 #include "e200/launcher.h"
 #include "e200/net.h"
+#include "e200/datefmt.h"
+#include "e200/lock.h"
 #include "e200/settings.h"
+#include "e200/setup_app.h"
 #include "e200/term_app.h"
 #include "e200/utf8.h"
 #include "sim.h"
@@ -346,6 +349,23 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
             free(storage);
             return 1;
         }
+        /* Setup's formats, its owner's card and its lock, as on the device;
+         * the keys go through the lock first. */
+        static e200_settings look;
+        e200_settings_read(&look, cfg->settings);
+        if (look.tz[0]) {
+            setenv("TZ", look.tz, 1);
+            tzset();
+        }
+        e200_date_style style = E200_DF_ISO;
+        e200_datefmt_parse_style(look.date_format, &style);
+        e200_datefmt_set(style, look.clock_12h);
+        static e200_lock lock;
+        e200_lock_init(&lock, &cfg->profile, &look, e200_hal_unix_time, 0);
+        static char owner[2 * E200_OWNER_MAX + 4];
+        snprintf(owner, sizeof owner, "%s%s%s", look.owner[0],
+                 look.owner[0][0] && look.owner[1][0] ? "  " : "", look.owner[1]);
+        memset(&look, 0, sizeof look);
         unsigned dict_blocks, dict_rows;
         e200_hal_dict_cache(&dict_blocks, &dict_rows);
         e200_dict *dict = e200_dict_open_cached(cfg->dict, dict_blocks, dict_rows);
@@ -381,8 +401,14 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         e200_filer_app_set_ssh(&filer_app, NULL, NULL, NULL, cfg->ssh_config);
         e200_host_add(&host, &e200_filer_host_app, &filer_app);
         e200_app_set_remote(&app, e200_filer_app_notes(&filer_app));
+        /* Setup on the file the simulator reads (none with --no-config). */
+        static e200_setup_app setup_app;
+        e200_setup_app_init(&setup_app, &cfg->profile, cfg->settings);
+        e200_setup_app_set_clock(&setup_app, e200_hal_unix_time, e200_hal_set_time);
+        e200_host_add(&host, &e200_setup_host_app, &setup_app);
         static e200_launcher launcher;
         e200_launcher_init(&launcher, &host, &cfg->profile, e200_launcher_device_status);
+        e200_launcher_set_owner(&launcher, owner);
         e200_host_add(&host, &e200_launcher_host_app, &launcher);
         /* The capture box; a capture saved by the keys goes into the root's
          * .esp200/captures, as a save goes into the note. Nothing is sent. */
@@ -413,13 +439,19 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         for (; done < keys->count; done++) {
             if (keys->items[done].key == E200_KEY_NONE)
                 wait_for_suggestion(&host);
+            else if (e200_lock_key(&lock, &keys->items[done], clock_ms()))
+                continue;
             else if (!e200_host_handle_key(&host, &keys->items[done]))
                 break;
         }
         if (done < keys->count)
             fprintf(stderr, "note: the editor quit at key %zu of %zu\n", done + 1, keys->count);
         e200_indicator_update(&cfg->net, 0);
-        e200_host_render(&host, &fb);
+        if (e200_lock_locked(&lock))
+            e200_lock_render(&lock, &fb, clock_ms());
+        else
+            e200_host_render(&host, &fb);
+        e200_lock_wipe(&lock);
         e200_app_close(&app);
         e200_term_app_close(&term_app);
         e200_filer_app_close(&filer_app);

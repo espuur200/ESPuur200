@@ -326,8 +326,10 @@ mount without a password prompt. CircuitPython's own files on the XIAO are
 kept. Save the bootloader drive's `CURRENT.UF2` before the first `flash`
 to get CircuitPython back exactly as it was.
 
-The board has no settings screen yet. To give it the settings, close the
-monitor and run:
+Most settings can be changed on the board in the Setup app (see
+"Setup" below); the SSH key and the host aliases, and settings it does
+not list, still come over the console. To give it a settings file, close
+the monitor and run:
 
 ```sh
 python3 tools/device_settings.py                  # ~/.config/esp200/settings.env
@@ -426,9 +428,10 @@ lights (download mode) and try again.
 
 The board saves power by itself. Between keys the CPU slows down, and
 with no USB host connected it sleeps lightly. After a minute without a key
-the screen goes dark; any key brings it back, and that key is typed as
-usual. After 5 minutes like that Wi-Fi is switched off, and it joins again
-on the next key. After 15 minutes the board writes its session (the note,
+(Setup's Screen off) the screen goes dark; any key brings it back, and that
+key is typed as usual. After 5 minutes like that Wi-Fi is switched off, and
+it joins again on the next key. After 15 minutes (Setup's Standby) the
+board writes its session (the note,
 the cursor and any unsaved text) and goes into deep standby, from which a
 key on the I2C keyboard (its interrupt line) or the reset button starts it
 again, with everything back. A short press of the power button writes the
@@ -566,6 +569,7 @@ There is no Wi-Fi icon when the settings name no network. Applications
 | Fn+- and Fn+= (Sym+R and Sym+T) | A long recording on and off (the slide switch planned for the device; below). Ctrl+Alt+[ and ] in the simulator. |
 | Fn+1, Fn+2, Fn+3 | Notes, Terminal, Calc: the apps in the launcher's order. Ctrl+Alt+1, 2, 3 in the simulator. |
 | Ctrl+Alt++, Ctrl+Alt+- | The display brighter, dimmer (`=` and `_` work too), in every app and question, after the HP 200LX's ON with + and -. Nine levels; the board keeps the level for the next start. The simulator leaves its window as it is. |
+| Ctrl+Alt+Enter | Lock now, when Setup has a password (after the HP 200LX's ON+Enter); the password brings it back |
 
 In every menu, list and question F10 (or Enter, or Y) is OK and F9 (or
 Esc) is Cancel, as in the HP 200LX's dialog boxes. The function keys are
@@ -699,14 +703,19 @@ the apps as icons with their names, the date and time in the status bar,
 and below the icons the network (`Wi-Fi -62 dBm  Tailnet up`, or `Wi-Fi
 ...`, `lost`, `off`), then the free memory (as `102K free / 323K`, the
 device's internal RAM) and the battery (`Battery 85%`, or `Charging 85%`).
-The simulator shows no memory or battery. The clock shows `--:--` until
-the device has set it from the network; `E200_TZ` gives the time zone.
+The simulator shows no memory or battery. The clock, in Setup's date and
+time formats (the year in two digits when the whole date would cut the
+title short), shows `--:--` until the device has set it from the network
+or by hand in Setup; `E200_TZ` gives the time zone. The owner's name and
+contact from Setup show above the network's line when the icons leave room
+for them, as the 200LX's Topcard did.
 
 It opens with Fn+8 on the keyboard (the 200LX's `&...` key; Sym+& on the
 Tab5 Keyboard, F20 on any other, Ctrl+Alt+8 in the simulator), from any
 app, and Fn+8 there goes back to the app used last. Fn+1 to Fn+7 (F13 to
 F19) open the apps in the launcher's order without it: Fn+1 Notes, Fn+2
-Terminal, Fn+3 Calc, Fn+4 Filer.
+Terminal, Fn+3 Calc, Fn+4 Filer. Setup has no Fn key (Fn+5 stays the
+conversation with Hermes): open it with S in the launcher.
 
 | Keys | Action |
 |---|---|
@@ -905,8 +914,12 @@ the key alone works the value out from the others and brings it into X.
 
 Money received is positive and paid out negative, as on HP's financial
 calculators; `No solution` says no I%YR (or N) balances the others. Dates
-are YYYY.MMDD (1996.0704), HP's year-month-day format, matching the ISO
-dates elsewhere on the device; the calc line names the day
+are YYYY.MMDD (1996.0704), HP's year-month-day format, while Setup's date
+format puts the year first (the default). As in HP Calc, a format with the
+day first makes them DD.MMYYYY (4.071996) and one with the month first
+MM.DDYYYY (7.041996), shown with six places; the Solver's DATE, DDAYS and
+CDATE follow too, and dates Calc kept from before a change of format come
+back in the new order. The calc line names the day in Setup's format
 (`DATE1 = Thu 1996-07-04`). Date Arithmetic starts at today's date.
 
 The Solver keeps equations and solves each for any of its variables, as
@@ -1320,6 +1333,85 @@ The simulator asks the Hub with the settings' `E200_HUB_URL` and
     --keys 'Ctrl+F7 "What did I write about the keyboard?" F10 Wait' notes.md
 ```
 
+### Setup
+
+Setup (S in the launcher), after the HP 200LX's, changes the settings
+file on the device itself, without the USB console. Other names in the
+file, comments and blank lines are kept as they are.
+
+| Part | Settings (names in the file) |
+|---|---|
+| Wi-Fi | Up to four networks, the first preferred: a name and a password each (`E200_WIFI_SSID`, `E200_WIFI_PASSWORD`, `_2` to `_4`) |
+| Clock | Date, time (sets the clock at once); Date format (`E200_DATE_FORMAT`: `YYYY-MM-DD`, `YYYY/MM/DD`, `DD/MM/YYYY`, `MM/DD/YYYY`, `DD.MM.YYYY`, `DD-MMM-YYYY`); Time format (`E200_TIME_FORMAT`: `24h` or `12h`); Time zone (`E200_TZ`: a place from a list, or a POSIX rule) |
+| Keyboard | Layout, US or JIS (`E200_KEYBOARD`); Source (`E200_KEYBOARD_SOURCE`) |
+| Power | Screen off after 30 s to 10 min, or never (`E200_SCREEN_OFF`, seconds, 60 by default); Standby after 5 min to an hour, or never (`E200_STANDBY`, minutes, 15 by default) |
+| Lock | Password (`E200_PASSWORD`); Lock after 1 min to an hour without a key, or only at start (`E200_LOCK_AFTER`, minutes, 0 by default) |
+| Owner | Name, Contact, Note (`E200_OWNER_NAME`, `_CONTACT`, `_NOTE`): the owner's card |
+| Completion | On or off (`E200_COMPLETE`), the OpenRouter API key, the model |
+| Hub | Its URL and key |
+| Tailnet | On or off, its auth key, the device's name |
+
+The date and time formats are how the launcher's clock, Filer's file times
+(with a two-digit year), Calc's dates (see Calc) and the lock show dates and
+times; what is written into files for programs (conversation logs,
+captures) stays ISO. Date, time opens a box with the date and the time in
+those formats: typed in the format's order with any separators, a month's
+name or its first three letters, a two-digit year as 20YY, and a year of
+four digits first always read as year, month, day; a time as `14:30` or
+`2:30 pm`. OK sets the clock at once (on the board its clock chip too),
+without saving; the network's time sets it again whenever Wi-Fi is up. The
+simulator moves only its own clock, never the desktop's.
+
+The clock keeps UTC, and everything shown or typed is local time in the
+time zone: the clock's row and box name it (`JST`, `BST`). Enter on Time
+zone lists about forty places with their offsets (`London, Dublin
+UTC+0/+1`), summer time included, which then changes by itself on its
+dates; a letter jumps to the next place starting with it. Other... takes
+any POSIX TZ rule (`CET-1CEST,M3.5.0,M10.5.0/3`), checked before it is
+kept; a zone name such as `Europe/Paris` is not one, as the device has no
+zone database. Without a zone the device runs in UTC and the simulator in
+the desktop's zone. The rules are today's, so a past date in Calc or a
+file's time from before a country changed its rules is shown with today's.
+
+The lock asks for its password at every start (deep standby and the power
+key end in one) and after the Lock after time without a key; Ctrl+Alt+Enter
+locks at once. The lock screen shows the owner's card, the time and the
+password as stars; Backspace and Esc edit it, Enter tries it. After three
+wrong tries each waits, 5 seconds doubling to 5 minutes. The password is
+printable ASCII (letters, digits, signs and spaces between), so any keyboard
+layout types it. It sits in the settings file as it is: the lock keeps
+casual hands off, not someone who can read the board's files or copy
+settings over its console. Beneath the lock the apps go on (a recording,
+sending), and a recording's switch still stops it. The owner's card also
+shows in Applications above the device's lines where the icons leave room.
+
+Keys and passwords (the lock's too) are never shown, not even by their length: the list says
+`Set (hidden)` or `Not set`. Enter on one opens a box where a new one can
+be typed (it shows as stars) to replace it, or Clear takes it out; an empty
+box keeps the one stored. A network's box has its name and its password:
+an empty password keeps the one stored, or for a new name means an open
+network, and Forget takes the network out.
+
+| Keys | Action |
+|---|---|
+| Up, Down, PgUp, PgDn, Home, End | Choose a setting |
+| Enter or F5 | Edit it: a choice steps to its next value, anything else opens a box |
+| Left, Right, Space | Step a choice back or on |
+| F10 | Save the changes (a `*` marks those not saved yet) |
+| F8 | Drop the changes not saved |
+| Esc or F9 | Back to the app used last; the changes wait |
+| F1 | Help |
+| Alt alone or Menu | The menus: Setup (Edit, Save, Revert, Exit), Help |
+
+The settings are read when the device starts, so after saving the board
+offers to restart (Restart, or Later); the open note's unsaved text comes
+back after it, as after deep standby. The simulator does not restart
+itself: what is saved is used the next time it starts. Closing Setup
+(F6 in the launcher) with changes not saved asks Yes, No or Cancel. It
+writes the file the simulator reads (`--config FILE`, or none with
+`--no-config`, where there is nothing to change), readable by you only.
+`OPENROUTER_API_KEY` in the environment still wins over the file.
+
 ## Tests
 
 ```sh
@@ -1363,6 +1455,15 @@ kernels ThreadSanitizer otherwise sometimes stops at start-up with
   cancel), the conversation saved as a note and taken up again, and the
   pane in Notes (asking, stopping, marking and copying an answer into the
   note, Continue, Fn+5).
+- `settings` checks the Setup app and the settings file it writes:
+  changed lines replaced and others kept, quoting, a file made with mode
+  600, a line break refused; editing, saving, Clear, Forget, Revert,
+  closing with changes, the restart offered; that no stored key or
+  password is ever in the app's memory; that Setup takes no Fn key on the
+  app host; the date and time formats (showing, reading back, the order
+  Calc takes); the new settings' limits; setting the clock; and the lock
+  (wrong tries and their waits, the time without a key, Ctrl+Alt+Enter,
+  keys that pass through, the password wiped).
 - `core` checks UTF-8 decoding, framebuffer drawing, font lookup, the cell
   grid, layout rules and display profiles.
 - `editor` checks the text buffer, file loading and saving, wrapping, cursor

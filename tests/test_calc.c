@@ -964,6 +964,41 @@ static void test_dates(void)
     CHECK_STR(all(c.date[E200_DATE2]), "2026.1128");
 }
 
+/* With Setup's date format day first (D.MMYYYY) or month first
+ * (M.DDYYYY), as HP Calc takes dates from the 200LX's Setup. */
+static void test_date_orders(void)
+{
+    e200_calc c;
+    e200_calc_init(&c);
+    e200_dec_set_date_order(E200_DATE_DMY);
+    CHECK_STR(all(e200_dec_date_make(1996, 7, 4)), "4.071996");
+    WITH(&c, "4.071996", e200_calc_date_key(&c, E200_DATE1));
+    CHECK_EQ(e200_dec_date_weekday(c.date[E200_DATE1]), 4);
+    WITH(&c, "23.091997", e200_calc_date_key(&c, E200_DATE2));
+    e200_calc_date_key(&c, E200_DDAYS);
+    CHECK_STR(x_of(&c), "446");
+    WITH(&c, "90", e200_calc_date_key(&c, E200_DDAYS));
+    e200_calc_date_key(&c, E200_DATE2);
+    CHECK_STR(x_of(&c), "2.101996");
+    type(&c, "1996.0704"); /* year first is no date now */
+    CHECK_EQ(e200_calc_date_key(&c, E200_DATE1), E200_DEC_BAD_DATE);
+    type(&c, "31.021997");
+    CHECK_EQ(e200_calc_date_key(&c, E200_DATE1), E200_DEC_BAD_DATE);
+
+    e200_dec_set_date_order(E200_DATE_MDY);
+    CHECK_STR(all(e200_dec_date_make(1996, 7, 4)), "7.041996");
+    int y, m, d;
+    e200_dec x;
+    CHECK(!e200_dec_failed(e200_dec_parse("12.311999", &x)));
+    CHECK(e200_dec_date_split(x, &y, &m, &d));
+    CHECK(y == 1999 && m == 12 && d == 31);
+    CHECK(!e200_dec_failed(e200_dec_parse("13.011999", &x)));
+    CHECK(!e200_dec_date_split(x, &y, &m, &d));
+
+    e200_dec_set_date_order(E200_DATE_YMD);
+    CHECK_STR(all(e200_dec_date_make(1996, 7, 4)), "1996.0704");
+}
+
 static void test_calc_typing(void)
 {
     e200_calc c;
@@ -1192,6 +1227,33 @@ static void test_calc_file(void)
     CHECK_STR(all(back.reg[7]), "3");
     CHECK_EQ(back.places, 2);
     CHECK_EQ(back.style, E200_DEC_FIX);
+
+    /* Dates saved year first come back in the order set since (Setup's
+     * date format changed between runs); a file without its order is
+     * year first, as files were before it was kept. */
+    e200_calc_init(&c);
+    c.date[E200_DATE1] = e200_dec_date_make(2026, 11, 28);
+    c.date[E200_DATE2] = e200_dec_date_make(1996, 7, 4);
+    CHECK(!e200_dec_failed(e200_dec_parse("12", &c.date[E200_DDAYS]))); /* days: kept */
+    CHECK(e200_calc_save(&c, path));
+    e200_dec_set_date_order(E200_DATE_DMY);
+    e200_calc_init(&back);
+    CHECK(e200_calc_load(&back, path));
+    CHECK_STR(all(back.date[E200_DATE1]), "28.112026");
+    CHECK_STR(all(back.date[E200_DATE2]), "4.071996");
+    CHECK_STR(all(back.date[E200_DDAYS]), "12");
+    CHECK(e200_calc_save(&back, path));
+    e200_dec_set_date_order(E200_DATE_MDY);
+    CHECK(e200_calc_load(&back, path));
+    CHECK_STR(all(back.date[E200_DATE1]), "11.282026");
+    f = fopen(path, "w");
+    if (f) {
+        fputs("date1 2026.1128\n", f);
+        fclose(f);
+    }
+    CHECK(e200_calc_load(&back, path));
+    CHECK_STR(all(back.date[E200_DATE1]), "11.282026");
+    e200_dec_set_date_order(E200_DATE_YMD);
 
     remove(path);
     rmdir(dir);
@@ -1808,6 +1870,7 @@ int main(void)
     test_tvm();
     test_amort();
     test_dates();
+    test_date_orders();
     test_calc_typing();
     test_calc_stack();
     test_calc_registers();

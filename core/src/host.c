@@ -272,7 +272,9 @@ static bool host_key(e200_host *h, const e200_key_event *ev)
     }
     if (ev->key >= E200_KEY_APP1 && ev->key <= E200_KEY_APP7) {
         int listed[E200_HOST_MAX_APPS];
-        int n = e200_host_listed(h, listed);
+        int all = e200_host_listed(h, listed), n = 0;
+        for (int j = 0; j < all; j++)
+            if (!h->apps[listed[j]].app->no_app_key) listed[n++] = listed[j];
         int k = (int)(ev->key - E200_KEY_APP1);
         if (k < n) {
             e200_host_open(h, listed[k]);

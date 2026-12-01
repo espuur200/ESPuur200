@@ -29,7 +29,7 @@
  * m), PV(n, i%yr, pmt, fv, p/yr, m), PMT(n, i%yr, pv, fv, p/yr, m), FV(n,
  * i%yr, pv, pmt, p/yr, m) (m 1 Begin, 0 End), SPFV(i%, n), SPPV, USFV,
  * USPV; DATE(date, days), DDAYS(d1, d2, cal) (cal 1 actual, 2 365-day, 3
- * 360-day; dates YYYY.MMDD as Date Arithmetic's), CDATE, CTIME (H.MMSS);
+ * 360-day; dates as Date Arithmetic's: YYYY.MMDD, or in Setup's order), CDATE, CTIME (H.MMSS);
  * FLOW(list, flow), #T(list, flow), SIZEC(list) of a cash-flow list and
  * ITEM(list, row[, col]), SIZES(list) of a statistics list, the list by
  * the name of its file in the calculator's folder (cashflow, stat). */

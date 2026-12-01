@@ -232,7 +232,18 @@ e200_dec_status e200_dec_rate_pyr(e200_dec value, e200_rate from, e200_dec from_
 /* ---- Dates ----------------------------------------------------------------
  *
  * A date is a number YYYY.MMDD (1996.0704), HP's year.month.day format,
- * from 1582.1015 to 9999.1231 in the Gregorian calendar. */
+ * from 1582.1015 to 9999.1231 in the Gregorian calendar; or, as HP Calc
+ * follows the 200LX Setup's date format, DD.MMYYYY (4.071996) or MM.DDYYYY
+ * (7.041996), once the order is set (datefmt.h sets it from Setup). */
+
+typedef enum { E200_DATE_YMD = 0, E200_DATE_DMY, E200_DATE_MDY } e200_date_order;
+
+/* The order dates are read and made in from now on (YMD at first). */
+void e200_dec_set_date_order(e200_date_order order);
+e200_date_order e200_dec_date_order(void);
+/* A date written in order `from` as the order now set has it; zero when it
+ * is no date in `from`. */
+e200_dec e200_dec_date_reorder(e200_dec d, e200_date_order from);
 
 /* Whether `d` is such a date; its parts if so. */
 bool e200_dec_date_split(e200_dec d, int *year, int *month, int *day);

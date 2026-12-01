@@ -1,7 +1,7 @@
 /* The launcher, after the HP 200LX's Application Manager (its Icons View):
  * the apps on the app host as icons with their names, the date and time in
  * the status bar, and the network, the battery and free memory below the
- * icons.
+ * icons, with the owner's card above them where there is room.
  *
  * Keys: the arrows move between the icons; Enter or F5 opens the one
  * chosen, and a letter opens the app whose name starts with it; F6 closes
@@ -52,6 +52,7 @@ typedef struct {
     e200_menu_state menu; /* the Application Manager's menu bar (Alt alone, Menu) */
     bool helping;         /* the help pages show (F1) */
     e200_help help;
+    const char *owner; /* the owner's line, or NULL (e200_launcher_set_owner) */
 } e200_launcher;
 
 /* Fill `out` from the hardware layer (in app_run.c, which uses it). */
@@ -59,6 +60,11 @@ void e200_launcher_device_status(e200_launcher_status *out);
 
 void e200_launcher_init(e200_launcher *l, e200_host *host, const e200_display_profile *profile,
                         e200_launcher_status_fn status);
+
+/* The owner's card on a line above the device's, as the 200LX's Topcard
+ * showed it when no app was open: `text` (kept, not copied) or NULL. It
+ * is left out when the icons need its row. */
+void e200_launcher_set_owner(e200_launcher *l, const char *text);
 
 /* The launcher on the host: self is an e200_launcher. Add it before the
  * apps, or after; it is never listed. */

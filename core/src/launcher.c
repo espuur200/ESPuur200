@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L /* localtime_r */
 #include "e200/launcher.h"
+#include "e200/datefmt.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -27,6 +28,11 @@ void e200_launcher_init(e200_launcher *l, e200_host *host, const e200_display_pr
     l->per_row = 1;
     l->status = status;
     l->slot = -1;
+}
+
+void e200_launcher_set_owner(e200_launcher *l, const char *text)
+{
+    l->owner = text;
 }
 
 static int listed(const e200_launcher *l, int out[E200_HOST_MAX_APPS])
@@ -221,11 +227,20 @@ static void render(void *self, e200_fb *fb)
 
     e200_launcher_status s = {.battery = -1};
     if (l->status) l->status(&s);
-    char when[32] = "--:--";
+    char when[40] = "--:--";
     if (s.time > 0) {
+        /* Setup's formats; the year in two digits when the whole date would
+         * cut the title short (a long format on a narrow screen). */
+        e200_datefmt_when(when, sizeof when, s.time);
+        int room = g.cols - 3 - e200_indicator_cells() - e200_text_cells(font, "Applications");
         time_t t = (time_t)s.time;
         struct tm tm;
-        if (localtime_r(&t, &tm)) strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
+        if (e200_text_cells(font, when) > room && localtime_r(&t, &tm)) {
+            char d[24], h[16];
+            e200_datefmt_date_short(d, sizeof d, tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+            e200_datefmt_time(h, sizeof h, tm.tm_hour, tm.tm_min);
+            snprintf(when, sizeof when, "%s %s", d, h);
+        }
     }
 
     /* The title and the clock: in the status bar, or on a short screen
@@ -262,6 +277,15 @@ static void render(void *self, e200_fb *fb)
     int item_rows = icon_rows + 1;
     int avail = rows - 2; /* a blank row above, the device (or network) line below */
     int fit = (avail + 1) / (item_rows + 1);
+    /* The owner's card above those lines, when every row of icons still
+     * fits without its row. */
+    int need = n > 0 ? (n + per_row - 1) / per_row : 1;
+    if (l->owner && l->owner[0] && avail >= 2 && avail / (item_rows + 1) >= need) {
+        e200_grid_put(&g, 1, top + rows - 2, l->owner, g.cols - 2, E200_ATTR_BOLD);
+        rows--;
+        avail--;
+        fit = (avail + 1) / (item_rows + 1);
+    }
     if (fit < 1) fit = 1;
     int first = l->sel / per_row - fit + 1;
     if (first < 0) first = 0;

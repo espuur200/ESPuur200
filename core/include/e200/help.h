@@ -71,6 +71,7 @@ extern const e200_help_book e200_calc_help;
 extern const e200_help_book e200_term_help;
 extern const e200_help_book e200_launcher_help;
 extern const e200_help_book e200_filer_help;
+extern const e200_help_book e200_setup_help;
 
 #ifdef __cplusplus
 }

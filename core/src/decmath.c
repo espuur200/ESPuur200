@@ -1327,29 +1327,67 @@ static int month_days(int y, int m)
 static const long first_day = -141427;  /* 1582-10-15 */
 static const long last_day = 2932896;   /* 9999-12-31 */
 
+static e200_date_order date_order = E200_DATE_YMD;
+
+void e200_dec_set_date_order(e200_date_order order)
+{
+    date_order = order;
+}
+
+e200_date_order e200_dec_date_order(void)
+{
+    return date_order;
+}
+
+e200_dec e200_dec_date_reorder(e200_dec d, e200_date_order from)
+{
+    e200_date_order now = date_order;
+    if (from == now) return d;
+    int y, m, dd;
+    date_order = from;
+    bool ok = e200_dec_date_split(d, &y, &m, &dd);
+    date_order = now;
+    return ok ? e200_dec_date_make(y, m, dd) : e200_dec_zero;
+}
+
 bool e200_dec_date_split(e200_dec dd, int *year, int *month, int *day)
 {
     w_t x = w_dec(dd);
     if (x.neg || x.c == 0 || x.e > 3) return false;
-    long y = w_floor(x);
-    w_t md = w_mul_int(w_sub(x, w_int(y)), 10000);
-    if (!w_is_int(md)) return false;
-    long mmdd = w_floor(md);
-    int m = (int)(mmdd / 100), d = (int)(mmdd % 100);
-    if (y < 1582 || y > 9999 || m < 1 || m > 12 || d < 1 || d > month_days((int)y, m))
+    long ip = w_floor(x);
+    /* What follows the point: MMDD, or MMYYYY and DDYYYY. */
+    long scale = date_order == E200_DATE_YMD ? 10000 : 1000000;
+    w_t fr = w_mul_int(w_sub(x, w_int(ip)), scale);
+    if (!w_is_int(fr)) return false;
+    long rest = w_floor(fr);
+    long y, m, d;
+    if (date_order == E200_DATE_YMD) {
+        y = ip, m = rest / 100, d = rest % 100;
+    } else if (date_order == E200_DATE_DMY) {
+        d = ip, m = rest / 10000, y = rest % 10000;
+    } else {
+        m = ip, d = rest / 10000, y = rest % 10000;
+    }
+    if (y < 1582 || y > 9999 || m < 1 || m > 12 || d < 1 || d > month_days((int)y, (int)m))
         return false;
-    long z = days_from_civil(y, m, d);
+    long z = days_from_civil(y, (int)m, (int)d);
     if (z < first_day) return false;
     *year = (int)y;
-    *month = m;
-    *day = d;
+    *month = (int)m;
+    *day = (int)d;
     return true;
 }
 
 e200_dec e200_dec_date_make(int year, int month, int day)
 {
     e200_dec r;
-    e200_dec_make(false, (uint64_t)year * 10000u + (uint64_t)month * 100u + (uint64_t)day, -4, &r);
+    uint64_t y = (uint64_t)year, m = (uint64_t)month, d = (uint64_t)day;
+    if (date_order == E200_DATE_DMY)
+        e200_dec_make(false, d * 1000000u + m * 10000u + y, -6, &r);
+    else if (date_order == E200_DATE_MDY)
+        e200_dec_make(false, m * 1000000u + d * 10000u + y, -6, &r);
+    else
+        e200_dec_make(false, y * 10000u + m * 100u + d, -4, &r);
     return r;
 }
 

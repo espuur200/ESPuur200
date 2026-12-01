@@ -1,6 +1,7 @@
 /* The calculator app (calc_app.h). */
 #define _POSIX_C_SOURCE 200809L /* localtime_r */
 #include "e200/calc_app.h"
+#include "e200/datefmt.h"
 #include "calc_app_priv.h"
 #include "calc_priv.h"
 
@@ -683,7 +684,8 @@ static const char *fkey_label(const fkey_def *k)
 
 static const char *const weekdays[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 
-/* A date as the calc line names it: "Thu 1996-07-04". */
+/* A date as the calc line names it, in Setup's date format:
+ * "Thu 1996-07-04". */
 static void date_words(e200_dec d, char *out, size_t cap)
 {
     int y, m, dd;
@@ -691,7 +693,9 @@ static void date_words(e200_dec d, char *out, size_t cap)
         snprintf(out, cap, "?");
         return;
     }
-    snprintf(out, cap, "%s %04d-%02d-%02d", weekdays[e200_dec_date_weekday(d)], y, m, dd);
+    char date[24];
+    e200_datefmt_date(date, sizeof date, y, m, dd);
+    snprintf(out, cap, "%s %s", weekdays[e200_dec_date_weekday(d)], date);
 }
 
 typedef enum { AS_NUMBER, AS_DATE, AS_DAYS } note_as;
@@ -1759,7 +1763,7 @@ typedef enum {
     R_NUM,   /* a number in the format */
     R_PYR,   /* P/YR, a whole number */
     R_MODE,  /* BEGIN or END */
-    R_DATE,  /* YYYY.MMDD */
+    R_DATE,  /* YYYY.MMDD, or as Setup orders dates (dec.h) */
     R_DAYS,  /* a whole number of days */
     R_TEXT,  /* words: the plot variable */
     R_NAME   /* a currency: its whole name, no label */
@@ -2017,7 +2021,10 @@ static void row_text(const e200_calc_app *a, const vrow *row, char *out, size_t 
     switch (row->kind) {
     case R_PYR: e200_dec_format(v, E200_DEC_ALL, 0, false, out, cap); break;
     case R_DAYS: e200_dec_format(v, E200_DEC_ALL, 0, true, out, cap); break;
-    case R_DATE: e200_dec_format(v, E200_DEC_FIX, 4, false, out, cap); break;
+    case R_DATE: /* YYYY.MMDD, or DD.MMYYYY and MM.DDYYYY with six places */
+        e200_dec_format(v, E200_DEC_FIX, e200_dec_date_order() == E200_DATE_YMD ? 4 : 6, false,
+                        out, cap);
+        break;
     default: e200_dec_format(v, c->style, c->places, true, out, cap); break;
     }
 }

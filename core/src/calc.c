@@ -494,6 +494,9 @@ static const char *const bus_keys[E200_BUS_VARS] = {
 };
 static const char *const tvm_keys[5] = {"n", "i", "pv", "pmt", "fv"};
 static const char *const date_keys[3] = {"date1", "date2", "ddays"};
+/* The order the dates were saved in (dec.h): they are numbers, so a file
+ * from before Setup's date format changed is read in its own order. */
+static const char *const order_names[3] = {"ymd", "dmy", "mdy"};
 
 /* The index of `key` in `names`, or -1. */
 static int name_index(const char *const *names, int count, const char *key)
@@ -550,6 +553,7 @@ bool e200_calc_save(const e200_calc *c, const char *path)
         ok = ok && fprintf(f, "tvm%d_pyr %s\ntvm%d_mode %s\n", k + 1, num, k + 1,
                            c->tvm[k].begin ? "begin" : "end") > 0;
     }
+    ok = ok && fprintf(f, "date_order %s\n", order_names[e200_dec_date_order()]) > 0;
     for (int i = 0; i < 3; i++) {
         e200_dec_to_string(c->date[i], num, sizeof num);
         ok = ok && fprintf(f, "%s %s\n", date_keys[i], num) > 0;
@@ -621,6 +625,7 @@ bool e200_calc_load(e200_calc *c, const char *path)
     if (!f) return false;
     e200_calc in = *c;
     finish(&in);
+    e200_date_order saved_order = E200_DATE_YMD; /* files from before it was kept */
     char line[128];
     while (fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = '\0';
@@ -667,6 +672,9 @@ bool e200_calc_load(e200_calc *c, const char *path)
             if (num && strcmp(what, "pyr") == 0) t->pyr = v;
             else if (strcmp(what, "mode") == 0) t->begin = strcmp(val, "begin") == 0;
             else if (num && name_index(tvm_keys, 5, what) >= 0) t->v[name_index(tvm_keys, 5, what)] = v;
+        } else if (strcmp(key, "date_order") == 0) {
+            int k = name_index(order_names, 3, val);
+            if (k >= 0) saved_order = (e200_date_order)k;
         } else if (num && name_index(date_keys, 3, key) >= 0) {
             in.date[name_index(date_keys, 3, key)] = v;
         } else if (strcmp(key, "page") == 0) {
@@ -794,6 +802,10 @@ bool e200_calc_load(e200_calc *c, const char *path)
     }
     bool ok = !ferror(f);
     fclose(f);
+    /* The two dates into the order in use now (DDAYS is days). */
+    for (int i = 0; i < 2; i++)
+        if (!e200_dec_is_zero(in.date[i]))
+            in.date[i] = e200_dec_date_reorder(in.date[i], saved_order);
     if (ok) *c = in;
     return ok;
 }

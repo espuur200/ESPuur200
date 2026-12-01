@@ -772,7 +772,7 @@ static NOINLINE e200_dec_status sigma(const e200_eq *eq, const node *n, e200_dec
     return s;
 }
 
-/* CDATE (YYYY.MMDD) and CTIME (H.MMSS) at `now`. */
+/* CDATE (a date, dec.h) and CTIME (H.MMSS) at `now`. */
 static e200_dec_status clock_value(bool date, int64_t now, e200_dec *out)
 {
     time_t t = (time_t)now;

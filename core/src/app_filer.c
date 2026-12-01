@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L /* localtime_r */
 /* Filer (filer_app.h). */
 #include "e200/filer_app.h"
+#include "e200/datefmt.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -2109,12 +2110,13 @@ static void entry_time(int64_t t, char *date, size_t dcap, char *hm, size_t hcap
     time_t tt = (time_t)t;
     struct tm tm;
     if (t <= 0 || !localtime_r(&tt, &tm)) {
-        snprintf(date, dcap, "--------");
-        snprintf(hm, hcap, "--:--");
+        snprintf(date, dcap, "%.*s", e200_datefmt_date_short_cells(), "------------");
+        snprintf(hm, hcap, "%.*s", e200_datefmt_time_short_cells(), "  --:--");
         return;
     }
-    snprintf(date, dcap, "%02d-%02d-%02d", tm.tm_year % 100, tm.tm_mon + 1, tm.tm_mday);
-    snprintf(hm, hcap, "%02d:%02d", tm.tm_hour, tm.tm_min);
+    /* In Setup's formats, with a two-digit year. */
+    e200_datefmt_date_short(date, dcap, tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+    e200_datefmt_time_short(hm, hcap, tm.tm_hour, tm.tm_min);
 }
 
 /* One window: its title row and `rows` rows of entries. */
@@ -2184,9 +2186,10 @@ static void draw_pane(e200_filer_app *a, const e200_grid *g, int idx, int col, i
     /* Columns: a mark, the name, the size, then the date and the time
      * where there is room for a name of 10 cells as well. */
     const int size_w = 11;
-    bool has_date = cols >= 1 + 10 + 1 + size_w + 1 + 8;
-    bool has_time = cols >= 1 + 10 + 1 + size_w + 1 + 8 + 1 + 5;
-    int right_w = size_w + (has_date ? 9 : 0) + (has_time ? 6 : 0);
+    const int date_w = e200_datefmt_date_short_cells(), time_w = e200_datefmt_time_short_cells();
+    bool has_date = cols >= 1 + 10 + 1 + size_w + 1 + date_w;
+    bool has_time = cols >= 1 + 10 + 1 + size_w + 1 + date_w + 1 + time_w;
+    int right_w = size_w + (has_date ? date_w + 1 : 0) + (has_time ? time_w + 1 : 0);
     int name_w = cols - 1 - right_w - 1;
     if (name_w < 1) name_w = 1;
     const char *mark = glyph_or(font, 0x25C6, "\xE2\x97\x86", "*");
@@ -2238,8 +2241,8 @@ static void draw_pane(e200_filer_app *a, const e200_grid *g, int idx, int col, i
         x += size_w;
         char date[40], hm[32];
         entry_time(e->info.mtime, date, sizeof date, hm, sizeof hm);
-        if (has_date) e200_grid_put(g, x + 1, y, date, 8, attrs);
-        if (has_time) e200_grid_put(g, x + 10, y, hm, 5, attrs);
+        if (has_date) e200_grid_put(g, x + 1, y, date, date_w, attrs);
+        if (has_time) e200_grid_put(g, x + 2 + date_w, y, hm, time_w, attrs);
     }
     if (p->count == 0 || (p->count == 1 && p->items[0].up))
         e200_grid_put(g, col + 1, row + (p->count ? 1 : 0), "(empty)", cols - 1, E200_ATTR_DIM);

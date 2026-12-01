@@ -295,9 +295,18 @@ uint64_t e200_hal_millis(void)
     return SDL_GetTicks64();
 }
 
+/* Setup's clock moves the simulator's own time, never the desktop's. */
+static int64_t clock_offset;
+
 int64_t e200_hal_unix_time(void)
 {
-    return (int64_t)time(NULL);
+    return (int64_t)time(NULL) + clock_offset;
+}
+
+bool e200_hal_set_time(int64_t unix_s)
+{
+    clock_offset = unix_s - (int64_t)time(NULL);
+    return true;
 }
 
 /* ---- Audio in: the desktop's default microphone through SDL ------------- */
@@ -419,6 +428,22 @@ bool e200_hal_power_down_due(void)
 void e200_hal_power_down(bool saved)
 {
     (void)saved;
+}
+
+/* The simulator does not restart itself: settings saved are read when it
+ * is started again. */
+bool e200_hal_can_restart(void)
+{
+    return false;
+}
+
+void e200_hal_restart(void) {}
+
+/* The simulator has no power states. */
+void e200_hal_power_timeouts(int screen_off_s, int standby_min)
+{
+    (void)screen_off_s;
+    (void)standby_min;
 }
 
 const char *e200_hal_storage_root(void)

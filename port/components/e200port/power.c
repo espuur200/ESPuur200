@@ -3,12 +3,12 @@
  *   writing       the CPU at 240 MHz from each key until the app waits for
  *                 the next one; while it waits, 80 MHz and automatic light
  *                 sleep (frequency scaling, CONFIG_PM_ENABLE)
- *   short idle    IDLE_MS without a key: backlight off and the panel
+ *   short idle    IDLE_MS without a key (E200_SCREEN_OFF): backlight off and the panel
  *                 asleep, waits stretched to IDLE_WAIT_MS; Wi-Fi dropped
  *                 after WIFI_OFF_MS, unless an SSH session is open
  *                 (port_power_net_hold). Any key brings the screen back
  *                 and is kept
- *   deep standby  STANDBY_MS without a key: the session written (the run
+ *   deep standby  STANDBY_MS without a key (E200_STANDBY): the session written (the run
  *                 loop's e200_app_checkpoint), the board's supplies off
  *                 (port_rails_off) and deep sleep until the I2C keyboard's
  *                 interrupt line goes low (EXT1); the next start is a full
@@ -53,9 +53,12 @@
 
 static const char *TAG = "power";
 
+/* The defaults; the settings' E200_SCREEN_OFF and E200_STANDBY replace
+ * them (e200_hal_power_timeouts), 0 there being never. */
 #define IDLE_MS       (60 * 1000)
 #define WIFI_OFF_MS   (5 * 60 * 1000)
 #define STANDBY_MS    (15 * 60 * 1000)
+#define NEVER         UINT64_MAX
 #define KEY_POLL_MS   250
 /* In short idle a wait the app gives of at least this long is stretched to
  * IDLE_WAIT_MS, so the chip wakes once a second rather than four times. */
@@ -93,6 +96,15 @@ static _Atomic int net_holds; /* open SSH sessions (port_power_net_hold) */
 static _Atomic int transfers; /* sessions moving files (port_power_transfer) */
 
 static uint64_t ready_ms; /* when the editor first waited for a key */
+static uint64_t idle_ms = IDLE_MS, standby_ms = STANDBY_MS;
+
+void e200_hal_power_timeouts(int screen_off_s, int standby_min)
+{
+    idle_ms = screen_off_s > 0 ? (uint64_t)screen_off_s * 1000u : NEVER;
+    standby_ms = standby_min > 0 ? (uint64_t)standby_min * 60000u : NEVER;
+    ESP_LOGI(TAG, "screen off after %d s, standby after %d min (0: never)", screen_off_s,
+             standby_min);
+}
 
 static const char *wake_cause(void)
 {
@@ -220,12 +232,12 @@ int port_power_poll(int wait_ms)
         }
     }
     uint64_t quiet = now - last_key_ms;
-    if (quiet >= IDLE_MS) enter_idle();
+    if (quiet >= idle_ms) enter_idle();
     if (idle && !wifi_off && quiet >= WIFI_OFF_MS && atomic_load(&net_holds) == 0) {
         port_net_pause(true);
         wifi_off = true;
     }
-    if (down == DOWN_NONE && quiet >= STANDBY_MS && now >= down_retry_at &&
+    if (down == DOWN_NONE && quiet >= standby_ms && now >= down_retry_at &&
         atomic_load(&transfers) == 0)
         down = DOWN_STANDBY;
     if (idle && wait_ms >= STRETCH_FROM_MS && wait_ms < IDLE_WAIT_MS) wait_ms = IDLE_WAIT_MS;

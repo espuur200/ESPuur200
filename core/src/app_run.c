@@ -9,6 +9,8 @@
 #include "e200/app.h"
 #include "e200/calc_app.h"
 #include "e200/capture_app.h"
+#include "e200/datefmt.h"
+#include "e200/lock.h"
 #include "e200/recorder.h"
 #include "e200/dict.h"
 #include "e200/filer_app.h"
@@ -19,6 +21,7 @@
 #include "e200/launcher.h"
 #include "e200/net.h"
 #include "e200/settings.h"
+#include "e200/setup_app.h"
 #include "e200/term_app.h"
 
 /* The longest the screen waits while keys are taken. */
@@ -29,8 +32,29 @@ static e200_term_app term_app;
 static e200_calc_app calc_app;
 static e200_filer_app filer_app;
 static e200_capture_app capture_app;
+static e200_setup_app setup_app;
 static e200_host host;
 static e200_launcher launcher;
+static e200_lock lock;
+static char owner_line[2 * E200_OWNER_MAX + 4];
+
+/* The owner's name and how to reach them, on one line for the launcher. */
+static void make_owner_line(const e200_settings *s)
+{
+    const char *name = s->owner[0], *contact = s->owner[1];
+    snprintf(owner_line, sizeof owner_line, "%s%s%s", name, name[0] && contact[0] ? "  " : "",
+             contact);
+}
+
+/* The screen: the lock's while it asks, else the app's. */
+static void draw(e200_fb *fb)
+{
+    if (e200_lock_locked(&lock))
+        e200_lock_render(&lock, fb, e200_hal_millis());
+    else
+        e200_host_render(&host, fb);
+    e200_hal_display_flush(fb, e200_fb_take_dirty(fb));
+}
 
 /* Ctrl+Alt+'+' and Ctrl+Alt+'-' make the display brighter and dimmer, in
  * any app and dialog, after the HP 200LX's ON with + and - (Ctrl+Alt
@@ -56,6 +80,13 @@ void e200_launcher_device_status(e200_launcher_status *out)
     e200_hal_net_status(&out->net);
     out->has_net = true;
     out->has_memory = e200_hal_memory(&out->free_bytes, &out->total_bytes);
+}
+
+/* Settings saved are read at start: keep every app's state, then restart. */
+static void restart(void *ctx)
+{
+    e200_host_checkpoint(ctx);
+    e200_hal_restart();
 }
 
 /* The editor's dictation is the capture app's (the states are the same). */
@@ -119,6 +150,14 @@ int e200_app_run(const char *path)
         setenv("TZ", settings.tz, 1);
         tzset();
     }
+    /* Dates and times as Setup has them (datefmt.h), the power timeouts,
+     * and the lock, which asks at once when there is a password. */
+    e200_date_style style = E200_DF_ISO;
+    e200_datefmt_parse_style(settings.date_format, &style);
+    e200_datefmt_set(style, settings.clock_12h);
+    e200_hal_power_timeouts(settings.screen_off_s, settings.standby_min);
+    e200_lock_init(&lock, profile, &settings, e200_hal_unix_time, e200_hal_millis());
+    make_owner_line(&settings);
     e200_complete *ai = settings.complete ? e200_complete_new(&settings) : NULL;
     e200_app_set_completion(&app, ai, settings.complete_delay_ms);
     app.wrap_cols = settings.wrap_column;
@@ -154,7 +193,13 @@ int e200_app_run(const char *path)
     /* Notes on a server: the editor saves their copies, Filer sends them. */
     e200_app_set_remote(&app, e200_filer_app_notes(&filer_app));
     e200_filer_app_set_editing(&filer_app, editing, &app);
+    /* Setup, after the apps with app keys (it takes none). */
+    e200_setup_app_init(&setup_app, profile, e200_hal_settings_file());
+    if (e200_hal_can_restart()) e200_setup_app_set_restart(&setup_app, restart, &host);
+    e200_setup_app_set_clock(&setup_app, e200_hal_unix_time, e200_hal_set_time);
+    e200_host_add(&host, &e200_setup_host_app, &setup_app);
     e200_launcher_init(&launcher, &host, profile, e200_launcher_device_status);
+    e200_launcher_set_owner(&launcher, owner_line);
     e200_host_add(&host, &e200_launcher_host_app, &launcher);
     /* The capture box, over any app by the capture key (capture_app.h). */
     e200_capture_app_init(&capture_app, profile, root);
@@ -193,8 +238,7 @@ int e200_app_run(const char *path)
     e200_net_status net;
     e200_hal_net_status(&net);
     e200_indicator_update(&net, e200_hal_millis());
-    e200_host_render(&host, &fb);
-    e200_hal_display_flush(&fb, e200_fb_take_dirty(&fb));
+    draw(&fb);
 
     for (;;) {
         /* Wake often only while a suggestion is due or arriving. */
@@ -209,6 +253,7 @@ int e200_app_run(const char *path)
             uint64_t until = e200_hal_millis() + BATCH_MS;
             do {
                 if (brightness_key(&ev)) continue;
+                if (e200_lock_key(&lock, &ev, e200_hal_millis())) continue;
                 if (!e200_host_handle_key(&host, &ev)) {
                     quit = true;
                     break;
@@ -219,6 +264,7 @@ int e200_app_run(const char *path)
         if (quit) break;
         if (e200_host_tick(&host, e200_hal_millis(), e200_hal_net_state() == E200_NET_UP))
             redraw = true;
+        if (e200_lock_tick(&lock, e200_hal_millis())) redraw = true;
         /* The status row's network icons (indicator.h). */
         e200_hal_net_status(&net);
         if (e200_indicator_update(&net, e200_hal_millis())) redraw = true;
@@ -229,16 +275,15 @@ int e200_app_run(const char *path)
             e200_hal_power_down(e200_host_checkpoint(&host));
             redraw = true;
         }
-        if (redraw) {
-            e200_host_render(&host, &fb);
-            e200_hal_display_flush(&fb, e200_fb_take_dirty(&fb));
-        }
+        if (redraw) draw(&fb);
     }
     e200_calc_app_save(&calc_app);
     e200_app_close(&app);
     e200_term_app_close(&term_app);
     e200_filer_app_close(&filer_app);
     e200_capture_app_close(&capture_app);
+    e200_setup_app_close(&setup_app);
+    e200_lock_wipe(&lock);
     e200_complete_free(ai);
     e200_kkc_free(kkc);
     e200_dict_close(dict);

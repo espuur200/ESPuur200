@@ -25,6 +25,13 @@ extern "C" {
 /* The widest right margin the settings and the Margins dialog take. */
 #define E200_WRAP_COLUMN_MAX 250
 
+/* The lock's password: printable ASCII, 1 to 63 characters. */
+#define E200_PASSWORD_MAX 64
+
+/* The owner's card: a name, a way to reach them and a note. */
+#define E200_OWNER_LINES 3
+#define E200_OWNER_MAX 64
+
 #define E200_DEFAULT_MODEL   "openai/gpt-6-luna"
 #define E200_DEFAULT_API_URL "https://openrouter.ai/api/v1/chat/completions"
 
@@ -85,6 +92,25 @@ typedef struct {
     char hub_key[E200_SETTING_MAX];  /* E200_HUB_KEY */
     /* The device's name in what it records; the tailnet name by default. */
     char device[64];                 /* E200_DEVICE */
+    /* How dates and times are shown and typed (datefmt.h). */
+    char date_format[16];            /* E200_DATE_FORMAT: YYYY-MM-DD (the default),
+                                        YYYY/MM/DD, DD/MM/YYYY, MM/DD/YYYY,
+                                        DD.MM.YYYY or DD-MMM-YYYY */
+    bool clock_12h;                  /* E200_TIME_FORMAT=24h|12h */
+    /* Power, for a target that has these states (port/.../power.c): the
+     * screen goes dark after screen_off_s seconds without a key, and the
+     * device into deep standby after standby_min minutes; 0 for never. */
+    int screen_off_s;                /* E200_SCREEN_OFF: 60 by default */
+    int standby_min;                 /* E200_STANDBY: 15 by default */
+    /* The lock (lock.h): with a password, it is asked for at every start
+     * and after lock_after_min minutes without a key (0: only at start).
+     * Kept in this file as it is, so it only keeps casual hands off. It
+     * must never be logged or drawn. */
+    char password[E200_PASSWORD_MAX]; /* E200_PASSWORD */
+    int lock_after_min;              /* E200_LOCK_AFTER */
+    /* The owner's card, after the 200LX's Topcard: shown on the lock
+     * screen and in the launcher, for whoever finds the device. */
+    char owner[E200_OWNER_LINES][E200_OWNER_MAX]; /* E200_OWNER_NAME, _CONTACT, _NOTE */
 } e200_settings;
 
 void e200_settings_defaults(e200_settings *s);
@@ -101,6 +127,28 @@ bool e200_settings_load(e200_settings *s, const char *path);
 /* What a running device uses: the defaults, then the file (path may be
  * NULL), then OPENROUTER_API_KEY from the environment where there is one. */
 void e200_settings_read(e200_settings *s, const char *path);
+
+/* One value to change in a settings file: `value` NULL takes the name out
+ * of the file, so that its default applies. */
+typedef struct {
+    const char *key;
+    const char *value;
+} e200_setting_change;
+
+/* Largest settings file e200_settings_update rewrites. */
+#define E200_SETTINGS_FILE_MAX 65536
+
+/* Change `n` values in the settings file at `path` (made if missing): the
+ * first line naming a key takes its new value, keeping an `export ` prefix,
+ * and later lines naming it are dropped; a key not in the file is added at
+ * its end. Comments, blank lines and every other line stay as they were.
+ * A value with blanks at either end, or quotes at both, is written in
+ * double quotes, which loading takes off again. The file is replaced in
+ * one step (safefile.h), readable by the user only where the target has
+ * modes. False, with the file as it was, when it cannot be read or
+ * written, is too big, or a value holds a line break. What was read is
+ * wiped from memory, as it holds the keys. */
+bool e200_settings_update(const char *path, const e200_setting_change *changes, int n);
 
 #ifdef __cplusplus
 }

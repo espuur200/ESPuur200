@@ -194,6 +194,13 @@ if(E200_BUILD_TESTS)
   target_compile_options(test_filer PRIVATE ${E200_WARNINGS})
   add_test(NAME filer COMMAND test_filer)
 
+  add_executable(test_settings tests/test_settings.c)
+  target_link_libraries(test_settings PRIVATE e200core)
+  target_compile_options(test_settings PRIVATE ${E200_WARNINGS})
+  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/run-settings)
+  add_test(NAME settings COMMAND test_settings
+           WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/run-settings)
+
   add_executable(test_capture tests/test_capture.c)
   target_link_libraries(test_capture PRIVATE e200core)
   target_compile_options(test_capture PRIVATE ${E200_WARNINGS})

@@ -392,7 +392,9 @@ static const e200_help_page calc_pages[] = {
      "Store any of them and the others follow. A new P/YR keeps the effective rate and "
      "changes I%YR. Esc goes back to TVM."},
     {"dates", "Date Arithmetic",
-     "Ctrl+D. Dates are YYYY.MMDD: 1996.0704 is 4 July 1996.\n"
+     "Ctrl+D. Dates are YYYY.MMDD: 1996.0704 is 4 July 1996. With a date format in Setup "
+     "that puts the day first they are DD.MMYYYY (4.071996), and with the month first "
+     "MM.DDYYYY (7.041996), as in HP Calc.\n"
      "\n"
      "DATE1 and DATE2 store a date, or without typing are worked out from the other and "
      "DDAYS. DDAYS stores days, or is worked out as the days between. 360/YR and 365/YR "
@@ -449,7 +451,7 @@ static const e200_help_page calc_pages[] = {
      "\n"
      "Money: N(i%yr,pv,pmt,fv,p/yr,m), I%YR(n,pv,...), PV(n,i%yr,pmt,fv,...), "
      "PMT(n,i%yr,pv,fv,...), FV(n,i%yr,pv,pmt,...) (m 1 Begin, 0 End), SPFV(i%,n), SPPV, "
-     "USFV, USPV. Dates (YYYY.MMDD): DATE(d,days), DDAYS(d1,d2,cal) (1 actual, 2 365-day, 3 "
+     "USFV, USPV. Dates (YYYY.MMDD, or as Setup orders them): DATE(d,days), DDAYS(d1,d2,cal) (1 actual, 2 365-day, 3 "
      "360-day), CDATE, CTIME.\n"
      "\n"
      "Lists: FLOW(cashflow,n), #T(cashflow,n), SIZEC(cashflow); ITEM(stat,row,col), "
@@ -674,6 +676,84 @@ static const e200_help_page launcher_pages[] = {
 const e200_help_book e200_launcher_help = {
     "Applications help", launcher_pages,
     (int)(sizeof launcher_pages / sizeof launcher_pages[0])};
+
+/* ---- Setup ------------------------------------------------------------------ */
+
+static const e200_help_page setup_pages[] = {
+    {"index", "Setup",
+     "The settings file: Wi-Fi, the clock and its formats, the keyboard, power, the lock, "
+     "the owner's card, completion, the Hub and the tailnet.\n"
+     "\n"
+     "Up, Down    Choose (PgUp, PgDn, Home, End)\n"
+     "Enter, F5   Edit: a choice steps to its next value, anything else opens a box\n"
+     "Left, Right, Space  Step a choice\n"
+     "F10         Save the changes; then Restart to use them\n"
+     "F8          Drop the changes not saved\n"
+     "Esc, F9     Back to the app used last; the changes wait\n"
+     "Alt, Menu   The menus: Setup (Edit, Save, Revert, Exit), Help\n"
+     "\n"
+     "A * marks a change not saved yet. Settings are read when the device starts, so a "
+     "change is used after a restart.\n"
+     "\n"
+     "{Keys and passwords|secret}. {Wi-Fi|wifi}. {The clock|clock}. {Power|power}. "
+     "{The lock|lock}.\n" SHARED_KEYS "\n"
+     "{How to use help|help}."},
+    {"secret", "Keys and Passwords",
+     "The lock's password, the API key, the Hub's key, the tailnet's auth key and the Wi-Fi "
+     "passwords are never "
+     "shown, not even by their length: the list says Set or Not set.\n"
+     "\n"
+     "To replace one, type the new one in its box (it shows as stars) and press OK. An empty "
+     "box keeps the one stored. Clear takes it out of the settings.\n"
+     "\n"
+     "{Back to the index|index}."},
+    {"wifi", "Wi-Fi",
+     "Up to four networks, the first preferred. A network's box has its name and its "
+     "password: 8 to 63 characters, or 64 hex digits.\n"
+     "\n"
+     "An empty password keeps the one stored; for a new name it means an open network. "
+     "Forget takes the network and its password out.\n"
+     "\n"
+     "{Back to the index|index}."},
+    {"clock", "The Clock",
+     "Date, time sets the clock at once, without saving: type the date and the time in the "
+     "formats shown, as local time in the zone named. The network's time sets it again when "
+     "Wi-Fi is up.\n"
+     "\n"
+     "Time zone: Enter lists places with their offsets from UTC (two when they have summer "
+     "time, which then comes and goes by itself); a letter jumps to the next place with it, "
+     "Enter takes one. Other... takes a POSIX TZ rule. Without one the clock is UTC.\n"
+     "\n"
+     "Date format and Time format are how the launcher, Filer, Calc and the lock show and "
+     "take dates and times, after a restart. Calc's dates follow the order: DD.MMYYYY with "
+     "the day first, MM.DDYYYY with the month first, as in HP Calc. Files keep ISO dates.\n"
+     "\n"
+     "{Back to the index|index}."},
+    {"power", "Power",
+     "Screen off: the screen goes dark after this long without a key; any key brings it back "
+     "and is kept. Standby: the device saves the session and sleeps after this long; a key "
+     "on the keyboard starts it again. Never keeps it on, which uses the battery.\n"
+     "\n"
+     "{Back to the index|index}."},
+    {"lock", "The Lock",
+     "With a password, the device asks for it at every start (standby and the power key end "
+     "in one) and, with Lock after, after that long without a key. Ctrl+Alt+Enter locks it at "
+     "once. The lock shows the owner's card and the time.\n"
+     "\n"
+     "The password is letters, digits and signs as any keyboard types them. It is kept in "
+     "the settings file as it is, so it keeps casual hands off, not someone who can read the "
+     "files. After three wrong tries each try waits, longer each time.\n"
+     "\n"
+     "Owner: a name, a way to reach you and a note, for whoever finds the device: on the lock "
+     "and, where there is room, in Applications.\n"
+     "\n"
+     "{Back to the index|index}."},
+    {"help", "How to Use Help", USING_HELP},
+};
+
+const e200_help_book e200_setup_help = {
+    "Setup help", setup_pages,
+    (int)(sizeof setup_pages / sizeof setup_pages[0])};
 
 /* ---- Filer ------------------------------------------------------------------ */
 

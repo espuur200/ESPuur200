@@ -128,6 +128,12 @@ uint64_t e200_hal_millis(void);
 /* Seconds since 1970-01-01 UTC, or 0 if the time is not known yet. */
 int64_t e200_hal_unix_time(void);
 
+/* Set the clock to `unix_s` (seconds since 1970-01-01 UTC), and keep it
+ * where the target has a clock that runs while it is off. The network's
+ * time, where there is one, sets it again later. False if the target
+ * cannot be set. */
+bool e200_hal_set_time(int64_t unix_s);
+
 /* Fill buf with n random bytes, good enough for identifiers that must not
  * collide between devices (capture IDs); not for keys. */
 void e200_hal_random(void *buf, size_t n);
@@ -156,6 +162,21 @@ bool e200_hal_power_down_due(void);
  * asks again later. On the device it does not return when it powers down:
  * the next start is a full one, which brings the session back. */
 void e200_hal_power_down(bool saved);
+
+/* The settings' power timeouts (settings.h): the screen dark after
+ * `screen_off_s` seconds without a key, deep standby after `standby_min`
+ * minutes; 0 for never. The run loop gives them at its start. A target
+ * without these states ignores them. */
+void e200_hal_power_timeouts(int screen_off_s, int standby_min);
+
+/* True if the target can restart itself (the Setup app offers it once
+ * settings are saved, as they are read at start). */
+bool e200_hal_can_restart(void);
+
+/* Restart now, as a fresh start that reads the settings again. The caller
+ * has checkpointed the apps first (the session comes back as after deep
+ * standby). Does not return where the target can restart. */
+void e200_hal_restart(void);
 
 /* ---- Storage ---------------------------------------------------------- */
 
