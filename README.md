@@ -98,8 +98,8 @@ only needed for the terminal: without it the terminal cannot connect.
 The device port is an ESP-IDF v6.1.1 project in `port/cores3` for the M5Stack
 CoreS3-SE. A second project, `port/waveshare5`, is for Waveshare's
 ESP32-S3-Touch-LCD-5 (800×480, Rev 1.2); it is being brought up: the
-editor runs on its panel, typed from the USB console, and there is no SD
-card driver yet, so notes cannot be saved. Its one USB-C socket is the
+editor runs on its panel, typed from the USB console, with the notes on
+its SD card. Its one USB-C socket is the
 console, as on the CoreS3-SE. Waveshare says the screen alone draws about
 550 mA; on a PC port that gives less than 500 mA, keep the battery switch
 off. With ESP-IDF installed under `~/esp` (the setup is in the
@@ -1548,7 +1548,7 @@ The images are binary PBM files, which most image viewers open.
 | `core/include/e200/hal.h` | The hardware layer interface. |
 | `sim/` | Desktop simulator: the hardware layer on SDL2, with TLS from OpenSSL and SSH from libssh2. |
 | `port/components/e200core/` | The core as an ESP-IDF component, shared by the device ports. |
-| `port/components/e200port/` | The port code every board shares: start-up, keys, keyboards, Wi-Fi and TLS, the console uploads, power states, the storage checks; `port.h` lists what each board provides. |
+| `port/components/e200port/` | The port code every board shares: start-up, keys, keyboards, Wi-Fi and TLS, the console uploads, the SD card, power states, the storage checks; `port.h` lists what each board provides. |
 | `port/cores3/` | ESP-IDF project for the M5Stack CoreS3-SE: its board, display and SD card files, configuration and partition table. |
 | `port/waveshare5/` | ESP-IDF project for Waveshare's ESP32-S3-Touch-LCD-5, the same for that board (being brought up). |
 | `cmake/e200core.cmake` | The core's source list and font generation, used by both the desktop build and the ESP-IDF component. |

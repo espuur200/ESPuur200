@@ -112,11 +112,19 @@ esp_err_t port_display_init(void);
  * hal_display.c). Call it from the task that flushes. */
 void port_display_dump(void);
 
-/* Board (storage.c): mount the SD card at PORT_SD_ROOT. Safe to call
- * again after a failure (no card) and when already mounted. */
+/* storage_sd.c: mount the SD card at PORT_SD_ROOT. Safe to call again
+ * after a failure (no card) and when already mounted. */
 #define PORT_SD_ROOT    "/sdcard"
 esp_err_t port_storage_sd_mount(void);
 bool port_storage_sd_ready(void);
+/* Board (storage.c): the card's SPI slot for storage_sd.c, its bus already
+ * up: the SPI host (spi_host_device_t), the CS GPIO or -1 when the board
+ * selects the card some other way, and the clock's top in kHz. An error
+ * (such as ESP_ERR_INVALID_STATE before the bus is up) means no card. */
+esp_err_t port_sd_slot(int *host_id, int *gpio_cs, int *max_khz);
+/* Board (storage.c): after a mount failed, put the card's CS back as the
+ * board keeps it. */
+void port_sd_mount_failed(void);
 /* storage_flash.c: mount the flash partition "settings" at
  * PORT_FLASH_ROOT, formatting it if it holds no file system yet. */
 #define PORT_FLASH_ROOT "/flash"

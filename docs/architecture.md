@@ -3214,7 +3214,8 @@ the terminal's files; the rest of the flash is spare. FatFs has long names
 (up to 255 characters, buffer on the heap) and UTF-8 at its API, so note
 names can be Japanese.
 
-Storage (the card in `port/cores3/main/storage.c`, the flash partition in
+Storage (the card in `port/components/e200port/storage_sd.c`, with each
+board's slot and SPI bus in its `storage.c`, and the flash partition in
 `port/components/e200port/storage_flash.c`): the SD card is mounted at
 `/sdcard`, the storage root, and the `settings` partition at `/flash`,
 through wear levelling; it holds `settings.env`, `learn.tsv`, `ssh_config`,
@@ -3230,6 +3231,34 @@ post-transaction callbacks), and the SPI driver never runs two devices'
 transactions at once, so the bus is set up with G35 as MISO and nothing
 else is needed. The card's CS is driven high before the bus starts, so the
 card never takes LCD traffic for commands.
+
+On the Waveshare board the card is alone on SPI2 (MOSI G11, SCK G12, MISO
+G13, 20 MHz) and its CS is the CH422G's EXIO4, held low from start-up on,
+as Waveshare's demo does: switching it over I2C for each transfer would be
+far too slow, and nothing else is on the bus. The slot is described to
+`storage_sd.c` with no CS pin. With CS always low the card never sees the
+clocks with CS high that an SPI host sends before CMD0, and its supply stays
+on across a restart of the chip, so it kept whatever state it was in: the
+first mounts failed with a CRC error on a command and then with no answer
+to CMD0. `storage.c` therefore raises CS through the CH422G and sends 128 clocks
+before each mount, and with that the card (a 488 MB SD v1 card, FAT16)
+mounts in about 210 ms. That was not enough for resets during saves: with
+the card still selected and powered, a reset in the middle of a write left
+it in that write, and a directory sector of `e200test` was found reading as
+0xFF, after which every save there failed. So before each mount the port
+now also, with CS low, sends 600 bytes of 0xFF (a block the card was still
+receiving is completed and refused, as its CRC, on since the last CMD59,
+does not match), then the stop token 0xFD (ending a multiple-block write;
+an idle card takes it as an unknown command and refuses it), then clocks
+until the card has sent eight 0xFF bytes in a row. On a freshly formatted
+card, 40 resets during saves then gave 0 failures (saves of 16-64 KB, median
+107 ms, longest 198 ms). Without a way to cut the card's supply, a crash in
+the middle of a write is the case these steps exist for; a real power cut
+(the battery switch) takes the card down with the chip, as on the
+CoreS3-SE. The slot's supply cannot be switched, so the storage checks'
+card removal does not run there. With the card mounted, internal RAM after
+the first flush is 70,263 bytes free (minimum 39,780), about 13 KB less
+than without it.
 
 The slot has no card-detect line, and ESP-IDF's disk driver never
 initialises a card again, so a card pulled out and put back would stay
@@ -3255,7 +3284,8 @@ switched off and on, also in the middle of saves) and full storage (the
 flash partition, filled). `CONFIG_ESP200_STORAGE_TEST_LOOP` instead saves
 one note endlessly, a new self-checking version each time, so that the
 board can be reset or have its power cut at any moment and the note
-checked at the next start. Real power cuts checked on 2026-11-26 on the
+checked at the next start; the start also reports the folder as broken if
+it holds anything but the note and the safe save's two side files. Real power cuts checked on 2026-11-26 on the
 PPK2 bench (`storage_test.py --watch` through the bridge, `ppk2.py cycle`
 every 4-9 s, the output off 1 s; saves of 16-65 KB taking 95-220 ms): 31
 starts, the note whole every time, 24 at the last version saved and 7 at

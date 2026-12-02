@@ -1,12 +1,12 @@
 # The port code every ESP32-S3 board shares: the start-up, keys from the
 # console and the keyboards, Wi-Fi and TLS, the uploads over the console,
-# the storage checks, power states and the tailnet. Each board's project
+# the SD card, the storage checks, power states and the tailnet. Each board's project
 # has a `main` component with the rest (board.c, hal_display.c, storage.c);
 # port.h is the boundary between the two.
 #
 # A keyboard source switched off in menuconfig is left out of the build.
 set(srcs main.c hal_audio.c hal_keys.c hal_net.c hal_system.c hal_tls.c
-         settings_upload.c dict_upload.c storage_flash.c storage_test.c calc_bench.c opus_bench.c keyboard.c power.c)
+         settings_upload.c dict_upload.c storage_flash.c storage_sd.c storage_test.c calc_bench.c opus_bench.c keyboard.c power.c)
 if(CONFIG_ESP200_BLE_KEYBOARD)
   list(APPEND srcs ble_keyboard.c)
 endif()
@@ -27,6 +27,7 @@ idf_component_register(
   REQUIRES e200core esp_driver_i2c
   PRIV_REQUIRES esp_timer heap freertos log esp_driver_usb_serial_jtag esp_driver_uart
                 esp_driver_gpio fatfs wear_levelling esp_hw_support esp_pm
+                esp_driver_sdspi esp_driver_spi sdmmc
                 esp_wifi esp_netif esp_event nvs_flash mbedtls bt esp_hid
                 # MicroLink (third_party/microlink) is required whether or not
                 # CONFIG_ESP200_TAILNET is on: this build system cannot

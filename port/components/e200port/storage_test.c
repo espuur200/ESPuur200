@@ -11,6 +11,7 @@
  * or cut its power at any moment: on the next start it checks that the
  * note is one complete version, the last one it reported saved or the one
  * after it. */
+#include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -331,12 +332,39 @@ static long check_version(const char *path)
     return result;
 }
 
+/* The folder may hold only the note and the safe save's two side files.
+ * Anything else (a sector of the directory overwritten, for one) is put in
+ * `stray`. */
+static bool folder_clean(const char *dir, char *stray, size_t cap)
+{
+    DIR *d = opendir(dir);
+    if (!d) {
+        snprintf(stray, cap, "(folder unreadable)");
+        return false;
+    }
+    bool clean = true;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (strcmp(e->d_name, "power.md") == 0 || strcmp(e->d_name, "power.md" E200_SAFE_NEW) == 0 ||
+            strcmp(e->d_name, "power.md" E200_SAFE_OLD) == 0)
+            continue;
+        snprintf(stray, cap, "%.48s", e->d_name);
+        clean = false;
+        break;
+    }
+    closedir(d);
+    return clean;
+}
+
 static void save_loop(const char *dir)
 {
-    char path[160];
+    char path[160], stray[64];
     name(path, sizeof path, dir, "power.md", "");
     long v = check_version(path);
-    if (v == -2) {
+    if (!folder_clean(dir, stray, sizeof stray)) {
+        ESP_LOGE(TAG, "loop found BROKEN folder: entry '%s'", stray);
+        v = v < 0 ? 0 : v;
+    } else if (v == -2) {
         ESP_LOGE(TAG, "loop found BROKEN note");
         v = 0;
     } else {

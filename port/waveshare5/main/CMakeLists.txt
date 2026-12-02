@@ -6,6 +6,7 @@ idf_component_register(
   INCLUDE_DIRS .
   REQUIRES e200port e200core
   PRIV_REQUIRES freertos log esp_driver_i2c esp_lcd esp_timer esp_pm
+                esp_driver_spi esp_driver_gpio sdmmc
   # e200port and the core call the functions defined here.
   WHOLE_ARCHIVE)
 
