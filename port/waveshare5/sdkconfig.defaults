@@ -125,6 +125,14 @@ CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP=y
 CONFIG_SPIRAM_MEMTEST=n
 CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=y
 
+# The RGB panel (hal_display.c) is scanned out through bounce buffers that
+# an interrupt fills from the 1-bit image in internal RAM. The interrupt
+# runs from IRAM, so the scan goes on while flash is written. Should the
+# buffers ever run dry all the same, the transfer restarts at the next VSYNC
+# rather than staying shifted.
+CONFIG_LCD_RGB_ISR_IRAM_SAFE=y
+CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
+
 # The I2C keyboard's interrupt line: the touch panel's socket H1, pin 3
 # (CTP_IRQ, G4), with the touch panel's cable unplugged. G4 is an RTC GPIO,
 # so it wakes the board from deep standby as G8 does on the CoreS3-SE.

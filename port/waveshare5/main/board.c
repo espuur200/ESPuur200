@@ -21,6 +21,8 @@
  * the supplies cannot be switched; the only off is the battery switch.
  *
  * W0 (built, not yet run): checked on the board in W1. */
+#include <stdio.h>
+
 #include "driver/i2c_master.h"
 #include "esp_check.h"
 #include "esp_log.h"
@@ -76,6 +78,23 @@ static esp_err_t exio_set(uint8_t bits, bool on)
     return exio_write(on ? (uint8_t)(exio | bits) : (uint8_t)(exio & ~bits));
 }
 
+/* One log line with every address that answers, as the board was found:
+ * the CH422G's 24 addresses, the RTC, the touch controller while its cable
+ * is in and the keyboard while it is on H1. Takes about 10 ms. */
+static void scan(void)
+{
+    char line[160];
+    size_t n = 0;
+    int found = 0;
+    for (uint16_t a = 0x08; a < 0x78; a++) {
+        if (i2c_master_probe(bus, a, I2C_TIMEOUT) != ESP_OK) continue;
+        found++;
+        if (n + 6 < sizeof line) n += (size_t)snprintf(line + n, sizeof line - n, " %02x", a);
+    }
+    line[n] = '\0';
+    ESP_LOGI(TAG, "I2C: %d answering:%s", found, found ? line : " none");
+}
+
 esp_err_t port_board_init(void)
 {
     const i2c_master_bus_config_t bus_cfg = {
@@ -86,6 +105,7 @@ esp_err_t port_board_init(void)
         .glitch_ignore_cnt = 7,
     };
     ESP_RETURN_ON_ERROR(i2c_new_master_bus(&bus_cfg, &bus), TAG, "I2C bus");
+    scan();
     ESP_RETURN_ON_ERROR(add_device(CH422G_MODE, &ch_mode), TAG, "CH422G mode");
     ESP_RETURN_ON_ERROR(add_device(CH422G_IO, &ch_io), TAG, "CH422G IO");
     const uint8_t mode = MODE_IO_OUT;

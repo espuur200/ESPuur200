@@ -97,8 +97,12 @@ only needed for the terminal: without it the terminal cannot connect.
 
 The device port is an ESP-IDF v6.1.1 project in `port/cores3` for the M5Stack
 CoreS3-SE. A second project, `port/waveshare5`, is for Waveshare's
-ESP32-S3-Touch-LCD-5 (800×480); it builds, and is being brought up (no
-panel or SD card driver yet). With ESP-IDF installed under `~/esp` (the setup is in the
+ESP32-S3-Touch-LCD-5 (800×480, Rev 1.2); it is being brought up: the
+editor runs on its panel, typed from the USB console, and there is no SD
+card driver yet, so notes cannot be saved. Its one USB-C socket is the
+console, as on the CoreS3-SE. Waveshare says the screen alone draws about
+550 mA; on a PC port that gives less than 500 mA, keep the battery switch
+off. With ESP-IDF installed under `~/esp` (the setup is in the
 ESP-IDF documentation; install it for the `esp32s3` target):
 
 ```sh
