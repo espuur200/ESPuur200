@@ -3260,6 +3260,21 @@ card removal does not run there. With the card mounted, internal RAM after
 the first flush is 70,263 bytes free (minimum 39,780), about 13 KB less
 than without it.
 
+The Tab5 Keyboard on the Waveshare board is on the terminal block's SDA
+and SCL, which reach the board's bus (G8/G9) through an NDC7002N level
+shifter set to 3.3 V by jumper H8, and is powered from its VOUT (3.3 V as
+shipped). The board has no free GPIO for its interrupt line, so for now
+`CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO` is -1: the keyboard is read every
+5 ms, and only the reset button wakes the board from deep standby; the
+touch panel stays on its socket H1. The line to use later is G15, the CAN
+transceiver's TXD: the TJA1051T/3 (U12) has its logic side at 3.3 V (VIO on
+3V3), TXD is an input with a pull-up to VIO, and G15 is an RTC GPIO, so it
+can both signal reports and wake the board. The wire goes to U12 pin 1 on
+the board's underside, or the module's IO15 pad; CAN is then unusable and
+its termination switch should stay off (`hardware/case/README.md`,
+"Wiring", has the details and the other candidates). G0, the BOOT button,
+cannot serve: it is a panel data line and a strapping pin.
+
 The slot has no card-detect line, and ESP-IDF's disk driver never
 initialises a card again, so a card pulled out and put back would stay
 dead. The port registers its own FatFs disk driver for the card: the

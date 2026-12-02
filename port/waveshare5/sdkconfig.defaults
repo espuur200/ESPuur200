@@ -133,7 +133,10 @@ CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=y
 CONFIG_LCD_RGB_ISR_IRAM_SAFE=y
 CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
 
-# The I2C keyboard's interrupt line: the touch panel's socket H1, pin 3
-# (CTP_IRQ, G4), with the touch panel's cable unplugged. G4 is an RTC GPIO,
-# so it wakes the board from deep standby as G8 does on the CoreS3-SE.
-CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO=4
+# The I2C keyboard is on the terminal block's SDA and SCL (H8 on 3V3) with
+# no interrupt line, so the board reads it every 5 ms, and only the reset
+# button wakes it from deep standby. The board has no free GPIO; the one
+# to use for the line is G15, the CAN transceiver's TXD (U12 pin 1, 3.3 V
+# logic), which is also an RTC GPIO: set 15 here once the wire is soldered
+# (hardware/case/README.md, "Wiring").
+CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO=-1

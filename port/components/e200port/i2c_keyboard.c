@@ -93,7 +93,9 @@ static const char *TAG = "i2c-kbd";
 
 static i2c_master_bus_handle_t bus;
 static i2c_master_dev_handle_t dev;
+#if INT_GPIO >= 0
 static SemaphoreHandle_t edge;
+#endif
 /* The keyboard found is a Tab5 Keyboard in its normal mode, and its keys
  * so far. */
 static bool tab5;
