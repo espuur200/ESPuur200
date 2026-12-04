@@ -47,12 +47,16 @@ Each change is marked "ESP200" in the source.
    the wait and counts the attempts from the first again.
 4. **Fewer log lines while the network is down**: "DERP output cb: not
    connected" once a minute with a count, not for every keepalive.
-5. **Two task stacks in PSRAM** (`CONFIG_ML_NET_STACKS_IN_PSRAM`, off by
-   default, on in `port/cores3/sdkconfig.defaults`). `ml_net_io` (8 KB) and `ml_derp_tx`
-   (14 KB) never write to flash, so their stacks may be in PSRAM; they are
-   made with `xTaskCreatePinnedToCoreWithCaps` and leave through
-   `vTaskDeleteWithCaps`. `ml_coord` and `ml_wg_mgr` write keys and peers to
-   NVS and keep internal stacks.
+5. **Three task stacks in PSRAM** (`CONFIG_ML_NET_STACKS_IN_PSRAM`, off by
+   default, on in both boards' `sdkconfig.defaults`). `ml_net_io` (8 KB),
+   `ml_derp_tx` (14 KB) and `ml_coord` (12 KB) never touch flash, so their
+   stacks may be in PSRAM; they are made with
+   `xTaskCreatePinnedToCoreWithCaps` and leave through `vTaskDeleteWithCaps`.
+   The keys are written by `microlink_init`, on the caller's task; the
+   coordinator's only flash call, the OTA rollback confirmation, exists only
+   with `CONFIG_ML_OTA_ROLLBACK`, which the option refuses. `ml_wg_mgr`
+   writes peers to NVS and keeps an internal stack. `ml_coord` was moved
+   for the Waveshare board (W6), where it left 12 KB more internal RAM.
 6. **DERP only, for testing** (`microlink_set_relay_only`): WireGuard output
    always through DERP and direct DISCO and WireGuard packets dropped, so a
    relayed path can be checked on a network where a direct one would be

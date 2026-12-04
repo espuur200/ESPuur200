@@ -3464,6 +3464,35 @@ the same. The dictionary went on with `tools/device_dict.py` in 88 s
 (338 KB/s; the CoreS3-SE's card took 68 s). Internal RAM after the first
 flush is unchanged at 70.4 KB free (minimum 39.8 KB).
 
+W6 (2026-12-04/05): Wi-Fi, completion and the tailnet, with the owner's
+settings (`E200_KEYBOARD_SOURCE=i2c`) and the CoreS3-SE's MicroLink
+options. Wi-Fi came up 3.8 s after the start (-70 dBm); completion took
+2.4-2.7 s on a new connection (TLS handshake 1.5 s) and 0.7-1.0 s on the
+kept one; the tailnet joined 20.7 s after Wi-Fi the first time and 6.7-7.2 s
+afterwards (its keys in NVS), and the test service answered every probe:
+direct 28 ms median (worst 126), relayed through DERP 210 ms median with
+the first, which sets up the path, 6.2 s. Internal RAM was the problem:
+
+| Build, with the tailnet up and completion | Free | Lowest | Largest block |
+|---|---|---|---|
+| MicroLink as on the CoreS3-SE, Bluetooth built, not started | 16.7 KB | 6.2 KB | 7.7 KB |
+| `ml_coord`'s stack in PSRAM too | 28.0 KB | 20.1 KB | 15.9 KB |
+| and Bluetooth left out of the build (kept) | 47.7 KB | 35.7 KB | 31.7 KB |
+
+BLE started beside Wi-Fi (source `any`) left 9.9 KB at the first flush;
+with the tailnet MicroLink could not start, and without it TLS completed
+its handshake with 6.3 KB left and failed on its first write (`esp-aes:
+Failed to allocate memory`). The panel's image and bounce buffers (about
+65 KB) are what the CoreS3-SE does not spend, and BLE takes 36.5 KB when
+started and 19.7 KB when only built. So the Waveshare build has no
+Bluetooth (the owner's choice, 2026-12-05): the I2C keyboard is its
+keyboard, and the source `any` means just that. `ml_coord` never touches
+flash (the keys are written by `microlink_init` on the caller's task), so
+its 12 KB stack joined `ml_net_io`'s and `ml_derp_tx`'s in PSRAM under the
+same local option, on both boards (`third_party/microlink/README.md`).
+Stack margins were unchanged: `ml_coord` 5,496 of 12,288 B. The lowest
+point is now the card's mount at start-up (39.8 KB), not the network.
+
 Keys come from the serial console and, since 13h, from a Bluetooth LE
 keyboard (below), both at once (`hal_keys.c`): the USB Serial/JTAG driver is installed so that input can
 be read with a timeout, and the console's output moves onto it (with no host
@@ -5060,8 +5089,8 @@ Bluetooth in PSRAM: static internal RAM fell from 196.5 KB to 175.3 KB.
 the DERP region and the PSRAM stacks are in `port/cores3/sdkconfig.defaults`,
 so the usual and the bench builds have the tailnet, joining only with
 `E200_TAILNET=on`. The image is 2.79 MB, 180 KB more than without it. The
-Waveshare project compiles MicroLink but leaves the switch off until its
-W6.
+Waveshare project has the same settings since its W6 (2026-12-04), with
+`ml_coord`'s stack in PSRAM as well (on both boards).
 
 Measured on the PPK2 bench (bench UART build, Wi-Fi at -59 to -65 dBm,
 the dev machine as the peer on the same LAN, region 7 for DERP):

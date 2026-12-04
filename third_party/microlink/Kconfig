@@ -242,15 +242,18 @@ menu "MicroLink V2 Configuration"
             tasks.
 
     config ML_NET_STACKS_IN_PSRAM
-        bool "Put the network I/O and DERP task stacks in PSRAM (ESP200)"
+        bool "Put the network I/O, DERP and coordination task stacks in PSRAM (ESP200)"
         default n
-        depends on SPIRAM && FREERTOS_TASK_CREATE_ALLOW_EXT_MEM
+        depends on SPIRAM && FREERTOS_TASK_CREATE_ALLOW_EXT_MEM && !ML_OTA_ROLLBACK
         help
-            The ml_net_io (8 KB) and ml_derp_tx (14 KB) tasks never write to
-            flash, so their stacks may be in PSRAM, which leaves 22 KB more
-            internal RAM for the application. The coord and wg_mgr tasks
-            write keys and peers to NVS, so theirs stay internal. A local
-            change of the ESP200 project.
+            The ml_net_io (8 KB), ml_derp_tx (14 KB) and ml_coord (12 KB)
+            tasks never touch flash, so their stacks may be in PSRAM, which
+            leaves 34 KB more internal RAM for the application. The keys are
+            written by microlink_init on the caller's task; ml_coord's one
+            flash call, the rollback confirmation, is there only with
+            ML_OTA_ROLLBACK, which this option then refuses. The wg_mgr task
+            writes peers to NVS, so its stack stays internal. A local change
+            of the ESP200 project.
 
     config ML_STOP_TIMEOUT_MS
         int "Max time microlink_stop() waits for the internal tasks (ms)"

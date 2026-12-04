@@ -6,7 +6,7 @@
 
 The files (by default ~/.config/esp200/settings.env, the simulator's) are
 joined in the order given, so a later file's value for a name wins, and
-sent to the board, which saves them as its settings file in the flash
+sent to the board without their comment and blank lines, which saves them as its settings file in the flash
 partition (port/cores3, CONFIG_ESP200_SETTINGS_UPLOAD; the protocol is in
 port/components/e200port/settings_upload.c). The board reads its settings when it
 starts, so it is restarted afterwards unless --no-reset is given; an
@@ -137,7 +137,10 @@ def main():
             part = f.read()
         if part and not part.endswith(b"\n"):
             part += b"\n"
-        data += part
+        # Comment and blank lines stay on the dev machine: the board's
+        # settings file has room for 4 KB, and a commented file is larger.
+        data += b"".join(line for line in part.splitlines(keepends=True)
+                         if line.strip() and not line.lstrip().startswith(b"#"))
 
     # The terminal's files: read them all before sending anything.
     files = []  # (board name, contents)

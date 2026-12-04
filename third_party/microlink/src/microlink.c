@@ -222,8 +222,8 @@ void ml_task_exit(microlink_t *ml, uint32_t task_bit) {
         __atomic_fetch_and(&ml->tasks_alive, ~task_bit, __ATOMIC_RELEASE);
     }
 #ifdef CONFIG_ML_NET_STACKS_IN_PSRAM
-    /* ESP200: these two were made with their stacks in PSRAM */
-    if (task_bit & (ML_TASK_BIT_NET_IO | ML_TASK_BIT_DERP_TX)) {
+    /* ESP200: these three were made with their stacks in PSRAM */
+    if (task_bit & (ML_TASK_BIT_NET_IO | ML_TASK_BIT_DERP_TX | ML_TASK_BIT_COORD)) {
         vTaskDeleteWithCaps(NULL);
     }
 #endif
@@ -748,7 +748,7 @@ skip_bsd_socket:
     } tasks[] = {
         { ml_net_io_task,  "ml_net_io",  ML_TASK_NET_IO_STACK,  ML_TASK_NET_IO_PRIO,  ML_TASK_NET_IO_CORE,  ML_TASK_BIT_NET_IO,  true },
         { ml_derp_tx_task, "ml_derp_tx", ML_TASK_DERP_TX_STACK, ML_TASK_DERP_TX_PRIO, ML_TASK_DERP_TX_CORE, ML_TASK_BIT_DERP_TX, true },
-        { ml_coord_task,   "ml_coord",   ML_TASK_COORD_STACK,   ML_TASK_COORD_PRIO,   ML_TASK_COORD_CORE,   ML_TASK_BIT_COORD,   false },
+        { ml_coord_task,   "ml_coord",   ML_TASK_COORD_STACK,   ML_TASK_COORD_PRIO,   ML_TASK_COORD_CORE,   ML_TASK_BIT_COORD,   true },
         { ml_wg_mgr_task,  "ml_wg_mgr",  ML_TASK_WG_MGR_STACK,  ML_TASK_WG_MGR_PRIO,  ML_TASK_WG_MGR_CORE,  ML_TASK_BIT_WG_MGR,  false },
     };
     TaskHandle_t *handles[] = { &ml->net_io_task, &ml->derp_tx_task, &ml->coord_task, &ml->wg_mgr_task };

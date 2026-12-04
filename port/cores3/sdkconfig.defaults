@@ -143,6 +143,6 @@ CONFIG_LWIP_PPP_SUPPORT=y
 # 7 is Tokyo; the boot log names each region of the DERP map
 # ("ml_coord: DERP region N (code)").
 CONFIG_ML_DERP_REGION=7
-# MicroLink's ml_net_io and ml_derp_tx tasks never write to flash, so their
-# stacks (22 KB) go to PSRAM: a local option (third_party/microlink/README.md).
+# MicroLink's ml_net_io, ml_derp_tx and ml_coord tasks never touch flash, so
+# their stacks (34 KB) go to PSRAM: a local option (third_party/microlink/README.md).
 CONFIG_ML_NET_STACKS_IN_PSRAM=y

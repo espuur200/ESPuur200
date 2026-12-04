@@ -73,32 +73,13 @@ CONFIG_ESP_WIFI_RX_BA_WIN=6
 # fragments; a file in more falls back to the slow seek).
 CONFIG_FATFS_USE_FASTSEEK=y
 
-# Bluetooth LE keyboard (step 13h): ESP-IDF's HID host on NimBLE. Its
-# source is built only with NimBLE's HID service, which needs the GATT
-# server and so the peripheral role, though only the central is used.
-# Bonds persist in NVS; a keyboard that lost its bond may pair
-# again. The host's memory goes to PSRAM; the controller's stays internal.
-CONFIG_BT_ENABLED=y
-CONFIG_BT_NIMBLE_ENABLED=y
-CONFIG_BT_CONTROLLER_ENABLED=y
-CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
-CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
-CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
-CONFIG_BT_NIMBLE_NVS_PERSIST=y
-CONFIG_BT_NIMBLE_MAX_BONDS=4
-CONFIG_BT_NIMBLE_HANDLE_REPEAT_PAIRING_DELETION=y
-CONFIG_BT_NIMBLE_HID_SERVICE=y
-CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
-CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y
-# Only scanning and one connection: no advertising, no BLE 5 extended
-# advertising, no test mode, a small duplicate filter. The controller's
-# internal RAM went from 33.5 to 28 KB, and its static RAM down 5 KB.
-CONFIG_BT_CTRL_BLE_MAX_ACT=3
-CONFIG_BT_CTRL_DTM_ENABLE=n
-CONFIG_BT_CTRL_BLE_ADV=n
-CONFIG_BT_NIMBLE_50_FEATURE_SUPPORT=n
-CONFIG_BT_CTRL_SCAN_DUPL_CACHE_SIZE=20
-CONFIG_BT_CTRL_BLE_ADV_REPORT_FLOW_CTRL_NUM=50
+# No Bluetooth on this board (W6, the owner's choice 2026-12-05): the
+# panel's image and bounce buffers take about 65 KB of internal RAM that the
+# CoreS3-SE does not spend, and BLE started beside Wi-Fi left 6 KB, too
+# little for TLS. Built in but not started it still cost 19.7 KB. The
+# keyboard is the I2C one (the Tab5 Keyboard on the terminal block), and
+# the keyboard source "any" means just that here.
+CONFIG_BT_ENABLED=n
 
 # malloc() takes internal RAM first for anything up to this size (ESP-IDF's
 # default is 16 KB). With BLE beside Wi-Fi the editor's own small buffers
@@ -116,13 +97,6 @@ CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048
 # long, and the chip then slept with the host there and dropped off the bus.
 CONFIG_PM_ENABLE=y
 CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
-# BLE's controller holds the chip out of light sleep unless it may sleep
-# between connection events itself, timed from the main crystal, which is
-# then kept running in light sleep.
-CONFIG_BT_CTRL_MODEM_SLEEP=y
-CONFIG_BT_CTRL_MODEM_SLEEP_MODE_1=y
-CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL=y
-CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP=y
 # Wake from deep standby to the editor (target 2.5 s): the PSRAM test took
 # 0.9 s of every start and the bootloader's check of the image 0.4 s; the
 # image is still checked at every other start.
@@ -136,6 +110,13 @@ CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=y
 # rather than staying shifted.
 CONFIG_LCD_RGB_ISR_IRAM_SAFE=y
 CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
+
+# The tailnet through MicroLink, as on the CoreS3-SE (port/cores3/sdkconfig.defaults
+# has the reasons for each line). It joins only with E200_TAILNET=on.
+CONFIG_ESP200_TAILNET=y
+CONFIG_LWIP_PPP_SUPPORT=y
+CONFIG_ML_DERP_REGION=7
+CONFIG_ML_NET_STACKS_IN_PSRAM=y
 
 # The I2C keyboard is on the terminal block's SDA and SCL (H8 on 3V3) with
 # no interrupt line, so the board reads it every 5 ms, and only the reset
