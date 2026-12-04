@@ -3273,7 +3273,12 @@ can both signal reports and wake the board. The wire goes to U12 pin 1 on
 the board's underside, or the module's IO15 pad; CAN is then unusable and
 its termination switch should stay off (`hardware/case/README.md`,
 "Wiring", has the details and the other candidates). G0, the BOOT button,
-cannot serve: it is a panel data line and a strapping pin.
+cannot serve: it is a panel data line and a strapping pin. Checked on the board
+(2026-12-04): the keyboard answers at 0x6D beside the touch controller,
+the clock and the I/O expander; letters, digits, shifted symbols and Enter
+type as on the CoreS3-SE, and a key brings the backlight back after the
+60 s screen-off. With no interrupt line the 5 ms poll also wakes the chip
+from light sleep 200 times a second; its cost is for W7 to measure.
 
 The slot has no card-detect line, and ESP-IDF's disk driver never
 initialises a card again, so a card pulled out and put back would stay

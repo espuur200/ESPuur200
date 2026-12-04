@@ -98,8 +98,9 @@ only needed for the terminal: without it the terminal cannot connect.
 The device port is an ESP-IDF v6.1.1 project in `port/cores3` for the M5Stack
 CoreS3-SE. A second project, `port/waveshare5`, is for Waveshare's
 ESP32-S3-Touch-LCD-5 (800×480, Rev 1.2); it is being brought up: the
-editor runs on its panel, typed from the USB console, with the notes on
-its SD card. Its one USB-C socket is the
+editor runs on its panel, typed on the Tab5 Keyboard (on the terminal
+block's I2C, wired as in `hardware/case/README.md`) or from the USB
+console, with the notes on its SD card. Its one USB-C socket is the
 console, as on the CoreS3-SE. Waveshare says the screen alone draws about
 550 mA; on a PC port that gives less than 500 mA, keep the battery switch
 off. With ESP-IDF installed under `~/esp` (the setup is in the
