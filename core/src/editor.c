@@ -779,6 +779,119 @@ static void draw_pilcrow(const e200_grid *g, int col, int row)
     }
 }
 
+/* One character of a row as it is to be drawn. */
+typedef struct {
+    uint32_t cp; /* '\t' for a tab, which is drawn as blank cells */
+    uint8_t w, attrs;
+} row_item;
+
+static void draw_items(const e200_grid *g, int col, int row, const row_item *it, int n)
+{
+    for (int i = 0; i < n; i++) {
+        if (it[i].cp == '\t')
+            e200_grid_fill(g, col, row, it[i].w, 1, it[i].attrs);
+        else
+            e200_grid_put_char(g, col, row, it[i].cp, it[i].w, it[i].attrs);
+        col += it[i].w;
+    }
+}
+
+static uint64_t mix(uint64_t h, uint64_t v)
+{
+    return (h ^ v) * 1099511628211ull;
+}
+
+void e200_rowcache_free(e200_rowcache *c)
+{
+    if (!c) return;
+    free(c->pixels);
+    free(c->keys);
+    free(c->stamps);
+    memset(c, 0, sizeof *c);
+}
+
+/* Make the cache fit rows of this span and height, with room for `slots`
+ * rows; it is emptied when they change. False if memory ran out. */
+static bool cache_fit(e200_rowcache *c, e200_rect row, int slots)
+{
+    if (c->pixels && c->x0 == row.x && c->x1 == row.x + row.w && c->cell_h == row.h &&
+        c->slots >= slots)
+        return true;
+    unsigned long hits = c->hits, misses = c->misses;
+    e200_rowcache_free(c);
+    c->hits = hits;
+    c->misses = misses;
+    if (row.w <= 0 || row.h <= 0 || slots <= 0) return false;
+    c->x0 = row.x;
+    c->x1 = row.x + row.w;
+    c->cell_h = row.h;
+    c->row_bytes = (size_t)(((c->x1 - 1) >> 3) - (c->x0 >> 3) + 1);
+    c->slot_bytes = c->row_bytes * (size_t)row.h;
+    c->pixels = malloc(c->slot_bytes * (size_t)slots);
+    c->keys = calloc((size_t)slots, sizeof *c->keys);
+    c->stamps = calloc((size_t)slots, sizeof *c->stamps);
+    if (!c->pixels || !c->keys || !c->stamps) {
+        e200_rowcache_free(c);
+        c->hits = hits;
+        c->misses = misses;
+        return false;
+    }
+    c->slots = slots;
+    return true;
+}
+
+/* Copy one row's pixels between the frame (at row.y) and a slot. */
+static void cache_copy(const e200_rowcache *c, e200_fb *fb, int y, uint8_t *slot, bool to_frame)
+{
+    int b0 = c->x0 >> 3;
+    uint8_t first = (uint8_t)(0xFFu >> (c->x0 & 7));
+    uint8_t last = (uint8_t)(0xFFu << (7 - ((c->x1 - 1) & 7)));
+    size_t n = c->row_bytes;
+    if (n == 1) first = last = (uint8_t)(first & last);
+    for (int k = 0; k < c->cell_h; k++) {
+        if (y + k < 0 || y + k >= fb->height) continue;
+        uint8_t *d = fb->bits + (size_t)(y + k) * fb->stride + b0;
+        uint8_t *s = slot + (size_t)k * n;
+        if (!to_frame) {
+            memcpy(s, d, n);
+            continue;
+        }
+        d[0] = (uint8_t)((d[0] & ~first) | (s[0] & first));
+        if (n > 2) memcpy(d + 1, s + 1, n - 2);
+        if (n > 1) d[n - 1] = (uint8_t)((d[n - 1] & ~last) | (s[n - 1] & last));
+    }
+    if (to_frame)
+        e200_fb_mark_dirty(fb, (e200_rect){(int16_t)c->x0, (int16_t)y,
+                                           (int16_t)(c->x1 - c->x0), (int16_t)c->cell_h});
+}
+
+/* The slot holding `key`, or NULL. */
+static uint8_t *cache_find(e200_rowcache *c, uint64_t key)
+{
+    for (int i = 0; i < c->slots; i++)
+        if (c->keys[i] == key) {
+            c->stamps[i] = c->draws;
+            return c->pixels + (size_t)i * c->slot_bytes;
+        }
+    return NULL;
+}
+
+/* A slot for a new row: an empty one, else the one used longest ago. */
+static uint8_t *cache_take(e200_rowcache *c, uint64_t key)
+{
+    int pick = 0;
+    for (int i = 0; i < c->slots; i++) {
+        if (c->keys[i] == 0) {
+            pick = i;
+            break;
+        }
+        if (c->stamps[i] < c->stamps[pick]) pick = i;
+    }
+    c->keys[pick] = key;
+    c->stamps[pick] = c->draws;
+    return c->pixels + (size_t)pick * c->slot_bytes;
+}
+
 void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region region)
 {
     e200_edit_view v = {g->font, region.cols, region.rows};
@@ -790,6 +903,20 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
 
     bool cursor_seen = false;
     int cursor_col = 0, cursor_row = 0, cursor_w = 1;
+
+    /* A row holds at most one character more than its cells (one too wide
+     * for a row of its own). */
+    int cap = region.cols + 2;
+    row_item *items = malloc((size_t)cap * sizeof *items);
+    if (!items) return;
+    e200_rowcache *cache = e->rows;
+    if (cache) {
+        e200_rect span = e200_grid_rect(g, region.col, region.row, region.cols, 1);
+        if (cache_fit(cache, span, 2 * region.rows + 2))
+            cache->draws++;
+        else
+            cache = NULL;
+    }
 
     e200_row r;
     e200_editor_row_from(e, &v, e->top <= len ? e->top : len, &r);
@@ -809,17 +936,15 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
             style_line(e, &st, r.start);
             new_line = false;
         }
-        int col = r.indent;
+        int col = r.indent, n = 0;
         size_t p = r.start;
-        while (p < r.end) {
+        while (p < r.end && n < cap) {
             size_t nx;
             uint32_t cp = e200_buf_decode(&e->buf, p, &nx);
             int w = char_cells(g->font, cp, col);
             bool selected = has_sel && p >= sel_from && p < sel_to;
             unsigned attrs = selected ? E200_ATTR_INVERSE : E200_ATTR_NORMAL;
-            if (cp == '\t') {
-                e200_grid_fill(g, region.col + col, region.row + y, w, 1, attrs);
-            } else {
+            if (cp != '\t') {
                 if (st.attrs) attrs |= st.attrs[p - st.line_start];
                 /* A suggestion is dimmed and takes no other styling. The
                  * 12-dot font is too small to stay readable when dimmed, so
@@ -834,11 +959,9 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
                     attrs = (p >= e->pre_focus_from && p < e->pre_focus_to)
                                 ? E200_ATTR_INVERSE
                                 : E200_ATTR_UNDERLINE;
-                char enc[5] = {0};
-                uint32_t shown = (cp < 0x20 || cp == 0x7F) ? E200_REPLACEMENT_CHAR : cp;
-                if (e200_utf8_encode(shown, enc) > 0)
-                    e200_grid_put(g, region.col + col, region.row + y, enc, w, attrs);
+                if (cp < 0x20 || cp == 0x7F) cp = E200_REPLACEMENT_CHAR;
             }
+            items[n++] = (row_item){cp, (uint8_t)w, (uint8_t)attrs};
             if (p == e->cursor) {
                 cursor_seen = true;
                 cursor_col = col;
@@ -848,12 +971,12 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
             col += w;
             p = nx;
         }
+        /* A selected line end is one inverse cell; Ctrl Characters puts a
+         * pilcrow there. */
+        bool end_selected = false, pilcrow = false;
         if (r.ends_line) {
-            /* Show a selected line end as one inverse cell. */
-            if (has_sel && r.end >= sel_from && r.end < sel_to && col < region.cols)
-                e200_grid_fill(g, region.col + col, region.row + y, 1, 1, E200_ATTR_INVERSE);
-            if (e->show_ends && r.end < len && col < region.cols)
-                draw_pilcrow(g, region.col + col, region.row + y);
+            end_selected = has_sel && r.end >= sel_from && r.end < sel_to && col < region.cols;
+            pilcrow = e->show_ends && r.end < len && col < region.cols;
             if (e->cursor == r.end) {
                 cursor_seen = true;
                 cursor_col = col;
@@ -862,10 +985,40 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
             }
             new_line = true;
         }
+
+        int py = e200_grid_rect(g, region.col, region.row + y, 1, 1).y;
+        uint64_t key = 0;
+        uint8_t *slot = NULL;
+        if (cache) {
+            /* Dimmed text's pixels follow (x + y) % 3, so the row's place
+             * in that pattern is part of what it looks like. */
+            key = mix(mix(mix(14695981039346656037ull, (uintptr_t)g->font), (uint64_t)r.indent),
+                      (uint64_t)n | (uint64_t)end_selected << 32 | (uint64_t)pilcrow << 33 |
+                          (uint64_t)(py % 3) << 34);
+            for (int i = 0; i < n; i++)
+                key = mix(key, (uint64_t)items[i].cp | (uint64_t)items[i].w << 32 |
+                                   (uint64_t)items[i].attrs << 40);
+            if (key == 0) key = 1;
+            slot = cache_find(cache, key);
+        }
+        if (slot) {
+            cache_copy(cache, g->fb, py, slot, true);
+            cache->hits++;
+        } else {
+            draw_items(g, region.col + r.indent, region.row + y, items, n);
+            if (end_selected)
+                e200_grid_fill(g, region.col + col, region.row + y, 1, 1, E200_ATTR_INVERSE);
+            if (pilcrow) draw_pilcrow(g, region.col + col, region.row + y);
+            if (cache) {
+                cache_copy(cache, g->fb, py, cache_take(cache, key), false);
+                cache->misses++;
+            }
+        }
         if (r.next == E200_NO_ROW) break;
         row_next(e, &v, &r, &r);
     }
     free(st.scratch);
+    free(items);
 
     if (cursor_seen && cursor_col < region.cols && !e->no_cursor) {
         if (cursor_col + cursor_w > region.cols) cursor_w = region.cols - cursor_col;

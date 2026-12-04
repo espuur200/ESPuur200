@@ -102,6 +102,7 @@ typedef struct {
 
 typedef struct {
     e200_editor ed;
+    e200_rowcache rows; /* the note's rows as last drawn (editor.h) */
     e200_display_profile profile;
     int font_px;
     char root[E200_PATH_MAX]; /* the vault folder */

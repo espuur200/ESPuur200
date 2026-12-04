@@ -100,7 +100,8 @@ CoreS3-SE. A second project, `port/waveshare5`, is for Waveshare's
 ESP32-S3-Touch-LCD-5 (800×480, Rev 1.2); it is being brought up: the
 editor runs on its panel, typed on the Tab5 Keyboard (on the terminal
 block's I2C, wired as in `hardware/case/README.md`) or from the USB
-console, with the notes on its SD card. Its one USB-C socket is the
+console, with the notes and the dictionary on its SD card, so Japanese
+input works offline as on the CoreS3-SE. Its one USB-C socket is the
 console, as on the CoreS3-SE. Waveshare says the screen alone draws about
 550 mA; on a PC port that gives less than 500 mA, keep the battery switch
 off. With ESP-IDF installed under `~/esp` (the setup is in the
@@ -382,8 +383,10 @@ A conversion takes about 50 ms once what it needs has been read, and
 To measure conversion and key-to-screen times, turn on "Log the time from
 each key to the end of its screen update" (`CONFIG_ESP200_LATENCY_TRACE`)
 under ESP200 in menuconfig, flash, close the monitor and run
-`python3 tools/ime_bench.py` (`--passes N`, `--json FILE`). It restarts the
-board, switches completion off and types a fixed set of sentences.
+`python3 tools/ime_bench.py` (`--passes N`, `--json FILE`, `--font 12` for the
+editor's font). It restarts the board, switches completion off and types a
+fixed set of sentences. It turns Japanese input on with Ctrl+\, so start
+it with Japanese input off (the session keeps the mode across restarts).
 `python3 tools/load_bench.py` types the same sentences without a restart,
 with completion off, then on (a few paid requests), then while Wi-Fi goes
 off and on again, and checks key, conversion and memory limits; open a

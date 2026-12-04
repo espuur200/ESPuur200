@@ -111,6 +111,13 @@ size_t e200_buf_copy(const e200_buf *b, size_t pos, size_t n, char *out)
 
 uint32_t e200_buf_decode(const e200_buf *b, size_t pos, size_t *next)
 {
+    if (pos < e200_buf_len(b)) {
+        unsigned char c = (unsigned char)e200_buf_at(b, pos);
+        if (c < 0x80) { /* ASCII, the common case, without the copy */
+            if (next) *next = pos + 1;
+            return c;
+        }
+    }
     char tmp[4];
     size_t n = e200_buf_copy(b, pos, sizeof tmp, tmp);
     if (n == 0) {

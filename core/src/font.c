@@ -26,6 +26,11 @@ int e200_font_next_px(int px)
 /* Index of cp in a sorted table, or -1. */
 static long find(const uint16_t *table, uint32_t n, uint32_t cp)
 {
+    if (n == 0) return -1;
+    /* A run of code points from the table's first (ASCII in the half-width
+     * tables) is found at once; text is mostly that. */
+    if (cp >= table[0] && cp - table[0] < n && table[cp - table[0]] == cp)
+        return (long)(cp - table[0]);
     uint32_t lo = 0, hi = n;
     while (lo < hi) {
         uint32_t mid = lo + (hi - lo) / 2;

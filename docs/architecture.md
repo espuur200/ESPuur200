@@ -68,6 +68,27 @@ libssh2 on mbedTLS (`hal_ssh.c`; see "SSH on the device").
   9,600 bytes rather than the largest panel's worth.
 - Drawing calls record a dirty rectangle. A driver for a slow panel can use
   it to refresh only what changed.
+- Each frame is drawn whole: the app clears the framebuffer and draws
+  everything on it, and the driver works out what changed. On an 800×480
+  panel that made drawing most of a key's time (W5, below), so the hot
+  paths work in bytes and words rather than pixels: fills set whole bytes,
+  a glyph on byte boundaries (the 16-dot font's 8-pixel cells) is copied a
+  byte per row, any other glyph up to 24 pixels wide is shifted into place
+  a 32-bit word per row, and the font tables are indexed directly for a
+  run of code points from their first (ASCII). `tests/test_core.c` checks
+  the blit against the pixel-at-a-time original on random cases.
+- The note's rows are kept as drawn (`e200_rowcache` in `editor.h`, owned
+  by the app and given to the editor for its draw). Each row is found by a
+  64-bit hash of what decides its pixels: its characters with their widths
+  and attributes (Markdown styling, selection, text being composed, a
+  suggestion), its hanging indent, a selected line end or pilcrow, the
+  font, and the row's place in the (x + y) mod 3 pattern of dimmed text. A
+  row found is copied back in place of drawing its glyphs; one not found is
+  drawn and kept, in the slot used longest ago (twice the window's rows).
+  The cursor, the candidates and anything over the text are drawn after it
+  as before, so the frame is the same as drawing it all; `test_editor`
+  draws random edits both ways and compares the frames. The pixels go to
+  PSRAM on the boards (about 94 KB at 800×480).
 
 A colour or greyscale development board is driven the same way: its driver
 maps ink and paper to two colours.
@@ -3397,12 +3418,51 @@ CoreS3-SE. The difference from A is roughly the image and B's bounce
 buffers less A's 32,000 bytes of them, and it is the budget to check when Wi-Fi and TLS come in
 (W6). PSRAM gives nothing to the panel.
 
-Key to screen, measured with the latency trace and keys over the console
-0.6 s apart: 33 ms on a short note and 166-171 ms with the screen full of
-text (about 3,000 characters), of which the flush is 1.5 ms. The rest is
-the core drawing all 100 × 30 cells for each key, five times the
-CoreS3-SE's 40 × 15. Redrawing only changed rows (W5) is the fix to look at
-next.
+Key to screen in W2, measured with the latency trace and keys over the
+console 0.6 s apart: 33 ms on a short note and 166-171 ms with the screen
+full of text (about 3,000 characters), of which the flush was 1.5 ms. The
+rest was the core drawing all 100 × 30 cells for each key, five times the
+CoreS3-SE's 40 × 15.
+
+W5 (2026-12-04) found where that went, with timing marks in the render on
+the board, a full screen of Latin text at 16 dots: wrapping to find the
+cursor's row 18-30 ms (a note written as one 3,300-character line is
+wrapped from its start three times a key; with paragraphs, 3 ms), filling
+the text area 7 ms, drawing the text 46-130 ms (about 10,000 cycles a
+glyph: a pixel-at-a-time blit into the framebuffer in PSRAM, three font
+lookups by binary search, a UTF-8 encode and decode per character). The
+changes, in the order measured (median key to display, full screen at 16
+dots / short note):
+
+| Change | Full screen | Short note |
+|---|---|---|
+| Before | about 200 ms | 84 ms |
+| Byte and word blits, whole-byte fills, direct ASCII lookups | 63 | 12.7 |
+| Byte-aligned glyphs copied a byte per row | 30 | 12.1 |
+| One lookup per glyph, no second fill of the content area | 26.7 | 10.4 |
+| Flash in quad I/O | 24.9 | 9.0 |
+| Rows kept as drawn (`e200_rowcache`) | 18.4 | 8.5 |
+
+At 12 dots (133 × 40 cells, 6-pixel cells off byte boundaries) a full
+screen took 66 ms before the word-wide path for unaligned glyphs and
+21.5 ms with everything above. Moving the framebuffer to internal RAM, as
+an experiment, saved only 2-4 ms (mostly the clear), and there is no room
+for it there with BLE up. What is left is the editor's work per character
+that a cached row still needs to find its hash (decoding, Markdown styling)
+and the clear: about 9 ms on a full screen.
+
+Japanese input then, with the dictionary on the card and
+`tools/ime_bench.py` (12 sentences, 2 passes, completion off, BLE scanning,
+no Wi-Fi), at 16 and at 12 dots alike: a key while composing 8.9 ms median
+in the first pass and 12-13 in the second (p99 under 16, worst 16.4);
+Space to the converted text 247 ms median cold (worst 585) and 48 ms warm
+(worst 71); the candidate list 15-19 ms; Enter 9-12 ms. All within the
+limits agreed for the CoreS3-SE (a key median 25 ms, p99 100, worst 250;
+warm conversion median 80 ms; any conversion 800 ms), and the conversion
+times are the CoreS3-SE's (13g), as the card and the dictionary cache are
+the same. The dictionary went on with `tools/device_dict.py` in 88 s
+(338 KB/s; the CoreS3-SE's card took 68 s). Internal RAM after the first
+flush is unchanged at 70.4 KB free (minimum 39.8 KB).
 
 Keys come from the serial console and, since 13h, from a Bluetooth LE
 keyboard (below), both at once (`hal_keys.c`): the USB Serial/JTAG driver is installed so that input can

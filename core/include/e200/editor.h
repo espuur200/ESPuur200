@@ -6,6 +6,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "e200/buf.h"
 #include "e200/font.h"
@@ -50,6 +51,24 @@ typedef struct {
     size_t count, cap, bytes;
 } e200_undo_stack;
 
+/* The pixels of rows of text as drawn, so that a row drawn again unchanged
+ * is copied back in one piece rather than glyph by glyph: on a large panel
+ * a screen of text otherwise takes most of a key's time. Each row is found
+ * by a hash of everything that decides its pixels. Owned by whoever sets
+ * it on an editor (e200_editor.rows); all zero is an empty cache. */
+typedef struct {
+    uint8_t *pixels;   /* slots * slot_bytes */
+    uint64_t *keys;    /* 0 for an empty slot */
+    uint32_t *stamps;  /* the draw each slot was last used in */
+    uint32_t draws;
+    int slots;
+    int x0, x1, cell_h; /* the pixel span and row height the slots hold */
+    size_t row_bytes, slot_bytes;
+    unsigned long hits, misses; /* rows copied and rows drawn, for tests */
+} e200_rowcache;
+
+void e200_rowcache_free(e200_rowcache *c);
+
 typedef struct {
     e200_buf buf;
     size_t cursor;
@@ -62,6 +81,7 @@ typedef struct {
     bool markdown;   /* draw with Markdown styling; set by the owner */
     bool show_ends;  /* draw a pilcrow at each line end (Memo's Ctrl Characters) */
     bool no_cursor;  /* draw no cursor: another window has the keys; set by the owner */
+    e200_rowcache *rows; /* rows drawn before, to copy; NULL for none. Set by the owner */
     e200_undo_stack undo, redo;
     unsigned group_counter;
     bool typing_run; /* the last edit was typing that may still be merged */

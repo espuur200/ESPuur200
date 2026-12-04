@@ -4,6 +4,7 @@ a key to the end of its screen update, on a fixed set of sentences.
 
     python3 tools/ime_bench.py
     python3 tools/ime_bench.py --passes 3 --json out.json
+    python3 tools/ime_bench.py --font 12      # the editor at 12 dots
 
 Needs firmware built with CONFIG_ESP200_LATENCY_TRACE (one [e200-lat] line
 per key) and the dictionary on the card (tools/device_dict.py). The board
@@ -54,6 +55,9 @@ SENTENCES = [
     "henkan",
     "konopuroguramuhamemoriwosukunakutsukaimasu.",
 ]
+
+# Character Size's choices, in its order (app_editor.c, size_px).
+SIZES = (16, 14, 12, 10, 8)
 
 LAT = re.compile(r"\[e200-lat\] (.*?): (\d+) us to the end of the flush; flush (\d+) us, (\d+) rows")
 KKC = re.compile(r"\[e200-kkc\] (\w+) (\d+) bytes: (\d+) us, (\d+) words; blocks (\d+) read (\d+) "
@@ -151,6 +155,9 @@ def main():
     ap.add_argument("-p", "--port", default="/dev/ttyACM0", help="serial port (default %(default)s)")
     ap.add_argument("--passes", type=int, default=2, help="times through the sentences (default 2)")
     ap.add_argument("--json", help="write every measurement to this file")
+    ap.add_argument("--font", type=int, choices=SIZES,
+                    help="the editor's font in dots, set through the menus (View, Character "
+                         "Size) after the restart; the board's default otherwise")
     ap.add_argument("-v", "--verbose", action="store_true", help="show the board's log")
     args = ap.parse_args()
 
@@ -159,9 +166,31 @@ def main():
     if not opened:
         raise SystemExit("the board opened no dictionary (copy it with tools/device_dict.py)")
     print("dictionary", opened)
+    def setup(key):
+        """A key that is not measured, with time for the board to take it:
+        sent as soon as the last screen update came, a menu key was seen to
+        be lost after a restart, and a key just after Esc is read as Alt
+        and that key."""
+        bench.board.s.write(key.encode())
+        bench.board.s.flush()
+        end = time.time() + 0.6
+        while time.time() < end:
+            text = bench.line(0.1)
+            if text:
+                bench.board.log(text)
+
+    # The font first: without an API key on the board Text completion is
+    # greyed out and the menu stays open after the toggle below, until the
+    # two Escs after it (the first closes the menu, the second the menu bar;
+    # in the editor an Esc only dismisses a suggestion).
+    if args.font:  # Menu, View, Character Size, the size's number, OK
+        for k in ("menu", "v", "z", str(SIZES.index(args.font) + 1), "enter"):
+            setup(encode_key(k, 0) if k in ("menu", "enter") else encode_key(None, 0, k))
     for k in AI_TOGGLE:  # completion off
-        bench.press(encode_key(k, 0) if k == "menu" else encode_key(None, 0, k), "setup", 0, None)
-    bench.press(encode_key("kana", 0), "setup", 0, None)  # Japanese input on
+        setup(encode_key(k, 0) if k == "menu" else encode_key(None, 0, k))
+    setup(encode_key("esc", 0))
+    setup(encode_key("esc", 0))
+    setup(encode_key("kana", 0))  # Japanese input on
     space, enter, esc = encode_key(None, 0, " "), encode_key("enter", 0), encode_key("esc", 0)
 
     for p in range(1, args.passes + 1):

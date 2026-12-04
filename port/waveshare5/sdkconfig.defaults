@@ -5,6 +5,10 @@ CONFIG_IDF_TARGET="esp32s3"
 # The module has 16 MB of flash. Without this the image header says 2 MB and
 # the bootloader ignores the rest.
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+# Its flash takes quad I/O (the bootloader switches it on; the image header
+# still says DIO). Code and fonts are read from flash through the cache, and
+# a full screen of text drew about 7% faster than with dual I/O (W5).
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 

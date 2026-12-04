@@ -45,6 +45,12 @@ void e200_grid_fill(const e200_grid *g, int col, int row, int ncols, int nrows, 
 int e200_grid_put(const e200_grid *g, int col, int row, const char *utf8, int max_cells,
                   unsigned attrs);
 
+/* Draw one character, as e200_grid_put would: the same for a string of it,
+ * without encoding it first. Returns the number of cells used (0 for a
+ * control character). */
+int e200_grid_put_char(const e200_grid *g, int col, int row, uint32_t cp, int max_cells,
+                       unsigned attrs);
+
 /* Fill a field of `width` cells, then draw text into it. */
 void e200_grid_put_field(const e200_grid *g, int col, int row, int width, const char *utf8,
                          unsigned attrs);

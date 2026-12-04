@@ -1,6 +1,7 @@
 #include "e200/grid.h"
 
 #include <limits.h>
+#include <stdbool.h>
 #include <string.h>
 
 #include "e200/utf8.h"
@@ -86,53 +87,87 @@ static void draw_missing(const e200_grid *g, e200_rect cell, unsigned attrs)
     }
 }
 
+/* The blit flags for attrs; attrs may gain an underline in their place. */
+static unsigned blit_flags(const e200_grid *g, unsigned *attrs)
+{
+    unsigned blit = 0;
+    if (*attrs & E200_ATTR_INVERSE) blit |= E200_BLIT_INVERSE;
+    /* Dimming takes out every third pixel, which leaves nothing readable in a
+     * font under 12 dots high: there dimmed text is drawn plain. */
+    if ((*attrs & E200_ATTR_DIM) && g->font->cell_h >= 12) blit |= E200_BLIT_DIM;
+    /* Bold inks each pixel's right neighbour, which fills in the glyphs of a
+     * font with cells under 6 pixels wide: there bold text is underlined. */
+    if (*attrs & E200_ATTR_BOLD) {
+        if (g->font->cell_w >= 6)
+            blit |= E200_BLIT_BOLD;
+        else
+            *attrs |= E200_ATTR_UNDERLINE;
+    }
+    return blit;
+}
+
+/* One character at (col, row) with `limit` cells left (at least 1).
+ * Returns the cells used; *full is set when the character did not fit and
+ * the cells left were blanked instead. */
+static int put_one(const e200_grid *g, int col, int row, uint32_t cp, int limit, unsigned attrs,
+                   unsigned blit, bool *full)
+{
+    *full = false;
+    if (cp < 0x20 || (cp >= 0x7F && cp < 0xA0)) return 0;
+    int cells = 0, stride = 0;
+    const uint8_t *bits = e200_font_glyph(g->font, cp, &cells, &stride);
+    if (!bits) cells = e200_font_cells(g->font, cp);
+    if (cells > limit) {
+        /* A full-width character with one cell left: blank the cell. */
+        e200_grid_fill(g, col, row, limit, 1, attrs);
+        *full = true;
+        return limit;
+    }
+    e200_rect cell = e200_grid_rect(g, col, row, cells, 1);
+    if (bits)
+        e200_fb_blit(g->fb, cell.x, cell.y, bits, cell.w, cell.h, stride, blit);
+    else
+        draw_missing(g, cell, attrs);
+    if (attrs & E200_ATTR_UNDERLINE)
+        e200_fb_hline(g->fb, cell.x, cell.y + cell.h - 1, cell.w,
+                      (attrs & E200_ATTR_INVERSE) ? 0 : 1);
+    return cells;
+}
+
+static int cells_left(const e200_grid *g, int col, int max_cells)
+{
+    int limit = g->cols - col;
+    return max_cells >= 0 && max_cells < limit ? max_cells : limit;
+}
+
 int e200_grid_put(const e200_grid *g, int col, int row, const char *utf8, int max_cells,
                   unsigned attrs)
 {
     if (!g || !utf8 || row < 0 || row >= g->rows || col < 0 || col >= g->cols) return 0;
-    int limit = g->cols - col;
-    if (max_cells >= 0 && max_cells < limit) limit = max_cells;
-
-    unsigned blit = 0;
-    if (attrs & E200_ATTR_INVERSE) blit |= E200_BLIT_INVERSE;
-    /* Dimming takes out every third pixel, which leaves nothing readable in a
-     * font under 12 dots high: there dimmed text is drawn plain. */
-    if ((attrs & E200_ATTR_DIM) && g->font->cell_h >= 12) blit |= E200_BLIT_DIM;
-    /* Bold inks each pixel's right neighbour, which fills in the glyphs of a
-     * font with cells under 6 pixels wide: there bold text is underlined. */
-    if (attrs & E200_ATTR_BOLD) {
-        if (g->font->cell_w >= 6)
-            blit |= E200_BLIT_BOLD;
-        else
-            attrs |= E200_ATTR_UNDERLINE;
-    }
+    int limit = cells_left(g, col, max_cells);
+    unsigned blit = blit_flags(g, &attrs);
 
     const char *p = utf8, *end = text_end(utf8);
     int used = 0;
     while (p < end && used < limit) {
         uint32_t cp = e200_utf8_next(&p, end);
         if (cp == '\n') break;
-        int cells = e200_font_cells(g->font, cp);
-        if (cells == 0) continue;
-        if (used + cells > limit) {
-            /* A full-width character with one cell left: blank the cell. */
-            e200_grid_fill(g, col + used, row, limit - used, 1, attrs);
-            used = limit;
-            break;
-        }
-        e200_rect cell = e200_grid_rect(g, col + used, row, cells, 1);
-        int glyph_cells = 0, stride = 0;
-        const uint8_t *bits = e200_font_glyph(g->font, cp, &glyph_cells, &stride);
-        if (bits)
-            e200_fb_blit(g->fb, cell.x, cell.y, bits, cell.w, cell.h, stride, blit);
-        else
-            draw_missing(g, cell, attrs);
-        if (attrs & E200_ATTR_UNDERLINE)
-            e200_fb_hline(g->fb, cell.x, cell.y + cell.h - 1, cell.w,
-                          (attrs & E200_ATTR_INVERSE) ? 0 : 1);
-        used += cells;
+        bool full;
+        used += put_one(g, col + used, row, cp, limit - used, attrs, blit, &full);
+        if (full) break;
     }
     return used;
+}
+
+int e200_grid_put_char(const e200_grid *g, int col, int row, uint32_t cp, int max_cells,
+                       unsigned attrs)
+{
+    if (!g || row < 0 || row >= g->rows || col < 0 || col >= g->cols || cp == '\n') return 0;
+    int limit = cells_left(g, col, max_cells);
+    if (limit <= 0) return 0;
+    unsigned blit = blit_flags(g, &attrs);
+    bool full;
+    return put_one(g, col, row, cp, limit, attrs, blit, &full);
 }
 
 void e200_grid_put_field(const e200_grid *g, int col, int row, int width, const char *utf8,

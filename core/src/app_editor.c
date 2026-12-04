@@ -1522,6 +1522,7 @@ void e200_app_close(e200_app *app)
         app->ime.kkc = NULL;
     }
     e200_editor_free(&app->ed);
+    e200_rowcache_free(&app->rows);
     nav_clear(&app->back);
     nav_clear(&app->forward);
     e200_dir_free(&app->list);
@@ -3690,10 +3691,11 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
                  e200_buf_insert(&ed->buf, ed->cursor, app->ghost, app->ghost_len);
     ed->ghost_len = ghost ? app->ghost_len : 0;
     e200_editor_scroll_to_cursor(ed, &v);
-    e200_grid_fill(g, l->content.col, l->content.row, l->content.cols, l->content.rows,
-                   E200_ATTR_NORMAL);
+    /* The frame was cleared by e200_app_render, so the content needs no fill. */
     if (!pane_only) {
+        ed->rows = &app->rows;
         e200_editor_draw(ed, g, text);
+        ed->rows = NULL;
         if (ruler >= 0) draw_ruler(app, g, l, ruler, text.cols);
     }
     if (ghost) e200_buf_delete(&ed->buf, ed->cursor, app->ghost_len);

@@ -43,6 +43,9 @@ void e200_fb_mark_dirty(e200_fb *fb, e200_rect r)
         fb->dirty = r;
         return;
     }
+    if (r.x >= fb->dirty.x && r.y >= fb->dirty.y && r.x + r.w <= fb->dirty.x + fb->dirty.w &&
+        r.y + r.h <= fb->dirty.y + fb->dirty.h)
+        return; /* already inside, as every cell is after a clear */
     int x0 = fb->dirty.x < r.x ? fb->dirty.x : r.x;
     int y0 = fb->dirty.y < r.y ? fb->dirty.y : r.y;
     int ax1 = fb->dirty.x + fb->dirty.w, bx1 = r.x + r.w;
@@ -93,17 +96,29 @@ static void span(e200_fb *fb, int y, int x0, int x1, e200_fill fill)
     int b0 = x0 >> 3, b1 = (x1 - 1) >> 3;
     uint8_t first = (uint8_t)(0xFFu >> (x0 & 7));
     uint8_t last = (uint8_t)(0xFFu << (7 - ((x1 - 1) & 7)));
+    if (fill == E200_FILL_PAPER || fill == E200_FILL_INK) {
+        /* Whole bytes at once: a screen's fill is most of a frame's time
+         * on a large panel otherwise. */
+        uint8_t v = fill == E200_FILL_INK ? 0xFFu : 0x00u;
+        if (b0 == b1) {
+            uint8_t m = first & last;
+            row[b0] = (uint8_t)((row[b0] & ~m) | (v & m));
+            return;
+        }
+        row[b0] = (uint8_t)((row[b0] & ~first) | (v & first));
+        if (b1 - b0 > 1) memset(row + b0 + 1, v, (size_t)(b1 - b0 - 1));
+        row[b1] = (uint8_t)((row[b1] & ~last) | (v & last));
+        return;
+    }
     uint8_t pattern = (y & 1) ? 0x55u : 0xAAu;
     for (int b = b0; b <= b1; b++) {
         uint8_t m = 0xFFu;
         if (b == b0) m &= first;
         if (b == b1) m &= last;
-        switch (fill) {
-        case E200_FILL_PAPER: row[b] &= (uint8_t)~m; break;
-        case E200_FILL_INK: row[b] |= m; break;
-        case E200_FILL_INVERT: row[b] ^= m; break;
-        case E200_FILL_DITHER: row[b] = (uint8_t)((row[b] & ~m) | (pattern & m)); break;
-        }
+        if (fill == E200_FILL_INVERT)
+            row[b] ^= m;
+        else
+            row[b] = (uint8_t)((row[b] & ~m) | (pattern & m));
     }
 }
 
@@ -135,30 +150,108 @@ void e200_fb_frame_rect(e200_fb *fb, e200_rect r)
     e200_fb_vline(fb, r.x + r.w - 1, r.y, r.h, 1);
 }
 
+/* Up to 32 source pixels from bit `col` of a row (byte aligned: col is a
+ * multiple of 32), first pixel in the top bit; `bytes` is how many bytes
+ * the row's w pixels take, so nothing past them is read. */
+static uint32_t src_bits(const uint8_t *s, int col, int bytes)
+{
+    uint32_t v = 0;
+    int b = col >> 3;
+    for (int k = 0; k < 4; k++, b++) v |= (uint32_t)(b < bytes ? s[b] : 0) << (24 - 8 * k);
+    return v;
+}
+
+/* Replace n pixels (1-32) of a row from pixel px with the top n bits of v.
+ * The caller has clipped them to the row. */
+static void put_bits(uint8_t *row, int px, uint32_t v, int n)
+{
+    int off = px & 7;
+    uint64_t bits = ((uint64_t)v << 32) >> off;
+    uint64_t mask = (~0ull << (64 - n)) >> off;
+    uint8_t *d = row + (px >> 3);
+    for (int k = 0, nbytes = (off + n + 7) >> 3; k < nbytes; k++) {
+        int shift = 56 - 8 * k;
+        uint8_t m = (uint8_t)(mask >> shift), b = (uint8_t)(bits >> shift);
+        d[k] = (uint8_t)((d[k] & ~m) | (b & m));
+    }
+}
+
 void e200_fb_blit(e200_fb *fb, int x, int y, const uint8_t *src, int w, int h, int src_stride,
                   unsigned flags)
 {
     if (!src || w <= 0 || h <= 0) return;
+    /* The pixels i of a run where (r + i) % 3 == 0, r being the run's
+     * (px + py) % 3. */
+    static const uint32_t thirds[3] = {0x92492492u, 0x24924924u, 0x49249249u};
+    int bytes = (w + 7) / 8;
+    if (!(flags & (E200_BLIT_BOLD | E200_BLIT_DIM)) && (x & 7) == 0 && (w & 7) == 0 && x >= 0 &&
+        x + w <= fb->width) {
+        /* Whole bytes, as with the 16-dot font's 8-pixel cells: a copy. */
+        uint8_t flip = (flags & E200_BLIT_INVERSE) ? 0xFFu : 0x00u;
+        for (int row = 0; row < h; row++) {
+            int py = y + row;
+            if (py < 0 || py >= fb->height) continue;
+            const uint8_t *s = src + (size_t)row * (size_t)src_stride;
+            uint8_t *d = fb->bits + (size_t)py * fb->stride + (x >> 3);
+            for (int k = 0; k < bytes; k++) d[k] = (uint8_t)(s[k] ^ flip);
+        }
+        e200_fb_mark_dirty(fb, (e200_rect){(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h});
+        return;
+    }
+    if (w <= 24 && x >= 0 && x + w <= fb->width) {
+        /* A glyph inside the frame (every font's are at most 24 pixels
+         * wide): each row in one 32-bit word, shifted to its place. */
+        int off = x & 7, nbytes = (off + w + 7) >> 3;
+        uint32_t keep = ~0u << (32 - w), mask = keep >> off;
+        int phase = ((x + y) % 3 + 3) % 3;
+        for (int row = 0; row < h; row++, phase = phase == 2 ? 0 : phase + 1) {
+            int py = y + row;
+            if (py < 0 || py >= fb->height) continue;
+            const uint8_t *s = src + (size_t)row * (size_t)src_stride;
+            uint32_t bits = (uint32_t)s[0] << 24;
+            if (bytes > 1) bits |= (uint32_t)s[1] << 16;
+            if (bytes > 2) bits |= (uint32_t)s[2] << 8;
+            bits &= keep;
+            uint32_t ink = bits;
+            if (flags & E200_BLIT_BOLD) ink |= bits >> 1;
+            if (flags & E200_BLIT_DIM) ink &= ~thirds[phase];
+            if (flags & E200_BLIT_INVERSE) ink = ~ink;
+            ink = (ink & keep) >> off;
+            uint8_t *d = fb->bits + (size_t)py * fb->stride + (x >> 3);
+            for (int k = 0; k < nbytes; k++) {
+                int shift = 24 - 8 * k;
+                uint8_t m = (uint8_t)(mask >> shift), b = (uint8_t)(ink >> shift);
+                d[k] = (uint8_t)((d[k] & ~m) | (b & m));
+            }
+        }
+        e200_fb_mark_dirty(fb, (e200_rect){(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h});
+        return;
+    }
     for (int row = 0; row < h; row++) {
         int py = y + row;
         if (py < 0 || py >= fb->height) continue;
         const uint8_t *s = src + (size_t)row * (size_t)src_stride;
         uint8_t *d = fb->bits + (size_t)py * fb->stride;
-        int prev = 0;
-        for (int col = 0; col < w; col++) {
+        uint32_t carry = 0; /* the last source pixel of the previous run */
+        for (int col = 0; col < w; col += 32) {
+            int n = w - col < 32 ? w - col : 32;
+            uint32_t keep = ~0u << (32 - n);
+            uint32_t bits = src_bits(s, col, bytes) & keep;
+            uint32_t ink = bits;
+            if (flags & E200_BLIT_BOLD) ink |= (bits >> 1) | (carry << 31);
+            carry = (bits >> (32 - n)) & 1u;
+            if (flags & E200_BLIT_DIM) ink &= ~thirds[((x + col + py) % 3 + 3) % 3];
+            if (flags & E200_BLIT_INVERSE) ink = ~ink;
+            ink &= keep;
             int px = x + col;
-            int bit = (s[col >> 3] >> (7 - (col & 7))) & 1;
-            int ink = bit;
-            if ((flags & E200_BLIT_BOLD) && prev) ink = 1;
-            prev = bit;
-            if ((flags & E200_BLIT_DIM) && ((px + py) % 3) == 0) ink = 0;
-            if (flags & E200_BLIT_INVERSE) ink = !ink;
-            if (px < 0 || px >= fb->width) continue;
-            uint8_t m = (uint8_t)(0x80u >> (px & 7));
-            if (ink)
-                d[px >> 3] |= m;
-            else
-                d[px >> 3] &= (uint8_t)~m;
+            if (px < 0) {
+                if (px + n <= 0) continue;
+                ink <<= -px;
+                n += px;
+                px = 0;
+            }
+            if (px + n > fb->width) n = fb->width - px;
+            if (n > 0) put_bits(d, px, ink, n);
         }
     }
     e200_fb_mark_dirty(fb, (e200_rect){(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h});

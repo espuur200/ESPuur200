@@ -79,6 +79,72 @@ static int count_ink(const e200_fb *fb)
     return n;
 }
 
+/* The blit as it was first written, a pixel at a time: the reference for
+ * the word-wide one. */
+static void ref_blit(e200_fb *fb, int x, int y, const uint8_t *src, int w, int h, int stride,
+                     unsigned flags)
+{
+    for (int row = 0; row < h; row++) {
+        int py = y + row;
+        if (py < 0 || py >= fb->height) continue;
+        const uint8_t *s = src + (size_t)row * (size_t)stride;
+        uint8_t *d = fb->bits + (size_t)py * fb->stride;
+        int prev = 0;
+        for (int col = 0; col < w; col++) {
+            int px = x + col;
+            int bit = (s[col >> 3] >> (7 - (col & 7))) & 1;
+            int ink = bit;
+            if ((flags & E200_BLIT_BOLD) && prev) ink = 1;
+            prev = bit;
+            if ((flags & E200_BLIT_DIM) && ((px + py) % 3) == 0) ink = 0;
+            if (flags & E200_BLIT_INVERSE) ink = !ink;
+            if (px < 0 || px >= fb->width) continue;
+            uint8_t m = (uint8_t)(0x80u >> (px & 7));
+            if (ink)
+                d[px >> 3] |= m;
+            else
+                d[px >> 3] &= (uint8_t)~m;
+        }
+    }
+}
+
+/* Random blits of every width up to 70 pixels, at every offset, clipped at
+ * every edge, with every flag, against the reference. */
+static void test_blit_against_reference(void)
+{
+    enum { W = 77, H = 9, STRIDE = 10 };
+    uint8_t a_bits[((W + 7) / 8) * H], b_bits[sizeof a_bits], src[STRIDE * 4];
+    e200_fb a, b;
+    CHECK_EQ(e200_fb_init(&a, a_bits, sizeof a_bits, W, H), 0);
+    CHECK_EQ(e200_fb_init(&b, b_bits, sizeof b_bits, W, H), 0);
+    uint32_t seed = 12345;
+    int mismatches = 0;
+    for (int i = 0; i < 20000; i++) {
+        for (size_t k = 0; k < sizeof a_bits; k++) {
+            seed = seed * 1103515245u + 12345u;
+            a_bits[k] = b_bits[k] = (uint8_t)(seed >> 16);
+        }
+        for (size_t k = 0; k < sizeof src; k++) {
+            seed = seed * 1103515245u + 12345u;
+            src[k] = (uint8_t)(seed >> 16);
+        }
+        seed = seed * 1103515245u + 12345u;
+        int w = 1 + (int)((seed >> 8) % 70);
+        int x = (int)((seed >> 16) % 110) - 20;
+        if (i % 4 == 0) { /* byte aligned, as with 8-pixel cells */
+            w = 8 * (1 + w % 8);
+            x &= ~7;
+        }
+        seed = seed * 1103515245u + 12345u;
+        int y = (int)((seed >> 8) % 14) - 4;
+        unsigned flags = (seed >> 16) & 7u;
+        e200_fb_blit(&a, x, y, src, w, 4, STRIDE, flags);
+        ref_blit(&b, x, y, src, w, 4, STRIDE, flags);
+        if (memcmp(a_bits, b_bits, sizeof a_bits) != 0) mismatches++;
+    }
+    CHECK_EQ(mismatches, 0);
+}
+
 static void test_fb(void)
 {
     uint8_t storage[64];
@@ -1449,6 +1515,7 @@ int main(void)
 {
     test_utf8();
     test_fb();
+    test_blit_against_reference();
     test_font();
     test_small_font();
     test_grid_and_layout();

@@ -5,6 +5,9 @@
 #include "e200/app.h"
 #include "e200/buf.h"
 #include "e200/editor.h"
+#include "e200/fb.h"
+#include "e200/font.h"
+#include "e200/grid.h"
 #include "e200/safefile.h"
 #include "e200/vault.h"
 
@@ -1368,6 +1371,79 @@ static void test_app_view(void)
     remove("tv_c.md");
 }
 
+/* Rows copied from the row cache give the same frame as drawing them
+ * afresh: random edits, moves, selections, tabs, wide characters, Markdown,
+ * text being composed, a suggestion and pilcrows, at two fonts, with the
+ * region placed off a byte boundary too. */
+static void test_row_cache(void)
+{
+    static const char *const pieces[] = {
+        "word ", "# Head ", "**bold** ", "- item ", "\t", "\n", "\n\n", KANJI_NI KANJI_HON,
+        "> quote ", "`code` ", "```\n", "x", "a long run of words to wrap the row ",
+    };
+    enum { W = 330, H = 120 };
+    static uint8_t a_bits[(W + 7) / 8 * H], b_bits[(W + 7) / 8 * H];
+    const int sizes[] = {16, 12};
+    unsigned long hits = 0;
+    int mismatches = 0;
+    for (int f = 0; f < 2; f++) {
+        e200_fb a, b;
+        CHECK_EQ(e200_fb_init(&a, a_bits, sizeof a_bits, W, H), 0);
+        CHECK_EQ(e200_fb_init(&b, b_bits, sizeof b_bits, W, H), 0);
+        e200_grid ga, gb;
+        CHECK_EQ(e200_grid_init(&ga, &a, e200_font_by_px(sizes[f])), 0);
+        CHECK_EQ(e200_grid_init(&gb, &b, e200_font_by_px(sizes[f])), 0);
+        e200_region region = {3, 1, (uint16_t)(ga.cols - 5), (uint16_t)(ga.rows - 2)};
+        e200_edit_view v = {ga.font, region.cols, region.rows};
+        e200_editor ed;
+        e200_editor_init(&ed);
+        ed.markdown = true;
+        e200_rowcache cache = {0};
+        for (int step = 0; step < 1500; step++) {
+            unsigned op = rnd(10);
+            if (op < 5) {
+                const char *t = pieces[rnd(sizeof pieces / sizeof pieces[0])];
+                e200_editor_insert(&ed, t, strlen(t));
+            } else if (op == 5) {
+                e200_editor_backspace(&ed);
+            } else if (op == 6) {
+                e200_editor_move(&ed, &v, (e200_move)rnd(E200_MOVE_WORD_RIGHT + 1), rnd(3) == 0);
+            } else if (op == 7) {
+                ed.show_ends = !ed.show_ends;
+            } else {
+                e200_editor_move(&ed, &v, rnd(2) ? E200_MOVE_UP : E200_MOVE_DOWN, false);
+            }
+            e200_editor_scroll_to_cursor(&ed, &v);
+            /* Now and then a suggestion or text being composed around the
+             * cursor, as the app puts them in for a draw. */
+            size_t len = e200_buf_len(&ed.buf);
+            ed.ghost_len = 0;
+            ed.pre_from = ed.pre_to = ed.pre_focus_from = ed.pre_focus_to = 0;
+            if (rnd(6) == 0 && ed.cursor < len) ed.ghost_len = len - ed.cursor < 9 ? len - ed.cursor : 9;
+            if (rnd(6) == 0 && ed.cursor >= 6) {
+                ed.pre_from = ed.cursor - 6;
+                ed.pre_to = ed.cursor;
+                ed.pre_focus_from = ed.cursor - 3;
+                ed.pre_focus_to = ed.cursor;
+            }
+            e200_fb_clear(&a);
+            e200_fb_clear(&b);
+            ed.rows = &cache;
+            e200_editor_draw(&ed, &ga, region);
+            ed.rows = NULL;
+            e200_editor_draw(&ed, &gb, region);
+            if (memcmp(a_bits, b_bits, sizeof a_bits) != 0) mismatches++;
+            ed.ghost_len = 0;
+            ed.pre_from = ed.pre_to = ed.pre_focus_from = ed.pre_focus_to = 0;
+        }
+        hits += cache.hits;
+        e200_rowcache_free(&cache);
+        e200_editor_free(&ed);
+    }
+    CHECK_EQ(mismatches, 0);
+    CHECK(hits > 1000); /* the cache was used, not just filled */
+}
+
 int main(void)
 {
     test_buf_basic();
@@ -1386,5 +1462,6 @@ int main(void)
     test_app_search();
     test_app_typeover();
     test_app_view();
+    test_row_cache();
     return check_report("test_editor");
 }
