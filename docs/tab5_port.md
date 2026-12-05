@@ -138,7 +138,25 @@ console question is settled and the tools can work as on the CoreS3-SE.
   2026-12-05), so touch is the integrated ST7123 at 0x55 and the
   `esp_lcd_st7123` driver is the one to start with; ILI9881C and ST7121 stay
   as later variants.
-- Not yet done: the I2C scan and the C6's firmware version.
+- I2C scan (`port/tab5`, the probe firmware; reads only), main bus G31/G32:
+  0x10 ES8388, 0x28 (unknown), 0x32 RX8130CE, 0x36 (unknown, perhaps the
+  camera), 0x40 ES7210, 0x41 INA226, 0x43 and 0x44 the expanders, 0x55
+  ST7123 touch (confirms the variant), 0x68 BMI270. No 0x14, as expected.
+- Expander registers (id 0xA0; read just after a reset from the factory
+  firmware, which had set them, so they show what it needed, not a reset
+  state). 0x43: direction 0x7F (bit 7 input), output 0x76 (LCD_RST high,
+  EXT5V_EN, speaker, TP_RST and CAM_RST high, bit 0 low). 0x44: direction
+  0xB9 (bits 1, 2, 6 inputs), output 0x89 (WLAN_PWR_EN, USB5V_EN and CHG_EN
+  high). This matches the inferred bit table above except that bit 7 on 0x43
+  is an input (HP_DET) and CHG_STAT (0x44 bit 6) is an input.
+- The factory demo's log shows the C6 answering over SDIO ("WLAN, HCI over
+  SDIO, BLE only" features, slave chip id 12 = ESP32-C6). Its firmware
+  version is not read yet.
+- Building for this unit: ESP-IDF v6.1.1 defaults to P4 revision v3; the
+  project sets `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y` (in
+  `port/tab5/sdkconfig.defaults`) or esptool refuses to flash a v1.3 chip.
+  The probe firmware replaced the factory image on the board; the saved image
+  restores it.
 
 ## Risks
 
