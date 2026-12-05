@@ -1,3 +1,4 @@
+#include <time.h>
 #include "board.h"
 
 #include "port.h"
@@ -150,17 +151,62 @@ esp_err_t port_sd_power(bool on)
     return ESP_ERR_NOT_SUPPORTED;
 }
 
-/* The RX8130CE is at 0x32 (step: clock). */
+/* The RX8130CE at 0x32 keeps the time (BCD, registers 0x10-0x16: second,
+ * minute, hour, weekday bit, day, month, year since 2000) as UTC; its flag
+ * register 0x1D has VLF (bit 1) set when the backup supply failed. */
+#define RTC_ADDR 0x32
+
+static i2c_master_dev_handle_t rtc_dev(void)
+{
+    static i2c_master_dev_handle_t dev;
+    if (dev) return dev;
+    i2c_master_bus_handle_t b;
+    if (tab5_i2c(&b) != ESP_OK) return NULL;
+    i2c_device_config_t cfg = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = RTC_ADDR,
+                               .scl_speed_hz = 100000};
+    if (i2c_master_bus_add_device(b, &cfg, &dev) != ESP_OK) dev = NULL;
+    return dev;
+}
+
+static uint8_t bcd2bin(uint8_t v) { return (uint8_t)((v >> 4) * 10 + (v & 15)); }
+static uint8_t bin2bcd(int v) { return (uint8_t)(((v / 10) << 4) | (v % 10)); }
+
 esp_err_t port_rtc_read(int64_t *unix_s)
 {
-    (void)unix_s;
-    return ESP_ERR_NOT_SUPPORTED;
+    i2c_master_dev_handle_t d = rtc_dev();
+    if (!d) return ESP_ERR_NOT_FOUND;
+    uint8_t reg = 0x1D, flag = 0;
+    esp_err_t e = i2c_master_transmit_receive(d, &reg, 1, &flag, 1, 100);
+    if (e != ESP_OK) return e;
+    if (flag & 0x02) return ESP_ERR_INVALID_STATE;
+    uint8_t r = 0x10, t[7];
+    e = i2c_master_transmit_receive(d, &r, 1, t, sizeof t, 100);
+    if (e != ESP_OK) return e;
+    struct tm tm = {
+        .tm_sec = bcd2bin(t[0] & 0x7F), .tm_min = bcd2bin(t[1] & 0x7F),
+        .tm_hour = bcd2bin(t[2] & 0x3F), .tm_mday = bcd2bin(t[4] & 0x3F),
+        .tm_mon = bcd2bin(t[5] & 0x1F) - 1, .tm_year = 100 + bcd2bin(t[6]),
+    };
+    if (tm.tm_mon < 0 || tm.tm_mon > 11 || tm.tm_mday < 1 || tm.tm_mday > 31) return ESP_ERR_INVALID_STATE;
+    *unix_s = (int64_t)timegm(&tm);
+    return ESP_OK;
 }
 
 esp_err_t port_rtc_write(int64_t unix_s)
 {
-    (void)unix_s;
-    return ESP_ERR_NOT_SUPPORTED;
+    i2c_master_dev_handle_t d = rtc_dev();
+    if (!d) return ESP_ERR_NOT_FOUND;
+    time_t tt = (time_t)unix_s;
+    struct tm tm;
+    gmtime_r(&tt, &tm);
+    if (tm.tm_year < 100 || tm.tm_year > 199) return ESP_ERR_INVALID_ARG;
+    const uint8_t w[8] = {0x10, bin2bcd(tm.tm_sec), bin2bcd(tm.tm_min), bin2bcd(tm.tm_hour),
+                          (uint8_t)(1u << tm.tm_wday), bin2bcd(tm.tm_mday),
+                          bin2bcd(tm.tm_mon + 1), bin2bcd(tm.tm_year - 100)};
+    esp_err_t e = i2c_master_transmit(d, w, sizeof w, 100);
+    if (e != ESP_OK) return e;
+    const uint8_t clear[2] = {0x1D, 0x00}; /* the time is good again */
+    return i2c_master_transmit(d, clear, 2, 100);
 }
 
 /* The ES7210 microphones: later (dictation). */
@@ -182,11 +228,41 @@ void port_mic_stop(void)
 {
 }
 
-/* The INA226 at 0x41 will tell the battery's charge (step: power). */
+/* The INA226 at 0x41 measures the battery: bus voltage (register 2, 1.25 mV
+ * per step), shunt voltage (register 1, 2.5 uV per step; its sign tells the
+ * direction of the current). The charge is taken from the voltage alone,
+ * 3.3 V empty to 4.2 V full, which is rough. */
 int port_battery(bool *charging)
 {
+    static i2c_master_dev_handle_t dev;
     *charging = false;
-    return -1;
+    if (!dev) {
+        i2c_master_bus_handle_t b;
+        if (tab5_i2c(&b) != ESP_OK) return -1;
+        i2c_device_config_t cfg = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = 0x41,
+                                   .scl_speed_hz = 100000};
+        if (i2c_master_bus_add_device(b, &cfg, &dev) != ESP_OK) { dev = NULL; return -1; }
+    }
+    uint8_t reg = 0x02, v[2], sreg = 0x01, sh[2];
+    esp_err_t e = i2c_master_transmit_receive(dev, &reg, 1, v, 2, 100);
+    if (e == ESP_OK) e = i2c_master_transmit_receive(dev, &sreg, 1, sh, 2, 100);
+    if (e != ESP_OK) {
+        static bool failed;
+        if (!failed) ESP_LOGW(TAG, "battery gauge (INA226 0x41): %s", esp_err_to_name(e));
+        failed = true;
+        return -1;
+    }
+    int mv = ((v[0] << 8) | v[1]) * 125 / 100;
+    int shunt = (int16_t)((sh[0] << 8) | sh[1]);
+    static bool logged;
+    if (!logged) {
+        logged = true;
+        ESP_LOGI(TAG, "battery: %d mV, shunt %d steps", mv, shunt);
+    }
+    if (mv < 2500) return -1; /* no battery */
+    *charging = shunt < -4; /* polarity to be checked against the charger */
+    int pct = (mv - 3300) * 100 / (4200 - 3300);
+    return pct < 0 ? 0 : pct > 100 ? 100 : pct;
 }
 
 bool port_power_key_pressed(void)

@@ -244,5 +244,28 @@ P4 and runs the editor:
   found no device, and G50 reads low: the connector's pins, or the
   keyboard's 5 V, need checking with the keyboard in hand.
 
-Not done: the keyboard (above), RTC, battery, power states, backlight level
-kept across restarts, golden images for 640x360, Wi-Fi/BLE through the C6.
+- Wi-Fi, TLS and completion work through the ESP32-C6: `esp_wifi_remote`
+  1.6.5 with `esp_hosted` pinned at **2.11.7** (SDIO slot 1: CLK G12, CMD G13,
+  D0-D3 G11-G8, reset G15; the C6's supply is expander 2 bit 0, which
+  `board.c` turns on). The C6's ESP-Hosted slave is a 2.x one that reports
+  version 0.0.0; with the 3.1.0 host its feature-control RPC got no answer
+  every 5 s and its streaming SDIO reads overflowed, so 3.x is not used
+  (the log still warns "Version mismatch" with 2.11). The tailnet and SSH
+  are built in; the tailnet joins (as a device named `esp200`) and
+  `CONFIG_LWIP_PPP_SUPPORT=y` is needed here as on the CoreS3-SE (without it
+  the first WireGuard netif crashes in esp_netif's status callback). The
+  "ECDSA peripheral not supported on this chip revision" errors during the
+  tailnet's handshakes are harmless (software fallback). Filer and the
+  terminal over SSH are not tried on the P4 yet.
+- Bluetooth LE: NimBLE on the P4 over esp_hosted's VHCI (`BT_NIMBLE_TRANSPORT_UART`
+  off); the BLE keyboard source starts ("looking for a keyboard") but no
+  keyboard has been paired yet.
+- Clock: `port_rtc_read/write` talk to the RX8130CE (0x32), set from the
+  network and read back after a restart. Battery: `port_battery` reads the
+  INA226 (0x41): the voltage gives a rough percent; the charging polarity is
+  a guess; neither has been looked at in the launcher.
+- Backlight level is kept in NVS (`e200`/`bright`).
+
+Not done: the keyboard (above), power button and power states (PM is off, no
+frequency scaling or light sleep), microphone (ES7210), touch, golden images
+for 640x360, SSH checks.

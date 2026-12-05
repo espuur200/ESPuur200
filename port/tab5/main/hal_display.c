@@ -16,6 +16,8 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
+#include "nvs.h"
+#include "nvs_flash.h"
 
 #include "e200/fb.h"
 #include "e200/profile.h"
@@ -48,6 +50,29 @@ static esp_lcd_panel_handle_t panel;
 static const e200_fb *shown_fb; /* the framebuffer the editor draws in, for the dump */
 static bool asleep;
 static int bright = BRIGHT_DEFAULT;
+
+/* The level is kept in NVS (the same space and key as the other boards'). */
+#define NVS_SPACE  "e200"
+#define NVS_BRIGHT "bright"
+
+static void bright_load(void)
+{
+    if (nvs_flash_init() != ESP_OK) return;
+    nvs_handle_t h;
+    if (nvs_open(NVS_SPACE, NVS_READONLY, &h) != ESP_OK) return;
+    uint8_t v;
+    if (nvs_get_u8(h, NVS_BRIGHT, &v) == ESP_OK && v >= 1 && v <= BRIGHT_MAX) bright = v;
+    nvs_close(h);
+}
+
+static void bright_save(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_SPACE, NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_u8(h, NVS_BRIGHT, (uint8_t)bright) != ESP_OK || nvs_commit(h) != ESP_OK)
+        ESP_LOGW(TAG, "brightness not kept");
+    nvs_close(h);
+}
 
 const e200_display_profile *e200_hal_display_profile(void)
 {
@@ -87,6 +112,7 @@ esp_err_t port_display_init(void)
     const tab5_panel variant = tab5_panel_variant();
     ESP_RETURN_ON_FALSE(variant == TAB5_PANEL_ST7121 || variant == TAB5_PANEL_ST7123, ESP_ERR_NOT_SUPPORTED, TAG,
                         "panel variant %d is not supported yet", (int)variant);
+    bright_load();
     ESP_RETURN_ON_ERROR(backlight(0), TAG, "backlight");
 
     esp_ldo_channel_handle_t phy;
@@ -138,7 +164,7 @@ esp_err_t port_display_init(void)
     ESP_RETURN_ON_ERROR(esp_lcd_dpi_panel_get_frame_buffer(panel, 1, (void **)&frame), TAG, "frame");
     for (size_t i = 0; i < (size_t)PANEL_W * PANEL_H; i++) frame[i] = PAPER;
     commit_rows(0, PANEL_H);
-    ESP_LOGI(TAG, "%s panel up, frame at %p", st7121 ? "ST7121" : "ST7123", (void *)frame);
+    ESP_LOGI(TAG, "%s panel up, frame at %p, brightness %d/%d", st7121 ? "ST7121" : "ST7123", (void *)frame, bright, BRIGHT_MAX);
     return backlight(level_percent(bright));
 }
 
@@ -168,6 +194,7 @@ int e200_hal_brightness(int delta)
     if (level != bright) {
         bright = level;
         if (!asleep && backlight(level_percent(bright)) != ESP_OK) ESP_LOGW(TAG, "backlight not set");
+        bright_save();
         ESP_LOGI(TAG, "brightness %d/%d", bright, BRIGHT_MAX);
     }
     return bright;
