@@ -5183,9 +5183,18 @@ key.
 
 ### Display
 
-Candidate panels are a 640×480 reflective memory-in-pixel LCD and a 792×272
-e-paper strip. The target is 640 pixels of width or more, so that a terminal
-can show 80 columns.
+**Targets (decided 2026-12-05).** Three builds: the CoreS3-SE (320×240
+LCD) and the Tab5 (1280×720 LCD, drawn with doubled pixels), both
+ready-made, and a device of the project's own around the 5.79" 792×272
+e-paper strip, with the CrowPanel 5.79" as its test bed. The e-paper with
+the project's own waveform types well enough (below), while a 5-inch-class
+800×480 LCD without its own frame memory is tight on the ESP32-S3's
+internal RAM; the Waveshare board's port keeps building but is no longer
+developed.
+
+Before that decision the candidate panels were a 640×480 reflective
+memory-in-pixel LCD and the 792×272 e-paper strip, with a target of 640
+pixels of width or more, so that a terminal could show 80 columns.
 
 The first port goes to the CoreS3-SE, with a 2 inch 320×240 SPI LCD and
 SD storage sharing the SPI bus (the `320x240` profile: 40 × 15 cells at 16
