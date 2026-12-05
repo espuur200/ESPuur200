@@ -134,9 +134,11 @@ console question is settled and the tools can work as on the CoreS3-SE.
   `esp_hosted` (so the C6 is driven that way), `esp_lcd_ili9881c`,
   `esp_lcd_st7123`, `esp_lcd_st7121`, and the GT911 and ST712x touch
   drivers: all three display variants are tried at start-up.
-- Not yet done: which display variant this unit has (sticker on the back or
-  the touch chip's address on the I2C bus), the I2C scan, the C6's firmware
-  version.
+- Display variant of this unit: ST7123 (the sticker on the back, owner,
+  2026-12-05), so touch is the integrated ST7123 at 0x55 and the
+  `esp_lcd_st7123` driver is the one to start with; ILI9881C and ST7121 stay
+  as later variants.
+- Not yet done: the I2C scan and the C6's firmware version.
 
 ## Risks
 
