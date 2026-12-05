@@ -970,6 +970,17 @@ int main(void)
         {SCREEN_CHAT, "320x240", 16, 1},   {SCREEN_CHAT, "640x200", 16, 1},
         {SCREEN_CHAT, "800x480", 16, 1},   {SCREEN_CHAT_NOTE, "800x480", 16, 1},
         {SCREEN_CHAT_QUOTE, "320x240", 16, 1},
+        /* The Tab5's profile (1280x720 drawn with doubled pixels). */
+        {SCREEN_DEMO, "640x360", 16, 0},   {SCREEN_EDITOR, "640x360", 16, 0},
+        {SCREEN_EDITOR, "640x360", 12, 0}, {SCREEN_MENU, "640x360", 16, 0},
+        {SCREEN_FIND, "640x360", 16, 0},   {SCREEN_REPLACE, "640x360", 16, 0},
+        {SCREEN_VIEW, "640x360", 16, 0},   {SCREEN_HELP, "640x360", 16, 0},
+        {SCREEN_SWITCHER, "640x360", 16, 0}, {SCREEN_BROWSER, "640x360", 16, 0},
+        {SCREEN_GHOST, "640x360", 16, 0},  {SCREEN_IME, "640x360", 16, 0},
+        {SCREEN_LAUNCHER, "640x360", 16, 1}, {SCREEN_FILER, "640x360", 16, 0},
+        {SCREEN_TERM, "640x360", 16, 0},   {SCREEN_CALC, "640x360", 16, 0},
+        {SCREEN_CALC_MATH, "640x360", 16, 0}, {SCREEN_PLOT, "640x360", 16, 0},
+        {SCREEN_CHAT, "640x360", 16, 1},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
