@@ -81,6 +81,8 @@ static void schedule_retry(void)
     retry_ms = retry_ms * 2 > RETRY_MAX_MS ? RETRY_MAX_MS : retry_ms * 2;
 }
 
+static atomic_bool own_disconnect; /* the next disconnect event is the one join() asked for */
+
 /* Join the next network the scan found. */
 static void join_found(void)
 {
@@ -108,6 +110,11 @@ static void join(void)
     join_started_us = esp_timer_get_time();
     esp_err_t err;
     if (net_count > 1) {
+        /* The Tab5's ESP32-C6 joins the network it kept from last time by
+         * itself, which makes the scan fail (ESP_ERR_WIFI_STATE) and then,
+         * after the retry, drops that link: stop it first. Its disconnect
+         * event is ours, not a failure. */
+        if (esp_wifi_disconnect() == ESP_OK) atomic_store(&own_disconnect, true);
         const wifi_scan_config_t scan = {.show_hidden = false};
         err = esp_wifi_scan_start(&scan, false); /* WIFI_EVENT_SCAN_DONE goes on */
         if (err != ESP_OK) {
@@ -183,6 +190,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (net_count > 1) scan_done();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = data;
+        if (atomic_exchange(&own_disconnect, false)) return;
         bool was_up = atomic_load(&state) == E200_NET_UP;
         atomic_store(&state, E200_NET_DOWN);
         if (atomic_load(&paused)) return; /* stopped by port_net_pause */
