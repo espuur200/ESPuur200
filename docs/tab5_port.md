@@ -171,3 +171,26 @@ console question is settled and the tools can work as on the CoreS3-SE.
   first contact).
 - The expander bit positions above are inferred from a flattened table.
   Verify each by reading the expanders before driving them.
+
+## Display bring-up log (2026-12-05)
+
+The ST7121 panel lights and draws from `port/tab5` (a frame in PSRAM that the
+DSI bridge scans, 720x1280 portrait turned to landscape in software). What it
+took, in the order found:
+
+- The variant is read from the touch controller (see above), not the sticker.
+- Start-up as Espressif's BSP does it: LCD_EN released as an input with its
+  pull-up (never driven high), touch enabled, 500 ms, DSI PHY supply (LDO 3
+  at 2.5 V), a two-lane DSI bus at 1000 Mbps, the DBI link, the panel with
+  its variant's commands, then `esp_lcd_panel_disp_on_off(true)` explicitly
+  (the BSP's header says the caller must; the panel's status register
+  already read "display on" without it, yet nothing showed).
+- Not needed, and in the end left out: cycling LCD_EN and the touch enable
+  off and on at start-up (the two runs with it, and with the register
+  reads below, showed nothing; which of the three differences from the BSP
+  was the culprit was not isolated, the call to switch the display on is the
+  likely one).
+- Reading the panel's registers over DBI (0x0A and others) after init
+  worked, and the host then streamed video at 58 Hz, but nothing showed;
+  those reads were taken out.
+- Orientation: the first rotation was upside down; fixed in `hal_display.c`.

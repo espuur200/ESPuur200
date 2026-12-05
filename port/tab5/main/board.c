@@ -79,10 +79,7 @@ esp_err_t tab5_board_init(void)
      * through a chip reset, so cycle them: both low, then the BSP's order
      * (LCD_EN released as an input with its pull-up, M5Stack's note says it is
      * never to be driven high; touch on) and a wait before the panel is used. */
-    esp_err_t e = tab5_x_set(0, TAB5_X1_LCD_EN, false);
-    if (e == ESP_OK) e = tab5_x_set(0, TAB5_X1_TOUCH_EN, false);
-    vTaskDelay(pdMS_TO_TICKS(200));
-    if (e == ESP_OK) e = tab5_x_release(0, TAB5_X1_LCD_EN);
+    esp_err_t e = tab5_x_release(0, TAB5_X1_LCD_EN);
     if (e == ESP_OK) e = tab5_x_set(0, TAB5_X1_TOUCH_EN, true);
     vTaskDelay(pdMS_TO_TICKS(500));
     if (e != ESP_OK) ESP_LOGE(TAG, "expander: %s", esp_err_to_name(e));

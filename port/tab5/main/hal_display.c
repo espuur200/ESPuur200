@@ -22,7 +22,7 @@ static const char *TAG = "tab5-display";
 #define BACKLIGHT_GPIO 22
 #define DSI_PHY_LDO_CHAN 3
 #define DSI_PHY_LDO_MV 2500
-#define DSI_LANE_MBPS 965
+#define DSI_LANE_MBPS 1000   /* what Espressif's BSP passes (its 965 constant is unused) */
 /* The Tab5 units: ST7123 (2025-10) and ST7121 (2026-04), told apart by the
  * touch controller's firmware byte (board.c); this unit is an ST7121. */
 #define VBP 24
@@ -104,33 +104,21 @@ esp_err_t tab5_display_init(void)
     ESP_RETURN_ON_ERROR(esp_lcd_panel_init(panel), TAG, "init");
     esp_lcd_panel_invert_color(panel, false);
     esp_lcd_panel_mirror(panel, false, false);
-    for (int i = 0; i < 4; i++) {
-        static const uint8_t regs[] = {0x0A, 0x0B, 0x0C, 0x0D, 0x0F};
-        uint8_t v[4] = {0};
-        esp_err_t e = esp_lcd_panel_io_rx_param(io, regs[i], v, 1);
-        ESP_LOGI(TAG, "panel reg %02x: %s %02x", regs[i], esp_err_to_name(e), v[0]);
-    }
+    esp_lcd_panel_disp_on_off(panel, true);   /* the BSP says it is up to the caller */
     ESP_RETURN_ON_ERROR(esp_lcd_dpi_panel_get_frame_buffer(panel, 1, (void **)&frame), TAG, "frame");
     for (size_t i = 0; i < (size_t)PANEL_W * PANEL_H; i++) frame[i] = BG;
     tab5_display_commit();
     ESP_LOGI(TAG, "panel up, frame at %p", (void *)frame);
-    {   /* diagnostic: red bars through the driver's own copy */
-        static uint16_t line[PANEL_W * 16];
-        for (int band = 0; band < PANEL_H / 16; band++) {
-            uint16_t c = (band & 1) ? 0xF800 : 0x07E0;
-            for (int i = 0; i < PANEL_W * 16; i++) line[i] = c;
-            esp_lcd_panel_draw_bitmap(panel, 0, band * 16, PANEL_W, band * 16 + 16, line);
-        }
-    }
     return backlight(60);
 }
 
 void tab5_display_put(int x, int y, int on)
 {
-    /* landscape (x right, y down) to the portrait panel, 2x2 each: turned a
-     * quarter clockwise, so the landscape top edge is the panel's right edge */
+    /* landscape (x right, y down) to the portrait panel, 2x2 each: turned
+     * to the orientation the owner checked by eye (2026-12-05; the first
+     * guess, nx = W-2-2y and ny = 2x, was upside down) */
     uint16_t c = on ? FG : BG;
-    int nx = PANEL_W - 2 - 2 * y, ny = 2 * x;
+    int nx = 2 * y, ny = PANEL_H - 2 - 2 * x;
     uint16_t *p = frame + (size_t)ny * PANEL_W + nx;
     p[0] = c; p[1] = c; p[PANEL_W] = c; p[PANEL_W + 1] = c;
 }
