@@ -1,0 +1,27 @@
+/* Tab5 board start-up: the two PI4IOE5V6408 expanders on the main I2C bus
+ * (G31 SDA, G32 SCL) and the rails behind them. Pin and bit meanings are in
+ * docs/tab5_port.md. */
+#pragma once
+
+#include "driver/i2c_master.h"
+#include "esp_err.h"
+
+/* Expander 1 (0x43) bits */
+#define TAB5_X1_RF_ANT   0   /* antenna select: low internal, high external */
+#define TAB5_X1_SPK_EN   1
+#define TAB5_X1_EXT5V    2   /* Port A and M-Bus 5 V */
+#define TAB5_X1_LCD_EN   4   /* display: input with pull-up = on, output low = off */
+#define TAB5_X1_TOUCH_EN 5
+#define TAB5_X1_CAM_EN   6
+/* Expander 2 (0x44) bits */
+#define TAB5_X2_WLAN_PWR 0   /* ESP32-C6 supply */
+#define TAB5_X2_USB5V    3   /* USB-A host power */
+
+/* The I2C bus, made on first use. */
+esp_err_t tab5_i2c(i2c_master_bus_handle_t *bus);
+/* Set a bit of an expander's output (the pin becomes an output), or release
+ * a pin as an input with its pull-up (`release`). */
+esp_err_t tab5_x_set(int expander, int bit, bool level);
+esp_err_t tab5_x_release(int expander, int bit);
+/* Start-up: the bus and the rails the display needs (LCD and touch). */
+esp_err_t tab5_board_init(void);
