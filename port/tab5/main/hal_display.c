@@ -165,7 +165,9 @@ esp_err_t port_display_init(void)
     for (size_t i = 0; i < (size_t)PANEL_W * PANEL_H; i++) frame[i] = PAPER;
     commit_rows(0, PANEL_H);
     ESP_LOGI(TAG, "%s panel up, frame at %p, brightness %d/%d", st7121 ? "ST7121" : "ST7123", (void *)frame, bright, BRIGHT_MAX);
-    return backlight(level_percent(bright));
+    esp_err_t shown = backlight(level_percent(bright));
+    if (tab5_touch_start() != ESP_OK) ESP_LOGW(TAG, "no touch panel");
+    return shown;
 }
 
 esp_err_t port_display_sleep(bool sleep)

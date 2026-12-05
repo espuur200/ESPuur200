@@ -279,6 +279,36 @@ void port_power_transfer(bool on)
                            : (was == 1 ? "files stopped" : "files moving elsewhere"));
 }
 
+/* The microphone check ('r'): 4 s at 16 kHz, logging the peak and the RMS of
+ * every half second (speak, or tap near it, while it runs). */
+static void mic_check(void)
+{
+    esp_err_t err = port_mic_start(16000);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "microphone: %s", esp_err_to_name(err));
+        return;
+    }
+    static int16_t buf[320];
+    for (int half = 0; half < 8; half++) {
+        int64_t sum = 0;
+        int peak = 0, n = 0;
+        while (n < 8000) {
+            int got = port_mic_read(buf, 320, 100);
+            if (got < 0) break;
+            for (int i = 0; i < got; i++) {
+                int v = buf[i] < 0 ? -buf[i] : buf[i];
+                if (v > peak) peak = v;
+                sum += (int64_t)buf[i] * buf[i];
+            }
+            n += got;
+        }
+        printf("[e200-mic %d.%d s: %d samples, peak %d, rms %d]\n", half / 2, (half % 2) * 5, n, peak,
+               n ? (int)__builtin_sqrt((double)sum / n) : 0);
+        if (n == 0) break;
+    }
+    port_mic_stop();
+}
+
 void port_power_command(int c)
 {
     switch (c) {
@@ -316,6 +346,9 @@ void port_power_command(int c)
         /* Memory now; the heap minimum is since the start. The stack
          * margin is the console reader's, not the editor's. */
         port_report_memory("bench");
+        break;
+    case 'r':
+        mic_check();
         break;
     default:
         ESP_LOGW(TAG, "unknown power command 0x%02x", c & 0xFF);

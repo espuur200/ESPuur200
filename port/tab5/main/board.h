@@ -31,3 +31,7 @@ esp_err_t tab5_x_set(int expander, int bit, bool level);
 esp_err_t tab5_x_release(int expander, int bit);
 /* Start-up: the bus and the rails the display needs (LCD and touch). */
 esp_err_t tab5_board_init(void);
+
+/* touch.c: the touch panel as keys (taps on the function-key row and the
+ * title row, swipes as paging); started once the display is up. */
+esp_err_t tab5_touch_start(void);

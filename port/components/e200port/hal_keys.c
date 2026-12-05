@@ -166,6 +166,15 @@ void port_keys_post_report(const uint8_t *report, size_t len)
     post(&in);
 }
 
+void port_keys_post_text(const char *bytes)
+{
+    input in = {.kind = IN_CONSOLE, .time_us = esp_timer_get_time()};
+    size_t n = strlen(bytes);
+    in.len = (uint8_t)(n < sizeof in.data ? n : sizeof in.data);
+    memcpy(in.data, bytes, in.len);
+    post(&in);
+}
+
 void port_keys_post_release(void)
 {
     const input in = {.kind = IN_RELEASE};

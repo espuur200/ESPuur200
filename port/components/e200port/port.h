@@ -201,6 +201,9 @@ esp_err_t port_keys_init(void);
  * is decoded on the editor's task. */
 void port_keys_post_report(const uint8_t *report, size_t len);
 void port_keys_post_release(void);
+/* Bytes as a terminal would send them for a key ("\x1b[6~" for Page Down),
+ * for a source with no keyboard of its own (the Tab5's touch panel). */
+void port_keys_post_text(const char *bytes);
 void port_keys_set_layout(e200_hid_layout layout);
 
 /* keyboard.c: read the keyboard's source and layout from the settings file

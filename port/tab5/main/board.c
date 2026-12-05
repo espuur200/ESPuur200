@@ -3,7 +3,10 @@
 
 #include "port.h"
 
+#include "driver/i2s_std.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -209,23 +212,137 @@ esp_err_t port_rtc_write(int64_t unix_s)
     return i2c_master_transmit(d, clear, 2, 100);
 }
 
-/* The ES7210 microphones: later (dictation). */
+/* ---- The microphones (ES7210 and I2S) ---------------------------------------- */
+
+/* The ES7210 (0x40 on the main I2C bus) takes MCLK on G30, BCLK on G27 and
+ * WS on G29 from the P4 and gives its data on G28 (G26 is the ES8388's data
+ * in). Its inputs 1 and 2 are the two microphones, sent as the left and right
+ * of a 16-bit I2S stream; the register values are those of the CoreS3's
+ * ES7210 (M5Unified's), as the chip is the same. */
+#define ES7210_ADDR 0x40
+#define MIC_MCLK 30
+#define MIC_BCLK 27
+#define MIC_WS   29
+#define MIC_DIN  28
+/* Stereo frames read at a time: 20 ms at 16 kHz. */
+#define MIC_FRAMES 320
+
+static i2s_chan_handle_t mic_rx;
+static i2c_master_dev_handle_t es7210;
+static int16_t *mic_buf; /* MIC_FRAMES stereo frames, in PSRAM */
+static volatile uint32_t mic_overflows;
+static uint32_t mic_frames_read;
+static int64_t mic_started_us;
+
+static bool mic_overflow(i2s_chan_handle_t h, i2s_event_data_t *e, void *ctx)
+{
+    (void)h;
+    (void)e;
+    (void)ctx;
+    mic_overflows++;
+    return false;
+}
+
+static esp_err_t es7210_setup(void)
+{
+    static const uint8_t regs[][2] = {
+        {0x00, 0xFF}, /* reset */
+        {0x00, 0x41}, {0x01, 0x1f}, {0x06, 0x00}, {0x07, 0x20}, {0x08, 0x10}, {0x09, 0x30},
+        {0x0A, 0x30}, {0x20, 0x0a}, {0x21, 0x2a}, {0x22, 0x0a}, {0x23, 0x2a}, {0x02, 0xC1},
+        {0x04, 0x01}, {0x05, 0x00}, {0x11, 0x60}, /* 16-bit I2S */
+        {0x40, 0x42}, {0x41, 0x70}, {0x42, 0x70}, /* analog on, mic bias */
+        {0x43, 0x1B}, {0x44, 0x1B}, {0x45, 0x00}, {0x46, 0x00}, /* gains: mics 1 and 2 */
+        {0x47, 0x00}, {0x48, 0x00}, {0x49, 0x00}, {0x4A, 0x00},
+        {0x4B, 0x00}, {0x4C, 0xFF}, /* mics 1 and 2 powered, 3 and 4 down */
+        {0x01, 0x14},
+    };
+    for (size_t i = 0; i < sizeof regs / sizeof regs[0]; i++) {
+        const uint8_t w[2] = {regs[i][0], regs[i][1]};
+        esp_err_t e = i2c_master_transmit(es7210, w, 2, 100);
+        if (e != ESP_OK) {
+            ESP_LOGW(TAG, "ES7210 register 0x%02x: %s", w[0], esp_err_to_name(e));
+            return e;
+        }
+    }
+    return ESP_OK;
+}
+
 esp_err_t port_mic_start(int rate)
 {
-    (void)rate;
-    return ESP_ERR_NOT_SUPPORTED;
+    if (mic_rx) return ESP_ERR_INVALID_STATE;
+    if (!es7210) {
+        i2c_master_bus_handle_t b;
+        esp_err_t e = tab5_i2c(&b);
+        if (e != ESP_OK) return e;
+        if (i2c_master_probe(b, ES7210_ADDR, 100) != ESP_OK) return ESP_ERR_NOT_FOUND;
+        const i2c_device_config_t cfg = {.dev_addr_length = I2C_ADDR_BIT_LEN_7,
+                                         .device_address = ES7210_ADDR, .scl_speed_hz = 100000};
+        e = i2c_master_bus_add_device(b, &cfg, &es7210);
+        if (e != ESP_OK) return e;
+    }
+    if (!mic_buf) {
+        mic_buf = heap_caps_malloc(MIC_FRAMES * 2 * sizeof *mic_buf, MALLOC_CAP_SPIRAM);
+        if (!mic_buf) return ESP_ERR_NO_MEM;
+    }
+    i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
+    cc.dma_desc_num = 6;
+    cc.dma_frame_num = 240;
+    esp_err_t err = i2s_new_channel(&cc, NULL, &mic_rx);
+    if (err != ESP_OK) return err;
+    i2s_std_config_t sc = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG((uint32_t)rate),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+        .gpio_cfg = {.mclk = MIC_MCLK, .bclk = MIC_BCLK, .ws = MIC_WS, .dout = I2S_GPIO_UNUSED,
+                     .din = MIC_DIN},
+    };
+    err = i2s_channel_init_std_mode(mic_rx, &sc);
+    const i2s_event_callbacks_t cbs = {.on_recv_q_ovf = mic_overflow};
+    if (err == ESP_OK) err = i2s_channel_register_event_callback(mic_rx, &cbs, NULL);
+    mic_overflows = 0;
+    mic_frames_read = 0;
+    mic_started_us = esp_timer_get_time();
+    if (err == ESP_OK) err = i2s_channel_enable(mic_rx);
+    /* The ES7210 is set up once its clocks run. */
+    if (err == ESP_OK) err = es7210_setup();
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "microphone: %s", esp_err_to_name(err));
+        port_mic_stop();
+    }
+    return err;
 }
 
 int port_mic_read(int16_t *buf, size_t n, int timeout_ms)
 {
-    (void)buf;
-    (void)n;
-    (void)timeout_ms;
-    return -1;
+    if (!mic_rx) return -1;
+    if (n > MIC_FRAMES) n = MIC_FRAMES;
+    size_t got = 0;
+    esp_err_t err = i2s_channel_read(mic_rx, mic_buf, n * 2 * sizeof *mic_buf, &got,
+                                     (uint32_t)timeout_ms);
+    if (err != ESP_OK && err != ESP_ERR_TIMEOUT) return -1;
+    size_t frames = got / (2 * sizeof *mic_buf);
+    mic_frames_read += (uint32_t)frames;
+    /* Both microphones together: their sum, held within range. */
+    for (size_t i = 0; i < frames; i++) {
+        int v = (int)mic_buf[2 * i] + (int)mic_buf[2 * i + 1];
+        buf[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    }
+    return (int)frames;
 }
 
 void port_mic_stop(void)
 {
+    if (es7210) {
+        const uint8_t reset[2] = {0x00, 0xFF}; /* the ADC stops */
+        i2c_master_transmit(es7210, reset, 2, 100);
+    }
+    if (mic_rx) {
+        ESP_LOGI(TAG, "microphone: %lu frames read in %lld ms, %lu DMA overflows",
+                 (unsigned long)mic_frames_read, (long long)((esp_timer_get_time() - mic_started_us) / 1000),
+                 (unsigned long)mic_overflows);
+        i2s_channel_disable(mic_rx);
+        i2s_del_channel(mic_rx);
+        mic_rx = NULL;
+    }
 }
 
 /* The INA226 at 0x41 measures the battery: bus voltage (register 2, 1.25 mV

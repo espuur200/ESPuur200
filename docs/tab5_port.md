@@ -286,3 +286,21 @@ learned-conversions files on the card in `.esp200` (`port_state_on_card()`,
 the SSH config, known hosts and NVS (brightness, bonds) are still written to
 flash, so a flash flash is possible when those change. Anything new that
 writes often must go on the card on this board.
+
+## Touch and microphone (2026-12-06, written, not yet tried on the board)
+
+- Tab5 Keyboard: it works on 3.3 V, not EXT5V (checked by the owner); it is
+  seen on Ext Port1 (SDA G0, SCL G1, interrupt G50).
+- Microphone: `board.c` has `port_mic_*` for the ES7210 (0x40) with I2S on
+  G30 (MCLK), G27 (BCLK), G29 (WS) and G28 (data in), the register set of the
+  CoreS3's ES7210. The pins come from M5's documentation. `0x1D P r` records 4 s
+  and logs the peak and RMS of each half second (`[e200-mic ...]`).
+- Touch: `touch.c` reads the ST7123/ST7121 touch (0x55) by polling every 20 ms
+  with Espressif's `esp_lcd_touch_st7123` and turns it into keys through
+  `port_keys_post_text`: a tap on the bottom row is F1-F10 (by 64 px slot), a
+  tap on the title row is Menu, a swipe up or down is Page Down or Up, left or
+  right is Right or Left (Home or End when long). A tap on text does not place
+  the cursor: that needs a pointer event in the core, with each app deciding
+  what it means. Positions go from the portrait panel to the 640x360 screen as
+  `hal_display.c` draws it; if the swipes go the wrong way, that mapping is
+  where to look.
