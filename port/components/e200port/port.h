@@ -13,6 +13,7 @@
 #include <stdint.h>
 
 #include "driver/i2c_master.h"
+#include "driver/sdmmc_host.h"
 #include "esp_err.h"
 
 #include "e200/hal.h"
@@ -126,6 +127,12 @@ bool port_storage_sd_ready(void);
  * selects the card some other way, and the clock's top in kHz. An error
  * (such as ESP_ERR_INVALID_STATE before the bus is up) means no card. */
 esp_err_t port_sd_slot(int *host_id, int *gpio_cs, int *max_khz);
+/* Board (storage.c), optional: a board whose card is on the SDMMC host
+ * (the Tab5) fills in the host and slot (and its power control, if the
+ * card's supply is one of the chip's LDOs) and returns ESP_OK;
+ * storage_sd.c then mounts through SDMMC instead of asking port_sd_slot.
+ * The weak default returns ESP_ERR_NOT_SUPPORTED. */
+esp_err_t port_sd_sdmmc(sdmmc_host_t *host, sdmmc_slot_config_t *slot);
 /* Board (storage.c): after a mount failed, put the card's CS back as the
  * board keeps it. */
 void port_sd_mount_failed(void);

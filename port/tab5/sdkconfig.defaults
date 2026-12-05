@@ -42,7 +42,7 @@ CONFIG_ESP200_BLE_KEYBOARD=n
 
 # The keyboard: the Tab5 Keyboard, on the board's own bus until its pins are
 # checked on the connector. No interrupt line yet: the board polls.
-CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO=-1
+CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO=50
 
 # USB-attached host: keep the console awake, no light sleep (power.c).
 CONFIG_ESP200_CONSOLE_KEEPS_AWAKE=y

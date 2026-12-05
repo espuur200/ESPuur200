@@ -43,7 +43,7 @@ config ESP200_I2C_KEYBOARD
 config ESP200_I2C_KEYBOARD_INT_GPIO
     int "GPIO of the I2C keyboard's interrupt line (-1: none, poll)"
     default 8
-    range -1 48
+    range -1 54
     depends on ESP200_I2C_KEYBOARD
     help
         The keyboard pulls this line low when it has reports queued; the

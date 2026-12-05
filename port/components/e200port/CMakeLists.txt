@@ -29,7 +29,7 @@ idf_component_register(
   SRCS ${srcs}
   INCLUDE_DIRS .
   # port.h's own includes: the keyboard's I2C bus and the core's types.
-  REQUIRES e200core esp_driver_i2c
+  REQUIRES e200core esp_driver_i2c esp_driver_sdmmc
   PRIV_REQUIRES esp_timer heap freertos log esp_driver_usb_serial_jtag esp_driver_uart
                 esp_driver_gpio fatfs wear_levelling esp_hw_support esp_pm
                 esp_driver_sdspi esp_driver_spi sdmmc

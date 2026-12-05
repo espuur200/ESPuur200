@@ -116,12 +116,28 @@ esp_err_t port_board_init(void)
     return tab5_board_init();
 }
 
-/* The Tab5 Keyboard, to be checked on its connector: for now the board's own
- * bus (G31/G32, the M-Bus's pins 17/18), where the other devices are too. */
+/* The Tab5 Keyboard is on Ext Port1: SDA G0, SCL G1, its interrupt G50
+ * (CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO), a bus of its own so that its
+ * polling never meets the expanders' traffic. Its 5 V is EXT5V_EN. Not
+ * confirmed with a keyboard on it yet: a scan at start-up found nothing
+ * (docs/tab5_port.md). */
 esp_err_t port_keyboard_bus(i2c_master_bus_handle_t *out, const char **where)
 {
-    *where = "the main bus (SDA G31, SCL G32)";
-    return tab5_i2c(out);
+    static i2c_master_bus_handle_t kbus;
+    if (!kbus) {
+        esp_err_t e = tab5_x_set(0, TAB5_X1_EXT5V, true);
+        if (e != ESP_OK) return e;
+        i2c_master_bus_config_t bc = {
+            .clk_source = I2C_CLK_SRC_DEFAULT, .i2c_port = I2C_NUM_1,
+            .scl_io_num = 1, .sda_io_num = 0, .glitch_ignore_cnt = 7,
+            .flags.enable_internal_pullup = true,
+        };
+        e = i2c_new_master_bus(&bc, &kbus);
+        if (e != ESP_OK) return e;
+    }
+    *out = kbus;
+    *where = "Ext Port1 (SDA G0, SCL G1)";
+    return ESP_OK;
 }
 
 /* The card's supply is not switchable from the expanders as far as known (check). */

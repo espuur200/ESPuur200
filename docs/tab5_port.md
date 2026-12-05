@@ -224,6 +224,25 @@ P4 and runs the editor:
   name. Resetting by RTS from a script can leave it in download mode; a
   watchdog reset (`esptool --after watchdog-reset`) gets it out.
 
-Not done: the keyboard's pins and interrupt on the Tab5 (it is looked for on the main
-bus, G31/G32, polling), SD card, RTC, battery, power states, backlight level
+## Progress (2026-12-05, evening)
+
+- SD card: on SDMMC slot 0 (DAT0-3 G39-42, CLK G43, CMD G44) with its supply
+  from on-chip LDO channel 4 (3.3 V), as in Espressif's BSP. `storage_sd.c`
+  now mounts through SDMMC when the board's `port_sd_sdmmc` (weak default:
+  not supported) fills in a host and slot; the other boards still use SPI.
+  A 488 MB test card (the owner's agreement) mounts in 0.2 s at 20 MHz, and
+  `tools/storage_test.py` reports 0 failures on it and on `/flash`. The
+  conversion dictionary on the card opens (1.29 M entries) and Japanese input
+  converts. A small save takes about 97 ms on the card.
+- `/flash`: the "settings" partition (0x610000) still held data from the
+  factory firmware (0 KB free), which made every write fail; erased with
+  `esptool erase-region 0x610000 0x100000`, after which it is formatted at the
+  first mount (972 KB free).
+- Keyboard: `port_keyboard_bus` gives Ext Port1 (SDA G0, SCL G1, I2C port 1,
+  EXT5V_EN on) and the interrupt line is G50 (`ESP200_I2C_KEYBOARD_INT_GPIO`,
+  range widened to 54). A scan of that bus at start-up, in both pin orders,
+  found no device, and G50 reads low: the connector's pins, or the
+  keyboard's 5 V, need checking with the keyboard in hand.
+
+Not done: the keyboard (above), RTC, battery, power states, backlight level
 kept across restarts, golden images for 640x360, Wi-Fi/BLE through the C6.

@@ -153,19 +153,32 @@ static const ff_diskio_impl_t card_disk = {
 
 /* ---- Mounting ------------------------------------------------------------- */
 
+__attribute__((weak)) esp_err_t port_sd_sdmmc(sdmmc_host_t *host, sdmmc_slot_config_t *slot)
+{
+    (void)host;
+    (void)slot;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
 esp_err_t port_storage_sd_mount(void)
 {
     if (card) return ESP_OK;
-    int host_id, gpio_cs, max_khz;
-    esp_err_t err = port_sd_slot(&host_id, &gpio_cs, &max_khz);
-    if (err != ESP_OK) return err;
-
-    sdmmc_host_t host = SDSPI_HOST_DEFAULT();
-    host.slot = host_id;
-    host.max_freq_khz = max_khz;
-    sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
-    slot.host_id = (spi_host_device_t)host_id;
-    slot.gpio_cs = gpio_cs < 0 ? SDSPI_SLOT_NO_CS : (gpio_num_t)gpio_cs;
+    sdmmc_host_t host;
+    sdmmc_slot_config_t mmc_slot;
+    sdspi_device_config_t slot;
+    bool use_sdmmc = port_sd_sdmmc(&host, &mmc_slot) == ESP_OK;
+    esp_err_t err;
+    if (!use_sdmmc) {
+        int host_id, gpio_cs, max_khz;
+        err = port_sd_slot(&host_id, &gpio_cs, &max_khz);
+        if (err != ESP_OK) return err;
+        host = (sdmmc_host_t)SDSPI_HOST_DEFAULT();
+        host.slot = host_id;
+        host.max_freq_khz = max_khz;
+        slot = (sdspi_device_config_t)SDSPI_DEVICE_CONFIG_DEFAULT();
+        slot.host_id = (spi_host_device_t)host_id;
+        slot.gpio_cs = gpio_cs < 0 ? SDSPI_SLOT_NO_CS : (gpio_num_t)gpio_cs;
+    }
     const esp_vfs_fat_mount_config_t cfg = {
         /* Never format the owner's card. */
         .format_if_mount_failed = false,
@@ -174,7 +187,8 @@ esp_err_t port_storage_sd_mount(void)
     };
     int64_t t0 = esp_timer_get_time();
     sdmmc_card_t *c = NULL;
-    err = esp_vfs_fat_sdspi_mount(PORT_SD_ROOT, &host, &slot, &cfg, &c);
+    err = use_sdmmc ? esp_vfs_fat_sdmmc_mount(PORT_SD_ROOT, &host, &mmc_slot, &cfg, &c)
+                    : esp_vfs_fat_sdspi_mount(PORT_SD_ROOT, &host, &slot, &cfg, &c);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "no SD card at %s (%s)", PORT_SD_ROOT, esp_err_to_name(err));
         port_sd_mount_failed();
