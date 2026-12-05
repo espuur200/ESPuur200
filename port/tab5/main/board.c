@@ -82,6 +82,9 @@ esp_err_t tab5_board_init(void)
      * chip as the panel's) on, and a wait before either is used. */
     esp_err_t e = tab5_x_release(0, TAB5_X1_LCD_EN);
     if (e == ESP_OK) e = tab5_x_set(0, TAB5_X1_TOUCH_EN, true);
+    /* The ESP32-C6 (Wi-Fi) is powered from the second expander; esp_hosted
+     * resets it itself (G15) when Wi-Fi starts. */
+    if (e == ESP_OK) e = tab5_x_set(1, TAB5_X2_WLAN_PWR, true);
     vTaskDelay(pdMS_TO_TICKS(500));
     if (e != ESP_OK) ESP_LOGE(TAG, "expander: %s", esp_err_to_name(e));
     return e;
