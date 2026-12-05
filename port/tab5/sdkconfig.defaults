@@ -1,5 +1,48 @@
+# ESP200 on the M5Stack Tab5 (ESP32-P4). Taken from the CrowPanel's; the
+# differences are the chip, the PSRAM, the console and the keyboard.
 CONFIG_IDF_TARGET="esp32p4"
+
+# This unit is a P4 revision v1.3; ESP-IDF v6.1.1 builds for v3 by default and
+# esptool then refuses to flash it.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# 32 MB of hex PSRAM at 200 MHz, added to the heap.
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_SPEED_200M=y
-CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048
+
+# The Type-C port is the P4's USB Serial/JTAG (checked 2026-12-05). hal_keys.c
+# reads keys from it as on the CoreS3-SE.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_360=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_MAX_LFN=255
+CONFIG_FATFS_API_ENCODING_UTF_8=y
+CONFIG_FATFS_USE_FASTSEEK=y
+CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=8192
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY=y
+
+# No Wi-Fi, BLE or tailnet yet (they come through the ESP32-C6): the shared
+# port code leaves them out.
+CONFIG_ESP200_NETWORK=n
+CONFIG_ESP200_TAILNET=n
+CONFIG_ESP200_SSH=n
+CONFIG_ESP200_BLE_KEYBOARD=n
+
+# The keyboard: the Tab5 Keyboard, on the board's own bus until its pins are
+# checked on the connector. No interrupt line yet: the board polls.
+CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO=-1
+
+# USB-attached host: keep the console awake, no light sleep (power.c).
+CONFIG_ESP200_CONSOLE_KEEPS_AWAKE=y

@@ -1,5 +1,14 @@
 menu "ESP200"
 
+config ESP200_NETWORK
+    bool "Wi-Fi (hal_net.c)"
+    default y if IDF_TARGET_ESP32S3
+    default n
+    help
+        Join Wi-Fi in the background. Left out on the ESP32-P4 until its
+        Wi-Fi through the ESP32-C6 (esp_hosted) is brought up; then
+        no_net.c stands in and the status row shows no Wi-Fi.
+
 config ESP200_BLE_KEYBOARD
     bool "Build the Bluetooth LE keyboard source"
     default y

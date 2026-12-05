@@ -17,6 +17,12 @@
 #define TAB5_X2_WLAN_PWR 0   /* ESP32-C6 supply */
 #define TAB5_X2_USB5V    3   /* USB-A host power */
 
+/* The panel variants of the Tab5 (docs/tab5_port.md). */
+typedef enum { TAB5_PANEL_UNKNOWN, TAB5_PANEL_ILI9881C, TAB5_PANEL_ST7123, TAB5_PANEL_ST7121 } tab5_panel;
+/* Which one this unit has, from the touch controller (the sticker can be wrong):
+ * firmware byte 3 at 0x55 is ST7123, 1 is ST7121, a GT911 at 0x14 is ILI9881C. */
+tab5_panel tab5_panel_variant(void);
+
 /* The I2C bus, made on first use. */
 esp_err_t tab5_i2c(i2c_master_bus_handle_t *bus);
 /* Set a bit of an expander's output (the pin becomes an output), or release

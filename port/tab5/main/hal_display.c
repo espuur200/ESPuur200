@@ -1,8 +1,12 @@
-/* Panel bring-up after Espressif's m5stack_tab5 board support package
- * (Apache-2.0): the ST7123 unit, two lanes, the DPI timings the BSP uses. */
-#include "hal_display.h"
+/* The Tab5's display: a 720x1280 portrait panel (ST7121, ST7123 or ILI9881C
+ * by unit) on MIPI-DSI, shown as 1280x720 landscape. The editor's 640x360
+ * one-bit framebuffer is drawn into a 16-bit frame in PSRAM that the DSI
+ * bridge scans out all the time, each pixel as a 2x2 block, turned to
+ * landscape on the way. Panel bring-up follows Espressif's m5stack_tab5 board
+ * support package (Apache-2.0). */
+#include <stdio.h>
+#include <string.h>
 
-#include "board.h"
 #include "driver/ledc.h"
 #include "esp_cache.h"
 #include "esp_check.h"
@@ -12,33 +16,43 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
+
+#include "e200/fb.h"
+#include "e200/profile.h"
+
+#include "board.h"
+#include "port.h"
 #include "st7121_init_data.h"
 #include "st7123_init_data.h"
 
-static const char *TAG = "tab5-display";
+static const char *TAG = "display";
 
 #define PANEL_W 720    /* native, portrait */
 #define PANEL_H 1280
+#define LOGICAL_W 640
+#define LOGICAL_H 360
 #define BACKLIGHT_GPIO 22
 #define DSI_PHY_LDO_CHAN 3
 #define DSI_PHY_LDO_MV 2500
 #define DSI_LANE_MBPS 1000   /* what Espressif's BSP passes (its 965 constant is unused) */
-/* The Tab5 units: ST7123 (2025-10) and ST7121 (2026-04), told apart by the
- * touch controller's firmware byte (board.c); this unit is an ST7121. */
-#define VBP 24
-#define VPW 20
-#define VFP 200
+
+#define INK   0x0000u
+#define PAPER 0xFFFFu
+
+/* Brightness levels 1..BRIGHT_MAX of the backlight's PWM duty. */
+#define BRIGHT_MAX     9
+#define BRIGHT_DEFAULT 7
 
 static uint16_t *frame;
-static volatile uint32_t vsyncs;
-static bool on_vsync(esp_lcd_panel_handle_t p, esp_lcd_dpi_panel_event_data_t *d, void *u)
+static esp_lcd_panel_handle_t panel;
+static const e200_fb *shown_fb; /* the framebuffer the editor draws in, for the dump */
+static bool asleep;
+static int bright = BRIGHT_DEFAULT;
+
+const e200_display_profile *e200_hal_display_profile(void)
 {
-    (void)p; (void)d; (void)u;
-    vsyncs++;
-    return false;
+    return e200_profile_find("640x360");
 }
-uint32_t tab5_display_vsyncs(void) { return vsyncs; }
-static const uint16_t FG = 0x0000, BG = 0xFFFF;
 
 static esp_err_t backlight(int percent)
 {
@@ -56,9 +70,23 @@ static esp_err_t backlight(int percent)
     return ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
 }
 
-esp_err_t tab5_display_init(void)
+static int level_percent(int level)
 {
-    ESP_RETURN_ON_ERROR(tab5_board_init(), TAG, "board");
+    return 12 + level * 88 / BRIGHT_MAX;   /* level 9 is full, level 1 is about 22 % */
+}
+
+static void commit_rows(int ny0, int ny1)
+{
+    esp_err_t e = esp_cache_msync(frame + (size_t)ny0 * PANEL_W, (size_t)(ny1 - ny0) * PANEL_W * 2,
+                                  ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+    if (e != ESP_OK) ESP_LOGE(TAG, "cache write-back: %s", esp_err_to_name(e));
+}
+
+esp_err_t port_display_init(void)
+{
+    const tab5_panel variant = tab5_panel_variant();
+    ESP_RETURN_ON_FALSE(variant == TAB5_PANEL_ST7121 || variant == TAB5_PANEL_ST7123, ESP_ERR_NOT_SUPPORTED, TAG,
+                        "panel variant %d is not supported yet", (int)variant);
     ESP_RETURN_ON_ERROR(backlight(0), TAG, "backlight");
 
     esp_ldo_channel_handle_t phy;
@@ -75,6 +103,7 @@ esp_err_t tab5_display_init(void)
     esp_lcd_dbi_io_config_t dbi = {.virtual_channel = 0, .lcd_cmd_bits = 8, .lcd_param_bits = 8};
     ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_dbi(dsi, &dbi, &io), TAG, "DBI");
 
+    const bool st7121 = variant == TAB5_PANEL_ST7121;
     const esp_lcd_dpi_panel_config_t dpi = {
         .virtual_channel = 0,
         .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT,
@@ -83,11 +112,13 @@ esp_err_t tab5_display_init(void)
         .num_fbs = 1,
         .video_timing = {.h_size = PANEL_W, .v_size = PANEL_H,
                          .hsync_back_porch = 40, .hsync_pulse_width = 2, .hsync_front_porch = 40,
-                         .vsync_back_porch = VBP, .vsync_pulse_width = VPW, .vsync_front_porch = VFP},
+                         .vsync_back_porch = st7121 ? 24 : 8, .vsync_pulse_width = st7121 ? 20 : 2,
+                         .vsync_front_porch = st7121 ? 200 : 220},
     };
     const st7123_vendor_config_t vendor = {
-        .init_cmds = disp_init_data_st7121,
-        .init_cmds_size = sizeof disp_init_data_st7121 / sizeof disp_init_data_st7121[0],
+        .init_cmds = st7121 ? disp_init_data_st7121 : disp_init_data_st7123,
+        .init_cmds_size = st7121 ? sizeof disp_init_data_st7121 / sizeof disp_init_data_st7121[0]
+                                 : sizeof disp_init_data_st7123 / sizeof disp_init_data_st7123[0],
         .mipi_config = {.dsi_bus = dsi, .dpi_config = &dpi},
     };
     const esp_lcd_panel_dev_config_t pc = {
@@ -96,35 +127,118 @@ esp_err_t tab5_display_init(void)
         .bits_per_pixel = 16,
         .vendor_config = (void *)&vendor,
     };
-    esp_lcd_panel_handle_t panel;
     ESP_RETURN_ON_ERROR(esp_lcd_new_panel_st7123(io, &pc, &panel), TAG, "panel");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(panel), TAG, "reset");
-    esp_lcd_dpi_panel_event_callbacks_t cbs = {.on_vsync = on_vsync};
-    ESP_RETURN_ON_ERROR(esp_lcd_dpi_panel_register_event_callbacks(panel, &cbs, NULL), TAG, "callbacks");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_init(panel), TAG, "init");
     esp_lcd_panel_invert_color(panel, false);
     esp_lcd_panel_mirror(panel, false, false);
-    esp_lcd_panel_disp_on_off(panel, true);   /* the BSP says it is up to the caller */
+    /* The BSP's header says the caller must switch the display on; without it
+     * the glass stayed dark although the panel's status said it was on. */
+    esp_lcd_panel_disp_on_off(panel, true);
     ESP_RETURN_ON_ERROR(esp_lcd_dpi_panel_get_frame_buffer(panel, 1, (void **)&frame), TAG, "frame");
-    for (size_t i = 0; i < (size_t)PANEL_W * PANEL_H; i++) frame[i] = BG;
-    tab5_display_commit();
-    ESP_LOGI(TAG, "panel up, frame at %p", (void *)frame);
-    return backlight(60);
+    for (size_t i = 0; i < (size_t)PANEL_W * PANEL_H; i++) frame[i] = PAPER;
+    commit_rows(0, PANEL_H);
+    ESP_LOGI(TAG, "%s panel up, frame at %p", st7121 ? "ST7121" : "ST7123", (void *)frame);
+    return backlight(level_percent(bright));
 }
 
-void tab5_display_put(int x, int y, int on)
+esp_err_t port_display_sleep(bool sleep)
 {
-    /* landscape (x right, y down) to the portrait panel, 2x2 each: turned
-     * to the orientation the owner checked by eye (2026-12-05; the first
-     * guess, nx = W-2-2y and ny = 2x, was upside down) */
-    uint16_t c = on ? FG : BG;
-    int nx = 2 * y, ny = PANEL_H - 2 - 2 * x;
-    uint16_t *p = frame + (size_t)ny * PANEL_W + nx;
-    p[0] = c; p[1] = c; p[PANEL_W] = c; p[PANEL_W + 1] = c;
+    if (!panel || sleep == asleep) return ESP_OK;
+    if (sleep) {
+        ESP_RETURN_ON_ERROR(backlight(0), TAG, "backlight off");
+    } else {
+        ESP_RETURN_ON_ERROR(backlight(level_percent(bright)), TAG, "backlight on");
+    }
+    asleep = sleep;
+    return ESP_OK;
 }
 
-void tab5_display_commit(void)
+/* An LCD shows each flush as it is: nothing to clear. */
+void e200_hal_display_new_screen(void)
 {
-    esp_err_t e = esp_cache_msync(frame, (size_t)PANEL_W * PANEL_H * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
-    if (e != ESP_OK) ESP_LOGE(TAG, "cache write-back: %s", esp_err_to_name(e));
+}
+
+int e200_hal_brightness(int delta)
+{
+    if (!panel) return -1;
+    int level = bright + delta;
+    if (level < 1) level = 1;
+    if (level > BRIGHT_MAX) level = BRIGHT_MAX;
+    if (level != bright) {
+        bright = level;
+        if (!asleep && backlight(level_percent(bright)) != ESP_OK) ESP_LOGW(TAG, "backlight not set");
+        ESP_LOGI(TAG, "brightness %d/%d", bright, BRIGHT_MAX);
+    }
+    return bright;
+}
+
+void port_trace_key(const char *name, int64_t arrived_us)
+{
+    (void)name;
+    (void)arrived_us;
+}
+
+/* Logical (x, y) is shown at native column 2y and row PANEL_H - 2 - 2x
+ * (checked by eye, 2026-12-05), each as a 2x2 block. Walk x in the outer
+ * loop so that the writes run along a native row. */
+void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
+{
+    shown_fb = fb;
+    if (!frame) return;
+    int x0 = dirty.x < 0 ? 0 : dirty.x, y0 = dirty.y < 0 ? 0 : dirty.y;
+    int x1 = dirty.x + dirty.w, y1 = dirty.y + dirty.h;
+    if (x1 > fb->width) x1 = fb->width;
+    if (y1 > fb->height) y1 = fb->height;
+    if (x1 > LOGICAL_W) x1 = LOGICAL_W;
+    if (y1 > LOGICAL_H) y1 = LOGICAL_H;
+    if (x1 <= x0 || y1 <= y0) return;
+    for (int x = x0; x < x1; x++) {
+        uint16_t *top = frame + (size_t)(PANEL_H - 2 - 2 * x) * PANEL_W;
+        const uint8_t *col = fb->bits + (x >> 3);
+        const unsigned shift = 7u - (unsigned)(x & 7);
+        for (int y = y0; y < y1; y++) {
+            const uint16_t c = ((col[(size_t)y * fb->stride] >> shift) & 1u) ? INK : PAPER;
+            uint16_t *p = top + 2 * y;
+            p[0] = c;
+            p[1] = c;
+            p[PANEL_W] = c;
+            p[PANEL_W + 1] = c;
+        }
+    }
+    commit_rows(PANEL_H - 2 * x1, PANEL_H - 2 * x0);
+}
+
+/* The screen dump, in the form tools/device_screenshot.py reads (as on the
+ * CoreS3-SE): the editor's framebuffer, one hex line per row, with a checksum. */
+void port_display_dump(void)
+{
+    const e200_fb *fb = shown_fb;
+    if (!fb) {
+        printf("\n[e200-screen none: nothing shown yet]\n");
+        fflush(stdout);
+        return;
+    }
+    const size_t nbytes = ((size_t)fb->width + 7) / 8;
+    static const char hex[] = "0123456789abcdef";
+    char line[2 * 128 + 2];
+    if (nbytes > 128) {
+        printf("\n[e200-screen none: rows too wide]\n");
+        fflush(stdout);
+        return;
+    }
+    uint32_t sum = 2166136261u;
+    printf("\n[e200-screen %d %d]\n", fb->width, fb->height);
+    for (int y = 0; y < fb->height; y++) {
+        const uint8_t *row = fb->bits + (size_t)y * fb->stride;
+        for (size_t i = 0; i < nbytes; i++) {
+            line[2 * i] = hex[row[i] >> 4];
+            line[2 * i + 1] = hex[row[i] & 15u];
+            sum = (sum ^ row[i]) * 16777619u;
+        }
+        line[2 * nbytes] = '\n';
+        fwrite(line, 1, 2 * nbytes + 1, stdout);
+    }
+    printf("[e200-screen end fnv1a=%08lx]\n", (unsigned long)sum);
+    fflush(stdout);
 }

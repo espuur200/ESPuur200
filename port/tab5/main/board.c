@@ -1,5 +1,7 @@
 #include "board.h"
 
+#include "port.h"
+
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -75,31 +77,110 @@ esp_err_t tab5_x_release(int x, int bit)
 
 esp_err_t tab5_board_init(void)
 {
-    /* The panel and its touch controller (one chip, ST7123) stay powered
-     * through a chip reset, so cycle them: both low, then the BSP's order
-     * (LCD_EN released as an input with its pull-up, M5Stack's note says it is
-     * never to be driven high; touch on) and a wait before the panel is used. */
+    /* The BSP's order: LCD_EN released as an input with its pull-up (M5Stack's
+     * note says it is never to be driven high), the touch controller (the same
+     * chip as the panel's) on, and a wait before either is used. */
     esp_err_t e = tab5_x_release(0, TAB5_X1_LCD_EN);
     if (e == ESP_OK) e = tab5_x_set(0, TAB5_X1_TOUCH_EN, true);
     vTaskDelay(pdMS_TO_TICKS(500));
     if (e != ESP_OK) ESP_LOGE(TAG, "expander: %s", esp_err_to_name(e));
-    {   /* which panel: the touch controller's firmware byte (Espressif's BSP: 3 is ST7123, 1 is ST7121) */
+    return e;
+}
+
+tab5_panel tab5_panel_variant(void)
+{
+    static tab5_panel variant = TAB5_PANEL_UNKNOWN;
+    if (variant != TAB5_PANEL_UNKNOWN) return variant;
+    i2c_master_bus_handle_t b;
+    if (tab5_i2c(&b) != ESP_OK) return variant;
+    if (i2c_master_probe(b, 0x55, 100) == ESP_OK) {
         i2c_master_dev_handle_t t;
         i2c_device_config_t cfg = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = 0x55, .scl_speed_hz = 100000};
-        if (i2c_master_bus_add_device(bus, &cfg, &t) == ESP_OK) {
-            uint8_t reg[2] = {0x00, 0x00}, v[4] = {0xEE, 0xEE, 0xEE, 0xEE};
-            esp_err_t r = i2c_master_transmit_receive(t, reg, 2, v, 4, 100);
-            ESP_LOGI(TAG, "touch 0x55 reg 0: %s %02x %02x %02x %02x", esp_err_to_name(r), v[0], v[1], v[2], v[3]);
-            i2c_master_bus_rm_device(t);
-        }
+        if (i2c_master_bus_add_device(b, &cfg, &t) != ESP_OK) return variant;
+        const uint8_t reg[2] = {0x00, 0x00};
+        uint8_t fw = 0;
+        esp_err_t e = i2c_master_transmit_receive(t, reg, 2, &fw, 1, 100);
+        i2c_master_bus_rm_device(t);
+        if (e == ESP_OK) variant = fw == 3 ? TAB5_PANEL_ST7123 : fw == 1 ? TAB5_PANEL_ST7121 : TAB5_PANEL_UNKNOWN;
+        ESP_LOGI(TAG, "touch 0x55 firmware byte %u", fw);
+    } else if (i2c_master_probe(b, 0x14, 100) == ESP_OK) {
+        variant = TAB5_PANEL_ILI9881C;
     }
-    for (int x = 0; x < 2; x++) {
-        uint8_t v[5], r[5] = {REG_DIR, REG_OUT, REG_HIZ, 0x0F, REG_PULLEN};
-        for (int i = 0; i < 5; i++) {
-            v[i] = 0xEE;
-            if (xdevice(x) == ESP_OK) i2c_master_transmit_receive(xdev[x], &r[i], 1, &v[i], 1, 100);
-        }
-        ESP_LOGI(TAG, "expander %d: dir %02x out %02x hiz %02x in %02x pullen %02x", x + 1, v[0], v[1], v[2], v[3], v[4]);
-    }
-    return e;
+    return variant;
+}
+
+/* ---- what the shared port code asks of a board (port.h) ---- */
+
+esp_err_t port_board_init(void)
+{
+    return tab5_board_init();
+}
+
+/* The Tab5 Keyboard, to be checked on its connector: for now the board's own
+ * bus (G31/G32, the M-Bus's pins 17/18), where the other devices are too. */
+esp_err_t port_keyboard_bus(i2c_master_bus_handle_t *out, const char **where)
+{
+    *where = "the main bus (SDA G31, SCL G32)";
+    return tab5_i2c(out);
+}
+
+/* The card's supply is not switchable from the expanders as far as known (check). */
+esp_err_t port_sd_power(bool on)
+{
+    (void)on;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+/* The RX8130CE is at 0x32 (step: clock). */
+esp_err_t port_rtc_read(int64_t *unix_s)
+{
+    (void)unix_s;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t port_rtc_write(int64_t unix_s)
+{
+    (void)unix_s;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+/* The ES7210 microphones: later (dictation). */
+esp_err_t port_mic_start(int rate)
+{
+    (void)rate;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+int port_mic_read(int16_t *buf, size_t n, int timeout_ms)
+{
+    (void)buf;
+    (void)n;
+    (void)timeout_ms;
+    return -1;
+}
+
+void port_mic_stop(void)
+{
+}
+
+/* The INA226 at 0x41 will tell the battery's charge (step: power). */
+int port_battery(bool *charging)
+{
+    *charging = false;
+    return -1;
+}
+
+bool port_power_key_pressed(void)
+{
+    return false;
+}
+
+esp_err_t port_rails_off(void)
+{
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t port_pmic_off(void)
+{
+    return ESP_ERR_NOT_SUPPORTED;
 }

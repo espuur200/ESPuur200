@@ -1,7 +1,9 @@
 # Tab5 port plan
 
-Status 2026-12-05: planned, nothing built. The board was attached to the dev
-machine but did not show on USB (see "First contact"). Facts below come from
+Status 2026-12-05: stages 1-3 done (first contact, skeleton, display): the
+editor runs on the Tab5 over the flash partition, shown on the glass and
+in the screen dump, keys over the console. Next: the SD card (stage 4), then
+the Tab5 Keyboard (5). See "Progress" at the end. Facts below come from
 M5Stack's Tab5 page, the Espressif `m5stack_tab5` BSP (v1.3.4) and its
 dependency list; items marked (check) are not stated there and must be
 confirmed on the board or in M5Stack's schematic before they are relied on.
@@ -194,3 +196,34 @@ took, in the order found:
   worked, and the host then streamed video at 58 Hz, but nothing showed;
   those reads were taken out.
 - Orientation: the first rotation was upside down; fixed in `hal_display.c`.
+
+## Progress (2026-12-05, later)
+
+`port/tab5` now builds the shared code (`e200core`, `e200port`) for the
+P4 and runs the editor:
+
+- `core/src/profile.c`: profile `640x360` (80 x 22 cells at 16 dots). No
+  golden images for it yet.
+- `e200port`: new `CONFIG_ESP200_NETWORK` (default on for the S3, off for the
+  P4); with it off `no_net.c` replaces `hal_net.c`. The tab5's
+  `sdkconfig.defaults` also turns off the tailnet, SSH and the BLE keyboard
+  until the C6 link exists. The CoreS3-SE, CrowPanel and Waveshare projects
+  and the desktop tests were rebuilt and pass.
+- `port/tab5/main`: `board.c` (expanders, panel variant by the touch
+  controller's firmware byte, the `port_*` calls with stubs for the RTC,
+  microphone, battery, power key and rails), `hal_display.c` (ST7121 and
+  ST7123 on MIPI-DSI, 1-bit framebuffer drawn as 2x2 blocks into a PSRAM
+  frame, turned to landscape; brightness 1-9 on the backlight PWM; screen
+  dump), `storage.c` (no SD slot yet). ILI9881C units are refused.
+- Checked: boot log (internal heap 440 KB free, 31 MB PSRAM free, editor
+  ready at 1.8 s), `tools/device_screenshot.py -p <by-id port>` returns the
+  640x360 screen and `--keys` types into the editor. The glass was checked by
+  eye only for the test pattern, not yet for the editor.
+- Console: the Type-C port is the P4's USB Serial/JTAG; after a flash the
+  board comes back as a new `/dev/ttyACM*`, so use the `/dev/serial/by-id`
+  name. Resetting by RTS from a script can leave it in download mode; a
+  watchdog reset (`esptool --after watchdog-reset`) gets it out.
+
+Not done: the keyboard's pins and interrupt on the Tab5 (it is looked for on the main
+bus, G31/G32, polling), SD card, RTC, battery, power states, backlight level
+kept across restarts, golden images for 640x360, Wi-Fi/BLE through the C6.

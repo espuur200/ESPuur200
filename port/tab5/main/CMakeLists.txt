@@ -1,3 +1,13 @@
-idf_component_register(SRCS "main.c" "board.c" "hal_display.c"
-                       REQUIRES esp_driver_i2c esp_driver_gpio esp_driver_ledc esp_lcd esp_mm
-                       PRIV_REQUIRES esp_hw_support)
+# The Tab5's own part of the port: the expanders and rails, the MIPI-DSI
+# panel and the storage. Everything else is in port/components/e200port.
+idf_component_register(
+  SRCS board.c hal_display.c storage.c
+  INCLUDE_DIRS .
+  REQUIRES e200port e200core
+  PRIV_REQUIRES freertos log esp_driver_i2c esp_timer esp_driver_gpio esp_driver_ledc
+                esp_lcd esp_mm esp_hw_support nvs_flash
+  # e200port and the core call the functions defined here.
+  WHOLE_ARCHIVE)
+
+target_compile_options(${COMPONENT_LIB} PRIVATE
+  -std=gnu11 -Wextra -Wshadow -Wconversion -Wno-sign-conversion)
