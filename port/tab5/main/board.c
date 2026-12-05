@@ -1,6 +1,8 @@
 #include "board.h"
 
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 static const char *TAG = "tab5-board";
 
@@ -73,10 +75,24 @@ esp_err_t tab5_x_release(int x, int bit)
 
 esp_err_t tab5_board_init(void)
 {
-    /* The BSP's order: LCD_EN released (input with pull-up: M5Stack's note says
-     * it is never to be driven high), then the touch controller on. */
-    esp_err_t e = tab5_x_release(0, TAB5_X1_LCD_EN);
+    /* The panel and its touch controller (one chip, ST7123) stay powered
+     * through a chip reset, so cycle them: both low, then the BSP's order
+     * (LCD_EN released as an input with its pull-up, M5Stack's note says it is
+     * never to be driven high; touch on) and a wait before the panel is used. */
+    esp_err_t e = tab5_x_set(0, TAB5_X1_LCD_EN, false);
+    if (e == ESP_OK) e = tab5_x_set(0, TAB5_X1_TOUCH_EN, false);
+    vTaskDelay(pdMS_TO_TICKS(200));
+    if (e == ESP_OK) e = tab5_x_release(0, TAB5_X1_LCD_EN);
     if (e == ESP_OK) e = tab5_x_set(0, TAB5_X1_TOUCH_EN, true);
+    vTaskDelay(pdMS_TO_TICKS(500));
     if (e != ESP_OK) ESP_LOGE(TAG, "expander: %s", esp_err_to_name(e));
+    for (int x = 0; x < 2; x++) {
+        uint8_t v[5], r[5] = {REG_DIR, REG_OUT, REG_HIZ, 0x0F, REG_PULLEN};
+        for (int i = 0; i < 5; i++) {
+            v[i] = 0xEE;
+            if (xdevice(x) == ESP_OK) i2c_master_transmit_receive(xdev[x], &r[i], 1, &v[i], 1, 100);
+        }
+        ESP_LOGI(TAG, "expander %d: dir %02x out %02x hiz %02x in %02x pullen %02x", x + 1, v[0], v[1], v[2], v[3], v[4]);
+    }
     return e;
 }
