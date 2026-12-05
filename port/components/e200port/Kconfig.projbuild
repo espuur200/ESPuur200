@@ -43,6 +43,17 @@ config ESP200_I2C_KEYBOARD_INT_GPIO
         CoreS3-SE's Port B input pin (PB_IN); another board's
         sdkconfig.defaults sets its own. With -1 the board polls.
 
+config ESP200_CONSOLE_KEEPS_AWAKE
+    bool "Take a console host to be there always (no light sleep)"
+    default n
+    help
+        For a board whose console is a UART behind a USB bridge chip (the
+        CrowPanel's CH340), which cannot tell whether a cable is in.
+        power.c then holds light sleep off as it does while a USB
+        Serial/JTAG host is connected, so that keys sent over the console
+        are not lost waking the chip. Frequency scaling, the idle states
+        and deep standby work as before.
+
 choice ESP200_KEYBOARD_DEFAULT
     prompt "Keyboard source when the settings choose none"
     default ESP200_KEYBOARD_DEFAULT_ANY

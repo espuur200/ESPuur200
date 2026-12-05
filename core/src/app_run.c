@@ -46,9 +46,14 @@ static void make_owner_line(const e200_settings *s)
              contact);
 }
 
-/* The screen: the lock's while it asks, else the app's. */
+/* The screen: the lock's while it asks, else the app's. The display is
+ * told when that changes from one to another (e200_hal_display_new_screen). */
 static void draw(e200_fb *fb)
 {
+    static int shown = -2; /* the app in front at the last draw, -1 the lock */
+    int now = e200_lock_locked(&lock) ? -1 : host.front;
+    if (shown != -2 && now != shown) e200_hal_display_new_screen();
+    shown = now;
     if (e200_lock_locked(&lock))
         e200_lock_render(&lock, fb, e200_hal_millis());
     else

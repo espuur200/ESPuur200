@@ -34,7 +34,10 @@
  * which a flash erase or the radios cause while the host is still there.
  * The idle states and deep standby work either way. With the console on
  * the bench UART (hal_keys.c), each byte that comes on it holds light sleep
- * off for two seconds instead. */
+ * off for two seconds instead. A board whose console is a UART behind a USB
+ * bridge chip (the CrowPanel's CH340) cannot tell whether a host is there;
+ * CONFIG_ESP200_CONSOLE_KEEPS_AWAKE takes one to be there always, so that
+ * the first bytes of a key are not lost waking the chip. */
 #include <stdatomic.h>
 #include <stdio.h>
 
@@ -201,7 +204,11 @@ static void watch_usb(uint64_t now)
 {
 #if CONFIG_PM_ENABLE
     if (!usb_lock) return;
+#if CONFIG_ESP200_CONSOLE_KEEPS_AWAKE
+    usb_seen_ms = now;
+#else
     if (usb_serial_jtag_is_connected()) usb_seen_ms = now;
+#endif
     bool want = now < usb_seen_ms || now - usb_seen_ms < USB_GRACE_MS; /* seen_ms may be ahead at start */
     if (want == usb_held) return;
     if (want)

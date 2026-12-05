@@ -5233,3 +5233,56 @@ image. The price is that a whole-screen redraw goes out over the bus
 rather than being free. Ways to keep a memory-less panel all have a visible
 cost: 2-row bounce buffers save 6.4 KB but risk the flicker of W2, and an
 image in PSRAM saves 48 KB but glitches the screen at every flash write.
+
+**The e-paper board (CrowPanel 5.79", `port/crowpanel579`, 2026-12-05).**
+The panel is 792×272 (the `792x272` profile: 99 × 17 cells at 16 dots),
+driven by two SSD1683 controllers on one write-only SPI bus (SCK G12, MOSI
+G11, one CS G45, D/C G46, RES G47, BUSY G48; the panel's supply is G7).
+Commands with bit 7 set go to the second controller, which drives the left
+half: x 0-395 are its RAM pixels in order, a row being the framebuffer's
+bytes 0-49 as they are. The first drives the right half mirrored, x 396-791
+being its RAM pixels 395 down to 0, a row being bytes 98 down to 49 each
+bit-reversed; the last four RAM pixels of each are not on the glass.
+`0x21`'s second byte must have bit 4 (cascade) set, or the second
+controller gets no clock and only the top right quarter of the panel is
+driven. Checked by eye on the board.
+
+A refresh takes far longer than a flush may, so `hal_display.c` never
+waits for one. A flush copies the changed rows into a 1-bit "wanted" image
+(in PSRAM) and wakes the display task, which refreshes the panel from it
+one refresh at a time: rows changed meanwhile go into the next, so the
+screen trails typing by one or two refreshes and never queues up. Each
+refresh writes the changed rows to the controllers' new-image RAM, drives
+the panel from the difference against their old-image RAM (display mode
+2), then writes the same rows to the old-image RAM. The screen dump gives
+"wanted".
+
+Times measured on the board (2026-12-05), key to glass with the latency
+trace:
+
+| Refresh | Panel time | One key to the glass |
+|---|---|---|
+| Full, the OTP's waveform (`0x22 0xF7`, flashes) | 2,272 ms | |
+| Partial, the OTP's waveform (`0xDC`) | 320 ms | 330 ms; 340-750 ms at 6-7 keys a second |
+| Partial, the OTP's waveform for 100 °C written to the controller | 318 ms | no gain: the partial waveform is the same at every temperature |
+| Partial, own waveform, 8 frames at 100 Hz (the default) | 106 ms | 120 ms, one refresh per key at a steady pace |
+| Own waveform, 5 frames | 74 ms | 83 ms; slightly thinner strokes |
+| Own waveform, 3 frames | 56 ms | 68 ms; too faint |
+
+The own waveform (E6) is written to the LUT registers (`0x32`, `0xB2`)
+after the OTP's voltages are loaded (`0x22 0xB1`): in display mode 2 only
+pixels that change are driven, white to black with VSL and black to white
+with VSH1 for the frames chosen, VCOM at DCVCOM, unchanged pixels not
+driven at all. The other polarity draws each change the wrong way. The
+analog supply is kept on between refreshes (`0x0C` drives the panel
+alone; turning it on each time cost about 115 ms) and goes off after 3 s
+without a change. Erased text leaves a faint ghost; a full refresh clears
+it when another app comes to the front (`e200_hal_display_new_screen`,
+called by the run loop) and after 100 partial refreshes. In short idle the
+controllers go into deep sleep; the next change resets them and writes the
+shown image back to the old-image RAM, about 60 ms before the refresh.
+
+On e-paper a screen that changes with no key pressed costs a visible
+refresh each time. The simulator's flush log (`E200_SIM_FLUSH_LOG=1`)
+lists the flushes that change pixels: in the editor nothing changes while
+idle, in the launcher the clock's row once a minute.

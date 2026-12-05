@@ -106,14 +106,22 @@ work as there; it has no Bluetooth, as BLE does not fit in its internal
 RAM beside Wi-Fi and the panel, so its keyboard is the I2C one. Its one USB-C socket is the
 console, as on the CoreS3-SE. Waveshare says the screen alone draws about
 550 mA; on a PC port that gives less than 500 mA, keep the battery switch
-off. With ESP-IDF installed under `~/esp` (the setup is in the
-ESP-IDF documentation; install it for the `esp32s3` target):
+off. A third, `port/crowpanel579`, is for Elecrow's CrowPanel ESP32-S3
+5.79" E-Paper (792×272): the editor runs on its e-paper panel with a
+waveform of its own, about 120 ms from a key to the glass
+(`docs/architecture.md`, "Display"), the notes and the dictionary on its
+SD card; its USB-C socket goes to a CH340 serial chip, so its console is
+`/dev/ttyUSB0` at 115200 baud (the tools take `-p /dev/ttyUSB0`). With
+ESP-IDF installed under `~/esp` (the setup is in the ESP-IDF
+documentation; install it for the `esp32s3` target):
 
 ```sh
 . ~/esp/esp-idf/export.sh                      # in each shell that builds firmware
 idf.py -C port/cores3 build                    # build output in port/cores3/build
 idf.py -C port/cores3 -p /dev/ttyACM0 flash monitor
 idf.py -C port/waveshare5 build                # the Waveshare board
+idf.py -C port/crowpanel579 build              # the CrowPanel e-paper board
+idf.py -C port/crowpanel579 -p /dev/ttyUSB0 flash
 ```
 
 So far the firmware powers up the LCD and runs the editor on it, with
@@ -1557,6 +1565,7 @@ The images are binary PBM files, which most image viewers open.
 | `port/components/e200port/` | The port code every board shares: start-up, keys, keyboards, Wi-Fi and TLS, the console uploads, the SD card, power states, the storage checks; `port.h` lists what each board provides. |
 | `port/cores3/` | ESP-IDF project for the M5Stack CoreS3-SE: its board, display and SD card files, configuration and partition table. |
 | `port/waveshare5/` | ESP-IDF project for Waveshare's ESP32-S3-Touch-LCD-5, the same for that board (being brought up). |
+| `port/crowpanel579/` | ESP-IDF project for Elecrow's CrowPanel ESP32-S3 5.79" E-Paper, the same for that board (being brought up). |
 | `cmake/e200core.cmake` | The core's source list and font generation, used by both the desktop build and the ESP-IDF component. |
 | `tools/bdf2c.py` | Converts BDF fonts to C sources at build time. |
 | `tools/fetch_mozc.py` | Downloads the dictionary sources into `third_party/mozc`. |

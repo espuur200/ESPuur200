@@ -96,9 +96,44 @@ const e200_display_profile *e200_hal_display_profile(void)
     return &cfg.profile;
 }
 
+/* With E200_SIM_FLUSH_LOG set, each flush that changes pixels is logged
+ * with the rows it changed: on e-paper each such flush is a visible
+ * refresh, so a screen that changes with no key pressed costs one each
+ * time (docs/architecture.md, "Display profiles"). */
+static void log_flush(const e200_fb *fb, bool new_screen)
+{
+    static int on = -1;
+    static uint8_t *last;
+    static size_t last_size;
+    if (on < 0) on = getenv("E200_SIM_FLUSH_LOG") != NULL;
+    if (!on) return;
+    size_t size = (size_t)fb->height * fb->stride;
+    if (last_size != size) {
+        free(last);
+        last = calloc(1, size);
+        last_size = last ? size : 0;
+        if (!last) return;
+    }
+    int y0 = -1, y1 = -1;
+    for (int y = 0; y < fb->height; y++) {
+        const uint8_t *row = fb->bits + (size_t)y * fb->stride;
+        if (memcmp(row, last + (size_t)y * fb->stride, fb->stride) == 0) continue;
+        if (y0 < 0) y0 = y;
+        y1 = y;
+    }
+    if (y0 < 0) return;
+    memcpy(last, fb->bits, size);
+    fprintf(stderr, "[flush] %llu ms: rows %d-%d%s\n", (unsigned long long)e200_hal_millis(), y0,
+            y1, new_screen ? ", new screen" : "");
+}
+
+static bool new_screen_asked;
+
 void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
 {
     (void)dirty; /* the simulator redraws the whole window */
+    log_flush(fb, new_screen_asked);
+    new_screen_asked = false;
     void *pixels;
     int pitch;
     if (SDL_LockTexture(texture, NULL, &pixels, &pitch) != 0) return;
@@ -110,6 +145,13 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
     }
     SDL_UnlockTexture(texture);
     present();
+}
+
+/* The window shows every flush whole: nothing to clear. Only the flush
+ * log notes it. */
+void e200_hal_display_new_screen(void)
+{
+    new_screen_asked = true;
 }
 
 /* ---- Keyboard --------------------------------------------------------- */

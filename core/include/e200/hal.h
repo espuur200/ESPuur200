@@ -29,6 +29,11 @@ const e200_display_profile *e200_hal_display_profile(void);
  * a driver may refresh more than that but never needs to. */
 void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty);
 
+/* The next flush shows a new screen: another app, or the lock, in place of
+ * the last. A panel that keeps traces of earlier images (e-paper) may
+ * clear them with a full refresh then; others ignore it. */
+void e200_hal_display_new_screen(void);
+
 /* Step the display's brightness by `delta` levels (0 only reads it),
  * staying within the target's range, and keep the level for the next
  * start. Returns the level now, from 1 (the dimmest) up, or -1 when the

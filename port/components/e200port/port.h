@@ -107,6 +107,10 @@ void port_net_pause(bool pause);
 /* Board (hal_display.c): bring up the panel, clear it and switch the
  * backlight on. Until it succeeds, flushes are dropped. */
 esp_err_t port_display_init(void);
+/* Board (hal_display.c), optional: a bench command for the display
+ * (0x1D 'E' c arg on the console, hal_keys.c); -1 for a byte that did not
+ * come. Boards without one have a weak empty default. */
+void port_display_command(int c, int arg);
 /* Board (hal_display.c): write what the panel shows to the console, for
  * tools/device_screenshot.py (the format is in the CoreS3-SE's
  * hal_display.c). Call it from the task that flushes. */

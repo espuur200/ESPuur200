@@ -80,6 +80,8 @@ static void usage(const char *argv0)
            "                                              the network)\n"
            "                       The keys act for real: saving writes the file.\n"           "  E200_SIM_MIC=FILE    (environment) the microphone plays this 16 kHz\n"
            "                       mono 16-bit WAV in real time, then silence\n"
+           "  E200_SIM_FLUSH_LOG=1 (environment) log each flush that changes pixels,\n"
+           "                       with its rows: what an e-paper panel refreshes\n"
            "  --net WIFI[:DBM][,TAILNET]\n"
            "                       what the status row shows of the network\n"
            "                       (default up:-50): WIFI is up, connecting,\n"

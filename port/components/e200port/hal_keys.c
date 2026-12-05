@@ -27,6 +27,9 @@
  *   0x1D 'P' c     power (power.c, tools/device_power.py): 'i' short
  *                  idle now, 's' deep standby, 'b' as the power key, 'w'
  *                  report the start, 'l' list the power locks
+ *   0x1D 'E' c a   the display's own bench command c with argument a
+ *                  (port_display_command; the e-paper board's
+ *                  hal_display.c), ignored on other boards
  *   0x1D           anything else, or nothing within 100 ms: send the
  *                  screen (hal_display.c, tools/device_screenshot.py),
  *                  with CONFIG_ESP200_SCREEN_DUMP; the byte after it, if
@@ -366,6 +369,13 @@ static int next_byte(int timeout_ms)
     return rx.data[rx_pos++];
 }
 
+/* A board whose display has no bench commands. */
+__attribute__((weak)) void port_display_command(int c, int arg)
+{
+    (void)c;
+    (void)arg;
+}
+
 static void command(void)
 {
     int b = next_byte(COMMAND_WAIT_MS);
@@ -383,6 +393,11 @@ static void command(void)
 #endif
     if (b == 'P') {
         port_power_command(next_byte(COMMAND_WAIT_MS));
+        return;
+    }
+    if (b == 'E') {
+        int c = next_byte(COMMAND_WAIT_MS);
+        port_display_command(c, next_byte(COMMAND_WAIT_MS));
         return;
     }
     if (b >= 0) rx_pos--; /* not a command: a key, read as usual */

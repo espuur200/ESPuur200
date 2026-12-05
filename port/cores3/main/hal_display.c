@@ -211,6 +211,11 @@ esp_err_t port_display_sleep(bool sleep)
     return ESP_OK;
 }
 
+/* An LCD shows each flush as it is: nothing to clear. */
+void e200_hal_display_new_screen(void)
+{
+}
+
 int e200_hal_brightness(int delta)
 {
     if (!io) return -1;

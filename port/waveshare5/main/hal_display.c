@@ -184,6 +184,11 @@ esp_err_t port_display_sleep(bool sleep)
 }
 
 /* The backlight is on or off; there are no levels to step through. */
+/* An LCD shows each flush as it is: nothing to clear. */
+void e200_hal_display_new_screen(void)
+{
+}
+
 int e200_hal_brightness(int delta)
 {
     (void)delta;
