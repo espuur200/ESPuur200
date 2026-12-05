@@ -1,6 +1,8 @@
 /* Clock and storage paths. The notes and the dictionary are on the SD
  * card, the settings and the files kept apart from them in the flash
  * partition (storage.c mounts both). The network is in hal_net.c and hal_tls.c. */
+#include <stdio.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <time.h>
 
@@ -106,6 +108,26 @@ static const char *flash_file(const char *path)
     return port_storage_flash_ready() ? path : NULL;
 }
 
+/* A board whose display scans out of PSRAM (the Tab5) shows a blue flash
+ * while the flash is written, as that freezes the cache the scan-out reads
+ * through. Such a board keeps the state files that change as the user works
+ * on the card, in PORT_DICT_DIR, and falls back to the flash with no card. */
+__attribute__((weak)) bool port_state_on_card(void)
+{
+    return false;
+}
+
+static const char *state_file(const char *name, char *buf, size_t cap)
+{
+    if (port_state_on_card() && port_storage_sd_ready()) {
+        mkdir(PORT_DICT_DIR, 0777);
+        snprintf(buf, cap, "%s/%s", PORT_DICT_DIR, name);
+        return buf;
+    }
+    snprintf(buf, cap, "%s/%s", PORT_FLASH_ROOT, name);
+    return flash_file(buf);
+}
+
 bool e200_hal_can_restart(void)
 {
     return true;
@@ -141,7 +163,8 @@ void e200_hal_dict_cache(unsigned *blocks, unsigned *rows)
 
 const char *e200_hal_learn_file(void)
 {
-    return flash_file(PORT_FLASH_ROOT "/learn.tsv");
+    static char path[40];
+    return state_file("learn.tsv", path, sizeof path);
 }
 
 /* In flash rather than on the card, so that unsaved text is kept while no
@@ -149,17 +172,20 @@ const char *e200_hal_learn_file(void)
  * typing. */
 const char *e200_hal_session_file(void)
 {
-    return flash_file(PORT_FLASH_ROOT "/session.txt");
+    static char path[40];
+    return state_file("session.txt", path, sizeof path);
 }
 
 const char *e200_hal_front_file(void)
 {
-    return flash_file(PORT_FLASH_ROOT "/front.txt");
+    static char path[40];
+    return state_file("front.txt", path, sizeof path);
 }
 
 const char *e200_hal_calc_file(void)
 {
-    return flash_file(PORT_FLASH_ROOT "/calc.txt");
+    static char path[40];
+    return state_file("calc.txt", path, sizeof path);
 }
 
 const char *e200_hal_ssh_config_file(void)

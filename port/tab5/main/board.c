@@ -279,3 +279,10 @@ esp_err_t port_pmic_off(void)
 {
     return ESP_ERR_NOT_SUPPORTED;
 }
+
+/* The display scans out of PSRAM through the cache, which a flash write
+ * freezes: the glass flashed blue at every app switch and after typing. */
+bool port_state_on_card(void)
+{
+    return true;
+}

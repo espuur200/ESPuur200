@@ -150,6 +150,11 @@ bool port_storage_flash_ready(void);
 #define PORT_DICT_DIR   PORT_SD_ROOT "/.esp200"
 #define PORT_DICT_FILE  PORT_DICT_DIR "/dict.bin"
 
+/* A board that must not write its flash while the display is lit (the Tab5)
+ * returns true: the session, front-app, calc and learned-conversions files
+ * then go on the card (hal_system.c). */
+bool port_state_on_card(void);
+
 /* storage_test.c: bench checks of storage (CONFIG_ESP200_STORAGE_TEST). */
 void port_storage_test(void);
 

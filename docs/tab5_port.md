@@ -269,3 +269,20 @@ P4 and runs the editor:
 Not done: the keyboard (above), power button and power states (PM is off, no
 frequency scaling or light sleep), microphone (ES7210), touch, golden images
 for 640x360, SSH checks.
+
+## Blue flash at app switches and after typing (2026-12-05, fixed)
+
+The glass flashed blue at every app switch and after each pause in typing.
+It was not the display code: slicing the frame writes, writing only changed
+pixels, a lower pixel clock (which flickered at rest), 128-byte L2 lines
+(which flickered at rest) and the SD clock all made no or a small difference.
+Skipping the two writes the editor and the host make at those moments (the
+session file and the front-app file) made it vanish. Both were in the
+internal flash (`/flash`); a flash write freezes the cache, and the DPI
+scan-out reads the PSRAM frame through it, so it stalls (the IDF's underrun
+log did not fire). The Tab5 now keeps the session, front-app, calc and
+learned-conversions files on the card in `.esp200` (`port_state_on_card()`,
+`hal_system.c`), with the flash as the fallback when no card is in. Settings,
+the SSH config, known hosts and NVS (brightness, bonds) are still written to
+flash, so a flash flash is possible when those change. Anything new that
+writes often must go on the card on this board.
