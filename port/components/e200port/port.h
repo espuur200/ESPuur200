@@ -30,6 +30,9 @@ esp_err_t port_board_init(void);
 /* Board: the I2C bus the keyboard controller is on (i2c_keyboard.c), made
  * on the first call, with `where` naming it for the log. The keyboard is
  * added to it as a device of its own, at its own speed. */
+/* ble_keyboard.c: board hook run before NimBLE starts (weak: does nothing);
+ * the Tab5 brings up the C6's controller and binds the HCI link. */
+esp_err_t port_ble_controller_up(void);
 esp_err_t port_keyboard_bus(i2c_master_bus_handle_t *bus, const char **where);
 /* Board: switch the SD slot's supply. Off acts as pulling the card out;
  * the storage checks use it, and skip those checks when it is not

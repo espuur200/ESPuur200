@@ -2,4 +2,4 @@ dependencies:
   espressif/esp_lcd_st7123: "1.0.2"
   # Wi-Fi and Bluetooth through the ESP32-C6 (ESP-Hosted over SDIO)
   espressif/esp_wifi_remote: "1.6.5"
-  espressif/esp_hosted: "3.1.0"
+  espressif/esp_hosted: "2.11.7"

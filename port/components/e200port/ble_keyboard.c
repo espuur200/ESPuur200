@@ -41,6 +41,13 @@
 #include "e200/hidkbd.h"
 #include "port.h"
 
+/* A board whose controller is not on the chip (the Tab5's is on the
+ * ESP32-C6, behind ESP-Hosted) brings it up here, before NimBLE starts. */
+__attribute__((weak)) esp_err_t port_ble_controller_up(void)
+{
+    return ESP_OK;
+}
+
 static const char *TAG = "ble-kbd";
 
 #define PAIR_WINDOW_MS   (2 * 60 * 1000)
@@ -434,6 +441,7 @@ esp_err_t port_ble_keyboard_start(void)
     wake = xSemaphoreCreateBinary();
     if (!synced || !wake) return ESP_ERR_NO_MEM;
 
+    ESP_RETURN_ON_ERROR(port_ble_controller_up(), TAG, "BT controller");
     ESP_RETURN_ON_ERROR(nimble_port_init(), TAG, "NimBLE");
     ble_hs_cfg.sync_cb = on_sync;
     ble_hs_cfg.reset_cb = on_reset;
