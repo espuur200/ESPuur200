@@ -1,0 +1,136 @@
+# Tab5 port plan
+
+Status 2026-12-05: planned, nothing built. The board was attached to the dev
+machine but did not show on USB (see "First contact"). Facts below come from
+M5Stack's Tab5 page, the Espressif `m5stack_tab5` BSP (v1.3.4) and its
+dependency list; items marked (check) are not stated there and must be
+confirmed on the board or in M5Stack's schematic before they are relied on.
+
+## Hardware facts
+
+- ESP32-P4 (two RISC-V cores, 360 MHz), 16 MB flash, 32 MB PSRAM. No radio:
+  Wi-Fi 6 and BLE come from an ESP32-C6-MINI-1U over SDIO2
+  (D0 G11, D1 G10, D2 G9, D3 G8, CMD G13, CLK G12; C6 reset G15, C6 IO2 G14),
+  powered by WLAN_PWR_EN (expander 2, P0).
+- Display: 5" 1280x720 on MIPI-DSI, two data lanes, backlight on G22.
+  Three production variants: ILI9881C + GT911 touch (2025-05), ST7123 with
+  integrated touch (2025-10), ST7121 (2026-04). The sticker on the back tells
+  which; touch is at 0x14 (GT911) or 0x55 (ST7123/ST7121). The BSP has
+  drivers `esp_lcd_ili9881c`, `esp_lcd_st7123`; the ST7121 variant is told
+  from the others by probing the touch chip at 0x55. Native orientation,
+  lane rate and timings are not documented (check; take them from the BSP's
+  source, which is the reference for the start-up commands).
+- I2C main bus G31 (SDA) / G32 (SCL): ES8388 0x10, ES7210 0x40, touch,
+  BMI270 0x68, RX8130CE RTC 0x32, INA226 battery monitor 0x41, PI4IOE5V6408
+  expanders 0x43 and 0x44.
+- Expander 0x43: LCD_RST is bit 4 (stated; it must be driven push-pull or
+  open-drain while low and switched to input pull-up for high, or the I2C
+  bus misbehaves); inferred: P0 antenna select, P1 speaker enable, P2
+  EXT5V_EN (Port A and M-Bus 5 V), P5 touch reset, P6 camera reset, P7
+  headphone detect.
+  Expander 0x44: P0 WLAN_PWR_EN (stated); inferred P3 USB5V_EN (USB-A
+  power), P4 power-off pulse, P5-P7 IP2326 charger lines.
+- microSD: SDIO DAT0-3 G39-G42, CLK G43, CMD G44 (SPI-mode names on the same
+  pins). The card's I/O supply (an on-chip LDO channel?) is not stated (check).
+- Console/USB: the Type-C port is "USB 2.0 device/OTG"; whether it is the P4's
+  USB Serial/JTAG is not stated (check; it decides how every tool in
+  `tools/` talks to the board). UART0 pins G37/G38 and G6/G7 are on the
+  M-Bus. Download mode: hold the power button until the green LED blinks fast.
+- Power button goes to a small coprocessor (PMS150G-U06), not to a stated GPIO
+  (check). Single click on, double click off. Shut down before pulling power
+  or the battery; wait 5 s before starting again or the IMU may not initialise.
+- Grove Port A: G53 (yellow) / G54 (white), 5 V from EXT5V_EN. M-Bus pins
+  listed on M5Stack's page (G31/G32 is the internal bus, G5/G18/G19 SPI,
+  G37/G38 UART0). The Tab5 Keyboard (SDA G0, SCL G1, interrupt G50 in
+  `docs/project_brief.md`'s notes) should be confirmed against the connector.
+- RS-485 (G20/G21/G34), camera (G36 MCLK), audio (I2S G26-G30) exist and are
+  not part of this port yet. The ES7210 microphones matter for dictation
+  (step 15).
+
+## What carries over
+
+`port/components/e200port` is already the shared boundary (`port.h`). The
+Tab5 project, `port/tab5`, follows `port/crowpanel579`: a `main` with only
+`board.c`, `hal_display.c` and `storage.c`. The core is unchanged apart from
+one display profile.
+
+Things in the shared component that assume an ESP32-S3 and will need work
+(all found by reading `e200port/CMakeLists.txt` and the sources):
+
+- `CMakeLists.txt` requires `esp_driver_sdspi`, `bt`, `esp_hid`,
+  `esp_driver_usb_serial_jtag`: on the P4 `bt` does not exist (Bluetooth is
+  on the C6) and the build needs `esp_wifi_remote`/`esp_hosted` for
+  `esp_wifi`. These dependencies need to become conditional on the target.
+- `ble_keyboard.c` uses NimBLE and a `--wrap` of `ble_gap_connect`; on the P4
+  this goes through hosted HCI. Untried; last in the order.
+- `power.c` is written for the AXP2101 and the S3's light sleep and wake
+  pins; the Tab5 has other chips and the P4 wakes from deep sleep only on its
+  low-power pins. Expect a separate, smaller first version.
+- `i2c_keyboard.c` takes SDA/SCL from `port_keyboard_bus()`, which the board
+  supplies, so the keyboard's pins are a board matter. The interrupt pin is a
+  Kconfig setting.
+- Vendored `third_party/libssh2`, `microlink` and `opus` must build for
+  `esp32p4` (opus is fixed-point and should); MicroLink over hosted Wi-Fi is
+  untested.
+- The simulator's display profile list gets `640x360` (1280x720 drawn with
+  doubled pixels, 80 x 22 cells at 16 dots) with golden images.
+  `hal_display.c` writes each changed row of the 1-bit framebuffer into a
+  PSRAM frame twice over, in both directions, and rotates if the panel is
+  portrait natively (check).
+
+## Order of work
+
+Each stage ends with something checked on the board.
+
+1. **First contact.** Find the board on USB, read the chip and revision
+   (`esptool chip-id`, `flash-id`), save the factory image
+   (`~/.local/share/esp200/tab5-factory-16MB.bin`, as for the other boards),
+   see which variant the sticker says, and read the I2C bus (expanders,
+   touch, RTC, INA226). Settle the console question.
+2. **Skeleton.** `port/tab5` with `idf.py set-target esp32p4`, the e200core
+   and e200port components building (conditional requirements), a `board.c`
+   that sets up the two expanders (LCD reset with the push-pull rule, touch
+   reset, 5 V) and the PMIC-less rails, logging over the console.
+3. **Display.** MIPI-DSI with the variant chosen by probing; backlight on
+   G22; `640x360` profile; the flush; screen dump so
+   `tools/device_screenshot.py` works. The Espressif BSP is the model for
+   start-up commands; the project keeps its own `hal_display.c` (no LVGL).
+4. **SD card on SDMMC** (`storage.c`): status checks and the put-back card
+   recovery redone for the SDMMC host; storage checks rerun in `e200test`
+   folders only, on a card the owner agrees is scratch (ask first; the
+   cards on the other boards are the scratch ones).
+5. **Tab5 Keyboard** through `i2c_keyboard.c` and `e200_tab5kbd`, pins from
+   the connector; then the console keys. Together with 1-4 this is offline
+   writing and Japanese input (the dictionary on the card): the milestone
+   decided for the CoreS3-SE, reproduced here.
+6. **Wi-Fi and TLS through the C6** (`esp_hosted`, `esp_wifi_remote`, pinned;
+   the C6's firmware must match, and updating it may be needed). Then
+   completion, MicroLink and SSH.
+7. **BLE keyboard via the C6.** Least certain; may be dropped here since the
+   keyboard is I2C.
+8. **Power:** battery from the INA226, charger state, RTC clock
+   (`port_rtc_*`), idle and deep standby; the power button via whatever
+   reaches the coprocessor.
+9. **Microphone** (ES7210) for dictation, speaker last.
+
+Rough effort for 1-5 (offline writing): 2-3 days, 6-8 another 3-4; the
+earlier estimate in `project_brief.md` (3-5 days) stands.
+
+## First contact (2026-12-05)
+
+`lsusb` shows no Espressif device and there is no `/dev/ttyACM*` or
+`ttyUSB*`: the Tab5 is either off, on a cable that carries power only, or
+its port is not the USB Serial/JTAG. To try: a data cable in the Type-C
+port, a single click on the power button (the green LED), and if still
+nothing, download mode (hold the power button until the LED blinks fast).
+Note the board needs its battery or the Type-C supply to start.
+
+## Risks
+
+- Display variants differ; an unsupported future variant would stay dark.
+- Hosted Wi-Fi's memory and latency are unknown; the PSRAM/internal-RAM
+  budgets measured on a P4 say little about the S3 devices.
+- Early P4 silicon needs a chip-revision setting (check the revision at
+  first contact).
+- The expander bit positions above are inferred from a flattened table.
+  Verify each by reading the expanders before driving them.
