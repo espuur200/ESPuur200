@@ -5318,7 +5318,13 @@ times) at 16 and 12 dots, 2026-12-05: a key while composing 7.7 ms median
 to the end of the flush, conversion 220 ms median cold (522 ms worst), 30
 ms warm, all as on the other boards; each key on the glass 137 ms median.
 With Wi-Fi, BLE, the tailnet and completion the internal heap stays above
-70 KB; with an SSH session above 52 KB. A completion arrives as one
+70 KB; with an SSH session above 52 KB. With Bluetooth scanning for a
+keyboard too (`E200_KEYBOARD_SOURCE=any`), `tools/load_bench.py` (SSH
+running `top` behind the editor, 6 completions, Japanese input, a Wi-Fi
+drop) met every limit: internal heap at worst 39.8 KB, largest block 31.7
+KB (the CoreS3-SE's worst under the same load was 19.3 KB), so a panel
+that keeps its own image leaves room for BLE as the rule above says. A
+connected BLE keyboard was not tried. A completion arrives as one
 refresh. `top` over SSH redraws about twice a second, a 111 ms refresh
 each.
 
