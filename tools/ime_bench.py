@@ -60,6 +60,9 @@ SENTENCES = [
 SIZES = (16, 14, 12, 10, 8)
 
 LAT = re.compile(r"\[e200-lat\] (.*?): (\d+) us to the end of the flush; flush (\d+) us, (\d+) rows")
+# The e-paper board's display task: one line per refresh with how long its
+# keys took to reach the glass (port/crowpanel579/main/hal_display.c).
+INK = re.compile(r"\[e200-ink\] (\d+) keys: (\d+) to (\d+) us key to ink; (\w+) refresh (\d+) us")
 KKC = re.compile(r"\[e200-kkc\] (\w+) (\d+) bytes: (\d+) us, (\d+) words; blocks (\d+) read (\d+) "
                  r"cached, rows (\d+) read (\d+) cached, (\d+) bytes in (\d+) us, (\d+) failed")
 
@@ -70,6 +73,8 @@ class Bench:
         self.pending = b""
         self.completions = 0
         self.records = []
+        self.ink = []  # (pass, newest key to ink, oldest key to ink, refresh) per refresh
+        self.pass_no = 0
 
     def line(self, timeout):
         """The next line from the board, or None after timeout seconds."""
@@ -85,6 +90,9 @@ class Bench:
         text = line.decode("utf-8", "replace").rstrip("\r")
         if "[e200-complete]" in text:
             self.completions += 1
+        m = INK.search(text)
+        if m:
+            self.ink.append((self.pass_no, int(m.group(2)), int(m.group(3)), int(m.group(5))))
         return text
 
     def press(self, data, kind, pass_no, sentence):
@@ -194,6 +202,7 @@ def main():
     space, enter, esc = encode_key(None, 0, " "), encode_key("enter", 0), encode_key("esc", 0)
 
     for p in range(1, args.passes + 1):
+        bench.pass_no = p
         for i, romaji in enumerate(SENTENCES):
             for ch in romaji:
                 bench.press(encode_key(None, 0, ch), "type", p, i)
@@ -237,6 +246,13 @@ def main():
         show("Enter (accept), to display", [r for r in rp if r["kind"] == "accept"],
              lambda r: r["latency_us"])
         show("flush (all keys)", rp, lambda r: r["flush_us"])
+        ink = [x for x in bench.ink if x[0] == p]
+        if ink:  # e-paper: the keys' way to the glass, refresh by refresh
+            for title, i in (("e-paper: newest key to the glass", 1),
+                             ("e-paper: oldest key to the glass", 2), ("e-paper: refresh", 3)):
+                s = stats([x[i] for x in ink])
+                print(f"  {title:34} n={s['n']:4}  median {ms(s['median'])}  p90 {ms(s['p90'])}"
+                      f"  p99 {ms(s['p99'])}  max {ms(s['max'])} ms")
         blocks = [x for r in rp for x in r["kkc"]]
         if blocks:
             br = sum(x["block_reads"] for x in blocks)

@@ -84,8 +84,14 @@ static const uint8_t sides[2] = {0, SLAVE};
 #define UPD_PART    0xDC
 #define UPD_OFF     0x83
 
-/* Full refreshes clear what partial ones leave behind; one every so many. */
-#define FULL_EVERY  100
+/* Full refreshes, with the OTP's charge-balanced waveform, are the
+ * counterweight to the own waveform and the cleaning pass, which push each
+ * pixel one way only. One flashes the panel for 2.3 s, so it is done in
+ * short idle (the screen "off", which on e-paper changes nothing to see)
+ * after FULL_AT_IDLE partial refreshes or more, and while typing only past
+ * FULL_EVERY. (100 while typing interrupted the Japanese input bench.) */
+#define FULL_AT_IDLE 20
+#define FULL_EVERY  1000
 /* After this long with nothing to show, the analog supply goes off. */
 #define ANALOG_OFF_MS 3000
 #define BUSY_TIMEOUT_MS 5000
@@ -217,8 +223,41 @@ static esp_err_t write_rows(uint8_t ram, const uint8_t (*img)[EPD_STRIDE], int y
     return ESP_OK;
 }
 
+/* The runs of rows of `img` that differ from `shown` (all of them with
+ * `all`) into one RAM of both controllers: the status row and the line
+ * being typed are far apart, and the rows between them need not go out.
+ * Runs closer than RUN_GAP rows go as one, as each costs a few commands.
+ * Returns the rows written, or -1. */
+#define RUN_GAP 4
+static const uint8_t (*shown_rows)[EPD_STRIDE]; /* set to `shown` below */
+
+static int write_changed(uint8_t ram, const uint8_t (*img)[EPD_STRIDE], bool all)
+{
+    int written = 0;
+    for (int y = 0; y < EPD_H;) {
+        if (!all && memcmp(img[y], shown_rows[y], EPD_STRIDE) == 0) {
+            y++;
+            continue;
+        }
+        int a = y, b = y, quiet = 0;
+        for (y++; y < EPD_H && quiet < RUN_GAP; y++) {
+            if (all || memcmp(img[y], shown_rows[y], EPD_STRIDE) != 0) {
+                b = y;
+                quiet = 0;
+            } else {
+                quiet++;
+            }
+        }
+        y = b + 1;
+        if (write_rows(ram, img, a, b) != ESP_OK) return -1;
+        written += b - a + 1;
+    }
+    return written;
+}
+
 static bool analog_on;
 static bool lut_ready; /* the waveform chosen for partial refreshes is loaded (E6) */
+static bool otp_loaded; /* the OTP's voltages are loaded, for an own LUT */
 
 /* Start-up or after deep sleep: reset, the controllers' own start, the
  * temperature read. Their RAM is lost; the caller writes it again. */
@@ -232,6 +271,7 @@ static esp_err_t controllers_init(void)
     ESP_RETURN_ON_ERROR(CMD(0x18, 0x80), TAG, "internal temperature sensor");
     analog_on = false;
     lut_ready = false;
+    otp_loaded = false;
     return ESP_OK;
 }
 
@@ -265,6 +305,18 @@ static int partials; /* since the last full refresh */
 static volatile int variant = 2;
 static volatile uint8_t temp = 0x64, frames = 8, fr = 0x44, polarity = 0;
 
+/* The cleaning pass (E6): when typing has paused for clean_ms after a
+ * partial refresh with the own waveform, one more refresh drives every
+ * pixel towards the colour it already has for clean_frames frames (0: no
+ * cleaning), which nothing changes colour in and so does not flash. It is
+ * meant to whiten what erasing left grey and darken thin strokes. */
+/* 16 frames chosen 2026-12-05: on three passes of type, erase and retype,
+ * 8 frames left a faint grey where the cursor and erased text had been,
+ * 20 frames none. */
+static volatile uint8_t clean_frames = 16;
+static volatile int clean_ms = 1000;
+static volatile bool clean_now;
+
 /* The black/white waveform setting (SSD1683 datasheet, figure 6-7): five
  * LUTs of 42 bytes (six groups: RP, phases A-D as VS<<6 | TP, SR AB, SR
  * CD), VCOM's first, then one for each (old, new) pair of a pixel, then
@@ -279,26 +331,58 @@ static volatile uint8_t temp = 0x64, frames = 8, fr = 0x44, polarity = 0;
 #define VS_VSH1 1u
 #define VS_VSL  2u
 
-static void custom_lut(uint8_t *lut)
+/* The own waveform for typing, or for the cleaning pass (`clean`), which
+ * drives the pixels that keep their colour instead of those that change. */
+static void custom_lut(uint8_t *lut, bool clean)
 {
     memset(lut, 0, LUT_BYTES);
+    /* VSH1 drives a pixel towards black and VSL towards white (seen by
+     * the owner 2026-12-05: a cleaning pass written the other way round
+     * turned the whole screen to grey with light text). Polarity 1 swaps
+     * them, for trying. */
+    const uint8_t to_black = polarity ? VS_VSL : VS_VSH1;
+    const uint8_t to_white = polarity ? VS_VSH1 : VS_VSL;
     const struct {
         int at;
         uint8_t vs;
     } luts[] = {
         {LUT_C, VS_VSS}, /* VCOM at DCVCOM */
-        {LUT_WW, VS_VSS},
-        {LUT_BB, VS_VSS},
-        {LUT_BW, polarity ? VS_VSL : VS_VSH1},
-        {LUT_WB, polarity ? VS_VSH1 : VS_VSL},
+        {LUT_WW, clean ? to_white : VS_VSS},
+        {LUT_BB, clean ? to_black : VS_VSS},
+        /* The datasheet's names for these two do not say which way the
+         * pixel goes; the first is the one used for white to black. */
+        {LUT_BW, to_black},
+        {LUT_WB, to_white},
     };
+    const uint8_t n = (uint8_t)((clean ? clean_frames : frames) & 0x3F);
     for (size_t i = 0; i < sizeof luts / sizeof luts[0]; i++) {
         uint8_t *g = lut + luts[i].at;
-        g[0] = 1;                                           /* RP: once */
-        g[1] = (uint8_t)(luts[i].vs << 6 | (frames & 0x3F)); /* phase A */
-        g[5] = 1;                                           /* SR AB: once */
+        g[0] = 1;                                /* RP: once */
+        g[1] = (uint8_t)(luts[i].vs << 6 | n);   /* phase A */
+        g[5] = 1;                                /* SR AB: once */
     }
     lut[224] = fr;
+}
+
+/* The OTP's voltages and the rest for the real temperature, loaded before
+ * an own LUT is written over its waveform. 0xB1 leaves the clock off, so
+ * the next refresh turns it and the analog supply on again (0xCC). */
+static esp_err_t load_otp(void)
+{
+    if (otp_loaded) return ESP_OK;
+    ESP_RETURN_ON_ERROR(update(0xB1, 1000), TAG, "load OTP");
+    otp_loaded = true;
+    analog_on = false;
+    return ESP_OK;
+}
+
+static esp_err_t write_lut(bool clean)
+{
+    static uint8_t lut[LUT_BYTES];
+    custom_lut(lut, clean);
+    for (int i = 0; i < 2; i++)
+        ESP_RETURN_ON_ERROR(cmd(0x32 | sides[i], lut, sizeof lut), TAG, "LUT");
+    return ESP_OK;
 }
 
 /* Make the chosen waveform the controllers' own before a partial refresh. */
@@ -309,14 +393,11 @@ static esp_err_t prepare_lut(void)
         ESP_RETURN_ON_ERROR(CMD(0x1A, temp, 0x00), TAG, "temperature");
         /* 0x99: load display mode 2's LUT (0x91 would load mode 1's). */
         ESP_RETURN_ON_ERROR(update(0x99, 1000), TAG, "load LUT");
+        otp_loaded = false; /* the hot waveform is not the real one */
+        analog_on = false;
     } else {
-        /* The voltages and the rest from the OTP for the real temperature,
-         * then our LUT over it, in both controllers. */
-        ESP_RETURN_ON_ERROR(update(0xB1, 1000), TAG, "load OTP");
-        static uint8_t lut[LUT_BYTES];
-        custom_lut(lut);
-        for (int i = 0; i < 2; i++)
-            ESP_RETURN_ON_ERROR(cmd(0x32 | sides[i], lut, sizeof lut), TAG, "LUT");
+        ESP_RETURN_ON_ERROR(load_otp(), TAG, "OTP");
+        ESP_RETURN_ON_ERROR(write_lut(false), TAG, "own LUT");
     }
     lut_ready = true;
     ESP_LOGI(TAG, "waveform %d ready (temp 0x%02x, %d frames, fr 0x%02x, polarity %d)", variant,
@@ -324,12 +405,13 @@ static esp_err_t prepare_lut(void)
     return ESP_OK;
 }
 
-/* One refresh of rows y0 to y1 of `img` (all of it for a full one). */
-static esp_err_t refresh(const uint8_t (*img)[EPD_STRIDE], int y0, int y1, bool full,
-                         int64_t *us)
+/* One refresh of the rows of `img` that differ from what is shown (all of
+ * it for a full one). */
+static esp_err_t refresh(const uint8_t (*img)[EPD_STRIDE], bool full, int64_t *us, int *rows)
 {
     int64_t t0 = esp_timer_get_time();
-    ESP_RETURN_ON_ERROR(write_rows(0x24, img, y0, y1), TAG, "new image");
+    *rows = write_changed(0x24, img, full);
+    if (*rows < 0) return ESP_FAIL;
     if (full) {
         /* Mode 1 drives every pixel to its colour; the old RAM is not
          * used (0x21: bypass it as 0). */
@@ -337,6 +419,7 @@ static esp_err_t refresh(const uint8_t (*img)[EPD_STRIDE], int y0, int y1, bool 
         ESP_RETURN_ON_ERROR(update(UPD_FULL, BUSY_TIMEOUT_MS), TAG, "full refresh");
         analog_on = false;
         lut_ready = false;
+        otp_loaded = false;
         partials = 0;
     } else {
         ESP_RETURN_ON_ERROR(CMD(0x21, 0x00, CASCADE), TAG, "update control");
@@ -350,7 +433,22 @@ static esp_err_t refresh(const uint8_t (*img)[EPD_STRIDE], int y0, int y1, bool 
         partials++;
     }
     *us = esp_timer_get_time() - t0;
-    return write_rows(0x26, img, y0, y1);
+    return write_changed(0x26, img, full) < 0 ? ESP_FAIL : ESP_OK;
+}
+
+/* The cleaning pass: the RAMs already agree (old = new = what is shown),
+ * so in display mode 2 every pixel takes the WW or BB LUT. */
+static esp_err_t clean(int64_t *us)
+{
+    int64_t t0 = esp_timer_get_time();
+    ESP_RETURN_ON_ERROR(load_otp(), TAG, "OTP");
+    ESP_RETURN_ON_ERROR(write_lut(true), TAG, "cleaning LUT");
+    lut_ready = false; /* the typing LUT is written again before the next */
+    ESP_RETURN_ON_ERROR(CMD(0x21, 0x00, CASCADE), TAG, "update control");
+    ESP_RETURN_ON_ERROR(update(analog_on ? 0x0C : 0xCC, BUSY_TIMEOUT_MS), TAG, "cleaning");
+    analog_on = true;
+    *us = esp_timer_get_time() - t0;
+    return ESP_OK;
 }
 
 /* A copy of `wanted` taken under the lock, refreshed from without it. */
@@ -360,6 +458,7 @@ static void display_task(void *arg)
 {
     (void)arg;
     bool need_init = true;
+    bool clean_due = false; /* partial refreshes since the last cleaning */
     for (;;) {
         /* Take what is wanted. */
         xSemaphoreTake(lock, portMAX_DELAY);
@@ -391,11 +490,13 @@ static void display_task(void *arg)
             if (!full && partials >= FULL_EVERY) full = true;
             if (full) y0 = 0, y1 = EPD_H - 1;
             int64_t us = 0;
-            if (refresh((const uint8_t(*)[EPD_STRIDE])next, y0, y1, full, &us) != ESP_OK)
+            int rows = 0;
+            if (refresh((const uint8_t(*)[EPD_STRIDE])next, full, &us, &rows) != ESP_OK)
                 goto failed;
             memcpy(shown[y0], next[y0], (size_t)(y1 - y0 + 1) * EPD_STRIDE);
-            ESP_LOGI(TAG, "%s refresh rows %d-%d: %lld ms", full ? "full" : "partial", y0, y1,
-                     (long long)(us / 1000));
+            clean_due = !full && variant == 2;
+            ESP_LOGI(TAG, "%s refresh rows %d-%d (%d written): %lld ms", full ? "full" : "partial",
+                     y0, y1, rows, (long long)(us / 1000));
             if (keys.n) {
                 int64_t now = esp_timer_get_time();
                 printf("[e200-ink] %d keys: %lld to %lld us key to ink; %s refresh %lld us, "
@@ -409,15 +510,43 @@ static void display_task(void *arg)
         /* Nothing to show: the analog supply off after a while, the
          * controllers to deep sleep when asked. */
         if (to_sleep && !asleep && !need_init) {
+            if (partials >= FULL_AT_IDLE) {
+                int64_t us = 0;
+                int rows = 0;
+                if (refresh((const uint8_t(*)[EPD_STRIDE])shown, true, &us, &rows) != ESP_OK)
+                    goto failed;
+                ESP_LOGI(TAG, "full refresh in short idle: %lld ms", (long long)(us / 1000));
+                clean_due = false;
+            }
             if (analog_on) update(UPD_OFF, 1000);
             analog_on = false;
             CMD(0x10, 0x01); /* deep sleep mode 1; RES wakes it */
             asleep = true;
             ESP_LOGI(TAG, "panel asleep");
         }
-        uint32_t got = ulTaskNotifyTake(pdTRUE, analog_on ? pdMS_TO_TICKS(ANALOG_OFF_MS)
-                                                          : portMAX_DELAY);
-        if (!got && analog_on) {
+        bool cleaning = (clean_due && clean_frames && !asleep) || (clean_now && !need_init);
+        TickType_t wait = clean_now   ? 0
+                          : cleaning  ? pdMS_TO_TICKS(clean_ms)
+                          : analog_on ? pdMS_TO_TICKS(ANALOG_OFF_MS)
+                                      : portMAX_DELAY;
+        uint32_t got = ulTaskNotifyTake(pdTRUE, wait);
+        if (got && !clean_now) continue; /* something new to show first */
+        if (cleaning) {
+            if (asleep) {
+                if (controllers_init() != ESP_OK) goto failed;
+                if (write_rows(0x26, (const uint8_t(*)[EPD_STRIDE])shown, 0, EPD_H - 1) != ESP_OK)
+                    goto failed;
+                asleep = false;
+            }
+            /* The new RAM too must hold what is shown. */
+            if (write_rows(0x24, (const uint8_t(*)[EPD_STRIDE])shown, 0, EPD_H - 1) != ESP_OK)
+                goto failed;
+            int64_t us = 0;
+            if (clean(&us) != ESP_OK) goto failed;
+            ESP_LOGI(TAG, "cleaning pass: %lld ms", (long long)(us / 1000));
+            clean_due = false;
+            clean_now = false;
+        } else if (analog_on) {
             update(UPD_OFF, 1000);
             analog_on = false;
         }
@@ -446,10 +575,14 @@ esp_err_t port_display_init(void)
             if (b & (1 << i)) r |= (uint8_t)(0x80 >> i);
         rev8[b] = r;
     }
+    shown_rows = (const uint8_t(*)[EPD_STRIDE])shown;
     lock = xSemaphoreCreateMutex();
     band = heap_caps_malloc(BAND_BYTES, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if (!lock || !band) return ESP_ERR_NO_MEM;
 
+    /* Held low through deep standby (board_display_off). */
+    const int held[] = {PIN_SCK, PIN_MOSI, PIN_CS, PIN_DC, PIN_RST};
+    for (size_t i = 0; i < sizeof held / sizeof held[0]; i++) gpio_hold_dis(held[i]);
     const gpio_config_t out = {
         .pin_bit_mask = (1ull << PIN_DC) | (1ull << PIN_RST),
         .mode = GPIO_MODE_OUTPUT,
@@ -508,8 +641,9 @@ void e200_hal_display_new_screen(void)
 
 /* E6's bench command (0x1D 'E' c arg): 'v' the waveform (arg '0'-'2'),
  * 't' the temperature for waveform 1, 'n' the frames, 'r' the frame rate
- * byte and 'p' the polarity for waveform 2 (arg the raw byte), 'f' a full
- * refresh now. */
+ * byte and 'p' the polarity for waveform 2 (arg the raw byte), 'c' the
+ * cleaning pass's frames (0: none) and 'w' its pause in tenths of a
+ * second, 'k' a cleaning pass now, 'f' a full refresh now. */
 void port_display_command(int c, int arg)
 {
     if (!task) return;
@@ -519,6 +653,9 @@ void port_display_command(int c, int arg)
     case 'n': frames = (uint8_t)(arg & 0x3F); break;
     case 'r': fr = (uint8_t)arg; break;
     case 'p': polarity = arg ? 1 : 0; break;
+    case 'c': clean_frames = (uint8_t)(arg & 0x3F); break;
+    case 'w': clean_ms = arg * 100; break;
+    case 'k': clean_now = true; break;
     case 'f':
         xSemaphoreTake(lock, portMAX_DELAY);
         full_asked = true;
@@ -527,9 +664,31 @@ void port_display_command(int c, int arg)
     default: return;
     }
     lut_ready = false;
-    ESP_LOGI(TAG, "bench: waveform %d, temp 0x%02x, %d frames, fr 0x%02x, polarity %d", variant,
-             temp, frames, fr, polarity);
+    ESP_LOGI(TAG, "bench: waveform %d, temp 0x%02x, %d frames, fr 0x%02x, polarity %d; "
+                  "cleaning %d frames after %d ms", variant, temp, frames, fr, polarity,
+             clean_frames, clean_ms);
     xTaskNotifyGive(task);
+}
+
+/* Before the panel's supply is cut (board.c, port_rails_off): wait until
+ * the display task has the controllers asleep, which a refresh or the full
+ * refresh of short idle may delay by up to 2.3 s, then take the lines to
+ * the panel low and hold them so through deep sleep: its ground is
+ * switched, so a line left high would feed it. */
+esp_err_t board_display_off(int timeout_ms)
+{
+    if (!task) return ESP_OK;
+    port_display_sleep(true);
+    int64_t end = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+    while (!asleep && esp_timer_get_time() < end) vTaskDelay(pdMS_TO_TICKS(10));
+    if (!asleep) ESP_LOGW(TAG, "the panel did not go to sleep in %d ms", timeout_ms);
+    const int pins[] = {PIN_SCK, PIN_MOSI, PIN_CS, PIN_DC, PIN_RST};
+    for (size_t i = 0; i < sizeof pins / sizeof pins[0]; i++) {
+        gpio_set_direction(pins[i], GPIO_MODE_OUTPUT);
+        gpio_set_level(pins[i], 0);
+        gpio_hold_en(pins[i]);
+    }
+    return asleep ? ESP_OK : ESP_ERR_TIMEOUT;
 }
 
 /* No front light. */
@@ -539,11 +698,19 @@ int e200_hal_brightness(int delta)
     return -1;
 }
 
+/* The first key waiting for a flush, for the [e200-lat] line the other
+ * boards print too (key to the end of the flush, tools/ime_bench.py). */
+static const char *lat_name;
+static int64_t lat_arrived;
+
 void port_trace_key(const char *name, int64_t arrived_us)
 {
-    (void)name;
     const key_times one = {1, arrived_us, arrived_us};
     key_times_add(&typed, &one);
+    if (!lat_name) {
+        lat_name = name;
+        lat_arrived = arrived_us;
+    }
 }
 
 void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
@@ -553,7 +720,14 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
     int width = fb->width < EPD_W ? fb->width : EPD_W;
     int height = fb->height < EPD_H ? fb->height : EPD_H;
     if (y1 > height) y1 = height;
-    if (!task || dirty.w <= 0 || y1 <= y0) return;
+    if (!task || dirty.w <= 0 || y1 <= y0) {
+        if (lat_name) {
+            printf("[e200-lat] %s: %lld us to the end of the flush; flush 0 us, 0 rows\n",
+                   lat_name, (long long)(esp_timer_get_time() - lat_arrived));
+            lat_name = NULL;
+        }
+        return;
+    }
 
     const size_t nbytes = (size_t)(width + 7) / 8;
     int64_t t0 = esp_timer_get_time();
@@ -577,8 +751,19 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
         new_screen = false;
         xTaskNotifyGive(task);
     }
-    ESP_LOGD(TAG, "flush rows %d-%d: %d changed, %lld us", y0, y1 - 1, rows,
-             (long long)(esp_timer_get_time() - t0));
+    int64_t us = esp_timer_get_time() - t0;
+    ESP_LOGD(TAG, "flush rows %d-%d: %d changed, %lld us", y0, y1 - 1, rows, (long long)us);
+    static bool first = true;
+    if (first) {
+        ESP_LOGI(TAG, "first flush: %d rows, %lld us", rows, (long long)us);
+        port_report_memory("first flush");
+        first = false;
+    }
+    if (lat_name) {
+        printf("[e200-lat] %s: %lld us to the end of the flush; flush %lld us, %d rows\n",
+               lat_name, (long long)(esp_timer_get_time() - lat_arrived), (long long)us, rows);
+        lat_name = NULL;
+    }
 }
 
 /* The screen dump, in the CoreS3-SE's format (port/cores3/main/hal_display.c),
