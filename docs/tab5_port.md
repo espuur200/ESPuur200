@@ -118,12 +118,25 @@ earlier estimate in `project_brief.md` (3-5 days) stands.
 
 ## First contact (2026-12-05)
 
-`lsusb` shows no Espressif device and there is no `/dev/ttyACM*` or
-`ttyUSB*`: the Tab5 is either off, on a cable that carries power only, or
-its port is not the USB Serial/JTAG. To try: a data cable in the Type-C
-port, a single click on the power button (the green LED), and if still
-nothing, download mode (hold the power button until the LED blinks fast).
-Note the board needs its battery or the Type-C supply to start.
+Done after the cable was in: the board shows as an Espressif USB
+Serial/JTAG device, `/dev/ttyACM0` (`/dev/serial/by-id` names it), so the
+console question is settled and the tools can work as on the CoreS3-SE.
+
+- Chip ESP32-P4 revision v1.3 (ROM "eco2"), dual core plus LP core, 40 MHz
+  crystal, 16 MB flash (QIO 80 MHz), PSRAM is hex (16-line) type, 256 Mbit
+  per die in the factory log. Revision v1.3 means the project must build
+  with the P4 revision setting that covers it (check against ESP-IDF v6.1.1's
+  default minimum revision).
+- Factory image saved: `~/.local/share/esp200/tab5-factory-16MB.bin`
+  (whole flash; `esptool write-flash 0 FILE` puts it back). Its partitions:
+  nvs 0x9000, phy_init, factory app 0x10000 (10 MB), a face-detection
+  model, a 2 MB `storage`. It was built with ESP-IDF v5.4.2 and contains
+  `esp_hosted` (so the C6 is driven that way), `esp_lcd_ili9881c`,
+  `esp_lcd_st7123`, `esp_lcd_st7121`, and the GT911 and ST712x touch
+  drivers: all three display variants are tried at start-up.
+- Not yet done: which display variant this unit has (sticker on the back or
+  the touch chip's address on the I2C bus), the I2C scan, the C6's firmware
+  version.
 
 ## Risks
 
