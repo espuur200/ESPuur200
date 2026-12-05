@@ -86,6 +86,16 @@ esp_err_t tab5_board_init(void)
     if (e == ESP_OK) e = tab5_x_set(0, TAB5_X1_TOUCH_EN, true);
     vTaskDelay(pdMS_TO_TICKS(500));
     if (e != ESP_OK) ESP_LOGE(TAG, "expander: %s", esp_err_to_name(e));
+    {   /* which panel: the touch controller's firmware byte (Espressif's BSP: 3 is ST7123, 1 is ST7121) */
+        i2c_master_dev_handle_t t;
+        i2c_device_config_t cfg = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = 0x55, .scl_speed_hz = 100000};
+        if (i2c_master_bus_add_device(bus, &cfg, &t) == ESP_OK) {
+            uint8_t reg[2] = {0x00, 0x00}, v[4] = {0xEE, 0xEE, 0xEE, 0xEE};
+            esp_err_t r = i2c_master_transmit_receive(t, reg, 2, v, 4, 100);
+            ESP_LOGI(TAG, "touch 0x55 reg 0: %s %02x %02x %02x %02x", esp_err_to_name(r), v[0], v[1], v[2], v[3]);
+            i2c_master_bus_rm_device(t);
+        }
+    }
     for (int x = 0; x < 2; x++) {
         uint8_t v[5], r[5] = {REG_DIR, REG_OUT, REG_HIZ, 0x0F, REG_PULLEN};
         for (int i = 0; i < 5; i++) {

@@ -28,5 +28,8 @@ void app_main(void)
     for (int x = 0; x < H; x++) tab5_display_put(x + 100, x, 1);  /* a diagonal */
     tab5_display_commit();
     ESP_LOGI("tab5", "pattern drawn");
-    for (;;) vTaskDelay(pdMS_TO_TICKS(1000));
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        ESP_LOGI("tab5", "vsyncs %u", (unsigned)tab5_display_vsyncs());
+    }
 }

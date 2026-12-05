@@ -12,6 +12,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
+#include "st7121_init_data.h"
 #include "st7123_init_data.h"
 
 static const char *TAG = "tab5-display";
@@ -22,8 +23,21 @@ static const char *TAG = "tab5-display";
 #define DSI_PHY_LDO_CHAN 3
 #define DSI_PHY_LDO_MV 2500
 #define DSI_LANE_MBPS 965
+/* The Tab5 units: ST7123 (2025-10) and ST7121 (2026-04), told apart by the
+ * touch controller's firmware byte (board.c); this unit is an ST7121. */
+#define VBP 24
+#define VPW 20
+#define VFP 200
 
 static uint16_t *frame;
+static volatile uint32_t vsyncs;
+static bool on_vsync(esp_lcd_panel_handle_t p, esp_lcd_dpi_panel_event_data_t *d, void *u)
+{
+    (void)p; (void)d; (void)u;
+    vsyncs++;
+    return false;
+}
+uint32_t tab5_display_vsyncs(void) { return vsyncs; }
 static const uint16_t FG = 0x0000, BG = 0xFFFF;
 
 static esp_err_t backlight(int percent)
@@ -69,11 +83,11 @@ esp_err_t tab5_display_init(void)
         .num_fbs = 1,
         .video_timing = {.h_size = PANEL_W, .v_size = PANEL_H,
                          .hsync_back_porch = 40, .hsync_pulse_width = 2, .hsync_front_porch = 40,
-                         .vsync_back_porch = 8, .vsync_pulse_width = 2, .vsync_front_porch = 220},
+                         .vsync_back_porch = VBP, .vsync_pulse_width = VPW, .vsync_front_porch = VFP},
     };
     const st7123_vendor_config_t vendor = {
-        .init_cmds = disp_init_data_st7123,
-        .init_cmds_size = sizeof disp_init_data_st7123 / sizeof disp_init_data_st7123[0],
+        .init_cmds = disp_init_data_st7121,
+        .init_cmds_size = sizeof disp_init_data_st7121 / sizeof disp_init_data_st7121[0],
         .mipi_config = {.dsi_bus = dsi, .dpi_config = &dpi},
     };
     const esp_lcd_panel_dev_config_t pc = {
@@ -85,11 +99,29 @@ esp_err_t tab5_display_init(void)
     esp_lcd_panel_handle_t panel;
     ESP_RETURN_ON_ERROR(esp_lcd_new_panel_st7123(io, &pc, &panel), TAG, "panel");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(panel), TAG, "reset");
+    esp_lcd_dpi_panel_event_callbacks_t cbs = {.on_vsync = on_vsync};
+    ESP_RETURN_ON_ERROR(esp_lcd_dpi_panel_register_event_callbacks(panel, &cbs, NULL), TAG, "callbacks");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_init(panel), TAG, "init");
+    esp_lcd_panel_invert_color(panel, false);
+    esp_lcd_panel_mirror(panel, false, false);
+    for (int i = 0; i < 4; i++) {
+        static const uint8_t regs[] = {0x0A, 0x0B, 0x0C, 0x0D, 0x0F};
+        uint8_t v[4] = {0};
+        esp_err_t e = esp_lcd_panel_io_rx_param(io, regs[i], v, 1);
+        ESP_LOGI(TAG, "panel reg %02x: %s %02x", regs[i], esp_err_to_name(e), v[0]);
+    }
     ESP_RETURN_ON_ERROR(esp_lcd_dpi_panel_get_frame_buffer(panel, 1, (void **)&frame), TAG, "frame");
     for (size_t i = 0; i < (size_t)PANEL_W * PANEL_H; i++) frame[i] = BG;
     tab5_display_commit();
     ESP_LOGI(TAG, "panel up, frame at %p", (void *)frame);
+    {   /* diagnostic: red bars through the driver's own copy */
+        static uint16_t line[PANEL_W * 16];
+        for (int band = 0; band < PANEL_H / 16; band++) {
+            uint16_t c = (band & 1) ? 0xF800 : 0x07E0;
+            for (int i = 0; i < PANEL_W * 16; i++) line[i] = c;
+            esp_lcd_panel_draw_bitmap(panel, 0, band * 16, PANEL_W, band * 16 + 16, line);
+        }
+    }
     return backlight(60);
 }
 
@@ -105,5 +137,6 @@ void tab5_display_put(int x, int y, int on)
 
 void tab5_display_commit(void)
 {
-    esp_cache_msync(frame, (size_t)PANEL_W * PANEL_H * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+    esp_err_t e = esp_cache_msync(frame, (size_t)PANEL_W * PANEL_H * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+    if (e != ESP_OK) ESP_LOGE(TAG, "cache write-back: %s", esp_err_to_name(e));
 }

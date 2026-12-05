@@ -15,3 +15,4 @@ esp_err_t tab5_display_init(void);
 void tab5_display_put(int x, int y, int on);
 /* Write the cache back so the panel's DMA sees the frame. */
 void tab5_display_commit(void);
+uint32_t tab5_display_vsyncs(void);

@@ -134,10 +134,14 @@ console question is settled and the tools can work as on the CoreS3-SE.
   `esp_hosted` (so the C6 is driven that way), `esp_lcd_ili9881c`,
   `esp_lcd_st7123`, `esp_lcd_st7121`, and the GT911 and ST712x touch
   drivers: all three display variants are tried at start-up.
-- Display variant of this unit: ST7123 (the sticker on the back, owner,
-  2026-12-05), so touch is the integrated ST7123 at 0x55 and the
-  `esp_lcd_st7123` driver is the one to start with; ILI9881C and ST7121 stay
-  as later variants.
+- Display variant of this unit: the sticker on the back says ST7123, but the
+  touch controller's firmware byte (0x55, 16-bit register 0, read 4 bytes)
+  is 1, which Espressif's BSP takes as the ST7121 panel (3 is ST7123). With
+  the ST7123 start-up commands the panel took its commands (power mode
+  0x9C) and the host streamed video at 58 Hz, but the glass stayed dark.
+  So the variant is told by that byte, not the sticker; ST7121 uses its own
+  command table and DPI timings (`main/st7121_init_data.h`, vsync porches
+  24/20/200).
 - I2C scan (`port/tab5`, the probe firmware; reads only), main bus G31/G32:
   0x10 ES8388, 0x28 (unknown), 0x32 RX8130CE, 0x36 (unknown, perhaps the
   camera), 0x40 ES7210, 0x41 INA226, 0x43 and 0x44 the expanders, 0x55
