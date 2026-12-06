@@ -2,59 +2,74 @@
 
 Written for anyone interested in where ESPuur200 is going; nothing here is built yet.
 
-> To be rewritten in phase 6 of the documentation's reorganization: the list below is architecture.md's "Direction" as it was, done steps included.
+What is built is described in the [user pages](../Home.md); this page lists
+the work still open, grouped by subject, each with the page that holds the
+details. Within a group the first item is the nearest. The three boards the
+work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards.md).
 
-Planned, in execution order (hardware behavior is not yet validated):
+## Writing and notes
 
-1. **Dependable offline Japanese writing on the CoreS3-SE.** Bring up the
-   display, input, SD storage and dictionary. Verify save recovery, cold and
-   warm conversion latency, input responsiveness and sleep/resume behavior.
-2. **Connected hardware feasibility.** Measure completion on Wi-Fi and run a
-   minimal MicroLink compatibility test, including a relay path and reconnects.
-   Stress the editor, dictionary, BLE keyboard, display and TLS together with
-   MicroLink before committing to full integration. Done for the spike on
-   2026-11-20 ([The tailnet through MicroLink](../dev/software/Dev-Networking-and-Tailnet.md#the-tailnet-through-microlink) below): it works on the
-   pinned v6.1.1 with two build settings, but the device could not open a
-   relayed connection to an idle peer, and internal RAM was tight. Both
-   fixed in step 12 (2026-11-29, same section), and the tailnet is in the
-   CoreS3-SE's usual build.
-3. **Editor features.** Search, backlinks and heading navigation: built
-   2026-11-29 (step 11, [Search, backlinks and headings](../dev/software/Dev-Vault.md#search-backlinks-and-headings)), with jumps to a
-   `#heading`, task boxes, hanging list items and quotes, and linked-note
-   context for completion. The conversation beside the note is built
-   (step 14, 2026-12-01, "AI Editor" above): Hermes through the Hub rather
-   than a language model directly, streamed answers taken into the note
-   with Ctrl+F2, each conversation saved as a note. Dictation is built too
-   (step 20g, "Capture"). Later, completion in the middle of a line.
-   Whole-sentence LLM conversion (step 6) was built ahead of this order, in
-   the simulator; it is checked on the device with completion in item 2.
-4. **App host and launcher**, before more apps. A small host owns the
-   apps behind one interface (keys, tick, drawing, a checkpoint for deep
-   standby, the unsaved-changes question) and the keys every app shares;
-   the editor and the terminal move onto it unchanged, then a launcher
-   after the HP 200LX's Application Manager (see [Function keys](../dev/software/Dev-UI-Toolkit.md#function-keys)). Done
-   2026-11-20: the function-key conventions, the host ("App host") and the
-   launcher ([App launcher](../dev/software/Dev-App-Host.md#app-launcher)).
-5. **RPN calculator.** Decimal arithmetic, then its equation solver. The
-   core and its app are built (2026-11-26, "Calculator"); the math
-   functions are in the core (9a, 2026-11-28), and putting them in the
-   app, the rest of HP Calc's applications and the Solver come next. The
-   SSH terminal (step 7) was built in the simulator ahead of this order.
-   On the device it logs in over the tailnet since 2026-11-25 (libssh2 on
-   mbedTLS, [SSH on the device](../dev/software/Dev-Terminal-and-SSH.md#ssh-on-the-device)); a memory check with everything else
-   running (completion and Japanese input with a shell open) is still to
-   do.
-6. **File sync** through a server-side file interface, after specifying and
-   testing conflict handling and interrupted-transfer recovery.
-7. **Memo's menus and keys in the editor** (step 18, planned 2026-11-26
-   after comparing the editor with Memo of the Connectivity Pack). In
-   order: (a) Alt alone and the Menu key open a menu bar on every
-   keyboard, a menu toolkit in the core, every editor command in Memo's
-   menus, Memo's function keys (F2 Bold, F3 Underline, F4 Find, F5 Find and
-   Replace, F7 Promote, F8 Demote), with completion, the font size, the
-   file browser, Back and Close moved into the menus; (b) Find, Repeat
-   Last Find, Find and Replace and Goto Line in boxed dialogs, as a dialog
-   toolkit; (c) typeover, word movement, Memo's exit box and status
-   indicators; (d) View options, Save As, Insert File, New, the notes used
-   last, a right margin on wide screens; (e) help pages after Memo's, then
-   menus for the other apps. See [Menus](../dev/software/Dev-UI-Toolkit.md#menus) for what is built.
+- **File sync** between the card and a server, through a server-side file
+  interface, after its conflict and recovery rules are specified and
+  tested: [Sync](Future-Sync.md).
+- **Completion in the middle of a line.** Today the text after the cursor
+  is not sent ([Completion, known limits](../dev/software/Dev-Completion.md#known-limits)).
+- **Japanese line-breaking rules** in the editor, reconversion of text
+  already in the note, and the conversion limits listed in
+  [Japanese input, known limits](../dev/software/Dev-Japanese-Input.md#known-limits).
+- **Vault on a large card.** The switcher, Search Notes and Backlinks have
+  not been measured on an SD card with a large vault; renames do not yet
+  change the links to a note ([Vault, known limits](../dev/software/Dev-Vault.md#known-limits)).
+- **Filer:** telling the editor when its open note is renamed, moved or
+  deleted; Japanese input in Filer's boxes ([Filer, known limits](../dev/software/Dev-Filer.md#known-limits)).
+- **Menus for the remaining apps**: the calculator's Edit (the clipboard),
+  and a launcher whose list can be changed ([Menus](../dev/software/Dev-UI-Toolkit.md#menus)).
+
+## Capture and audio
+
+- Sending a long recording's segments while it runs, not only after it
+  ends.
+- The memo button and slide switch on GPIOs of the device's own.
+- Holding full speed only while a frame is encoded, for battery life
+  while recording.
+- The other known limits in [Capture and audio](../dev/software/Dev-Capture-and-Audio.md).
+
+## Keyboards
+
+- **ZMK firmware, K7 and K8**: sleep in I2C mode (measured before
+  deciding), a longer report queue, then the key matrix and keymap once
+  the key layout is settled ([Keyboard firmware](../dev/hardware/Dev-Keyboard-Firmware.md)).
+- **The keyboard's own board**: a small test board with the candidate
+  switches and printed keycaps side by side, then the keypad's stroke,
+  printing and fixing ([Keyboard hardware](../dev/hardware/Dev-Keyboard-Hardware.md),
+  [`hardware/keyboard_pcb`](../../hardware/keyboard_pcb/README.md)).
+- **USB keyboards**, last, and possibly dropped
+  ([Keyboard sources](../dev/hardware/Dev-Keyboard-Sources.md)).
+
+## Boards
+
+- **CoreS3-SE**: waking from deep standby by the power button (the
+  ULP reading the power chip), and the few keys that are still slow for no
+  known reason ([Port: CoreS3-SE](../dev/hardware/Port-CoreS3-SE.md),
+  [Port layer](../dev/hardware/Dev-Port-Layer.md)).
+- **Tab5**: the power button writing the session, a real power-off, wake
+  from deep sleep, battery life, SSH and Filer on the board, and the
+  cursor placed by a tap ([Port: Tab5](../dev/hardware/Port-Tab5.md#power)).
+- **CrowPanel 5.79**: its buttons and the keyboard's line wired, so that
+  something other than the reset wakes it from deep standby, and a
+  connected BLE keyboard tried under load
+  ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md)).
+- **The project's own device** around the 5.79-inch e-paper panel:
+  [The project's own device](Future-Own-Device.md).
+
+## Calculator
+
+The numbers' test plan, R1 to R12, with what is still open:
+[Calc's numbers: roadmap and test plan](Future-Calculator-Numbers.md).
+
+## Security and settings
+
+- Flash encryption, so that the API key and Wi-Fi password cannot be read
+  out of a board's flash.
+- How a finished device takes its settings and SSH key
+  ([Open questions](Future-Open-Questions.md)).

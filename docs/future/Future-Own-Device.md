@@ -42,3 +42,27 @@ image. The price is that a whole-screen redraw goes out over the bus
 rather than being free. Ways to keep a memory-less panel all have a visible
 cost: 2-row bounce buffers save 6.4 KB but risk the flicker of W2, and an
 image in PSRAM saves 48 KB but glitches the screen at every flash write.
+
+## Two boards or one
+
+[`hardware/board_split.md`](../../hardware/board_split.md) worked out the
+split for a clamshell with a 5-inch parallel RGB panel: the ESP32-S3
+behind the panel in the lid, the keyboard's nRF52840, the battery and
+USB-C in the base, and seven to nine thin wires through the hinge (power,
+the keyboard's I2C link and interrupt, reset, and USB if the lid is
+flashed through the base). An e-paper or memory LCD panel needs only a few
+SPI lines, which could cross a hinge, so with the 5.79-inch e-paper panel
+one board in the base becomes possible again; that page's open points
+say what else is still to choose.
+
+## Its keyboard
+
+The keyboard is the project's own: ZMK on an nRF52840, reaching the main
+chip over I2C with an interrupt line, or over Bluetooth LE
+([ADR-0002](../dev/decisions/ADR-0002-Keyboard-Controller-on-I2C.md),
+[Keyboard firmware](../dev/hardware/Dev-Keyboard-Firmware.md)). The board
+with its switches, the one-piece keypad after the HP 200LX's, and the
+parts under consideration are in
+[Keyboard hardware](../dev/hardware/Dev-Keyboard-Hardware.md) and
+[`hardware/keyboard_pcb`](../../hardware/keyboard_pcb/README.md). The key
+matrix and keymap wait on the key layout.
