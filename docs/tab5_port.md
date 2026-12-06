@@ -296,11 +296,29 @@ writes often must go on the card on this board.
   CoreS3's ES7210. The pins come from M5's documentation. `0x1D P r` records 4 s
   and logs the peak and RMS of each half second (`[e200-mic ...]`).
 - Touch: `touch.c` reads the ST7123/ST7121 touch (0x55) by polling every 20 ms
-  with Espressif's `esp_lcd_touch_st7123` and turns it into keys through
-  `port_keys_post_text`: a tap on the bottom row is F1-F10 (by 64 px slot), a
-  tap on the title row is Menu, a swipe up or down is Page Down or Up, left or
-  right is Right or Left (Home or End when long). A tap on text does not place
-  the cursor: that needs a pointer event in the core, with each app deciding
-  what it means. Positions go from the portrait panel to the 640x360 screen as
-  `hal_display.c` draws it; if the swipes go the wrong way, that mapping is
-  where to look.
+  with Espressif's `esp_lcd_touch_st7123` (it works with the ST7121 panel: it
+  reports 720x1280) and turns it into keys through `port_keys_post_text`.
+  Positions go from the portrait panel to the 640x360 screen as `hal_display.c`
+  draws it (`to_logical`). A finger lands lower than the row it aims at (taps
+  on the title row came at y 12-36 of 360), so the zones are generous.
+  - A tap on the bottom row is F1-F10 (by 64 px slot).
+  - A swipe of 60 px or more up or down is Page Down or Page Up; a swipe of
+    80 px or more to the left or right is End or Home (finger left: End). They
+    move through a long note well.
+  - Any other tap goes to the core as a pointer event (`E200_KEY_POINTER`,
+    x in the low 16 bits of `ch` and y in the high 16, in framebuffer pixels;
+    on the console as `ESC [ 57420 ; x ; y u`, parsed in `keyseq.c`).
+  - `host.c`: with no menu bar or dialog shown (the last frame's touch targets,
+    `e200_menu_touch_targets`, `e200_dialog_touch_targets`), a pointer event
+    above pixel row 40 becomes Menu and any other is dropped.
+  - Menu bar (`menu.c`): `e200_menu_draw` records where each title and item
+    went. A tap on a title drops its menu, on an item chooses it, below the
+    menu closes the bar. The top 30 px count as the bar, so a tap low on it, or
+    between titles, keeps the bar open.
+  - Dialogs (`dialog.c`): `e200_dialog_draw` records each control's rectangle.
+    A tap picks the control nearest it, in its columns and within a row: a
+    button is pressed, a check box ticked, a radio button chosen, a field
+    given the focus (no cursor placement in its text). A tap outside the
+    controls does nothing, so a stray touch never cancels.
+  - Not done: placing the editor's cursor by a tap, and selecting by drag; each
+    app has to say what a tap on its own content means.

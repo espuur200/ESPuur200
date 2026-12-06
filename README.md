@@ -98,8 +98,14 @@ only needed for the terminal: without it the terminal cannot connect.
 Three builds are the targets (decided 2026-12-05): the M5Stack CoreS3-SE
 and the M5Stack Tab5 with its keyboard, both ready-made, and a device of
 the project's own around a 5.79" 792×272 e-paper panel, for which
-Elecrow's CrowPanel 5.79" is the test bed. The Tab5's port is not written
-yet. The Waveshare 5" board's port below keeps building but is no longer
+Elecrow's CrowPanel 5.79" is the test bed. The Tab5's port (`port/tab5`,
+ESP32-P4) runs the editor on its 1280×720 panel with the Tab5 Keyboard, the SD card,
+Wi-Fi, the tailnet and BLE through its C6, and the microphone; its touch screen
+works: a tap on the key row at the bottom presses that function key, a tap near
+the top opens the menu bar (then a tap chooses a title or an item), a tap on a
+dialog's buttons, check boxes and radio buttons presses or ticks them, and a swipe
+up or down is Page Down or Up, left or right End or Home. A tap in the text does
+not move the cursor yet. Details are in `docs/tab5_port.md`. The Waveshare 5" board's port below keeps building but is no longer
 developed.
 
 The device port is an ESP-IDF v6.1.1 project in `port/cores3` for the M5Stack
