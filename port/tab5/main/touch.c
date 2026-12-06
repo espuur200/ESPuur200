@@ -31,10 +31,10 @@ static const char *TAG = "touch";
 #define POLL_MS 20
 #define TAP_MAX_MOVE 12      /* logical pixels */
 #define TAP_MAX_MS 600
-#define SWIPE_MIN 40         /* logical pixels */
-#define SWIPE_LONG 160
+#define SWIPE_MIN 60         /* logical pixels */
+#define SWIPE_SIDE 80
 #define KEY_ROW_Y (LOGICAL_H - 20)
-#define TITLE_ROW_Y 16
+#define TITLE_ROW_Y 40       /* a finger lands lower than the row's 16 */
 
 static esp_lcd_touch_handle_t tp;
 
@@ -63,9 +63,8 @@ static void swipe(int dx, int dy)
         if (abs(dy) < SWIPE_MIN) return;
         port_keys_post_text(dy < 0 ? "\x1b[6~" : "\x1b[5~");   /* finger up: Page Down */
     } else {
-        if (abs(dx) < SWIPE_MIN) return;
-        if (abs(dx) >= SWIPE_LONG) port_keys_post_text(dx < 0 ? "\x1b[F" : "\x1b[H");
-        else port_keys_post_text(dx < 0 ? "\x1b[C" : "\x1b[D");   /* finger left: Right */
+        if (abs(dx) < SWIPE_SIDE) return;
+        port_keys_post_text(dx < 0 ? "\x1b[F" : "\x1b[H");   /* finger left: End, right: Home */
     }
 }
 
