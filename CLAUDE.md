@@ -8,7 +8,7 @@ ESPuur200 is a pocket writing device (HP 200LX style, ESP32-S3) for English and 
 
 Facts about one machine's bench and setup (whose SD card is in a board, where settings files and saved images are, serial port names) belong in the git-ignored `CLAUDE.local.md`, beside this file, with the project plan in `docs/private/`, also git-ignored. Read `CLAUDE.local.md` when it exists. Never link to either from tracked files.
 
-The documentation is being reorganized (branch `docs-reorg`) into wiki-shaped pages under `docs/` by audience (user, developer) and by subject (software, hardware, one page per board), plus `docs/future/`. `docs/Doc-Conventions.md` says where a page goes and how to write it; follow it for new pages. The future pages (`docs/future/`) are still being written; a placeholder names its sources.
+The pages under `docs/` are sorted by audience (user, developer) and then by subject (software, hardware, one page per board), plus `docs/future/`, and are laid out so that they can be copied to a GitHub wiki: unique page names, relative links, every page in `docs/_Sidebar.md`. `docs/Doc-Conventions.md` says where a page goes and how to write it; follow it for new pages. A folder's own README beside the code documents that folder, and the docs pages link to it rather than copy it.
 
 ## Repository rules
 
