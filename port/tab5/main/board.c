@@ -126,9 +126,9 @@ esp_err_t port_board_init(void)
 
 /* The Tab5 Keyboard is on Ext Port1: SDA G0, SCL G1, its interrupt G50
  * (CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO), a bus of its own so that its
- * polling never meets the expanders' traffic. Its 5 V is EXT5V_EN. Not
- * confirmed with a keyboard on it yet: a scan at start-up found nothing
- * (docs/tab5_port.md). */
+ * polling never meets the expanders' traffic. Its 5 V is EXT5V_EN; the
+ * Tab5 Keyboard works on 3.3 V, not on EXT5V (checked 2026-12-06;
+ * docs/dev/hardware/Port-Tab5.md, "Keyboard"). */
 esp_err_t port_keyboard_bus(i2c_master_bus_handle_t *out, const char **where)
 {
     static i2c_master_bus_handle_t kbus;

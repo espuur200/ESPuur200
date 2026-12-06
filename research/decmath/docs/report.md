@@ -1,6 +1,6 @@
 # ESPuur200 Decimal Math Engine 調査報告
 
-対象: `docs/Decimal_Math_Engine.md`（第0節で現状に合わせて調整済み）の調査依頼。
+対象: `docs/brief.md`（第0節で現状に合わせて調整済み）の調査依頼。
 実施: 2026-11-28〜29。Host は Linux x86-64（GCC 13.3）、実機は M5Stack CoreS3-SE（ESP32-S3、240 MHz、ESP-IDF v6.1.1、GCC 15.2）。実機は PPK2 給電・XIAO 経由 UART0 の bench 構成で計測した。
 
 数値はすべて `research/decmath/results/` の生データから再生成できる（`tools/make_tables.py` が `results/tables.md` を作る）。この報告の表はそこからの抜粋である。

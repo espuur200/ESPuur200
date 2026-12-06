@@ -4,7 +4,7 @@
 #   idf.py -C port/tab5 set-target esp32p4   # once
 #   idf.py -C port/tab5 build
 #   idf.py -C port/tab5 -p /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_* flash
-# Plan and state: docs/tab5_port.md. Probe firmware (I2C scan, expander
+# The port: docs/dev/hardware/Port-Tab5.md. Probe firmware (I2C scan, expander
 # registers) that came first: git history, port/tab5/main/main.c at 599b450.
 cmake_minimum_required(VERSION 3.22)
 

@@ -1,6 +1,6 @@
 # Decimal math engine study
 
-The investigation asked for in `docs/Decimal_Math_Engine.md`: candidate decimal
+The investigation asked for in `docs/brief.md` (and its follow-up, `docs/brief-next.md`): candidate decimal
 libraries for Calc, measured against the engine Calc already has
 (`core/src/dec.c`, `decmath.c`, called `e200` here). The report, in Japanese,
 is `docs/report.md`; working notes are in `docs/findings_log.md`.

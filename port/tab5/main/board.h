@@ -1,6 +1,6 @@
 /* Tab5 board start-up: the two PI4IOE5V6408 expanders on the main I2C bus
  * (G31 SDA, G32 SCL) and the rails behind them. Pin and bit meanings are in
- * docs/tab5_port.md. */
+ * docs/dev/hardware/Port-Tab5.md. */
 #pragma once
 
 #include "driver/i2c_master.h"
@@ -17,7 +17,7 @@
 #define TAB5_X2_WLAN_PWR 0   /* ESP32-C6 supply */
 #define TAB5_X2_USB5V    3   /* USB-A host power */
 
-/* The panel variants of the Tab5 (docs/tab5_port.md). */
+/* The panel variants of the Tab5 (docs/dev/hardware/Port-Tab5.md). */
 typedef enum { TAB5_PANEL_UNKNOWN, TAB5_PANEL_ILI9881C, TAB5_PANEL_ST7123, TAB5_PANEL_ST7121 } tab5_panel;
 /* Which one this unit has, from the touch controller (the sticker can be wrong):
  * firmware byte 3 at 0x55 is ST7123, 1 is ST7121, a GT911 at 0x14 is ILI9881C. */

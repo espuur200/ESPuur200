@@ -1,11 +1,13 @@
-# ADR: Calc's decimal math engine
+# ADR-0005: Calc's decimal math engine
 
-- **Status:** accepted, 2026-11-29 (the owner)
+Written for people working on ESPuur200's code or hardware.
+
+- **Status:** accepted, 2026-11-29
 - **Scope:** the numbers of Calc and every application in it (stack,
   registers, Solver, TVM, Cash Flows, List Stat, Conversions, plotting)
-- **Related:** [Decimal_Math_Specification.md](../Decimal_Math_Specification.md)
-  (what the numbers do), [Decimal_Math_Roadmap.md](../Decimal_Math_Roadmap.md)
-  (what comes next), [Calculator internals](../dev/software/Dev-Calculator.md)
+- **Related:** [Calculator numbers: specification](../software/Dev-Calculator-Numbers.md)
+  (what the numbers do), [Calculator numbers: roadmap](../../future/Future-Calculator-Numbers.md)
+  (what comes next), [Calculator internals](../software/Dev-Calculator.md)
   (how it is built), and the study in `research/decmath/` (its Japanese
   report is `research/decmath/docs/report.md`).
 
@@ -118,7 +120,7 @@ What it found, in short:
   reference and test tool. None of its libraries go into the firmware.
 - The precision, the default rounding, the exponent range, the number's
   layout (`e200_dec`) and the saved form of numbers (`calc.txt` and the
-  lists) change only with the owner's approval.
+  lists) change only with the maintainer's approval.
 
 ## Known limitations
 

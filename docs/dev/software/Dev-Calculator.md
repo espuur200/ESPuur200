@@ -16,9 +16,9 @@ the range is the 200LX's own. Nothing is binary floating point, so
 0.1 + 0.2 is 0.3; 1/3 × 3 is 0.999999999999 (1.00 in Fix 2), as on
 HP's 12-digit calculators. Twelve digits is a decision, not a stopgap
 (2026-11-29, after a study of decimal libraries):
-[adr/ADR-Decimal-Math-Engine.md](../../adr/ADR-Decimal-Math-Engine.md) has
-the reasons, [Decimal_Math_Specification.md](../../Decimal_Math_Specification.md)
-what the numbers do, and [Decimal_Math_Roadmap.md](../../Decimal_Math_Roadmap.md)
+[ADR-0005](../decisions/ADR-0005-Decimal-Math-Engine.md) has
+the reasons, [Calculator numbers: specification](Dev-Calculator-Numbers.md)
+what the numbers do, and [Calculator numbers: roadmap](../../future/Future-Calculator-Numbers.md)
 the work left. Every operation forms at least 13 digits of the exact
 result in 64-bit integers (addition with six guard digits, multiplication
 in two halves of 12 digits, division by 18 steps of long division, the

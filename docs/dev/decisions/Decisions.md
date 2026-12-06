@@ -12,6 +12,6 @@ change; a new one supersedes it.
 | [ADR-0002](ADR-0002-Keyboard-Controller-on-I2C.md) | The keyboard has its own controller on I2C |
 | [ADR-0003](ADR-0003-Three-Target-Boards.md) | Three target boards |
 | [ADR-0004](ADR-0004-Tailnet-through-MicroLink.md) | The device joins the tailnet through MicroLink |
-| [Calc's decimal math engine](../../adr/ADR-Decimal-Math-Engine.md) | 12-digit decimal, Calc's own engine (becomes ADR-0005 in phase 5) |
+| [ADR-0005](ADR-0005-Decimal-Math-Engine.md) | Calc's own 12-digit decimal engine |
 
 Smaller decisions are recorded where they apply, in the developer pages.

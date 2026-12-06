@@ -1,4 +1,4 @@
-/* A power survey for the Tab5 (docs/tab5_port.md, "Power states"): the
+/* A power survey for the Tab5 (docs/dev/hardware/Port-Tab5.md, "Power"): the
  * battery gauge (INA226, 0x41) reads the current the board takes from the
  * battery, so the USB cable must be out. `0x1D P q` starts it (20 s to
  * unplug); it measures four states one after the other, about 8 minutes, and
