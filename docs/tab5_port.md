@@ -294,7 +294,13 @@ writes often must go on the card on this board.
 - Microphone: `board.c` has `port_mic_*` for the ES7210 (0x40) with I2S on
   G30 (MCLK), G27 (BCLK), G29 (WS) and G28 (data in), the register set of the
   CoreS3's ES7210. The pins come from M5's documentation. `0x1D P r` records 4 s
-  and logs the peak and RMS of each half second (`[e200-mic ...]`).
+  and logs the peak and RMS of each half second (`[e200-mic ...]`). The first
+  half second always shows a start-up spike (peak about 6800). Checked
+  2026-12-06: speech comes out at about 1700-1900 rms, an empty room at about
+  200; Ctrl+D dictation in a note inserts the Hub's transcript, and Sym+V (the
+  memo key) sends a memo to the Hub, whose text goes to the inbox, not the
+  note. The DMA ring is 16 descriptors of 240 frames (6 overflowed 86 times
+  in 4 s beside Wi-Fi).
 - Touch: `touch.c` reads the ST7123/ST7121 touch (0x55) by polling every 20 ms
   with Espressif's `esp_lcd_touch_st7123` (it works with the ST7121 panel: it
   reports 720x1280) and turns it into keys through `port_keys_post_text`.
