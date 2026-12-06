@@ -25,6 +25,8 @@ Written for people working on ESPuur200's code or hardware.
 | `tools/ppk2.py` | Powers the board from a Power Profiler Kit II, logs its current and restarts it by a power cut. |
 | `tools/test_sshd.sh` | Runs a private sshd on the dev machine's tailnet address, with a key made for it, for the board's Filer and terminal checks without a passphrase. |
 | `tools/hpcalc_compare.py` | Types the same key scripts into HP Calc (the Connectivity Pack's, in DOSBox) and into Calc (`build/calc_oracle`), and compares the answers to 10 digits. |
+| `tools/check_docs.py` | Checks the documentation's links, anchors, page names and sidebar. |
+| `tools/publish_wiki.py` | Copies `docs/` to the GitHub wiki, folders flattened and links rewritten ([Doc conventions](../Doc-Conventions.md#copying-to-the-wiki)). |
 | `tests/` | Unit tests and reference images. |
 | `server/hub/` | The Hub: takes captures from the device, stores them and hands them to the agent (Python, standard library only). |
 | `server/hermes/` | The Hermes skill that reads the Hub's folder, and the read-only plugin for conversations. |

@@ -71,3 +71,21 @@ The GitHub wiki flattens folders and names a page after its file, so:
 - **`Home.md` is the front page and `_Sidebar.md` the sidebar.** Add every
   new page to the sidebar.
 - `docs/private/` is never copied.
+
+## Copying to the wiki
+
+`python3 tools/publish_wiki.py build DIR` writes the wiki's pages into an
+empty folder, to look at; `publish` clones the wiki, replaces its pages
+with the copy and commits, and `publish --push` also pushes. The copy
+flattens the folders, drops each page's title, turns links to pages into
+wiki links and links to other files into links to them on GitHub (on
+`main`, or `--ref`), and adds a footer saying the pages are generated.
+
+Nothing is published while `tools/check_docs.py` finds a problem or
+`docs/` has changes not committed. Each copy is one commit in the wiki
+naming the commit it came from. Edits made on GitHub are not kept: when
+the wiki has commits after the last copy, `publish` refuses until their
+changes are brought into `docs/` and it is run with `--overwrite`, which a
+newly turned-on wiki (only GitHub's first page) also needs once.
+
+The wiki stays off while the repository is private.
