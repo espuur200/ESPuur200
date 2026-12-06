@@ -189,8 +189,61 @@ static int press_default(e200_dialog *d)
     return cmd;
 }
 
+/* Where each control was drawn, for touch. */
+static struct {
+    e200_rect r;
+    int control;
+} targets[E200_DLG_MAX_CONTROLS];
+static int ntargets;
+
+void e200_dialog_frame(void)
+{
+    ntargets = 0;
+}
+
+int e200_dialog_touch_targets(void)
+{
+    return ntargets;
+}
+
+static void add_target(e200_rect r, int control)
+{
+    if (ntargets < E200_DLG_MAX_CONTROLS) {
+        targets[ntargets].r = r;
+        targets[ntargets++].control = control;
+    }
+}
+
+/* The control nearest the touch: in its columns, within a row of its middle. */
+static int touched_control(const e200_key_event *ev)
+{
+    int px = (int)(ev->ch & 0xFFFFu), py = (int)(ev->ch >> 16);
+    int best = -1, best_d = 0;
+    for (int t = 0; t < ntargets; t++) {
+        const e200_rect *r = &targets[t].r;
+        if (px < r->x || px >= r->x + r->w) continue;
+        int dy = py - (r->y + r->h / 2);
+        if (dy < 0) dy = -dy;
+        if (dy > r->h) continue;
+        if (best < 0 || dy < best_d) {
+            best = targets[t].control;
+            best_d = dy;
+        }
+    }
+    return best;
+}
+
 int e200_dialog_key(e200_dialog *d, const e200_key_event *ev)
 {
+    if (ev->key == E200_KEY_POINTER) {
+        int i = touched_control(ev);
+        if (i < 0 || !can_focus(d, i)) return 0;
+        if (ctl(d, i)->kind == E200_DLG_FIELD) {
+            d->focus = i;
+            return 0;
+        }
+        return activate(d, i);
+    }
     bool ctrl = (ev->mods & E200_MOD_CTRL) != 0;
     bool alt = (ev->mods & E200_MOD_ALT) != 0;
     bool shift = (ev->mods & E200_MOD_SHIFT) != 0;
@@ -449,9 +502,12 @@ void e200_dialog_draw(const e200_dialog *d, const e200_grid *g, const e200_layou
      * foot of the screen it fills the rows kept for the buttons' edges. */
     e200_box_draw(g, col, row, w, h, bottom ? ext_rows * cell.h : ext, d->spec->title, !bottom);
 
+    ntargets = 0;
     int y = row + 1;
     for (int i = 0; i < n && y < row + h; i++) {
         const e200_dlg_control *k = ctl(d, i);
+        if (k->kind == E200_DLG_FIELD || k->kind == E200_DLG_CHECK || k->kind == E200_DLG_RADIO)
+            add_target(e200_grid_rect(g, col + 1, y, inner, 1), i);
         bool focus = d->focus == i;
         unsigned dim = d->disabled[i] ? E200_ATTR_DIM : 0u;
         switch (k->kind) {
@@ -512,6 +568,10 @@ void e200_dialog_draw(const e200_dialog *d, const e200_grid *g, const e200_layou
             if (k->kind != E200_DLG_BUTTON) continue;
             unsigned attrs = (d->focus == i ? E200_ATTR_INVERSE : E200_ATTR_NORMAL) |
                              (d->disabled[i] ? E200_ATTR_DIM : 0u);
+            e200_rect br = e200_grid_rect(g, x, y, button_cells(font, k->label), 1);
+            br.y = (int16_t)(br.y + r * edge);
+            br.h = (int16_t)(br.h + E200_BUTTON_EDGE);
+            add_target(br, i);
             e200_button_draw(g, x, y, r * edge, k->label, attrs);
             x += button_cells(font, k->label) + BUTTON_GAP;
         }

@@ -93,6 +93,15 @@ void e200_dialog_insert(e200_dialog *d, const char *utf8, size_t n);
  * Enter or F10), E200_DLG_CANCEL, or 0 when the dialog goes on. */
 int e200_dialog_key(e200_dialog *d, const e200_key_event *ev);
 
+/* Touch (E200_KEY_POINTER, pixel coordinates in `ch`; see hal.h): e200_dialog_key
+ * takes the control nearest the touch, in its columns and within a row of
+ * it, as if its letter had been pressed (a field takes the focus). A touch
+ * elsewhere does nothing. Where the controls are comes from the last draw;
+ * the host calls e200_dialog_frame as it starts a frame and asks
+ * e200_dialog_touch_targets whether a dialog was shown. */
+void e200_dialog_frame(void);
+int e200_dialog_touch_targets(void);
+
 /* Draw the dialog over the content region of the layout. `pre` (may be
  * NULL) is an input method's text being composed, shown underlined at the
  * field's cursor. *free_row is set to a content row the box does not

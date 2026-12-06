@@ -1413,6 +1413,37 @@ static void test_dialog(void)
         CHECK(free_row >= l.content.row && free_row < l.content.row + l.content.rows);
     }
 
+    /* Touch: sweep the screen; the check box, each button and a field are
+     * found, and nothing outside the box does anything. */
+    {
+        e200_dialog_frame();
+        CHECK_EQ(e200_dialog_touch_targets(), 0);
+        d.disabled[4] = false;
+        e200_grid g;
+        CHECK_EQ(e200_grid_init(&g, &fb, &e200_font_shinonome16), 0);
+        e200_layout l;
+        CHECK(e200_layout_compute(&g, &l));
+        e200_dialog_draw(&d, &g, &l, NULL, NULL);
+        CHECK_EQ(e200_dialog_touch_targets(), 5);
+        bool ticked = false, go = false, skip = false, cancel = false, field = false;
+        for (int y = 0; y < fb.height; y += 2) {
+            for (int x = 0; x < fb.width; x += 2) {
+                d.checked[1] = false;
+                d.focus = 3;
+                e200_key_event tap = {E200_KEY_POINTER, (uint32_t)x | ((uint32_t)y << 16), 0};
+                int r = e200_dialog_key(&d, &tap);
+                ticked |= d.checked[1];
+                field |= d.focus == 0;
+                go |= r == 7;
+                skip |= r == 8;
+                cancel |= r == E200_DLG_CANCEL;
+            }
+        }
+        CHECK(ticked && field && go && skip && cancel);
+        e200_key_event away = {E200_KEY_POINTER, 1u | (1u << 16), 0};
+        CHECK_EQ(e200_dialog_key(&d, &away), 0);
+    }
+
     /* A text wider than a small screen (a host key's fingerprint) wraps
      * from the left rather than losing its ends. */
     static const char fp[] = "SHA256:leZBMC7+or/gKwcKu23bNpYvNomOcDHT/JsMglfgHA8";

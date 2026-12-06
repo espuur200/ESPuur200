@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "e200/app.h"
+#include "e200/dialog.h"
 #include "e200/safefile.h"
 #include "e200/term_app.h"
 #include "e200/vault.h"
@@ -299,7 +300,8 @@ static bool host_key(e200_host *h, const e200_key_event *ev)
 bool e200_host_handle_key(e200_host *h, const e200_key_event *ev)
 {
     if (h->count == 0) return false;
-    if (ev->key == E200_KEY_POINTER && e200_menu_touch_targets() == 0) {
+    if (ev->key == E200_KEY_POINTER && e200_menu_touch_targets() == 0 &&
+        e200_dialog_touch_targets() == 0) {
         /* No menu bar showing: a touch on the top rows opens it. */
         if ((int)(ev->ch >> 16) >= POINTER_MENU_Y) return true;
         const e200_key_event menu = {E200_KEY_MENU, 0, 0};
@@ -339,6 +341,7 @@ void e200_host_render(e200_host *h, e200_fb *fb)
 {
     if (h->count == 0) return;
     e200_menu_frame();
+    e200_dialog_frame();
     h->apps[h->front].app->render(h->apps[h->front].self, fb);
     for (int i = 0; i < h->count; i++)
         if (h->apps[i].app->overlay) h->apps[i].app->overlay(h->apps[i].self, fb);
