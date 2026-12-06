@@ -2,6 +2,48 @@
 
 Written for people using an ESPuur200.
 
-Trying the device on a PC: running the simulator, its flags, display profiles, screenshots.
+The simulator runs the device's software on a PC (Linux; it has also been built on macOS), in a window that shows the panel. How to build it is in [Building and testing](../dev/Dev-Building-and-Testing.md).
 
-> Placeholder: the documentation is being reorganized ([Doc conventions](../Doc-Conventions.md)). This page is filled in phase 3, from README.md, "Running the simulator".
+```sh
+./build/esp200-sim notes.md                     # edit a file on a 640x200 panel
+./build/esp200-sim --display 640x480 notes.md   # another built-in panel
+./build/esp200-sim --display 800x480 notes.md   # the 5 inch test board: 100 x 30 cells
+./build/esp200-sim --display 800x480 --font 12 notes.md   # 133 x 40 cells
+./build/esp200-sim --display 320x240 notes.md   # the CoreS3-SE: 40 x 15 cells
+./build/esp200-sim --display 1024x600 notes.md  # any WIDTHxHEIGHT works
+./build/esp200-sim --font 10 notes.md            # 10-dot font: 128 x 20 cells on 640x200
+./build/esp200-sim --font 8 notes.md             # 8-dot font: 160 x 25 cells
+./build/esp200-sim --root vault vault/Home.md    # a note inside a vault folder
+./build/esp200-sim                              # edit untitled.md
+./build/esp200-sim --demo                       # display demo instead of the editor
+./build/esp200-sim --list                       # list the built-in panels
+./build/esp200-sim --help
+```
+
+To capture a screen without opening a window, use `--screenshot`. Add
+`--keys` to press keys first and capture the screen that results:
+
+```sh
+./build/esp200-sim --screenshot shot.pbm notes.md
+./build/esp200-sim --screenshot shot.pbm --keys 'Alt f f Down Enter' --root vault vault/Home.md
+./build/esp200-sim --screenshot shot.pbm --keys 'Ctrl+End "some text" Enter Shift+Left*4' notes.md
+./build/esp200-sim --screenshot shot.pbm --net lost,joining notes.md
+```
+
+`--net WIFI[:DBM][,TAILNET]` sets what the status row shows of the network
+([the status row](User-Keys.md#the-screen)): WIFI is `up`, `connecting`, `lost`, `off` or `none`, DBM the
+signal while up (`up:-75`), and TAILNET `up`, `joining` or `failed`. The
+default is `up:-50` with no tailnet. The simulator uses the desktop's
+network either way, but the editor counts as offline unless WIFI is `up`.
+
+A key script is words separated by spaces: a key name (`F4`, `Enter`,
+`PgDn`), a key with modifiers (`Ctrl+S`, `Shift+Down`), one character (`a`,
+`Space`), text in double quotes, or any of these followed by `*N` to repeat
+it. The keys act for real, so a script that saves, or that moves to another
+note after editing, writes to the file.
+
+In a key script for `--screenshot`, the word `Wait` waits for a suggestion
+to arrive, so `--keys '"Dear Tom," Wait'` captures the ghost text. This
+makes a real request with your key.
+
+The simulator's keys are the device's; where the device has a key a PC keyboard lacks (Fn), [Keys](User-Keys.md) gives the simulator's stand-in.

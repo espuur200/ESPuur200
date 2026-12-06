@@ -2,6 +2,17 @@
 
 Written for people using an ESPuur200.
 
-What to buy, flashing over its CH340 port, keyboards, how the e-paper refreshes, what works and what does not.
+The firmware for Elecrow's CrowPanel ESP32-S3 5.79" E-Paper (792×272) is the
+ESP-IDF project in `port/crowpanel579`: the editor runs on its e-paper panel with a
+waveform of its own, about 120 ms from a key to the glass
+([Port: CrowPanel 5.79](../../dev/hardware/Port-CrowPanel-579.md)), the notes and the dictionary on its
+SD card; its USB-C socket goes to a CH340 serial chip, so its console is
+`/dev/ttyUSB0` at 115200 baud (the tools take `-p /dev/ttyUSB0`).
 
-> Placeholder: the documentation is being reorganized ([Doc conventions](../../Doc-Conventions.md)). This page is filled in phase 3, from README.md, "Building the firmware" (CrowPanel parts).
+```sh
+. ~/esp/esp-idf/export.sh
+idf.py -C port/crowpanel579 build
+idf.py -C port/crowpanel579 -p /dev/ttyUSB0 flash
+```
+
+The rest (settings, the dictionary) is as in [Getting started](../User-Getting-Started.md). How its e-paper is driven is in [Port: CrowPanel 5.79](../../dev/hardware/Port-CrowPanel-579.md).

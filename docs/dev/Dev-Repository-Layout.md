@@ -2,6 +2,40 @@
 
 Written for people working on ESPuur200's code or hardware.
 
-What each folder holds and which README documents it.
-
-> Placeholder: the documentation is being reorganized ([Doc conventions](../Doc-Conventions.md)). This page is filled in phase 3, from README.md, "Layout of this repository".
+| Path | Contents |
+|---|---|
+| `core/` | Portable C code. Depends only on the hardware layer, the C library and POSIX files, folders, sockets and threads. |
+| `core/include/e200/hal.h` | The hardware layer interface. |
+| `sim/` | Desktop simulator: the hardware layer on SDL2, with TLS from OpenSSL and SSH from libssh2. |
+| `port/components/e200core/` | The core as an ESP-IDF component, shared by the device ports. |
+| `port/components/e200port/` | The port code every board shares: start-up, keys, keyboards, Wi-Fi and TLS, the console uploads, the SD card, power states, the storage checks; `port.h` lists what each board provides. |
+| `port/cores3/` | ESP-IDF project for the M5Stack CoreS3-SE: its board, display and SD card files, configuration and partition table. |
+| `port/waveshare5/` | ESP-IDF project for Waveshare's ESP32-S3-Touch-LCD-5, the same for that board (kept building, no longer developed). |
+| `port/crowpanel579/` | ESP-IDF project for Elecrow's CrowPanel ESP32-S3 5.79" E-Paper, the same for that board: the test bed for the own e-paper device. |
+| `cmake/e200core.cmake` | The core's source list and font generation, used by both the desktop build and the ESP-IDF component. |
+| `tools/bdf2c.py` | Converts BDF fonts to C sources at build time. |
+| `tools/fetch_mozc.py` | Downloads the dictionary sources into `third_party/mozc`. |
+| `tools/mkdict.py` | Builds the conversion dictionary (`build/dict.bin`) from them. |
+| `tools/device_screenshot.py` | Captures the device's screen over its USB console, after pressing keys from a script. |
+| `tools/device_settings.py` | Copies settings files to the device over its USB console. |
+| `tools/storage_test.py` | Runs the device's storage bench checks and reads their results. |
+| `tools/device_dict.py` | Copies the conversion dictionary to the device's SD card over its USB console. |
+| `tools/ime_bench.py` | Measures conversion and key-to-screen times on the device. |
+| `tools/device_power.py` | Puts the device into short idle, deep standby or off, wakes it and times the start. |
+| `tools/ppk2.py` | Powers the board from a Power Profiler Kit II, logs its current and restarts it by a power cut. |
+| `tools/test_sshd.sh` | Runs a private sshd on the dev machine's tailnet address, with a key made for it, for the board's Filer and terminal checks without a passphrase. |
+| `tools/hpcalc_compare.py` | Types the same key scripts into HP Calc (the Connectivity Pack's, in DOSBox) and into Calc (`build/calc_oracle`), and compares the answers to 10 digits. |
+| `tests/` | Unit tests and reference images. |
+| `server/hub/` | The Hub: takes captures from the device, stores them and hands them to the agent (Python, standard library only). |
+| `server/hermes/` | The Hermes skill that reads the Hub's folder, and the read-only plugin for conversations. |
+| `third_party/shinonome/` | Shinonome bitmap fonts (public domain). |
+| `third_party/misaki/` | Misaki 8-dot bitmap font (free to use, change and distribute). |
+| `third_party/mozc/` | Where the Mozc open-source dictionary is downloaded to. Only its README is checked in. |
+| `third_party/libssh2/` | libssh2 at a pinned, unmerged revision with mbedTLS 4 support and three local fixes, for the device's terminal; its README says which and why. |
+| `port/components/libssh2/` | Builds it as an ESP-IDF component. |
+| `third_party/opus/` | libopus 1.5.2 (BSD 3-clause), the encoder for long recordings, built in fixed point for both targets (`cmake/opus.cmake`); the parts of the release the build uses, unchanged. |
+| `third_party/naga10/` | Naga10 10-dot bitmap font, the complete upstream archive (its own terms; see the README's Licence). |
+| `docs/` | The documentation ([Home](../Home.md)). |
+| `hardware/case/` | Printed cases that join M5Stack's Tab5 Keyboard to the CoreS3-SE, or to Waveshare's ESP32-S3-Touch-LCD-5 with a battery, as build123d scripts (straight, tilting and clamshell for each). Its README has the wiring and the build. |
+| `hardware/plate/` | A flat 1 mm aluminium plate that joins the Tab5 Keyboard to the CoreS3-SE on the bench: the 1:1 stencil to print (PDF, SVG) and the script that draws it. |
+| `hardware/board_split.md` | Design notes for own boards with a 5 inch panel: which parts go in the lid, which in the base, and what crosses the hinge. |

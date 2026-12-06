@@ -11,7 +11,7 @@ tool sends that byte, reads the dump, checks it and saves it as PBM, or as
 PNG when Pillow is installed.
 
 --keys presses keys on the board first, in the simulator's key script
-syntax (see the README): key names, modifiers such as Ctrl+S, single
+syntax (docs/user/User-Simulator.md): key names, modifiers such as Ctrl+S, single
 characters, "quoted text" and *N to repeat. They go over the console as a
 terminal would send them, and a chord that has no byte of its own (such
 as Ctrl+Alt+= for a brighter display, Ctrl+Enter or Ctrl+]) in the

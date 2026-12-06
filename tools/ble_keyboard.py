@@ -21,7 +21,7 @@ and has no quiet cases, and "forget" clears the active profile's bond.
 While the bench bridge runs (tools/i2c_keyboard.py bridge), the XIAO is
 reached through it and -p defaults to its console.
 
-"keys" takes the simulator's key script syntax (see the README) and sends
+"keys" takes the simulator's key script syntax (docs/user/User-Simulator.md) and sends
 each key as a press and a release on a US layout, so keys a terminal cannot
 send (Ctrl+Enter, Shift+Enter, Menu) work here; Quit and Fn do not exist on
 a keyboard. Kana is sent as LANG1. Wait pauses for --wait seconds. The keys

@@ -1940,7 +1940,7 @@ jobs working to and from it (19e).
   steps). A job's calls are blocking calls into the table, so a remote
   table can run the same job on its SSH worker.
 - **The app** (`app_filer.c`, "Filer", fourth in the launcher, Fn+4):
-  Filer's screen and keys (the README lists them) with the menu, dialog
+  Filer's screen and keys (docs/user/User-Filer.md lists them) with the menu, dialog
   and help toolkits. Two windows side by side where the content has 76
   columns, each the same width so that both show the same columns: name,
   size or `<DIR>`, and the date (`yy-mm-dd`) and time where a name of 10
@@ -3031,7 +3031,7 @@ described in the section given:
 | `E200_OWNER_NAME`, `_CONTACT`, `_NOTE` | up to 63 bytes each (none) | both | Lock, "Owner's card" |
 
 The simulator reads the device-only names without using them, so one file
-serves both. The README's tables list them for the user.
+serves both. docs/user/User-Getting-Started.md, "Every setting", lists them for the user.
 
 The file is kept apart from the notes. The vault is synced to other
 machines, so a key stored in it would travel with the notes.
@@ -3068,7 +3068,7 @@ also accepts any `WIDTHxHEIGHT`.
 
 - Every suite also runs clean under AddressSanitizer with
   UndefinedBehaviorSanitizer and under ThreadSanitizer, in builds of their
-  own (`E200_SANITIZE=address` or `thread`; README, "Tests"). A test frees
+  own (`E200_SANITIZE=address` or `thread`; docs/dev/Dev-Building-and-Testing.md). A test frees
   what it makes, so that a leak report always means something; the
   calculator's app has `e200_calc_app_free` for that, though the board
   never closes it.
@@ -3932,7 +3932,7 @@ carry Shift in the report while held. The usages are US ones. Checked
 2026-11-19 with the XIAO stand-in playing the Tab5 Keyboard (`tab5 1` in
 the sketch: it ignores modes above 2 and serves single events at 0x20),
 and on 2026-11-21 with the Tab5 Keyboard itself, wired to the M-Bus as in
-the README, with its own firmware: the board finds it in matrix mode and
+docs/user/devices/Device-CoreS3-SE.md, with its own firmware: the board finds it in matrix mode and
 typing works well. The interrupt line comes in on Port B's G8
 (`CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO`): a falling edge wakes the task,
 which reads the count and the reports until the count is 0, then writes 0
