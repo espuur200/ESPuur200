@@ -328,3 +328,25 @@ writes often must go on the card on this board.
     controls does nothing, so a stray touch never cancels.
   - Not done: placing the editor's cursor by a tap, and selecting by drag; each
     app has to say what a tap on its own content means.
+
+## Power states (2026-12-06)
+
+- Found: after `STANDBY_MS` (15 min) `power.c` went to deep sleep even with USB
+  connected, and nothing but the reset button brought the Tab5 back. The
+  ESP32-P4 wakes from deep sleep only on its RTC pins (G0-G15,
+  `SOC_RTCIO_PIN_COUNT` 16); the Tab5 Keyboard's interrupt line is G50, so the
+  EXT1 wake-up was never armed (the call's error was not looked at). The
+  board's supplies cannot be switched off from the P4 either (`port_rails_off`
+  and `port_pmic_off` are not supported here).
+- Now: `DEEP_STANDBY` in `power.c` is on only when the keyboard line is an RTC
+  pin. On the Tab5 the standby timer, the settings' `E200_STANDBY` and the
+  bench command `0x1D P s` do nothing (the last logs a warning). What stays is
+  the short idle: after `E200_SCREEN_OFF` (60 s) the backlight and the panel go
+  off, Wi-Fi after 5 minutes, and any key or touch brings the screen back.
+- Not done: frequency scaling and light sleep (`CONFIG_PM_ENABLE` is off, so
+  the CPU stays at 360 MHz while idle); the power button (a coprocessor, no
+  GPIO: single click on, double click off, so it cuts the power without the
+  session being written); a real off from the P4 (the expander 0x44's P4
+  "power-off pulse" is inferred, not tried); wake from deep sleep, which would
+  need the keyboard's interrupt wired to an RTC pin (G0-G15, and G0 and G1 are
+  the keyboard's own I2C).

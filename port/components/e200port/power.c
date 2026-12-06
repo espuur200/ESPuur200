@@ -50,6 +50,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
+#include "soc/soc_caps.h"
 
 #include "e200/hal.h"
 #include "port.h"
@@ -80,6 +81,15 @@ static const char *TAG = "power";
 #else
 #define WAKE_GPIO -1
 #endif
+/* Deep sleep wakes only on an RTC pin (the ESP32-P4's are G0-G15; the Tab5
+ * Keyboard's interrupt is G50). Without one the board could only be started
+ * again by the reset button, so it never goes to deep standby on a timer
+ * (the settings' E200_STANDBY too) and the screen-off idle is all it has. */
+#if WAKE_GPIO >= 0 && WAKE_GPIO < SOC_RTCIO_PIN_COUNT
+#define DEEP_STANDBY 1
+#else
+#define DEEP_STANDBY 0
+#endif
 
 enum { DOWN_NONE, DOWN_STANDBY, DOWN_OFF };
 
@@ -99,12 +109,12 @@ static _Atomic int net_holds; /* open SSH sessions (port_power_net_hold) */
 static _Atomic int transfers; /* sessions moving files (port_power_transfer) */
 
 static uint64_t ready_ms; /* when the editor first waited for a key */
-static uint64_t idle_ms = IDLE_MS, standby_ms = STANDBY_MS;
+static uint64_t idle_ms = IDLE_MS, standby_ms = DEEP_STANDBY ? STANDBY_MS : NEVER;
 
 void e200_hal_power_timeouts(int screen_off_s, int standby_min)
 {
     idle_ms = screen_off_s > 0 ? (uint64_t)screen_off_s * 1000u : NEVER;
-    standby_ms = standby_min > 0 ? (uint64_t)standby_min * 60000u : NEVER;
+    standby_ms = standby_min > 0 && DEEP_STANDBY ? (uint64_t)standby_min * 60000u : NEVER;
     ESP_LOGI(TAG, "screen off after %d s, standby after %d min (0: never)", screen_off_s,
              standby_min);
 }
@@ -318,6 +328,10 @@ void port_power_command(int c)
         enter_idle();
         break;
     case 's':
+        if (!DEEP_STANDBY) {
+            ESP_LOGW(TAG, "no RTC pin for the keyboard line: no deep standby here");
+            break;
+        }
         down = DOWN_STANDBY;
         break;
     case 'b':
