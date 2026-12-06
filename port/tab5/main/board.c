@@ -120,6 +120,7 @@ tab5_panel tab5_panel_variant(void)
 
 esp_err_t port_board_init(void)
 {
+    tab5_survey_early();
     return tab5_board_init();
 }
 

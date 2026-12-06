@@ -77,6 +77,10 @@ esp_err_t port_pmic_off(void);
  * sleep in) or awake again; what it showed is kept. */
 esp_err_t port_display_sleep(bool sleep);
 
+/* Bench: a board's power survey (`0x1D P q` starts it, `0x1D P Q` prints what
+ * it kept). The default says there is none. */
+void port_power_survey(bool start);
+
 /* power.c: frequency scaling and automatic light sleep, and the idle
  * states (docs/architecture.md, "Power states"). Call port_power_init
  * after port_board_init. */

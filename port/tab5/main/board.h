@@ -35,3 +35,6 @@ esp_err_t tab5_board_init(void);
 /* touch.c: the touch panel as keys (taps on the function-key row and the
  * title row, swipes as paging); started once the display is up. */
 esp_err_t tab5_touch_start(void);
+
+/* survey.c: the power survey (a wake from its deep sleep is handled first thing). */
+void tab5_survey_early(void);

@@ -343,10 +343,39 @@ writes often must go on the card on this board.
   bench command `0x1D P s` do nothing (the last logs a warning). What stays is
   the short idle: after `E200_SCREEN_OFF` (60 s) the backlight and the panel go
   off, Wi-Fi after 5 minutes, and any key or touch brings the screen back.
-- Not done: frequency scaling and light sleep (`CONFIG_PM_ENABLE` is off, so
-  the CPU stays at 360 MHz while idle); the power button (a coprocessor, no
-  GPIO: single click on, double click off, so it cuts the power without the
-  session being written); a real off from the P4 (the expander 0x44's P4
-  "power-off pulse" is inferred, not tried); wake from deep sleep, which would
-  need the keyboard's interrupt wired to an RTC pin (G0-G15, and G0 and G1 are
-  the keyboard's own I2C).
+- Measured with the PPK2 as the 5 V supply, no battery (2026-12-06):
+
+  | State | Before | With light sleep |
+  |---|---|---|
+  | Screen on, Wi-Fi on | about 290 mA | about 310 mA |
+  | Screen off, Wi-Fi on | 140-145 mA | 92-100 mA |
+  | Screen off, Wi-Fi off (after 5 min) | 126 mA | 80 mA |
+  | Deep sleep (timer wake every 30 s; not kept) | 58 mA | |
+
+- Light sleep (done): `CONFIG_PM_ENABLE` is on, with the CPU fixed at 360 MHz
+  (`min_freq_mhz` is the maximum on the P4; no scaling). ESP-IDF's DSI driver
+  holds a CPU-frequency lock and a no-light-sleep lock for as long as the
+  panel exists, so `hal_display.c` now deletes the DSI link and the panel when
+  the screen goes off (`stop_panel`) and makes them again on the next key or
+  touch (`start_panel`, then a repaint of the editor's framebuffer, then the
+  backlight): the screen is back about 1.2 s after the key. The keyboard's
+  interrupt (G50) wakes the chip from light sleep through the GPIO wake-up
+  `i2c_keyboard.c` arms. The touch task polls every 150 ms instead of 20 ms
+  while the screen is off. `CONFIG_ESP200_CONSOLE_KEEPS_AWAKE` is off for the
+  Tab5: with a USB host there (the data cable) the chip stays awake, as on the
+  CoreS3-SE, so the idle current is read with the PPK2 and no data cable. The
+  touch chip does not answer for about a second while the panel restarts (its
+  log lines are off).
+- Not measured: how long a battery lasts; BLE keyboard wake from light sleep
+  (the Bluetooth controller is on the C6, whose link may hold the P4 awake).
+- Survey: `survey.c` and `CONFIG_ESP200_POWER_SURVEY_AUTO` (append it to
+  `port/tab5/sdkconfig`, remove it afterwards) start a power survey 30 s after
+  power-up, for use with the PPK2 and no data cable: screen on, off, Wi-Fi off
+  and a deep sleep. The gauge-chip numbers it keeps in RTC memory are lost in
+  deep sleep on the P4; read the PPK2's log instead (`tools/ppk2.py hold --log`).
+- Not done: the power button (a coprocessor, no GPIO: single click on,
+  double click off, which cuts the power without the session being written);
+  a real off from the P4 (the expander 0x44's P4 "power-off pulse" is inferred,
+  not tried); wake from deep sleep, which would need the keyboard's interrupt
+  on an RTC pin (G0-G15; G0 and G1 are the keyboard's own I2C) or the C6's
+  host-wake option in ESP-Hosted.

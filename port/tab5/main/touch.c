@@ -30,6 +30,7 @@ static const char *TAG = "touch";
 #define LOGICAL_W 640
 #define LOGICAL_H 360
 #define POLL_MS 20
+#define IDLE_POLL_MS 150
 #define TAP_MAX_MOVE 12      /* logical pixels */
 #define TAP_MAX_MS 600
 #define SWIPE_MIN 60         /* logical pixels */
@@ -78,7 +79,8 @@ static void touch_task(void *arg)
     int x0 = 0, y0 = 0, x = 0, y = 0;
     TickType_t t0 = 0;
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+        /* Slower while the screen is off, so that the chip can sleep between polls. */
+        vTaskDelay(pdMS_TO_TICKS(port_power_idle() ? IDLE_POLL_MS : POLL_MS));
         if (esp_lcd_touch_read_data(tp) != ESP_OK) continue;
         esp_lcd_touch_point_data_t p[1];
         uint8_t n = 0;
@@ -119,6 +121,9 @@ esp_err_t tab5_touch_start(void)
         .levels = {.reset = 0, .interrupt = 0},
         .flags = {.swap_xy = 0, .mirror_x = 0, .mirror_y = 0},
     };
+    /* The controller does not answer while the panel restarts after the screen was off. */
+    esp_log_level_set("ST7123", ESP_LOG_NONE);
+    esp_log_level_set("lcd_panel.io.i2c", ESP_LOG_NONE);
     ESP_RETURN_ON_ERROR(esp_lcd_touch_new_i2c_st7123(io, &tc, &tp), TAG, "ST712x touch");
     if (xTaskCreate(touch_task, "touch", 3072, NULL, 3, NULL) != pdPASS) return ESP_ERR_NO_MEM;
     ESP_LOGI(TAG, "touch panel up");

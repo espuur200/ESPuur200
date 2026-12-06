@@ -138,7 +138,11 @@ esp_err_t port_power_init(void)
 #if CONFIG_PM_ENABLE
     const esp_pm_config_t cfg = {
         .max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+#if CONFIG_IDF_TARGET_ESP32P4
+        .min_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ, /* no frequency scaling on the P4 */
+#else
         .min_freq_mhz = 80,
+#endif
         .light_sleep_enable = true,
     };
     esp_err_t err = esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "busy", &cpu_lock);
@@ -319,6 +323,12 @@ static void mic_check(void)
     port_mic_stop();
 }
 
+void __attribute__((weak)) port_power_survey(bool start)
+{
+    (void)start;
+    ESP_LOGW(TAG, "no power survey on this board");
+}
+
 void port_power_command(int c)
 {
     switch (c) {
@@ -336,6 +346,10 @@ void port_power_command(int c)
         break;
     case 'b':
         down = DOWN_OFF;
+        break;
+    case 'q':
+    case 'Q':
+        port_power_survey(c == 'q');
         break;
     case 'w':
         /* The start, for tools/device_power.py: after deep standby it is

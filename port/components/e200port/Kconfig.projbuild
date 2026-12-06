@@ -152,6 +152,15 @@ config ESP200_LATENCY_TRACE
         together with the conversion lines that the core always writes on
         the device ([e200-kkc]).
 
+config ESP200_POWER_SURVEY_AUTO
+    bool "Tab5: run the power survey by itself 30 s after power-up"
+    default n
+    help
+        A bench check for a board powered from a current meter (the PPK2)
+        with no data cable: after 30 s the Tab5 goes through screen on, screen
+        off, screen off with Wi-Fi off and deep sleep with timed wakes (about
+        8 minutes), and the meter's log shows each state (survey.c).
+
 config ESP200_STORAGE_TEST
     bool "Check storage at start-up"
     default n

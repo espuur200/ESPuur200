@@ -107,28 +107,29 @@ static void commit_rows(int ny0, int ny1)
     if (e != ESP_OK) ESP_LOGE(TAG, "cache write-back: %s", esp_err_to_name(e));
 }
 
-esp_err_t port_display_init(void)
+/* The DSI link and the panel. ESP-IDF's DSI driver holds a lock that keeps the chip at full
+ * speed and out of light sleep for as long as the panel exists, so the screen's idle state
+ * deletes it (stop_panel) and the next wake makes it again (start_panel). The LDO for the
+ * PHY stays. */
+static esp_lcd_dsi_bus_handle_t dsi;
+static esp_lcd_panel_io_handle_t dbi_io;
+static esp_ldo_channel_handle_t phy;
+static tab5_panel panel_variant;
+
+static esp_err_t start_panel(void)
 {
-    const tab5_panel variant = tab5_panel_variant();
-    ESP_RETURN_ON_FALSE(variant == TAB5_PANEL_ST7121 || variant == TAB5_PANEL_ST7123, ESP_ERR_NOT_SUPPORTED, TAG,
-                        "panel variant %d is not supported yet", (int)variant);
-    bright_load();
-    ESP_RETURN_ON_ERROR(backlight(0), TAG, "backlight");
-
-    esp_ldo_channel_handle_t phy;
-    esp_ldo_channel_config_t ldo = {.chan_id = DSI_PHY_LDO_CHAN, .voltage_mv = DSI_PHY_LDO_MV};
-    ESP_RETURN_ON_ERROR(esp_ldo_acquire_channel(&ldo, &phy), TAG, "DSI PHY supply");
-
-    esp_lcd_dsi_bus_handle_t dsi;
+    const tab5_panel variant = panel_variant;
+    if (!phy) {
+        esp_ldo_channel_config_t ldo = {.chan_id = DSI_PHY_LDO_CHAN, .voltage_mv = DSI_PHY_LDO_MV};
+        ESP_RETURN_ON_ERROR(esp_ldo_acquire_channel(&ldo, &phy), TAG, "DSI PHY supply");
+    }
     esp_lcd_dsi_bus_config_t bc = {.bus_id = 0, .num_data_lanes = 2,
                                    .phy_clk_src = MIPI_DSI_PHY_CLK_SRC_DEFAULT,
                                    .lane_bit_rate_mbps = DSI_LANE_MBPS};
     ESP_RETURN_ON_ERROR(esp_lcd_new_dsi_bus(&bc, &dsi), TAG, "DSI bus");
 
-    esp_lcd_panel_io_handle_t io;
     esp_lcd_dbi_io_config_t dbi = {.virtual_channel = 0, .lcd_cmd_bits = 8, .lcd_param_bits = 8};
-    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_dbi(dsi, &dbi, &io), TAG, "DBI");
-
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_dbi(dsi, &dbi, &dbi_io), TAG, "DBI");
     const bool st7121 = variant == TAB5_PANEL_ST7121;
     const esp_lcd_dpi_panel_config_t dpi = {
         .virtual_channel = 0,
@@ -153,7 +154,7 @@ esp_err_t port_display_init(void)
         .bits_per_pixel = 16,
         .vendor_config = (void *)&vendor,
     };
-    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_st7123(io, &pc, &panel), TAG, "panel");
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_st7123(dbi_io, &pc, &panel), TAG, "panel");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(panel), TAG, "reset");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_init(panel), TAG, "init");
     esp_lcd_panel_invert_color(panel, false);
@@ -162,8 +163,34 @@ esp_err_t port_display_init(void)
      * the glass stayed dark although the panel's status said it was on. */
     esp_lcd_panel_disp_on_off(panel, true);
     ESP_RETURN_ON_ERROR(esp_lcd_dpi_panel_get_frame_buffer(panel, 1, (void **)&frame), TAG, "frame");
+    return ESP_OK;
+}
+
+static void stop_panel(void)
+{
+    if (!panel) return;
+    esp_lcd_panel_disp_on_off(panel, false);
+    esp_lcd_panel_del(panel);
+    esp_lcd_panel_io_del(dbi_io);
+    esp_lcd_del_dsi_bus(dsi);
+    panel = NULL;
+    dbi_io = NULL;
+    dsi = NULL;
+    frame = NULL;
+}
+
+esp_err_t port_display_init(void)
+{
+    panel_variant = tab5_panel_variant();
+    ESP_RETURN_ON_FALSE(panel_variant == TAB5_PANEL_ST7121 || panel_variant == TAB5_PANEL_ST7123,
+                        ESP_ERR_NOT_SUPPORTED, TAG, "panel variant %d is not supported yet",
+                        (int)panel_variant);
+    bright_load();
+    ESP_RETURN_ON_ERROR(backlight(0), TAG, "backlight");
+    ESP_RETURN_ON_ERROR(start_panel(), TAG, "panel");
     for (size_t i = 0; i < (size_t)PANEL_W * PANEL_H; i++) frame[i] = PAPER;
     commit_rows(0, PANEL_H);
+    const bool st7121 = panel_variant == TAB5_PANEL_ST7121;
     ESP_LOGI(TAG, "%s panel up, frame at %p, brightness %d/%d", st7121 ? "ST7121" : "ST7123", (void *)frame, bright, BRIGHT_MAX);
     esp_err_t shown = backlight(level_percent(bright));
     if (tab5_touch_start() != ESP_OK) ESP_LOGW(TAG, "no touch panel");
@@ -172,10 +199,17 @@ esp_err_t port_display_init(void)
 
 esp_err_t port_display_sleep(bool sleep)
 {
-    if (!panel || sleep == asleep) return ESP_OK;
+    if (sleep == asleep || panel_variant == TAB5_PANEL_UNKNOWN) return ESP_OK;
     if (sleep) {
         ESP_RETURN_ON_ERROR(backlight(0), TAG, "backlight off");
+        stop_panel();
     } else {
+        ESP_RETURN_ON_ERROR(start_panel(), TAG, "panel");
+        const e200_fb *fb = shown_fb;
+        if (fb) {
+            for (size_t i = 0; i < (size_t)PANEL_W * PANEL_H; i++) frame[i] = PAPER;
+            e200_hal_display_flush(fb, (e200_rect){0, 0, (int16_t)fb->width, (int16_t)fb->height});
+        }
         ESP_RETURN_ON_ERROR(backlight(level_percent(bright)), TAG, "backlight on");
     }
     asleep = sleep;
