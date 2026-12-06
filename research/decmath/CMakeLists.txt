@@ -1,4 +1,4 @@
-# Decimal math engine study: a project of its own, not part of the ESP200
+# Decimal math engine study: a project of its own, not part of the ESPuur200
 # build. Run research/decmath/fetch.py first.
 #
 #   cmake -S research/decmath -B research/decmath/build
@@ -33,7 +33,7 @@ endif()
 # Our own code is held to the project's warnings; third-party code is not.
 set(DM_WARN -Wall -Wextra -Wshadow)
 
-# ---- incumbent: ESP200's engine, straight from core/src ------------------
+# ---- incumbent: ESPuur200's engine, straight from core/src ------------------
 add_library(e200dec STATIC ${CORE}/src/dec.c ${CORE}/src/decmath.c)
 target_include_directories(e200dec PUBLIC ${CORE}/include)
 

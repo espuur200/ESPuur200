@@ -173,7 +173,7 @@ esp_err_t microlink_start(microlink_t *ml);
 esp_err_t microlink_rebind(microlink_t *ml);
 
 /**
- * @brief Use only the DERP relay, for testing (ESP200 addition)
+ * @brief Use only the DERP relay, for testing (ESPuur200 addition)
  *
  * With on, WireGuard output always goes through DERP, and DISCO and WireGuard
  * packets that arrive over direct UDP are dropped, so no direct path is ever

@@ -501,7 +501,7 @@ int ssh2_rsa_new(ssh2_rsa_ctx **rsa, LIBSSH2_SESSION *session,
                                          : PSA_KEY_USAGE_VERIFY_MESSAGE);
     psa_set_key_type(&attr, ddata ? PSA_KEY_TYPE_RSA_KEY_PAIR
                                   : PSA_KEY_TYPE_RSA_PUBLIC_KEY);
-    /* ESP200: without an algorithm PSA permits no use of the key. */
+    /* ESPuur200: without an algorithm PSA permits no use of the key. */
     psa_set_key_algorithm(&attr, PSA_ALG_RSA_PKCS1V15_SIGN(PSA_ALG_ANY_HASH));
     if(psa_import_key(&attr, p, buf + sizeof(buf) - p, *rsa) == PSA_SUCCESS)
         return 0;
@@ -541,7 +541,7 @@ int ssh2_rsa_new_priv(ssh2_rsa_ctx **rsa,
             psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
             psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_HASH);
             psa_set_key_type(&attr, PSA_KEY_TYPE_RSA_KEY_PAIR);
-            /* ESP200: without an algorithm PSA permits no use of the key. */
+            /* ESPuur200: without an algorithm PSA permits no use of the key. */
             psa_set_key_algorithm(&attr,
                                   PSA_ALG_RSA_PKCS1V15_SIGN(PSA_ALG_ANY_HASH));
             if(mbedtls_pk_import_into_psa(&pkey, &attr, *rsa))
@@ -568,7 +568,7 @@ int ssh2_rsa_new_priv(ssh2_rsa_ctx **rsa,
             psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
             psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_HASH);
             psa_set_key_type(&attr, PSA_KEY_TYPE_RSA_KEY_PAIR);
-            /* ESP200: without an algorithm PSA permits no use of the key. */
+            /* ESPuur200: without an algorithm PSA permits no use of the key. */
             psa_set_key_algorithm(&attr,
                                   PSA_ALG_RSA_PKCS1V15_SIGN(PSA_ALG_ANY_HASH));
             if(mbedtls_pk_import_into_psa(&pkey, &attr, *rsa))
@@ -1110,7 +1110,7 @@ static int mbed_parse_openssh_key(ssh2_ecdsa_ctx **ec_ctx,
     psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
     psa_set_key_bits(&attr, (size_t)curve);
     psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_HASH);
-    /* ESP200: without an algorithm PSA permits no use of the key. */
+    /* ESPuur200: without an algorithm PSA permits no use of the key. */
     psa_set_key_algorithm(&attr, PSA_ALG_ECDSA(PSA_ALG_ANY_HASH));
     if(psa_import_key(&attr, exponent, exponent_len, *ec_ctx) == PSA_SUCCESS)
         ret = 0;
@@ -1172,7 +1172,7 @@ int ssh2_ecdsa_new_priv(ssh2_ecdsa_ctx **ec_ctx,
             psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_HASH);
             psa_set_key_type(&attr,
                 PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
-            /* ESP200: without an algorithm PSA permits no use of the key. */
+            /* ESPuur200: without an algorithm PSA permits no use of the key. */
             psa_set_key_algorithm(&attr, PSA_ALG_ECDSA(PSA_ALG_ANY_HASH));
             if(!mbedtls_pk_import_into_psa(&pkey, &attr, *ec_ctx))
                 goto cleanup;  /* success */
@@ -1203,7 +1203,7 @@ int ssh2_ecdsa_sign(ssh2_ecdsa_ctx *ec_ctx, LIBSSH2_SESSION *session,
                     const unsigned char *hash, size_t hash_len,
                     unsigned char **signature, size_t *signature_len)
 {
-    /* ESP200: PSA gives r || s; SSH wants mpint r, mpint s
+    /* ESPuur200: PSA gives r || s; SSH wants mpint r, mpint s
        (third_party/libssh2/README.md). */
     unsigned char raw[PSA_BITS_TO_BYTES(521) * 2];
     size_t raw_len = 0;

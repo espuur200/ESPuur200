@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The keyboard firmware: ZMK with ESP200's module, on a XIAO nRF52840.
+"""The keyboard firmware: ZMK with ESPuur200's module, on a XIAO nRF52840.
 
     python3 tools/zmk.py setup          # west workspace in keyboard/, patches applied
     python3 tools/zmk.py build          # keyboard/build/zephyr/zmk.uf2
@@ -118,8 +118,8 @@ def cmd_build(args):
 
 
 def ports():
-    """The firmware's command ports: CDC interfaces of a device named ESP200."""
-    return sorted(glob.glob("/dev/serial/by-id/usb-*ESP200*-if0[1-9]"))
+    """The firmware's command ports: CDC interfaces of a device named ESPuur200."""
+    return sorted(glob.glob("/dev/serial/by-id/usb-*ESP*200*-if0[1-9]"))
 
 
 def ask(path, line, wait=0.3):

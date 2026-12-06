@@ -11,7 +11,7 @@
 #include <string.h>
 #include <stdbool.h>
 #include "freertos/FreeRTOS.h"
-#include "esp_attr.h"  /* ESP200: EXT_RAM_BSS_ATTR */
+#include "esp_attr.h"  /* ESPuur200: EXT_RAM_BSS_ATTR */
 
 /* ============================================================================
  * Salsa20 Core (different quarter round than ChaCha20)
@@ -463,7 +463,7 @@ static struct {
     uint8_t peer_pk[32];
     uint8_t shared_key[32];
     bool    valid;
-} s_shared_cache[NACL_SHARED_CACHE_SLOTS] EXT_RAM_BSS_ATTR;  /* ESP200: in PSRAM when allowed */
+} s_shared_cache[NACL_SHARED_CACHE_SLOTS] EXT_RAM_BSS_ATTR;  /* ESPuur200: in PSRAM when allowed */
 
 static int s_shared_cache_next;
 

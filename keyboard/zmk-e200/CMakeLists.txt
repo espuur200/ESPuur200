@@ -1,4 +1,4 @@
-# ESP200's additions to ZMK (keyboard plan, "Keyboard firmware" in
+# ESPuur200's additions to ZMK (keyboard plan, "Keyboard firmware" in
 # docs/architecture.md).
 if(CONFIG_E200_BENCH OR CONFIG_E200_I2C_LINK OR CONFIG_E200_MODE_SWITCH OR
    CONFIG_E200_PCF8575 OR CONFIG_E200_PCA9685_INDICATORS)

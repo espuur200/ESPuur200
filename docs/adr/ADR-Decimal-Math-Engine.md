@@ -78,7 +78,7 @@ What it found, in short:
   HP-32SII, HP-42S, HP-48 and HP-35s (12 stored, 15 internal). The
   financial calculators of the 200LX's time, such as the HP-17BII, also
   kept 12. The 200LX's 16 digits are the exception.
-- For what ESP200 is for, the digits past the 12th rarely matter.
+- For what ESPuur200 is for, the digits past the 12th rarely matter.
   Moving to 16 digits would mean:
   - wider integer arithmetic (the ESP32-S3's compiler has no 128-bit
     type);

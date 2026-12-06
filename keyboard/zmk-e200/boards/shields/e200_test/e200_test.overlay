@@ -58,7 +58,7 @@
 };
 
 /*
- * The link to the ESP200 (src/i2c_link.c): the XIAO's I2C pins as a TWIS
+ * The link to the ESPuur200 (src/i2c_link.c): the XIAO's I2C pins as a TWIS
  * target at 0x6D, SDA D4 and SCL D5 to the CoreS3-SE's Port A (G2, G1),
  * with the nRF's pull-ups as the stand-in sketch has them; the interrupt
  * line D2 to Port B's G8, open drain (the main chip pulls it up).

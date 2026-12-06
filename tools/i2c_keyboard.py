@@ -201,8 +201,8 @@ def ask(path, text, wait=0.5):
 
 def zmk_ports():
     """The ZMK firmware's command port (tools/zmk.py): a CDC interface of a
-    device named ESP200; -if00 is its Zephyr console."""
-    return sorted(glob.glob("/dev/serial/by-id/usb-*ESP200*-if0[1-9]"))
+    device named ESPuur200; -if00 is its Zephyr console."""
+    return sorted(glob.glob("/dev/serial/by-id/usb-*ESP*200*-if0[1-9]"))
 
 
 def find_sketch_port():
@@ -265,7 +265,7 @@ def to_bootloader():
             except Exception:
                 pass  # the port goes away as it restarts
             return boot_drive()
-    # The ZMK firmware (tools/zmk.py): its command port is named ESP200.
+    # The ZMK firmware (tools/zmk.py): its command port is named ESPuur200.
     for p in zmk_ports():
         try:
             zmk = "ok zmk" in ask(p, b"\nst\n")

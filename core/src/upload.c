@@ -97,7 +97,7 @@ static int put_one(e200_upload *u, const char *id, const char *suffix, const cha
     }
     char head[1024];
     int n = snprintf(head, sizeof head,
-                     "PUT %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: ESP200\r\n"
+                     "PUT %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: ESPuur200\r\n"
                      "Authorization: Bearer %s\r\nContent-Type: %s\r\n"
                      "Content-Length: %llu\r\nConnection: close\r\n\r\n",
                      path, u->url.host, u->key, ctype, (unsigned long long)len);
@@ -474,7 +474,7 @@ static int get_once(struct e200_transcript *t, char **body, char *why, size_t wh
     }
     char head[768];
     int n = snprintf(head, sizeof head,
-                     "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: ESP200\r\n"
+                     "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: ESPuur200\r\n"
                      "Authorization: Bearer %s\r\nConnection: close\r\n\r\n",
                      path, t->url.host, t->key);
     bool ok = n > 0 && (size_t)n < sizeof head && e200_net_write(c, head, (size_t)n, UPLOAD_TIMEOUT_MS);

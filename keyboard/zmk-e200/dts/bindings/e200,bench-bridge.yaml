@@ -1,5 +1,5 @@
 description: |
-  The bench bridge to the ESP200 board (src/bridge.c): the board's console
+  The bench bridge to the ESPuur200 board (src/bridge.c): the board's console
   UART, received on a Zephyr UART and sent on UARTE1 driven directly, so
   that the transmit pin can be let go between frames; and the board's RESET
   and G0, open drain. As tools/i2c_kbd/i2c_kbd.ino has them.

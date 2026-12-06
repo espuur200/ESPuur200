@@ -44,7 +44,7 @@ KEYBOARD = bytes((
 ))
 
 hid = HIDService(KEYBOARD)
-info = DeviceInfoService(manufacturer="ESP200", model_number="test keyboard")
+info = DeviceInfoService(manufacturer="ESPuur200", model_number="test keyboard")
 kbd = [d for d in hid.devices if d.usage_page == 0x01 and d.usage == 0x06][0]
 adv = ProvideServicesAdvertisement(hid)
 adv.appearance = 961  # keyboard

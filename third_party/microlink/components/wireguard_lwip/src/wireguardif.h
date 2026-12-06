@@ -148,7 +148,7 @@ err_t wireguardif_peer_is_up(struct netif *netif, u8_t peer_index, ip_addr_t *cu
 // fn: callback function, ctx: user context passed to callback
 void wireguardif_set_derp_output(struct netif *netif, wireguard_derp_output_fn fn, void *ctx);
 
-// ESP200: register the callback for data sent to a peer without a session
+// ESPuur200: register the callback for data sent to a peer without a session
 // (wireguard_no_session_fn in wireguard.h). Call once, before traffic flows.
 void wireguardif_set_no_session_cb(struct netif *netif, wireguard_no_session_fn fn, void *ctx);
 

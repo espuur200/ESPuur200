@@ -1,7 +1,7 @@
 name: esp200-read
 version: 1.0.0
-description: "Read-only search of the owner's wiki, memory folder, ESP200 captures and myvault meetings, for the API server platform that the ESP200's conversations use (no writes, no code)."
-author: The ESP200 Authors
+description: "Read-only search of the owner's wiki, memory folder, ESPuur200 captures and myvault meetings, for the API server platform that the ESPuur200's conversations use (no writes, no code)."
+author: The ESPuur200 Authors
 kind: standalone
 provides_tools:
   - notes_search

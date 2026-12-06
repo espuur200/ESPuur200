@@ -788,7 +788,7 @@ static void run_job_once(e200_complete *c, const char *body, unsigned gen)
                             "Authorization: Bearer %s\r\n"
                             "Content-Type: application/json\r\n"
                             "Accept: text/event-stream\r\n"
-                            "X-Title: ESP200\r\n"
+                            "X-Title: ESPuur200\r\n"
                             "Content-Length: %lu\r\n\r\n",
                             c->url.path, c->url.host, default_port ? "" : ":",
                             default_port ? "" : c->url.port, c->settings.api_key,

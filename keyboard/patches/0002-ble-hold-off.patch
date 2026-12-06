@@ -8,7 +8,7 @@ zmk_ble_hold_off() and does not advertise while it says so, so no host
 connects and the radio does not transmit. Bluetooth itself is still
 enabled: Zephyr's bt/ settings handlers must run after bt_enable() (a
 GATT hash commit before it schedules work that bt_enable() has not
-initialised), and ZMK loads all settings at start-up. ESP200 uses it
+initialised), and ZMK loads all settings at start-up. ESPuur200 uses it
 for its wired mode.
 ---
  app/Kconfig           | 10 ++++++++++

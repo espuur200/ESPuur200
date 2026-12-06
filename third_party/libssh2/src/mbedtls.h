@@ -158,7 +158,7 @@ struct mbed_hash_ctx {
  */
 
 #if LIBSSH2_ECDSA
-/* ESP200: the key size in bits, which mbedtls.c gives PSA as the curve
+/* ESPuur200: the key size in bits, which mbedtls.c gives PSA as the curve
  * (psa_set_key_bits), not mbedTLS's group ids (MBEDTLS_ECP_DP_*), with
  * which every ECDH and ECDSA key failed (third_party/libssh2/README.md). */
 typedef enum {

@@ -6,7 +6,7 @@ Subject: [PATCH] feat(endpoints): an external output that a module provides
 A module can take the keyboard and consumer reports in place of USB and
 BLE while zmk_endpoint_external_active() returns true
 (CONFIG_ZMK_ENDPOINT_EXTERNAL). Meanwhile a change of the selected
-endpoint does not clear the reports, since they go to neither. ESP200
+endpoint does not clear the reports, since they go to neither. ESPuur200
 uses it for an I2C link to its main chip.
 ---
  app/Kconfig                 |  9 +++++++++

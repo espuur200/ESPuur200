@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The ESP200 Hub: takes captures from the device and hands them on.
+"""The ESPuur200 Hub: takes captures from the device and hands them on.
 
 A small, deterministic service with nothing but the Python standard library.
 It does no AI work itself: it stores what the device sends, durably, before
@@ -559,7 +559,7 @@ class Forwarder(Worker):
         start = cap.get("captured_at") or meta.get("received_at")
         local = datetime.datetime.fromisoformat(start.replace("Z", "+00:00")).astimezone(self.store.tz)
         fields = {"recording_start_datetime": local.isoformat(timespec="seconds"),
-                  "title": f"ESP200 {local.strftime('%Y-%m-%d %H:%M')}", "client_ref": cid}
+                  "title": f"ESPuur200 {local.strftime('%Y-%m-%d %H:%M')}", "client_ref": cid}
         if self.language:
             fields["language"] = self.language
         body, ctype = multipart(fields, "audio_file", f"{cid}.ogg", audio.read_bytes(), "audio/ogg")
@@ -612,7 +612,7 @@ CHAT_QUOTED_MAX = 32 * 1024  # all quotes together, in characters
 CHAT_TITLE_WORDS = 48        # characters of the question in a new session's title
 
 CHAT_SYSTEM = """\
-This conversation comes from the owner's ESP200, a pocket writing device \
+This conversation comes from the owner's ESPuur200, a pocket writing device \
 with a small one-bit screen. You may search and read (the wiki, myvault, \
 the captures, the calendar) and answer. Do not run commands or code, write \
 files, send messages or mail, or make tasks or jobs from this conversation; \
@@ -636,7 +636,7 @@ def chat_message(req, first):
         # Hermes names a session from its first message when no session ID
         # is given, so the conversation's own ID keeps two conversations
         # that start with the same question apart.
-        parts.append(f"[ESP200 conversation {req['conversation']}]")
+        parts.append(f"[ESPuur200 conversation {req['conversation']}]")
         if req.get("moved_from"):
             parts.append(f"[This continues the conversation of Hermes session "
                          f"{req['moved_from']}, which was taken up elsewhere (Discord) and "
@@ -981,7 +981,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             words = " ".join((req.get("question") or req["quotes"][0]["text"]).split())
             if len(words) > CHAT_TITLE_WORDS:
                 words = words[:CHAT_TITLE_WORDS - 1] + "…"
-            title = f"ESP200 {req['conversation'][:8]}: {words}"
+            title = f"ESPuur200 {req['conversation'][:8]}: {words}"
             threading.Thread(target=srv.hermes.set_title, args=(session, title),
                              daemon=True).start()
         return None

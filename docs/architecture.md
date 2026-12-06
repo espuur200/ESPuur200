@@ -2819,7 +2819,7 @@ XIAO, Wi-Fi, the tailnet direct to the dev machine, the dictionary open),
 | Memory | the chat worker's 8 KB stack (internal) kept 5.9-6.0 KB spare; internal heap free about 58 KB during a question, lowest since start 39.8 KB, largest block 31.7 KB; editor task 7.2 KB spare |
 
 Hermes holds the sessions the device makes, titled by the Hub
-(`ESP200 01a22e85: What is Opus? One sentence.`), and the owner continued
+(`ESPuur200 01a22e85: What is Opus? One sentence.`), and the owner continued
 the board's conversation on Discord with `/resume --all <session>`
 (2026-12-01). Resuming moves the session to Discord: Hermes's API server then
 refuses it (`permission_denied`), which stranded the device's
@@ -4006,7 +4006,7 @@ Planned 2026-11-19. Built so far (K0-K4, on the bench XIAO since the
 same day): the workspace, the test shield, the command port, the I2C
 link and ZMK's reports on it, the mode switch and the sketch's bench
 protocol, described below; K5, the bench checks in I2C mode; and K6, the
-Wireless mode with the ESP200's BLE source, checked. The keyboard's nRF52840 runs ZMK,
+Wireless mode with the ESPuur200's BLE source, checked. The keyboard's nRF52840 runs ZMK,
 which already makes boot-format reports for USB and BLE, with an I2C output
 added.
 
@@ -4030,7 +4030,7 @@ when the keyboard stands alone):
 |---|---|
 | Off | The supply is cut |
 | I2C | The I2C target at 0x6D with the interrupt line. BLE never advertises, so no host connects and the radio does not transmit (it is enabled, as Zephyr's settings need; K3). USB still enumerates when a cable is in, but reports go to I2C only |
-| Wireless | Stock ZMK: USB when a cable is in, otherwise BLE with its profiles, the ESP200's BLE source being one of them |
+| Wireless | Stock ZMK: USB when a cable is in, otherwise BLE with its profiles, the ESPuur200's BLE source being one of them |
 
 The I2C and Wireless positions are read at start-up on a GPIO with a
 pull-up, and moving between them restarts the chip (well under a second),
@@ -4096,7 +4096,7 @@ toolchain (`~/.local/share/esp200/zephyr-sdk-0.16.9`), as ZMK's CI uses.
 `e200_test` (`keyboard/zmk-e200/boards/shields/`): four keys on direct
 GPIOs D0, D1, D3 and D10 (positions 0-3: E, 2, 0, Enter), and positions
 4-11 with no pin (Space, Shift, Backspace, the output, BLE bonds, the
-bootloader). ZMK's USB name is "ESP200 test", and its USB is still the
+bootloader). ZMK's USB name is "ESPuur200 test", and its USB is still the
 legacy Zephyr stack, so the command port is a `zephyr,cdc-acm-uart` node
 (`e200_bench_uart`) as in ZMK's own logging snippet. The port
 (`src/bench.c`) has `st` (`ok zmk e200 v1 out=USB|BLE:n connected=0|1
@@ -4491,12 +4491,12 @@ not light it. The ON key (D10 to ground) held for 2 s turns the keyboard off
 (ZMK's soft off, through a sideband kscan) and a press wakes it. EN5V
 (NFC1) is held low, so the TrackPoint's charge pump stays off; the
 TrackPoint, the encoder and the backlight are not used. The keymap is the
-KMK firmware's Mac layout with Fn momentary instead of a toggle, ESP200's
+KMK firmware's Mac layout with Fn momentary instead of a toggle, ESPuur200's
 app keys on Fn+1-0, - and = (as in `e200_test`), the KMK firmware's
 output, bond, restart and bootloader keys on Fn+Q-T, BLE profiles on
 Fn+A-G and PgUp, PgDn, Home and End on Fn and the arrows. The command port
 is in (`zmk.py st`, `tap`, `uf2`), so the tools reach it as they reach the
-bench XIAO; its USB and BLE name is "ESP200 LXM5x5". The KMK files on the
+bench XIAO; its USB and BLE name is "ESPuur200 LXM5x5". The KMK files on the
 XIAO's CircuitPython drive were saved in
 `~/.local/share/esp200/lxm5x5-circuitpy-backup` before the first flash.
 Checked 2026-12-06: both chips answer, the matrix scans with no I2C
@@ -5091,7 +5091,7 @@ Funnel stays the fallback for sync only.
 `third_party/microlink` (v2.3.0, the registry's package; nothing upstream
 after the tag touches the changes), an ESP-IDF component of its own that
 both board projects list in `EXTRA_COMPONENT_DIRS`; cJSON still comes from
-the registry. Its README lists six local changes, each marked "ESP200" in
+the registry. Its README lists six local changes, each marked "ESPuur200" in
 the source, to be offered upstream:
 
 1. A handshake when data finds no session. A packet from an ordinary lwIP

@@ -1,4 +1,4 @@
-# ESP200 on the M5Stack Tab5 (ESP32-P4, 1280x720 MIPI-DSI). Build with ESP-IDF
+# ESPuur200 on the M5Stack Tab5 (ESP32-P4, 1280x720 MIPI-DSI). Build with ESP-IDF
 # v6.1.1:
 #   . ~/esp/esp-idf/export.sh
 #   idf.py -C port/tab5 set-target esp32p4   # once

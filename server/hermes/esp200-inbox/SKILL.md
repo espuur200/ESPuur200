@@ -1,24 +1,24 @@
 ---
 name: esp200-inbox
 description: >
-  Process captures from the ESP200 pocket device: short texts the owner wrote
+  Process captures from the ESPuur200 pocket device: short texts the owner wrote
   down, voice memos (already transcribed) and long recordings (transcribed by
-  myvault), which the ESP200 Hub leaves as Markdown files in its inbox
+  myvault), which the ESPuur200 Hub leaves as Markdown files in its inbox
   folder. Use on a schedule (for example every 30 minutes), or when
-  the owner says "process my captures", "ESP200 inbox", or "what did I
+  the owner says "process my captures", "ESPuur200 inbox", or "what did I
   capture today".
 ---
 
-# ESP200 inbox
+# ESPuur200 inbox
 
-The ESP200 is the owner's pocket device for writing things down the moment
-they come up. Each capture reaches this machine through the ESP200 Hub, which
+The ESPuur200 is the owner's pocket device for writing things down the moment
+they come up. Each capture reaches this machine through the ESPuur200 Hub, which
 writes one Markdown file per capture into its inbox folder:
 
     ~/.local/share/esp200-hub/hermes-inbox/YYYY-MM-DD-HHMM-<id>.md
 
 (another folder if the Hub runs with `--hermes-dir`). The format is in the
-ESP200 repository, `server/hub/README.md`. Each file has YAML front matter
+ESPuur200 repository, `server/hub/README.md`. Each file has YAML front matter
 (`id`, `kind`, `captured_at` in local time, `app` and `where`: what was on
 the device's screen when it was written, such as a note and its line) and
 the captured text after it. There are three kinds:
@@ -35,7 +35,7 @@ the captured text after it. There are three kinds:
   important while it ran (time into the recording and clock time). Fetch
   the meeting through the `myvault-api` skill: search with `date_from` and
   `date_to` set to the recording's local date and take the result whose
-  `id` is `myvault_meeting_id` (its title is "ESP200 YYYY-MM-DD HH:MM").
+  `id` is `myvault_meeting_id` (its title is "ESPuur200 YYYY-MM-DD HH:MM").
   Its extracted contents (summary, decisions, action items) are what to
   file: file what is durable, paying most attention to what was
   said around each bookmark. If the meeting is not transcribed yet, leave

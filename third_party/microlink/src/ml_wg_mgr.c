@@ -17,7 +17,7 @@
 #include "ml_nat66.h"
 #include "ml_config_httpd.h"
 #include "esp_log.h"
-#include "esp_attr.h"  /* ESP200: EXT_RAM_BSS_ATTR */
+#include "esp_attr.h"  /* ESPuur200: EXT_RAM_BSS_ATTR */
 #include "esp_random.h"
 #include "esp_netif.h"
 #include "lwip/sockets.h"
@@ -92,7 +92,7 @@ typedef struct {
  * ML_DISCO_PING_TIMEOUT_MS. When the table is full the oldest probe is
  * evicted (see disco_build_ping). */
 #define MAX_PENDING_PROBES ((ML_MAX_PEERS * 4) > 64 ? (ML_MAX_PEERS * 4) : 64)
-static disco_probe_t pending_probes[MAX_PENDING_PROBES] EXT_RAM_BSS_ATTR;  /* ESP200: in PSRAM when allowed */
+static disco_probe_t pending_probes[MAX_PENDING_PROBES] EXT_RAM_BSS_ATTR;  /* ESPuur200: in PSRAM when allowed */
 static uint32_t s_disco_round;
 
 static uint32_t disco_new_round(void) {
@@ -158,7 +158,7 @@ static int disco_udp_sendto(microlink_t *ml, const uint8_t *data, size_t len,
  * ========================================================================== */
 
 /* Called by wireguard-lwip when a peer has no direct endpoint (DERP relay) */
-/* ESP200: data for a peer with no WireGuard session (wireguardif, on the
+/* ESPuur200: data for a peer with no WireGuard session (wireguardif, on the
  * sending thread). Upstream only microlink_tcp_connect() and the UDP API ask
  * for a handshake; a plain lwIP socket to a tailnet address got its packets
  * dropped until the peer started one, which an idle peer never does, so a
@@ -184,7 +184,7 @@ static err_t wg_derp_output_cb(const uint8_t *peer_public_key,
                                 const uint8_t *data, size_t len, void *ctx) {
     microlink_t *ml = (microlink_t *)ctx;
     if (!ml || !ml->derp.connected) {
-        /* ESP200: once a minute at most. Each keepalive came here every
+        /* ESPuur200: once a minute at most. Each keepalive came here every
          * 0.5 s while the network was down, a log line each. */
         static uint64_t last_warn_ms;
         static unsigned dropped;
@@ -730,9 +730,9 @@ static esp_err_t wg_init_interface(microlink_t *ml) {
 
     /* Register output callbacks for magicsock mode */
     wireguardif_set_derp_output(netif, wg_derp_output_cb, ml);
-    /* ESP200: start a handshake when data finds no session (wg_no_session_cb) */
+    /* ESPuur200: start a handshake when data finds no session (wg_no_session_cb) */
     wireguardif_set_no_session_cb(netif, wg_no_session_cb, ml);
-    /* ESP200: DERP only, for testing (microlink_set_relay_only) */
+    /* ESPuur200: DERP only, for testing (microlink_set_relay_only) */
     if (ml->relay_only) wireguardif_force_derp_output(netif, true);
 #if defined(CONFIG_ML_PACKET_FILTER_ENFORCE) || defined(CONFIG_ML_PACKET_FILTER_LOG) || \
     defined(CONFIG_ML_SUBNET_ROUTER)

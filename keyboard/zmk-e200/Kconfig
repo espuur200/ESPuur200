@@ -1,7 +1,7 @@
-# ESP200's additions to ZMK.
+# ESPuur200's additions to ZMK.
 
 config E200_BENCH
-    bool "ESP200 command port on USB serial"
+    bool "ESPuur200 command port on USB serial"
     depends on ZMK_USB
     select SERIAL
     select UART_INTERRUPT_DRIVEN
@@ -62,7 +62,7 @@ config E200_BENCH_VERSION
 endif
 
 config E200_I2C_LINK
-    bool "ESP200 link: I2C target with an interrupt line"
+    bool "ESPuur200 link: I2C target with an interrupt line"
     default y
     depends on DT_HAS_E200_I2C_LINK_ENABLED
     select I2C
@@ -71,7 +71,7 @@ config E200_I2C_LINK
     select GPIO
     select ZMK_ENDPOINT_EXTERNAL
     help
-      The I2C target at 0x6D that the ESP200's i2c_keyboard.c reads,
+      The I2C target at 0x6D that the ESPuur200's i2c_keyboard.c reads,
       with the register frame in docs/architecture.md and the interrupt
       line low while a report waits. It is ZMK's external output
       (keyboard/patches/0001), so ZMK's keyboard reports can go to it
@@ -84,7 +84,7 @@ config E200_I2C_LINK_VERSION
     default 16
     help
       The stand-in sketch answers 1-3; this firmware starts at 16 so that
-      the ESP200's log tells them apart.
+      the ESPuur200's log tells them apart.
 
 endif
 
@@ -119,7 +119,7 @@ config E200_PCA9685_INDICATORS
       they are all dark.
 
 config E200_MODE_SWITCH
-    bool "ESP200 mode switch: I2C or Wireless at start-up"
+    bool "ESPuur200 mode switch: I2C or Wireless at start-up"
     default y
     depends on DT_HAS_E200_MODE_SWITCH_ENABLED && ZMK_BLE && SOC_SERIES_NRF52X
     select ZMK_BLE_HOLD_OFF

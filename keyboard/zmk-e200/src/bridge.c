@@ -1,5 +1,5 @@
 /*
- * The bench bridge to the ESP200 board, as tools/i2c_kbd/i2c_kbd.ino does
+ * The bench bridge to the ESPuur200 board, as tools/i2c_kbd/i2c_kbd.ino does
  * it (an "e200,bench-bridge" node).
  *
  * The board's console, on its UART0 in a build with

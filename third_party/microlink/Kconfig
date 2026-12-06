@@ -242,7 +242,7 @@ menu "MicroLink V2 Configuration"
             tasks.
 
     config ML_NET_STACKS_IN_PSRAM
-        bool "Put the network I/O, DERP and coordination task stacks in PSRAM (ESP200)"
+        bool "Put the network I/O, DERP and coordination task stacks in PSRAM (ESPuur200)"
         default n
         depends on SPIRAM && FREERTOS_TASK_CREATE_ALLOW_EXT_MEM && !ML_OTA_ROLLBACK
         help
@@ -253,7 +253,7 @@ menu "MicroLink V2 Configuration"
             flash call, the rollback confirmation, is there only with
             ML_OTA_ROLLBACK, which this option then refuses. The wg_mgr task
             writes peers to NVS, so its stack stays internal. A local change
-            of the ESP200 project.
+            of the ESPuur200 project.
 
     config ML_STOP_TIMEOUT_MS
         int "Max time microlink_stop() waits for the internal tasks (ms)"

@@ -1,6 +1,6 @@
 menu "Decimal engine study"
     config DM_E200
-        bool "ESP200's own engine (core/src/dec.c, decmath.c)"
+        bool "ESPuur200's own engine (core/src/dec.c, decmath.c)"
         default y
     config DM_DOUBLE
         bool "C double baseline"

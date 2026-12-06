@@ -494,7 +494,7 @@ struct microlink_s {
 
     /* State (atomic reads from any task, writes only from coord) */
     volatile microlink_state_t state;
-    /* ESP200: DERP only, for testing (microlink_set_relay_only) */
+    /* ESPuur200: DERP only, for testing (microlink_set_relay_only) */
     volatile bool relay_only;
     volatile uint32_t vpn_ip;
     uint8_t vpn_ip6[16];                /* our tailnet IPv6 address, if has_vpn_ip6 */

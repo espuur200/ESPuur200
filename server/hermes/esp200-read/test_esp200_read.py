@@ -49,7 +49,7 @@ class ReadTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         r = Path(self.dir.name)
         (r / "wiki/projects").mkdir(parents=True)
-        (r / "wiki/projects/esp200.md").write_text("# ESP200\nOpus at 16 kbit/s\nother line\n")
+        (r / "wiki/projects/esp200.md").write_text("# ESPuur200\nOpus at 16 kbit/s\nother line\n")
         t = datetime.datetime(2026, 11, 15, 12).timestamp()  # its date is its mtime's
         os.utime(r / "wiki/projects/esp200.md", (t, t))
         (r / "wiki/.git").mkdir()
@@ -102,7 +102,7 @@ class ReadTest(unittest.TestCase):
 
     def test_read(self):
         res = self.read(area="wiki", path="projects/esp200.md")
-        self.assertTrue(res["text"].startswith("# ESP200\n"))
+        self.assertTrue(res["text"].startswith("# ESPuur200\n"))
         self.assertNotIn("next_line", res)
         res = self.read(area="captures", path=f"2026-11/{self.cid}.json")
         self.assertEqual(res["text"], "音声メモ opus の話")

@@ -1,6 +1,6 @@
 /*
  * The keyboard's mode, chosen by the slide switch at start-up (src/mode.c):
- * I2C (the link to the ESP200's main chip, BLE never started) or Wireless
+ * I2C (the link to the ESPuur200's main chip, BLE never started) or Wireless
  * (stock ZMK: USB or BLE).
  */
 #pragma once

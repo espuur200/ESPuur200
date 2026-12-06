@@ -91,7 +91,7 @@
 // Returns: ERR_OK on success, error code on failure
 typedef err_t (*wireguard_derp_output_fn)(const uint8_t *peer_public_key, const uint8_t *data, size_t len, void *ctx);
 
-// ESP200: called when the IP layer sends data to a peer that has no session
+// ESPuur200: called when the IP layer sends data to a peer that has no session
 // keys yet (the packet itself is dropped), so that the owner can start a
 // handshake to it: peer_vpn_ip is the peer's first allowed IPv4 address in
 // host byte order. Called on the thread that sends (tcpip_thread or a task
@@ -214,7 +214,7 @@ struct wireguard_peer {
 	// give-up cap - see REKEY_ATTEMPT_TIME above.
 	uint16_t handshake_attempts;
 
-	// ESP200: when no_session_fn was last called for this peer (ms), 0 never
+	// ESPuur200: when no_session_fn was last called for this peer (ms), 0 never
 	uint32_t last_no_session_note;
 };
 
@@ -261,7 +261,7 @@ struct wireguard_device {
 	wireguard_ip_note_fn tx_note_fn;
 	void *filter_ctx;
 
-	// ESP200: data sent to a peer without a session (wireguard_no_session_fn)
+	// ESPuur200: data sent to a peer without a session (wireguard_no_session_fn)
 	wireguard_no_session_fn no_session_fn;
 	void *no_session_ctx;
 

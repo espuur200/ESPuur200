@@ -1,4 +1,4 @@
-# ESP200 Hub
+# ESPuur200 Hub
 
 The Hub takes captures from the device and hands them on. It is small and
 deterministic: it stores what the device sends, durably, before it answers,
@@ -248,7 +248,7 @@ ends the older one's stream with `esp200.error`. When the device hangs up
 the turn. The Hub looks at the device's connection every half second
 while Hermes is quiet (in a tool), so a hang-up is seen at once rather
 than at the next keepalive. After the first answer of a new session the Hub sets its title
-to `ESP200 <first 8 of the conversation ID>: <the question's start>`,
+to `ESPuur200 <first 8 of the conversation ID>: <the question's start>`,
 which Discord's `/resume --all` finds by its full text; the session ID
 works there too.
 

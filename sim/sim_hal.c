@@ -55,7 +55,7 @@ bool sim_init(const sim_config *config)
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0"); /* nearest neighbour */
 
     char title[96];
-    snprintf(title, sizeof title, "ESP200 simulator - %ux%u", (unsigned)cfg.profile.width,
+    snprintf(title, sizeof title, "ESPuur200 simulator - %ux%u", (unsigned)cfg.profile.width,
              (unsigned)cfg.profile.height);
     window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                               cfg.profile.width * cfg.scale, cfg.profile.height * cfg.scale, 0);

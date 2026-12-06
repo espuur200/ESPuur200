@@ -155,7 +155,7 @@ static bool get(const char *url, char *buf, size_t cap, size_t *len, char *loc, 
     }
     char req[512];
     int n = snprintf(req, sizeof req,
-                     "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: ESP200\r\nAccept: */*\r\n"
+                     "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: ESPuur200\r\nAccept: */*\r\n"
                      "Connection: close\r\n\r\n",
                      u.path, u.host);
     if (n < 0 || (size_t)n >= sizeof req || !e200_net_write(c, req, (size_t)n, FX_TIMEOUT_MS)) {

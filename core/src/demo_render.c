@@ -158,7 +158,7 @@ void e200_demo_render(e200_fb *fb, const e200_display_profile *profile,
     char info[32];
     snprintf(info, sizeof info, "%ux%u %d-dot", (unsigned)g.cols, (unsigned)g.rows,
              (int)font->cell_h);
-    e200_status_draw(&g, &l, "ESP200 simulator", info);
+    e200_status_draw(&g, &l, "ESPuur200 simulator", info);
 
     static const char *const labels[E200_KEYBAR_MAX_KEYS] = {
         "", "Font", "", "", "", "", "", "Quit", "", "",

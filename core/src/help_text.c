@@ -277,7 +277,7 @@ static const e200_help_page notes_pages[] = {
      "starts another. No text completion is asked for while an answer arrives."},
     {"help", "How to Use Help", USING_HELP},
     {"about", "About Notes",
-     "Notes is the editor of the ESP200, a pocket writing device after the HP 200LX. Its "
+     "Notes is the editor of the ESPuur200, a pocket writing device after the HP 200LX. Its "
      "keys and menus follow the 200LX's Memo; its notes are Markdown files in a vault, with "
      "links between them."},
 };
@@ -600,7 +600,7 @@ static const e200_help_page calc_pages[] = {
      "Quit closes the calculator; Help is this."},
     {"help", "How to Use Help", USING_HELP},
     {"about", "About Calc",
-     "Calc is the ESP200's calculator, after the HP 200LX's Calculator in RPN mode, with "
+     "Calc is the ESPuur200's calculator, after the HP 200LX's Calculator in RPN mode, with "
      "decimal numbers of 12 digits. The stack, registers and format are kept when it closes."},
 };
 
@@ -902,7 +902,7 @@ static const e200_help_page filer_pages[] = {
      "Quit closes Filer; Help is this."},
     {"help", "How to Use Help", USING_HELP},
     {"about", "About Filer",
-     "Filer is the ESP200's file manager, after the HP 200LX's Filer and the Connectivity "
+     "Filer is the ESPuur200's file manager, after the HP 200LX's Filer and the Connectivity "
      "Pack's. It works on the card, and on a server over SSH in one window."},
 };
 

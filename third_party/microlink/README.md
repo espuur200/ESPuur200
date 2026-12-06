@@ -18,7 +18,7 @@ licence file at the top of the repository's tree for the X25519 code
 
 ## What is changed
 
-Each change is marked "ESP200" in the source.
+Each change is marked "ESPuur200" in the source.
 
 1. **A handshake when data finds no session.** Upstream, a packet from an
    ordinary lwIP socket to a peer that has no WireGuard session is dropped

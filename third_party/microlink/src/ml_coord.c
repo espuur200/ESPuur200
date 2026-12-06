@@ -3005,7 +3005,7 @@ void ml_coord_task(void *arg) {
     ml_coord_cmd_t cmd;
     uint64_t last_activity_ms = ml_get_time_ms();
     int reconnect_attempts = 0;
-    /* ESP200: a reconnect asked for (microlink_rebind) skips the backoff */
+    /* ESPuur200: a reconnect asked for (microlink_rebind) skips the backoff */
     bool reconnect_now = false;
 
     /* Noise protocol state - owned exclusively by this task */
@@ -3039,7 +3039,7 @@ void ml_coord_task(void *arg) {
                 ml->state = ML_STATE_IDLE;
                 break;
             case ML_CMD_FORCE_RECONNECT:
-                /* ESP200: at once and from the first attempt. Upstream only
+                /* ESPuur200: at once and from the first attempt. Upstream only
                  * set the state: when the command came while the task was
                  * already backing off (the network had been down, so up to
                  * 16 s), it was taken here and the backoff below still ran
@@ -3510,7 +3510,7 @@ void ml_coord_task(void *arg) {
             {
                 uint32_t backoff_ms = 1000 << (reconnect_attempts > 4 ? 4 : reconnect_attempts);
                 if (backoff_ms > ML_CTRL_BACKOFF_MAX_MS) backoff_ms = ML_CTRL_BACKOFF_MAX_MS;
-                if (reconnect_now) backoff_ms = 0;   /* ESP200 */
+                if (reconnect_now) backoff_ms = 0;   /* ESPuur200 */
 
                 ESP_LOGI(TAG, "Reconnecting in %lu ms (attempt %d)",
                          (unsigned long)backoff_ms, reconnect_attempts + 1);
@@ -3534,14 +3534,14 @@ void ml_coord_task(void *arg) {
                 /* Wait on command queue with backoff timeout (interruptible!) */
                 ml_coord_cmd_t wake_cmd;
                 if (reconnect_now) {
-                    reconnect_now = false;   /* ESP200: no wait (FORCE_RECONNECT) */
+                    reconnect_now = false;   /* ESPuur200: no wait (FORCE_RECONNECT) */
                 } else if (xQueueReceive(ml->coord_cmd_queue, &wake_cmd, pdMS_TO_TICKS(backoff_ms)) == pdTRUE) {
                     if (wake_cmd == ML_CMD_DISCONNECT) {
                         state = COORD_IDLE;
                         ml->state = ML_STATE_IDLE;
                         break;
                     }
-                    /* ESP200: FORCE_RECONNECT starts the attempts afresh */
+                    /* ESPuur200: FORCE_RECONNECT starts the attempts afresh */
                     if (wake_cmd == ML_CMD_FORCE_RECONNECT) reconnect_attempts = 0;
                 }
 

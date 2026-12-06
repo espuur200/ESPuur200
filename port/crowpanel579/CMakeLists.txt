@@ -1,4 +1,4 @@
-# ESP200 on Elecrow's CrowPanel ESP32-S3 5.79" E-Paper (792x272). Build with ESP-IDF
+# ESPuur200 on Elecrow's CrowPanel ESP32-S3 5.79" E-Paper (792x272). Build with ESP-IDF
 # v6.1.1:
 #   . ~/esp/esp-idf/export.sh
 #   idf.py -C port/crowpanel579 build

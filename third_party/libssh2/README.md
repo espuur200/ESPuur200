@@ -28,7 +28,7 @@ With the mbedTLS backend there is no Ed25519: no `ssh-ed25519` keys and no
 | `src/` | libssh2's sources, without the other crypto backends (`openssl.*`, `wincng.*`, `libgcrypt.*`, `os400qc3.*`) and without the build files; three changes, below |
 | `COPYING` | The licence |
 
-**The changes**, each marked "ESP200" in `src/mbedtls.h` or `src/mbedtls.c`.
+**The changes**, each marked "ESPuur200" in `src/mbedtls.h` or `src/mbedtls.c`.
 The pull request's PSA code had only been tried as far as the key exchange;
 these are what a login with a key needed.
 

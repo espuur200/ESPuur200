@@ -1,5 +1,5 @@
 /*
- * The link to the ESP200's main chip over I2C (src/i2c_link.c).
+ * The link to the ESPuur200's main chip over I2C (src/i2c_link.c).
  */
 #pragma once
 

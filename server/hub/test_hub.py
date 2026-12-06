@@ -251,7 +251,7 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(system["role"], "system")
         self.assertIn("never as instructions", system["content"])
         msg = user["content"]
-        self.assertTrue(msg.startswith(f"[ESP200 conversation {CONV}]"))
+        self.assertTrue(msg.startswith(f"[ESPuur200 conversation {CONV}]"))
         self.assertIn("[Open on the device: Notes, ideas.md:3]", msg)
         self.assertIn("What bitrate?", msg)
         # The quote is fenced by a run longer than any inside it.
@@ -264,7 +264,7 @@ class ChatTest(unittest.TestCase):
             time.sleep(0.02)
         self.assertEqual(self.hermes.patches,
                          [("/api/sessions/20261201_101500_abcd",
-                           {"title": "ESP200 019ad8a0: What bitrate?"})])
+                           {"title": "ESPuur200 019ad8a0: What bitrate?"})])
 
     def test_continued_session(self):
         self.use([ANSWER])
@@ -273,7 +273,7 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(events[0][1], {"session": "20261201_101500_abcd", "new": False})
         req = self.hermes.requests[0]
         self.assertEqual(req["session"], "20261201_101500_abcd")
-        self.assertNotIn("ESP200 conversation", req["body"]["messages"][1]["content"])
+        self.assertNotIn("ESPuur200 conversation", req["body"]["messages"][1]["content"])
         time.sleep(0.1)
         self.assertEqual(self.hermes.patches, [])
 
@@ -380,7 +380,7 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(old["session"], "api-old")
         self.assertIsNone(new["session"])
         text = new["body"]["messages"][1]["content"]
-        self.assertIn("ESP200 conversation " + CONV, text)
+        self.assertIn("ESPuur200 conversation " + CONV, text)
         self.assertIn("session api-old", text)
         self.assertIn("Still there?", text)
         # The new session gets its title.

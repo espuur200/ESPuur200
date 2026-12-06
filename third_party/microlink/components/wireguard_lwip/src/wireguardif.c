@@ -172,7 +172,7 @@ static void wireguardif_mark_link_up(struct netif *netif) {
 // clear (the common steady-state case, either "link up" or "link already
 // reported down").
 static void wireguardif_mark_link_down(struct netif *netif) {
-	// ESP200: the link stays up. With it down while no peer had a session,
+	// ESPuur200: the link stays up. With it down while no peer had a session,
 	// lwIP no longer routed the tailnet's addresses into the tunnel: an
 	// ordinary socket's first packets to a peer went out of the default
 	// interface (Wi-Fi) in clear, and the connection kept that interface's
@@ -339,7 +339,7 @@ static err_t wireguardif_device_output(struct wireguard_device *device, struct p
 	return udp_sendto(device->udp_pcb, q, ipaddr, port);
 }
 
-// ESP200: tell the owner (no_session_fn) that data for this peer was dropped
+// ESPuur200: tell the owner (no_session_fn) that data for this peer was dropped
 // for want of a session, at most once per REKEY_TIMEOUT and not while
 // wireguard_lwip is already retrying a handshake to it (peer->active). The
 // fields are read without the state lock: a stale read only moves a note by
@@ -378,7 +378,7 @@ static err_t wireguardif_output_to_peer(struct netif *netif, struct pbuf *q, con
 	// Unlocked hint only (re-checked under the lock): don't allocate a pbuf
 	// for a peer that has no keys at all.
 	if (!peer->curr_keypair.valid && !peer->prev_keypair.valid) {
-		// ESP200: data (not a keepalive) for a peer with no session. Upstream
+		// ESPuur200: data (not a keepalive) for a peer with no session. Upstream
 		// drops it and waits for the peer to start a handshake, which an idle
 		// Tailscale peer never does, so nothing reached a relayed peer that
 		// had not first sent something itself. Ask the owner for a handshake.

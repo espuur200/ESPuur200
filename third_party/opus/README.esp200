@@ -3,7 +3,7 @@ libopus 1.5.2, from https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz
 as in xiph's SHA256SUMS.txt), BSD 3-clause (COPYING).
 
 Kept: celt/, silk/, src/, include/, the *_sources.mk and *_headers.mk lists,
-COPYING, AUTHORS, README, package_version. Left out, as the ESP200 builds do
+COPYING, AUTHORS, README, package_version. Left out, as the ESPuur200 builds do
 not use them: the platform-specific code (celt/arm, celt/x86, celt/mips,
 silk/arm, silk/x86, silk/mips, silk/fixed/arm, silk/fixed/x86,
 silk/fixed/mips), the floating-point SILK (silk/float), the tests, the demos

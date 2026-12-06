@@ -1,4 +1,4 @@
-"""esp200-read: read-only tools for the ESP200's conversations (tools.py)."""
+"""esp200-read: read-only tools for the ESPuur200's conversations (tools.py)."""
 from __future__ import annotations
 
 from typing import Any

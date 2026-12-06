@@ -1,4 +1,4 @@
-# ESP200
+# ESPuur200
 
 A pocket writing tool with a real keyboard, in the spirit of the HP 200LX
 palmtop, built around an ESP32-S3.
@@ -405,7 +405,7 @@ A conversion takes about 50 ms once what it needs has been read, and
 
 To measure conversion and key-to-screen times, turn on "Log the time from
 each key to the end of its screen update" (`CONFIG_ESP200_LATENCY_TRACE`)
-under ESP200 in menuconfig, flash, close the monitor and run
+under ESPuur200 in menuconfig, flash, close the monitor and run
 `python3 tools/ime_bench.py` (`--passes N`, `--json FILE`, `--font 12` for the
 editor's font). It restarts the board, switches completion off and types a
 fixed set of sentences. It turns Japanese input on with Ctrl+\, so start
@@ -422,7 +422,7 @@ fails part way, the leftovers are sorted out the next time the note is
 opened or its folder listed. Leftover names are never shown.
 
 Storage bench checks are built in but off. Turn on "Check storage at
-start-up" (`CONFIG_ESP200_STORAGE_TEST`) under ESP200 in
+start-up" (`CONFIG_ESP200_STORAGE_TEST`) under ESPuur200 in
 `idf.py -C port/cores3 menuconfig`, flash, close the monitor and run:
 
 ```sh
@@ -451,7 +451,7 @@ Ctrl+Enter or Ctrl+], go in the "CSI u" form (`ESC [ 61 ; 7 u`), which the
 board reads too; only Menu, Quit and Fn are refused.
 `--reset` restarts the board and waits for the editor first; `--dry-run`
 prints the bytes a script sends. The dump can be switched off with
-`CONFIG_ESP200_SCREEN_DUMP` (under "ESP200" in `idf.py menuconfig`).
+`CONFIG_ESP200_SCREEN_DUMP` (under "ESPuur200" in `idf.py menuconfig`).
 
 If flashing fails because the running firmware has taken the USB
 port, hold the reset button for about two seconds until the green LED
@@ -1625,7 +1625,7 @@ downloaded, not checked in. A `dict.bin` passed on to others, by itself or
 on a device, must come with those notices; see
 [third_party/mozc/README.md](third_party/mozc/README.md).
 
-The Naga10 font in `third_party/naga10` (ESP200 uses Naga10, ナガ10を使用しました)
+The Naga10 font in `third_party/naga10` (ESPuur200 uses Naga10, ナガ10を使用しました)
 is under its own terms, which are not the MIT terms: non-commercial use is
 unrestricted, commercial use requires consulting its author first, and it may
 only be redistributed as the complete archive, or in converted form together

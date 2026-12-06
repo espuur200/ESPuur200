@@ -1,4 +1,4 @@
-# ESP200 on Waveshare's ESP32-S3-Touch-LCD-5 (800x480). Build with ESP-IDF
+# ESPuur200 on Waveshare's ESP32-S3-Touch-LCD-5 (800x480). Build with ESP-IDF
 # v6.1.1:
 #   . ~/esp/esp-idf/export.sh
 #   idf.py -C port/waveshare5 build

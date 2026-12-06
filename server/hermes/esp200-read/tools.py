@@ -1,4 +1,4 @@
-"""Read-only tools for Hermes's API server (the ESP200's AI Editor, step 14).
+"""Read-only tools for Hermes's API server (the ESPuur200's AI Editor, step 14).
 
 The device's conversations reach Hermes through the Hub, on the API server
 platform, which is given read-only toolsets only. These tools are how it
@@ -243,7 +243,7 @@ def _schema(name, description, properties, required=None):
 
 
 AREA_DOC = ("wiki: the LLM Wiki's pages; memory: Hermes's memory folder (daily logs with "
-            "filed ESP200 captures, brain dumps); captures: the ESP200 Hub's raw captures, "
+            "filed ESPuur200 captures, brain dumps); captures: the ESPuur200 Hub's raw captures, "
             "texts and transcribed voice memos")
 
 NOTES_SEARCH_SCHEMA = _schema(

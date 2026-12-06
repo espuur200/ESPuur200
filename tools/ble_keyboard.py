@@ -218,7 +218,7 @@ def find_kbd_port():
     bridged = board_port.bridge_running()
     if bridged:
         return bridged
-    zmk = sorted(glob.glob("/dev/serial/by-id/usb-*ESP200*-if0[1-9]"))
+    zmk = sorted(glob.glob("/dev/serial/by-id/usb-*ESP*200*-if0[1-9]"))
     if zmk:
         return zmk[0]
     raise SystemExit("no XIAO data port (CircuitPython with code.py's boot.py, after a reset,"

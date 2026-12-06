@@ -512,7 +512,7 @@ bool e200_calc_save(const e200_calc *c, const char *path)
     FILE *f = e200_safe_begin(path);
     if (!f) return false;
     char num[E200_DEC_TEXT_MAX];
-    bool ok = fprintf(f, "# ESP200 calculator\n") > 0;
+    bool ok = fprintf(f, "# ESPuur200 calculator\n") > 0;
     const struct {
         const char *name;
         e200_dec v;

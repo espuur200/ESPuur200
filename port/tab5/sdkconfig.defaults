@@ -1,4 +1,4 @@
-# ESP200 on the M5Stack Tab5 (ESP32-P4). Taken from the CrowPanel's; the
+# ESPuur200 on the M5Stack Tab5 (ESP32-P4). Taken from the CrowPanel's; the
 # differences are the chip, the PSRAM, the console and the keyboard.
 CONFIG_IDF_TARGET="esp32p4"
 

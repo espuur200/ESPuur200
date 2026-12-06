@@ -1,11 +1,11 @@
-# systemd user unit for the ESP200 Hub (README.md). Copy to
+# systemd user unit for the ESPuur200 Hub (README.md). Copy to
 # ~/.config/systemd/user/, put the machine's tailnet address in --listen and
 # the path of this folder in ExecStart, then:
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now esp200-hub
 #   loginctl enable-linger "$USER"     # to run while nobody is logged in
 [Unit]
-Description=ESP200 Hub
+Description=ESPuur200 Hub
 After=network-online.target tailscaled.service
 Wants=network-online.target
 
@@ -13,7 +13,7 @@ Wants=network-online.target
 # The transcription's and myvault's URLs and keys (README.md,
 # "Transcription" and "Long recordings"), mode 600.
 EnvironmentFile=-%h/.config/esp200-hub/hub.env
-ExecStart=/usr/bin/python3 %h/ESP200/server/hub/esp200_hub.py serve --listen TAILNET_ADDRESS:8200
+ExecStart=/usr/bin/python3 %h/ESPuur200/server/hub/esp200_hub.py serve --listen TAILNET_ADDRESS:8200
 Restart=on-failure
 RestartSec=5
 

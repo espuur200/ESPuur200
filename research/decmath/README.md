@@ -6,7 +6,7 @@ libraries for Calc, measured against the engine Calc already has
 is `docs/report.md`; working notes are in `docs/findings_log.md`.
 
 This directory is a CMake project of its own. It does not take part in the
-ESP200 build, and nothing in `core/` or the apps was changed for it.
+ESPuur200 build, and nothing in `core/` or the apps was changed for it.
 
 ## Layout
 
@@ -69,7 +69,7 @@ python3 research/decmath/tests/run_tests.py --serial $XDG_RUNTIME_DIR/esp200-con
 ```
 
 The drivers switch the bridge to `raw 1` (without it the XIAO puts wake bytes
-before each frame). The study firmware replaces the ESP200 firmware until that
+before each frame). The study firmware replaces the ESPuur200 firmware until that
 is flashed again.
 
 ## Licences

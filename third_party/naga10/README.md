@@ -4,7 +4,7 @@ The 10-dot Japanese bitmap font "Naga10" (ナガ10), version 1.1 (1999-05-30),
 by NAGAO Sadakazu. Copyright 1998, 1999 (c) NAGAO, Sadakazu. All rights
 reserved.
 
-**ESP200 uses Naga10 (ナガ10を使用しました).**
+**ESPuur200 uses Naga10 (ナガ10を使用しました).**
 
 ## Licence
 

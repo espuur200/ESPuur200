@@ -5,7 +5,7 @@
  * place, or at row 3 column 12).
  *
  * Fn layer: F11 and F12 on F1 and F2; Ins on Del; Del on Backspace; the
- * ESP200's app keys on 1-0, - and = (F13-F24, as in e200_test.keymap); Q
+ * ESPuur200's app keys on 1-0, - and = (F13-F24, as in e200_test.keymap); Q
  * output to USB, W to BLE, E clears the current BLE bond, R restarts, T the
  * UF2 bootloader (as in the KMK firmware); A-G select BLE profiles 0-4;
  * PgUp, PgDn, Home and End on the arrows.

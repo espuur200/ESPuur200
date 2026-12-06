@@ -1,4 +1,4 @@
-# ESP200 Decimal Math Engine — Architecture Decision & Development Roadmap
+# ESPuur200 Decimal Math Engine — Architecture Decision & Development Roadmap
 
 ## 1. Background
 
@@ -8,7 +8,7 @@ Decimal Math Engineの調査・PoC・ベンチマークを実施してもらっ�
 
 ## 2. Product Philosophy
 
-ESP200はHP 200LXの完全な互換機を作ることが目的ではない。
+ESPuur200はHP 200LXの完全な互換機を作ることが目的ではない。
 
 HP 200LXが持っていたポケットコンピューターとしての魅力と、HPの科学技術計算用電卓が持っていた操作性、演算品質、信頼性を現代のハードウェアで継承することを目指す。
 
@@ -57,7 +57,7 @@ HPの代表的な科学技術計算用電卓は、12桁の十進数値表現を�
 | HP-48G/GX | 12 digits | 15 digits |
 | HP-35s | 12 digits | 15 digits |
 | HP 200LX HP Calc | 16 digits inferred | Not confirmed |
-| ESP200 e200 | 12 digits | 18 digits for mathematical functions |
+| ESPuur200 e200 | 12 digits | 18 digits for mathematical functions |
 
 中間演算精度は関数や演算によって異なる可能性があるため、一律の保証値として扱わないこと。
 
@@ -83,7 +83,7 @@ HP 200LXのHP Calcについては、今回のConnectivity Packを使った実験
 
 また、HP 200LXより後に発売されたHP-35sでも12桁が採用されていることから、12桁は科学技術計算用電卓として十分に合理的な仕様と考える。
 
-ESP200の想定用途では、12桁から16桁に拡張することで得られる実用上のメリットは限定的である。
+ESPuur200の想定用途では、12桁から16桁に拡張することで得られる実用上のメリットは限定的である。
 
 一方、16桁化に伴う多倍長整数演算の導入、数学関数の変更、再検証、保守コストの増加は無視できない。
 
@@ -142,7 +142,7 @@ ESP32-S3、240 MHzにおける代表的な測定結果:
 
 ## 5. Recommended Numerical Specification
 
-以下をESP200の標準演算仕様とする。
+以下をESPuur200の標準演算仕様とする。
 
 | Item | Specification | Status |
 |---|---|---|
@@ -280,7 +280,7 @@ IEEE 754のNaNやInfinityを導入すること自体を目的としない。
 
 今後のDecimal Math Engine関連の開発リソースは、以下の優先順位で配分する。
 
-これはESP200プロジェクト全体ではなく、演算エンジンおよび関連する数値計算機能の開発リソースについての目安である。
+これはESPuur200プロジェクト全体ではなく、演算エンジンおよび関連する数値計算機能の開発リソースについての目安である。
 
 | Area | Priority | Suggested allocation |
 |---|---|---:|
@@ -382,7 +382,7 @@ Calculator ForensicsでHP電卓と同じ値が得られたことは有力な検�
 
 ## 8. Priority 0: Equation Solver Robustness
 
-ESP200の電卓としての差別化を考えると、Equation Solverは極めて重要である。
+ESPuur200の電卓としての差別化を考えると、Equation Solverは極めて重要である。
 
 16桁化よりも、12桁精度のもとで信頼できるSolverを提供することを優先する。
 
@@ -536,7 +536,7 @@ IRRについては、常に一意の解が存在するという仮定を置か�
 
 ## 10. Priority 1: Regression Testing and CI
 
-今回の調査で構築したテスト資産は、今後のESP200開発において重要な価値を持つ。
+今回の調査で構築したテスト資産は、今後のESPuur200開発において重要な価値を持つ。
 
 一度限りの調査コードとして放置しない。
 
@@ -625,7 +625,7 @@ e200の仕様に適用可能なテストを選択し、仕様外のテストは�
 
 ## 11. Priority 1: Numerical Specification Documentation
 
-ESP200の演算仕様を、実装を読まなくても理解できるように文書化する。
+ESPuur200の演算仕様を、実装を読まなくても理解できるように文書化する。
 
 以下を含める。
 
@@ -680,7 +680,7 @@ HP 200LX実機について未確認の事項は、Connectivity Packでの観測�
 
 ## 12. Priority 2: Standalone Embedded Decimal Math Library
 
-e200はESP200内部の電卓専用実装にとどまらず、独立した組み込み用十進数学ライブラリとしても価値を持つ可能性がある。
+e200はESPuur200内部の電卓専用実装にとどまらず、独立した組み込み用十進数学ライブラリとしても価値を持つ可能性がある。
 
 将来的に以下のようなライブラリとして公開することを検討する。
 
@@ -703,7 +703,7 @@ Target platforms:
 - macOS
 - Other 32-bit microcontrollers
 
-ただし、独立ライブラリ化のためにESP200本体の開発を遅延させない。
+ただし、独立ライブラリ化のためにESPuur200本体の開発を遅延させない。
 
 まずは自然なモジュール境界を維持し、段階的に依存関係を整理する。
 
@@ -781,7 +781,7 @@ HP 200LXとの16桁単位での完全一致を目標にしない。
 
 ### General-purpose arbitrary precision
 
-ESP200の標準電卓機能として任意精度演算を提供することは、現時点では目標としない。
+ESPuur200の標準電卓機能として任意精度演算を提供することは、現時点では目標としない。
 
 ## 15. Conditions for Revisiting the 12-digit Decision
 
@@ -790,7 +790,7 @@ ESP200の標準電卓機能として任意精度演算を提供することは�
 - 12桁の保存精度によって実用上重要な入力情報が失われる。
 - 数値的に安定したアルゴリズムでもSolverの要求精度を満たせない。
 - 金融計算や統計計算において具体的なユーザー要求を満たせない。
-- 新しいESP200アプリケーションが12桁以上の数値精度を必要とする。
+- 新しいESPuur200アプリケーションが12桁以上の数値精度を必要とする。
 - HP 200LXとの厳密な数値互換性が製品要件になる。
 - 16桁化の技術的コストが十分に小さいことが確認される。
 

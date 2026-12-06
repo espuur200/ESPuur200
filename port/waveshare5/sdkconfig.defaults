@@ -1,4 +1,4 @@
-# ESP200 on Waveshare's ESP32-S3-Touch-LCD-5. The same as the CoreS3-SE's
+# ESPuur200 on Waveshare's ESP32-S3-Touch-LCD-5. The same as the CoreS3-SE's
 # (port/cores3/sdkconfig.defaults) except where a comment says otherwise.
 CONFIG_IDF_TARGET="esp32s3"
 

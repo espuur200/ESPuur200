@@ -11,7 +11,7 @@
 #include "sdkconfig.h"
 #include "lwip/ip6_addr.h"
 #include "esp_log.h"
-#include "esp_attr.h"  /* ESP200: EXT_RAM_BSS_ATTR */
+#include "esp_attr.h"  /* ESPuur200: EXT_RAM_BSS_ATTR */
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 static const char *TAG = "ml_filter";
@@ -75,7 +75,7 @@ typedef struct {
 static ml_filter_mode_t s_mode = ML_FILTER_MODE_OFF;
 static set_t   s_sets[MAX_SETS];
 static bool    s_configured;
-static flow_t  s_flows[FLOW_SLOTS] EXT_RAM_BSS_ATTR;  /* ESP200: in PSRAM when allowed */
+static flow_t  s_flows[FLOW_SLOTS] EXT_RAM_BSS_ATTR;  /* ESPuur200: in PSRAM when allowed */
 static ml_filter_stats_t s_stats;
 static uint32_t   s_self_ip;                    /* 0 = not known yet */
 static ml_route_t s_local_routes[ML_MAX_ROUTES];

@@ -1,4 +1,4 @@
-menu "ESP200"
+menu "ESPuur200"
 
 config ESP200_NETWORK
     bool "Wi-Fi (hal_net.c)"

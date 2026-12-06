@@ -1,4 +1,4 @@
-/* ESP200 on an ESP32-S3 board: the start-up every board shares.
+/* ESPuur200 on an ESP32-S3 board: the start-up every board shares.
  *
  * The editor runs on the board's panel, typed from the serial console
  * (13d) and a keyboard (13h), with the notes on the SD card and the

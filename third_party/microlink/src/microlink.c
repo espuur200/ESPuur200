@@ -9,7 +9,7 @@
 #include "microlink_internal.h"
 #include "ml_filter.h"
 #include "ml_at_validate.h"
-#include "wireguardif.h"  /* ESP200: microlink_set_relay_only */
+#include "wireguardif.h"  /* ESPuur200: microlink_set_relay_only */
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -222,7 +222,7 @@ void ml_task_exit(microlink_t *ml, uint32_t task_bit) {
         __atomic_fetch_and(&ml->tasks_alive, ~task_bit, __ATOMIC_RELEASE);
     }
 #ifdef CONFIG_ML_NET_STACKS_IN_PSRAM
-    /* ESP200: these three were made with their stacks in PSRAM */
+    /* ESPuur200: these three were made with their stacks in PSRAM */
     if (task_bit & (ML_TASK_BIT_NET_IO | ML_TASK_BIT_DERP_TX | ML_TASK_BIT_COORD)) {
         vTaskDeleteWithCaps(NULL);
     }
@@ -744,7 +744,7 @@ skip_bsd_socket:
         UBaseType_t prio;
         BaseType_t core;
         uint32_t bit;
-        bool psram;  /* ESP200: stack in PSRAM (CONFIG_ML_NET_STACKS_IN_PSRAM) */
+        bool psram;  /* ESPuur200: stack in PSRAM (CONFIG_ML_NET_STACKS_IN_PSRAM) */
     } tasks[] = {
         { ml_net_io_task,  "ml_net_io",  ML_TASK_NET_IO_STACK,  ML_TASK_NET_IO_PRIO,  ML_TASK_NET_IO_CORE,  ML_TASK_BIT_NET_IO,  true },
         { ml_derp_tx_task, "ml_derp_tx", ML_TASK_DERP_TX_STACK, ML_TASK_DERP_TX_PRIO, ML_TASK_DERP_TX_CORE, ML_TASK_BIT_DERP_TX, true },
@@ -796,7 +796,7 @@ skip_bsd_socket:
     return ESP_OK;
 }
 
-/* ESP200: DERP only, for testing. net_io drops direct DISCO and WireGuard
+/* ESPuur200: DERP only, for testing. net_io drops direct DISCO and WireGuard
  * packets while the flag is on; the WireGuard netif is told here if it exists
  * and by wg_mgr when it makes it. */
 esp_err_t microlink_set_relay_only(microlink_t *ml, bool on) {

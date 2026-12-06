@@ -74,7 +74,7 @@ static void route_udp_packet(microlink_t *ml, uint8_t *data, size_t len,
         .via_derp = false,
     };
 
-    /* ESP200: DERP only, for testing (microlink_set_relay_only) */
+    /* ESPuur200: DERP only, for testing (microlink_set_relay_only) */
     if (ml->relay_only && (type == PKT_DISCO || type == PKT_WIREGUARD)) {
         free(data);
         return;

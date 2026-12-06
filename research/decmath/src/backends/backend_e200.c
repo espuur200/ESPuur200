@@ -1,4 +1,4 @@
-/* ESP200's own engine (core/src/dec.c and decmath.c), the incumbent:
+/* ESPuur200's own engine (core/src/dec.c and decmath.c), the incumbent:
  * 12 digits, exponent -99..99, half away from zero, functions computed in
  * 18 digits and rounded once. Compiled here straight from core/src.
  *
@@ -188,7 +188,7 @@ static const int fixed12[] = {12, 0};
 
 const dm_backend dm_backend_e200 = {
     .name = "e200",
-    .version = "ESP200 core dec.c/decmath.c (12 digits, +-99)",
+    .version = "ESPuur200 core dec.c/decmath.c (12 digits, +-99)",
     .licence = "project's own",
     .fixed_prec = fixed12,
     .max_prec = 12,

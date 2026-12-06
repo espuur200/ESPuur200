@@ -1,5 +1,5 @@
 /*
- * The bench bridge to the ESP200 board (src/bridge.c): its console UART,
+ * The bench bridge to the ESPuur200 board (src/bridge.c): its console UART,
  * its RESET and its G0.
  */
 #pragma once

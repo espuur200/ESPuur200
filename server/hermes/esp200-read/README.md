@@ -1,6 +1,6 @@
 # esp200-read
 
-A Hermes plugin with three read-only tools, so that the ESP200's
+A Hermes plugin with three read-only tools, so that the ESPuur200's
 conversations (step 14, through the Hub's `POST /v1/chat`) can find the
 owner's own material while Hermes's API server has no terminal, code
 execution or file writing:
