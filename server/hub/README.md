@@ -34,7 +34,7 @@ Other options: `--data DIR` (default `~/.local/share/esp200-hub`),
 `--hermes-dir DIR` (default `DATA/hermes-inbox`), `--tz ZONE` (the IANA time
 zone of the agent's file names and times; default this machine's).
 `esp200-hub.service` is a systemd user unit for it (with the
-transcription's and myvault's settings in `~/.config/esp200-hub/hub.env`,
+transcription's and the meeting service's settings in `~/.config/esp200-hub/hub.env`,
 mode 600, below); copy it to
 `~/.config/systemd/user/`, set the address in it, then
 `systemctl --user enable --now esp200-hub`.
@@ -146,10 +146,10 @@ N}, ...]`, with `"duration_ms"`, `"segment_ms"`, `"bitrate"` and
 device had no clock). A capture whose segments are not all there with
 those sizes is answered 424.
 
-With the meeting service set in the environment
+With a meeting transcription service set in the environment
 
 ```
-ESP200_HUB_MYVAULT_URL=https://myvault.example/api/upload/
+ESP200_HUB_MYVAULT_URL=https://meetings.example/api/upload/
 ESP200_HUB_MYVAULT_KEY=...
 ESP200_HUB_MYVAULT_LANGUAGE=ja-JP     # optional
 ```
@@ -273,7 +273,7 @@ DATA/captures/2026-11/ID.meta.json   received_at, the device's key name, handed_
 DATA/captures/2026-11/ID.wav         a voice memo's audio, as sent
 DATA/captures/2026-11/ID.transcript.json   its text, once transcribed
 DATA/captures/2026-11/ID.000.opus    a recording's segments, as sent
-DATA/captures/2026-11/ID.ogg         the segments joined, for myvault
+DATA/captures/2026-11/ID.ogg         the segments joined, for the meeting service
 DATA/captures/undated/...            captures whose ID carries no time
 DATA/hermes-inbox/2026-11-30-1037-ID8ID4.md
 ```

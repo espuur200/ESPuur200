@@ -2728,7 +2728,7 @@ not a toggle, so two keys: on when on does nothing, as off when off.
   Hub joins them with ffmpeg into `ID.ogg` and posts that to
   the meeting service's `/api/upload/` with the ID as `client_ref`
   (`ESP200_HUB_MYVAULT_URL`, `_KEY`), then hands the recording to the agent
-  with the meeting's ID and the bookmarks in local time; without myvault
+  with the meeting's ID and the bookmarks in local time; without that service
   it hands it on at once, saying it was not transcribed.
 
 Known limits: segments are sent only after the recording ends; the device
@@ -2756,7 +2756,7 @@ the agent on the dev machine, answers through the Hub, which holds
 Hermes's key; the device holds only its own Hub key. Hermes only reads
 here: its API server has the read-only toolsets `esp200_read` (the
 plugin in `server/hermes/esp200-read`: the wiki, Hermes's memory folder,
-the Hub's captures, myvault's search), `session_search`, `todo` and
+the Hub's captures, the meeting service's search), `session_search`, `todo` and
 `web`, and no terminal, code or file writing.
 
 ```

@@ -4,8 +4,8 @@ The device's conversations reach Hermes through the Hub, on the API server
 platform, which is given read-only toolsets only. These tools are how it
 still finds the owner's own material there: the LLM Wiki, Hermes's memory
 folder (daily logs, brain dumps, filed captures), the Hub's captures and
-myvault's meetings. Nothing here writes, runs code or sends anything but a
-search to myvault.
+the meetings in the meeting service. Nothing here writes, runs code or
+sends anything but a search to that service.
 
 Python standard library only, so the functions can be tested without
 Hermes (test_esp200_read.py). Where things are comes from the environment:
@@ -13,7 +13,7 @@ Hermes (test_esp200_read.py). Where things are comes from the environment:
     ESP200_READ_WIKI           the wiki folder (default ~/.openclaw/workspace/wiki)
     ESP200_READ_MEMORY         the memory folder (default ~/.openclaw/workspace/memory)
     ESP200_READ_CAPTURES       the Hub's captures (default ~/.local/share/esp200-hub/captures)
-    ESP200_READ_MYVAULT_URL    myvault's search endpoint (.../api/search/); unset: no myvault
+    ESP200_READ_MYVAULT_URL    the meeting service's search endpoint (.../api/search/); unset: none
     ESP200_READ_MYVAULT_KEY_FILE   the key's file (default ~/.hermes/secrets/myvault_api_key)
 """
 from __future__ import annotations
@@ -190,13 +190,13 @@ MYVAULT_PARAMS = ("vector_query", "participant_name", "title", "keywords", "date
 def myvault_search(args: dict[str, Any], env=os.environ, timeout=30) -> str:
     url = env.get("ESP200_READ_MYVAULT_URL")
     if not url:
-        return _error("myvault is not set up for this tool")
+        return _error("the meeting service is not set up for this tool")
     key_file = Path(env.get("ESP200_READ_MYVAULT_KEY_FILE")
                     or Path.home() / ".hermes/secrets/myvault_api_key")
     try:
         key = key_file.read_text("utf-8").strip()
     except OSError:
-        return _error("myvault's key is missing")
+        return _error("the meeting service's key is missing")
     params = {k: str(args[k]) for k in MYVAULT_PARAMS if args.get(k)}
     if not params:
         return _error("give vector_query or another search field")
@@ -212,9 +212,9 @@ def myvault_search(args: dict[str, Any], env=os.environ, timeout=30) -> str:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        return _error(f"myvault answered {e.code}")
+        return _error(f"the meeting service answered {e.code}")
     except (OSError, ValueError) as e:
-        return _error(f"myvault could not be reached: {type(e).__name__}")
+        return _error(f"the meeting service could not be reached: {type(e).__name__}")
     results = []
     for m in data.get("results") or []:
         t = m.get("transcription_text") or ""
@@ -270,7 +270,7 @@ NOTES_READ_SCHEMA = _schema(
 
 MYVAULT_SEARCH_SCHEMA = _schema(
     "myvault_search",
-    "Search the owner's recorded meetings in myvault, read-only: titles, participants, "
+    "Search the owner's recorded meetings in the meeting service, read-only: titles, participants, "
     "summaries, decisions, action items, quotes and the transcript's start. vector_query "
     "is a semantic search; the others filter.",
     {"vector_query": {"type": "string"}, "participant_name": {"type": "string"},

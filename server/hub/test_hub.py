@@ -69,7 +69,7 @@ class FakeSTT:
 
 
 class FakeMyvault:
-    """the meeting service's /api/upload/: answers each upload with a meeting id."""
+    """A meeting service's /api/upload/: answers each upload with a meeting id."""
 
     def __init__(self):
         self.requests = []
@@ -637,10 +637,10 @@ class HubTest(unittest.TestCase):
         md = (Path(self.dir.name) / "hermes" / name).read_text("utf-8")
         self.assertIn("kind: recording\n", md)
         self.assertIn('myvault_meeting_id: 42\n', md)
-        self.assertIn("transcribed by myvault as meeting 42", md)
+        self.assertIn("transcribed by the meeting service as meeting 42", md)
         self.assertIn("- 0:00:01 (2026-11-30T10:37:01+09:00)", md)
         self.assertIn("- 0:00:03\n", md)
-        # myvault got one Ogg Opus file of both segments, under the capture's id.
+        # The meeting service got one Ogg Opus file of both segments, under the capture's id.
         (req,) = mv.requests
         self.assertEqual(req["key"], "mvkey")
         self.assertIn(f'name="client_ref"\r\n\r\n{CID}'.encode(), req["body"])
@@ -667,7 +667,7 @@ class HubTest(unittest.TestCase):
         self.assertEqual(self.put(CID, body)[0], 201)
         (name,) = self.hermes_files()  # handed on at once, saying it was not transcribed
         md = (Path(self.dir.name) / "hermes" / name).read_text("utf-8")
-        self.assertIn("A recording of 0:10:00, not transcribed (no myvault set up).", md)
+        self.assertIn("A recording of 0:10:00, not transcribed (no meeting service set up).", md)
 
     def test_health(self):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)

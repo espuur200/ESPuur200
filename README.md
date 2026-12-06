@@ -1291,7 +1291,7 @@ recording a memo: a moment to come back to. It is Ogg Opus at 16 kbit/s
 (about 7 MB an hour) in files of ten minutes, up to 12 hours; a power cut
 loses at most the last page (about a second), and the recording is
 finished at the next start. It goes to the Hub like a memo, which passes
-it on to the meeting service for transcription with speakers when that is
+it on to a meeting transcription service (with speakers) when one is
 set up, and then to the agent with its bookmarks. While it records the
 device stays at full speed and out of standby, which costs battery.
 

@@ -6,8 +6,8 @@
  * packets go out in Ogg pages of about a second (E200_OGGOPUS_PAGE_MS), so
  * that a file cut short by a power cut loses at most the page being
  * filled; e200_oggopus_repair trims such a file to its last whole page. The
- * Hub and ffmpeg read the result, and the meeting service takes Ogg Opus at
- * 16 kbit/s as it is (another recorder sends the same).
+ * Hub and ffmpeg read the result, and meeting transcription services take
+ * Ogg Opus at 16 kbit/s as it is.
  *
  * This module allocates memory (the encoder's state, about 20 KB with
  * fixed point, and the page being filled) and uses the stack for libopus's

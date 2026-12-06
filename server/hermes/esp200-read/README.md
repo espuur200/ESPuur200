@@ -40,11 +40,11 @@ platform_toolsets:
     - web
 ```
 
-In `~/.hermes/.env`, myvault's search endpoint (the key is read from
+In `~/.hermes/.env`, the meeting service's search endpoint (the key is read from
 `~/.hermes/secrets/myvault_api_key`, or `ESP200_READ_MYVAULT_KEY_FILE`):
 
 ```
-ESP200_READ_MYVAULT_URL=https://myvault.example/api/search/
+ESP200_READ_MYVAULT_URL=https://meetings.example/api/search/
 ```
 
 The folders default to `~/.openclaw/workspace/wiki`,

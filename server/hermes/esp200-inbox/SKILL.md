@@ -3,7 +3,7 @@ name: esp200-inbox
 description: >
   Process captures from the ESPuur200 pocket device: short texts the owner wrote
   down, voice memos (already transcribed) and long recordings (transcribed by
-  myvault), which the ESPuur200 Hub leaves as Markdown files in its inbox
+  the meeting service), which the ESPuur200 Hub leaves as Markdown files in its inbox
   folder. Use on a schedule (for example every 30 minutes), or when
   the owner says "process my captures", "ESPuur200 inbox", or "what did I
   capture today".
@@ -29,8 +29,8 @@ the captured text after it. There are three kinds:
   terms: read them with that in mind, and keep the transcript as it is
   when quoting. `audio` is the WAV on this machine.
 - `kind: recording`: a long recording (a meeting or a conversation, made
-  only with the others' consent). The file has no transcript: myvault
-  transcribes it with speakers, as the meeting `myvault_meeting_id`, which
+  only with the others' consent). The file has no transcript: the meeting
+  service transcribes it with speakers, as the meeting `myvault_meeting_id`, which
   can take some minutes. The `Bookmarks` are moments the owner marked as
   important while it ran (time into the recording and clock time). Fetch
   the meeting through the `myvault-api` skill: search with `date_from` and
