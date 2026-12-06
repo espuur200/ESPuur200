@@ -378,6 +378,11 @@ void port_power_command(int c)
     case 'r':
         mic_check();
         break;
+    case 'f':
+#if CONFIG_ESP200_BLE_KEYBOARD
+        port_ble_keyboard_forget();
+#endif
+        break;
     default:
         ESP_LOGW(TAG, "unknown power command 0x%02x", c & 0xFF);
         break;

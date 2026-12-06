@@ -379,6 +379,12 @@ static void hidh_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
+void port_ble_keyboard_forget(void)
+{
+    int rc = ble_store_clear();
+    ESP_LOGI(TAG, "bonds forgotten (%d); %d left", rc, bond_count());
+}
+
 static void host_task(void *arg)
 {
     (void)arg;

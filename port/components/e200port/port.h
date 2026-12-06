@@ -218,6 +218,9 @@ void port_keyboard_start(void);
 /* ble_keyboard.c: start Bluetooth LE and look for a keyboard in the
  * background (CONFIG_ESP200_BLE_KEYBOARD). Only keyboard.c calls it. */
 esp_err_t port_ble_keyboard_start(void);
+/* Bench (`0x1D P f`): forget every bonded keyboard, so that the next one in
+ * pairing mode is taken. */
+void port_ble_keyboard_forget(void);
 
 /* i2c_keyboard.c: look for a keyboard controller on the board's keyboard
  * bus (port_keyboard_bus) in the background and read it (CONFIG_ESP200_I2C_KEYBOARD). Only

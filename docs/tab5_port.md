@@ -342,7 +342,8 @@ writes often must go on the card on this board.
   pin. On the Tab5 the standby timer, the settings' `E200_STANDBY` and the
   bench command `0x1D P s` do nothing (the last logs a warning). What stays is
   the short idle: after `E200_SCREEN_OFF` (60 s) the backlight and the panel go
-  off, Wi-Fi after 5 minutes, and any key or touch brings the screen back.
+  off, Wi-Fi after 5 minutes, and any key brings the screen back (a touch does
+  not: see below).
 - Measured with the PPK2 as the 5 V supply, no battery (2026-12-06):
 
   | State | Before | With light sleep |
@@ -356,8 +357,8 @@ writes often must go on the card on this board.
   (`min_freq_mhz` is the maximum on the P4; no scaling). ESP-IDF's DSI driver
   holds a CPU-frequency lock and a no-light-sleep lock for as long as the
   panel exists, so `hal_display.c` now deletes the DSI link and the panel when
-  the screen goes off (`stop_panel`) and makes them again on the next key or
-  touch (`start_panel`, then a repaint of the editor's framebuffer, then the
+  the screen goes off (`stop_panel`) and makes them again on the next key
+  (`start_panel`, then a repaint of the editor's framebuffer, then the
   backlight): the screen is back about 1.2 s after the key. The keyboard's
   interrupt (G50) wakes the chip from light sleep through the GPIO wake-up
   `i2c_keyboard.c` arms. The touch task polls every 150 ms instead of 20 ms
@@ -366,8 +367,19 @@ writes often must go on the card on this board.
   CoreS3-SE, so the idle current is read with the PPK2 and no data cable. The
   touch chip does not answer for about a second while the panel restarts (its
   log lines are off).
-- Not measured: how long a battery lasts; BLE keyboard wake from light sleep
-  (the Bluetooth controller is on the C6, whose link may hold the P4 awake).
+- A touch does not wake the dark screen (checked 2026-12-06, also with the
+  display left switched on when the link is deleted): the touch controller is
+  in the display chip and reports nothing while the DSI link is down, though
+  its registers still read. Keeping touch awake would mean keeping the link up
+  and so no light sleep (126-145 mA). Decided: no wake by touch; the keyboard
+  (I2C or BLE) wakes it. A wake button could be wired later: a switch on G50
+  (ExtPort1, where the keyboard's interrupt is) or on G2/G3 of the M5-Bus.
+- BLE keyboard (checked 2026-12-06 with the XIAO stand-in): connected and idle
+  with the screen off the board draws 93-95 mA, and a BLE key wakes it from
+  light sleep (the current jumps to 310-325 mA while the screen comes back).
+  `0x1D P f` forgets all bonds (a stale one gave "encryption failed (1288)").
+- Not measured: how long a battery lasts; BLE reconnect after a long idle with
+  Wi-Fi off.
 - Survey: `survey.c` and `CONFIG_ESP200_POWER_SURVEY_AUTO` (append it to
   `port/tab5/sdkconfig`, remove it afterwards) start a power survey 30 s after
   power-up, for use with the PPK2 and no data cable: screen on, off, Wi-Fi off
