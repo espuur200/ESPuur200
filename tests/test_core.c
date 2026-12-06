@@ -1287,6 +1287,37 @@ static void test_menu(void)
     size_t ink = 0;
     for (size_t i = 0; i < sizeof bits; i++) ink += bits[i] != 0;
     CHECK(ink > 0);
+
+    /* Touch: a title drops its menu, an item chooses, elsewhere closes. */
+    e200_rect cell = e200_grid_rect(&g, 0, 0, 1, 1);
+    e200_menu_frame();
+    CHECK_EQ(e200_menu_touch_targets(), 0);
+    e200_menu_open(&s);
+    e200_menu_draw(&bar, &s, &g, 0, g.rows - 1);
+    CHECK(e200_menu_touch_targets() >= 3);
+    e200_key_event tap = {E200_KEY_POINTER, (uint32_t)(cell.w * 3) | ((uint32_t)(cell.h / 2) << 16), 0};
+    CHECK_EQ(e200_menu_key(&bar, &s, &tap), 0);
+    CHECK(s.open && s.down && s.menu == 0);
+    /* A tap low on the bar's rows or past the last title keeps the bar. */
+    tap.ch = (uint32_t)(cell.w * 3) | (26u << 16);
+    CHECK_EQ(e200_menu_key(&bar, &s, &tap), 0);
+    CHECK(s.open && s.menu == 0);
+    tap.ch = (uint32_t)(cell.w * 38) | ((uint32_t)(cell.h / 2) << 16);
+    CHECK_EQ(e200_menu_key(&bar, &s, &tap), 0);
+    CHECK(s.open);
+    tap.ch = (uint32_t)(cell.w * 3) | ((uint32_t)(cell.h / 2) << 16);
+    e200_menu_frame();
+    e200_menu_draw(&bar, &s, &g, 0, g.rows - 1);
+    /* The third row below the bar is item 'Two' (a separator comes between). */
+    tap.ch = (uint32_t)(cell.w * 3) | ((uint32_t)(cell.h * 3 + cell.h / 2) << 16);
+    CHECK_EQ(e200_menu_key(&bar, &s, &tap), 2);
+    CHECK(!s.open);
+    e200_menu_open(&s);
+    e200_menu_frame();
+    e200_menu_draw(&bar, &s, &g, 0, g.rows - 1);
+    tap.ch = (uint32_t)(cell.w * 3) | ((uint32_t)(cell.h * 12) << 16);
+    CHECK_EQ(e200_menu_key(&bar, &s, &tap), 0);
+    CHECK(!s.open);
 }
 
 

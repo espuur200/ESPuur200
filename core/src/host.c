@@ -292,9 +292,19 @@ static bool host_key(e200_host *h, const e200_key_event *ev)
     return false;
 }
 
+/* A touch above this pixel row opens the menu bar (a finger lands lower than
+ * the bar's text). */
+#define POINTER_MENU_Y 40
+
 bool e200_host_handle_key(e200_host *h, const e200_key_event *ev)
 {
     if (h->count == 0) return false;
+    if (ev->key == E200_KEY_POINTER && e200_menu_touch_targets() == 0) {
+        /* No menu bar showing: a touch on the top rows opens it. */
+        if ((int)(ev->ch >> 16) >= POINTER_MENU_Y) return true;
+        const e200_key_event menu = {E200_KEY_MENU, 0, 0};
+        return e200_host_handle_key(h, &menu);
+    }
     if (host_key(h, ev)) return true;
     if (ev->key == E200_KEY_QUIT && !h->closing) {
         h->agreed = 0;
@@ -328,6 +338,7 @@ bool e200_host_handle_key(e200_host *h, const e200_key_event *ev)
 void e200_host_render(e200_host *h, e200_fb *fb)
 {
     if (h->count == 0) return;
+    e200_menu_frame();
     h->apps[h->front].app->render(h->apps[h->front].self, fb);
     for (int i = 0; i < h->count; i++)
         if (h->apps[i].app->overlay) h->apps[i].app->overlay(h->apps[i].self, fb);

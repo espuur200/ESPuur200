@@ -108,6 +108,46 @@ bool e200_menu_open_letter(const e200_menu_bar *bar, e200_menu_state *s, uint32_
     return true;
 }
 
+/* Where a touch can land, as the last draws left them. */
+typedef struct {
+    e200_rect r;
+    int menu, item; /* item -1: the title */
+} touch_target;
+static touch_target targets[64];
+static int ntargets;
+
+void e200_menu_frame(void)
+{
+    ntargets = 0;
+}
+
+int e200_menu_touch_targets(void)
+{
+    return ntargets;
+}
+
+static void add_target(e200_rect r, int menu, int item)
+{
+    if (ntargets < (int)(sizeof targets / sizeof targets[0]))
+        targets[ntargets++] = (touch_target){r, menu, item};
+}
+
+/* A finger lands lower than the bar's row, so the top rows count as the bar:
+ * a title by its columns alone, and a tap between titles is not a miss. */
+#define BAR_TOUCH_Y 30
+
+static int touched(const e200_key_event *ev, bool *on_bar)
+{
+    int px = (int)(ev->ch & 0xFFFFu), py = (int)(ev->ch >> 16);
+    *on_bar = py < BAR_TOUCH_Y;
+    for (int i = ntargets - 1; i >= 0; i--) {   /* items, drawn last, first */
+        const e200_rect *r = &targets[i].r;
+        bool in_x = px >= r->x && px < r->x + r->w;
+        if (*on_bar ? targets[i].item < 0 && in_x : in_x && py >= r->y && py < r->y + r->h) return i;
+    }
+    return -1;
+}
+
 int e200_menu_key(const e200_menu_bar *bar, e200_menu_state *s, const e200_key_event *ev)
 {
     if (!s->open || bar->count <= 0) return 0;
@@ -117,6 +157,24 @@ int e200_menu_key(const e200_menu_bar *bar, e200_menu_state *s, const e200_key_e
     case E200_KEY_MENU:
         close_all(s);
         return 0;
+    case E200_KEY_POINTER: {
+        bool on_bar;
+        int t = touched(ev, &on_bar);
+        if (t < 0) {
+            if (!on_bar) close_all(s);
+            return 0;
+        }
+        const touch_target *hit = &targets[t];
+        s->menu = hit->menu;
+        if (hit->item < 0) {
+            if (bar->menus[hit->menu].count == 0) return choose(bar, s, bar->menus[hit->menu].cmd);
+            drop(bar, s);
+            return 0;
+        }
+        const e200_menu_item *it = &bar->menus[hit->menu].items[hit->item];
+        if (!selectable(bar, it)) return 0;
+        return choose(bar, s, it->cmd);
+    }
     case E200_KEY_ESC:
     case E200_KEY_F9:
         if (s->down)
@@ -319,6 +377,7 @@ static void draw_menu(const e200_menu_bar *bar, const e200_menu_state *s, const 
             continue;
         }
         if (seen++ < skip) continue;
+        add_target(e200_grid_rect(g, col, y, w, 1), s->menu, i);
         unsigned f = flags_of(bar, it->cmd);
         unsigned attrs = i == s->item ? E200_ATTR_INVERSE : E200_ATTR_NORMAL;
         if (f & E200_MENU_DISABLED) attrs |= E200_ATTR_DIM;
@@ -359,6 +418,7 @@ void e200_menu_draw(const e200_menu_bar *bar, const e200_menu_state *s, const e2
         int room = g->cols - x[i];
         int tw = w[i] < room ? w[i] : room;
         e200_grid_fill(g, x[i], row, tw, 1, attrs);
+        add_target(e200_grid_rect(g, x[i], row, tw, 1), i, -1);
         e200_label_put(g, x[i] + (padded ? 1 : 0), row, bar->menus[i].title,
                   tw - (padded ? 1 : 0), attrs);
     }

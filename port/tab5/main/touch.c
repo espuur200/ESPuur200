@@ -9,6 +9,7 @@
  * the way hal_display.c draws it (logical x = (1278 - native row) / 2, y =
  * native column / 2). A tap on text does not place the cursor yet: that needs
  * a pointer event in the core. */
+#include <stdio.h>
 #include <stdlib.h>
 
 #include "esp_check.h"
@@ -34,7 +35,6 @@ static const char *TAG = "touch";
 #define SWIPE_MIN 60         /* logical pixels */
 #define SWIPE_SIDE 80
 #define KEY_ROW_Y (LOGICAL_H - 20)
-#define TITLE_ROW_Y 40       /* a finger lands lower than the row's 16 */
 
 static esp_lcd_touch_handle_t tp;
 
@@ -52,8 +52,11 @@ static void tap(int x, int y)
     if (y >= KEY_ROW_Y) {
         int slot = x * 10 / LOGICAL_W;
         port_keys_post_text(fkeys[slot > 9 ? 9 : slot]);
-    } else if (y < TITLE_ROW_Y) {
-        port_keys_post_text("\x1b[57363u");   /* Menu, as the console sends it */
+    } else {
+        /* The core takes it: opens the menu bar from the top rows, or chooses in the open one. */
+        char seq[32];
+        snprintf(seq, sizeof seq, "\x1b[57420;%d;%du", x, y);
+        port_keys_post_text(seq);
     }
 }
 

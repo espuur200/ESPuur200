@@ -66,8 +66,15 @@ bool e200_menu_open_letter(const e200_menu_bar *bar, e200_menu_state *s, uint32_
  * of the item chosen (the bar is then closed), or 0. Left and Right move
  * between titles, Down or Enter drops a menu, Up and Down move in it, a
  * letter chooses the title or item that has it, Enter the item shown;
- * Esc or F9 closes the menu and then the bar, and Menu closes both. */
+ * Esc or F9 closes the menu and then the bar, and Menu closes both. A
+ * touch (E200_KEY_POINTER) on a title drops its menu, on an item chooses
+ * it, anywhere else closes the bar. */
 int e200_menu_key(const e200_menu_bar *bar, e200_menu_state *s, const e200_key_event *ev);
+
+/* The menus drawn since e200_menu_frame (the host calls it as it starts a
+ * frame): how many places a touch can choose. Zero when no bar was shown. */
+void e200_menu_frame(void);
+int e200_menu_touch_targets(void);
 
 /* Draw the bar on `row` across the grid and the open menu below it, over
  * whatever is there, keeping above row `bottom` (the key bar). A menu

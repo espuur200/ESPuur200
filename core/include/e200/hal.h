@@ -103,6 +103,10 @@ typedef enum {
     E200_KEY_REC_ON,
     E200_KEY_REC_OFF,
     E200_KEY_KANA, /* switches Japanese input on and off */
+    /* A touch: `ch` holds x in its low 16 bits and y in its high 16, in
+     * framebuffer pixels. The host turns one on the top rows into Menu when
+     * no menu bar is showing; the bar takes the rest (menu.h). */
+    E200_KEY_POINTER,
     E200_KEY_QUIT /* the host asked the program to exit (simulator only) */
 } e200_key;
 

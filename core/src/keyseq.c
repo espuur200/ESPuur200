@@ -206,12 +206,12 @@ static bool finish(e200_keyseq *ks, uint8_t f, e200_key_event *ev)
 {
     bool ss3 = ks->buf[1] == 'O';
     bool overflow = ks->len == sizeof ks->buf;
-    unsigned p[2] = {0, 0};
+    unsigned p[3] = {0, 0, 0};
     size_t np = 0;
     for (size_t i = 2; i < ks->len && !overflow; i++) {
         uint8_t c = ks->buf[i];
         if (c >= '0' && c <= '9') {
-            if (np < 2 && p[np] < 0x110000u) p[np] = p[np] * 10 + (unsigned)(c - '0');
+            if (np < 3 && p[np] < 0x110000u) p[np] = p[np] * 10 + (unsigned)(c - '0');
         } else if (c == ';') {
             np++;
         } else {
@@ -228,6 +228,9 @@ static bool finish(e200_keyseq *ks, uint8_t f, e200_key_event *ev)
         e200_key k = letter_key(f);
         return k != E200_KEY_NONE && emit(ev, k, 0, mods);
     }
+    /* A touch, from the port: Esc [ 57420 ; x ; y u. */
+    if (f == 'u' && p[0] == 57420)
+        return emit(ev, E200_KEY_POINTER, (p[1] & 0xFFFFu) | (p[2] << 16), 0);
     uint8_t mods = xterm_mods(p[1]);
     if (f == '~') {
         e200_key k = tilde_key(p[0]);
