@@ -95,7 +95,7 @@ With
 test service on the dev machine and `tailnet_test.py watch` sums up the
 board's fetches; `E200_TAILNET_TEST_RELAY=on` keeps the board on the relay
 even where a direct path exists, to check the relayed one (see
-docs/architecture.md, "The tailnet through MicroLink").
+[Networking and the tailnet](../software/Dev-Networking-and-Tailnet.md)).
 
 ## A BLE keyboard stand-in
 

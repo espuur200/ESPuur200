@@ -66,7 +66,7 @@
  * the queue to the board is short of room, so the host waits rather than
  * bytes being lost (esptool through the bridge).
  *
- * Steps K0-K4 of the keyboard plan (docs/architecture.md, "Keyboard
+ * Steps K0-K4 of the keyboard plan (docs/dev/hardware/Dev-Keyboard-Firmware.md, "Keyboard
  * firmware").
  */
 #include <stdarg.h>

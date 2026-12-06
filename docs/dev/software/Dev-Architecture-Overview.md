@@ -2,6 +2,174 @@
 
 Written for people working on ESPuur200's code or hardware.
 
-Goals, layers, the hardware layer interface, the framebuffer, text, fonts, attributes and display profiles.
+## Goals
 
-> Placeholder: the documentation is being reorganized ([Doc conventions](../../Doc-Conventions.md)). This page is filled in phase 4, from architecture.md, "Goals" to "Attributes" and "Display profiles".
+- **Instant and offline first.** Editing, Japanese input and the calculator
+  work with no network. Network features add to them and never block them.
+- **Keyboard driven.** Every function is reachable from the keyboard.
+- **Portable core.** The apps are plain C and run unchanged on the desktop
+  simulator and on the device.
+- **Swappable display.** The final panel is not chosen. Nothing above the
+  display driver depends on a resolution.
+
+## Layers
+
+```
+apps            editor | terminal | calculator | Filer | capture box
+capture         the store on the card, the sender (worker thread), the
+                recorder (reader and writer threads)
+terminal        emulator, SSH client (worker thread), terminal app
+completion      request, answer stream, worker thread
+Japanese input  romaji to kana, conversion, candidates, learning, dictionary file
+UI toolkit      layout regions, status bar, key bar (first version)
+text            cell grid, fonts, UTF-8
+framebuffer     1 bit per pixel
+hardware layer  display, keyboard, clock, storage, network
+target          desktop simulator (SDL2) | device (ESP-IDF; CoreS3-SE being brought up)
+```
+
+Everything above the hardware layer lives in `core/`. A target provides one
+implementation of `core/include/e200/hal.h`.
+
+## Hardware layer
+
+| Area | Interface |
+|---|---|
+| Display | The target reports a display profile and shows the framebuffer on request. It receives the changed rectangle with each flush. |
+| Keyboard | The core waits for key events. An event is a logical key, an optional Unicode character and modifier flags. A wait of 0 returns only a key already waiting; the main loop uses it to take every waiting key before it draws. |
+| Clock | Milliseconds since start, and wall-clock time when known. On the device the wall clock comes from the RTC at start-up and from SNTP once Wi-Fi is up, which also sets the RTC. |
+| Audio in | The microphone: start at a rate, read mono 16-bit samples with a timeout, stop. On the CoreS3-SE the ES7210 and I2S (both microphones summed), with full speed held and deep standby put off while it runs; SDL's capture on the simulator. |
+| Random | Bytes for identifiers that must not collide between devices (capture IDs); the device's hardware generator, `/dev/urandom` on the simulator. |
+| Storage | The target names a root directory. The core uses the C standard library for files beneath it. |
+| Settings | The target names the settings file, which is kept apart from the storage root. |
+| Japanese input | The target names the dictionary file, how much of it to keep in memory, and the file for learned conversions. A key event can be the Kana key. |
+| Network | The target reports link state. The core uses BSD sockets. |
+| TLS | The target supplies a handshake, read, write and close over a socket that the core has connected. |
+| SSH | The same for SSH: key exchange, host key fingerprint, login by key file or password, a shell channel with a terminal, read, write and resize. The target also names the known-hosts file. |
+
+Storage and network deliberately reuse standard interfaces. ESP-IDF provides
+the C file functions through its virtual file system and BSD sockets through
+lwIP, so the same core code runs on the desktop and on the device. TLS is
+the exception, because no standard interface offers it: the simulator
+implements it with OpenSSL and the device with mbedTLS. The core makes
+the TCP connection itself, so a target's TLS code is small. SSH follows the
+same pattern: libssh2 on OpenSSL in the simulator, and on the device
+libssh2 on mbedTLS (`hal_ssh.c`; see [SSH on the device](Dev-Terminal-and-SSH.md#ssh-on-the-device)).
+
+## Framebuffer
+
+- One bit per pixel. A set bit is ink.
+- Rows run top to bottom with the most significant bit on the left. This is
+  also the layout of a binary PBM image, which keeps test images trivial.
+- The caller owns the memory; the framebuffer code does not allocate. The
+  main loops (`app_run.c`, `demo_run.c`) take storage of exactly the
+  panel's size once, at start, with `malloc`, so a 320×240 panel costs
+  9,600 bytes rather than the largest panel's worth.
+- Drawing calls record a dirty rectangle. A driver for a slow panel can use
+  it to refresh only what changed.
+- Each frame is drawn whole: the app clears the framebuffer and draws
+  everything on it, and the driver works out what changed. On an 800×480
+  panel that made drawing most of a key's time (W5, below), so the hot
+  paths work in bytes and words rather than pixels: fills set whole bytes,
+  a glyph on byte boundaries (the 16-dot font's 8-pixel cells) is copied a
+  byte per row, any other glyph up to 24 pixels wide is shifted into place
+  a 32-bit word per row, and the font tables are indexed directly for a
+  run of code points from their first (ASCII). `tests/test_core.c` checks
+  the blit against the pixel-at-a-time original on random cases.
+- The note's rows are kept as drawn (`e200_rowcache` in `editor.h`, owned
+  by the app and given to the editor for its draw). Each row is found by a
+  64-bit hash of what decides its pixels: its characters with their widths
+  and attributes (Markdown styling, selection, text being composed, a
+  suggestion), its hanging indent, a selected line end or pilcrow, the
+  font, and the row's place in the (x + y) mod 3 pattern of dimmed text. A
+  row found is copied back in place of drawing its glyphs; one not found is
+  drawn and kept, in the slot used longest ago (twice the window's rows).
+  The cursor, the candidates and anything over the text are drawn after it
+  as before, so the frame is the same as drawing it all; `test_editor`
+  draws random edits both ways and compares the frames. The pixels go to
+  PSRAM on the boards (about 94 KB at 800×480).
+
+A colour or greyscale development board is driven the same way: its driver
+maps ink and paper to two colours.
+
+## Text
+
+### Cell grid
+
+Layout is done in character cells, never in pixels. One cell holds one
+half-width character. A full-width character, such as a kanji, takes two
+cells. The grid size follows from the panel and the font:
+
+| Panel | Font | Grid |
+|---|---|---|
+| 640×200 | 16-dot | 80 × 12 |
+| 640×200 | 12-dot | 106 × 16 |
+| 640×200 | 10-dot | 128 × 20 |
+| 640×200 | 8-dot | 160 × 25 |
+| 640×480 | 16-dot | 80 × 30 |
+| 792×272 | 16-dot | 99 × 17 |
+| 640×172 | 14-dot | 91 × 12 |
+| 400×300 | 16-dot | 50 × 18 |
+
+Pixels left over after fitting whole cells are split evenly as a margin.
+
+A full-width character is never split at the edge of a field. If one cell
+remains, it is left blank.
+
+### Fonts
+
+The built-in fonts are Shinonome 12, 14 and 16-dot, which are in the public
+domain, Naga10 10-dot, and Misaki Gothic 2nd 8-dot, which may be used, changed
+and distributed freely. `tools/bdf2c.py` converts them to C arrays at build
+time.
+
+Naga10 has its own licence terms (non-commercial use unrestricted, the author
+to be consulted before commercial use, redistribution only as the whole
+archive or converted with its README and terms), so its complete archive is
+checked in unmodified and a distributed binary must carry those terms; see
+`third_party/naga10/README.md`. It comes as three files like Shinonome, with
+5 × 10 half-width cells, and its glyphs stay inside 9 × 9.
+
+Misaki is one Unicode BDF file holding both widths; a glyph's advance says
+which it is. Its half-width cell is 4 × 8 pixels and its full-width glyphs are
+8 × 8, so 640×200 holds 160 × 25 cells (80 full-width characters a line).
+Nearly all glyphs stay inside 7 × 7, so lines do not touch and the last row
+is free for an underline. It has only a few Latin-1 characters half-width;
+the others JIS has (such as `×`) are full-width.
+
+Shinonome and Naga10 come as three files per size:
+
+- Half-width: ISO 8859-1 (U+0020 to U+00FF) and half-width katakana
+  (U+FF61 to U+FF9F).
+- Full-width: JIS X 0208, mapped to Unicode.
+- Code points are stored sorted and found by binary search.
+
+Characters present in both sets, such as `×` and `°`, are drawn half-width at
+their shared code point. A few common alternative code points (for example
+U+FF5E for the wave dash) are added as aliases.
+
+Only the Basic Multilingual Plane is covered. A character the font lacks is
+drawn as a hollow box of the right width.
+
+
+### Attributes
+
+Text can be normal, inverse, bold, underlined or dimmed, in any combination.
+
+Two attributes change with the font, because small glyphs do not survive
+them: in a font under 12 dots high dimmed text is drawn plain, and in a font
+whose cells are under 6 pixels wide bold text is underlined instead (bold
+inks each pixel's right neighbour, which fills a 3-pixel glyph in).
+
+Dimming removes every third pixel along diagonals. On a 1-bit display this is
+lossy: at small sizes, single-pixel details such as the dots of a colon can
+disappear. In the editor it turned out to work for Markdown punctuation
+(`#`, `**`, brackets), but it made link targets and code fences unreadable
+with the 12-dot font, so those are drawn plain.
+
+## Display profiles
+
+A profile names a panel: its size in pixels, a default font and flags such as
+"slow refresh" for e-paper. Built-in profiles cover the panels under
+consideration and the development boards used to try layouts. The simulator
+also accepts any `WIDTHxHEIGHT`.

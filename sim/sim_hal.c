@@ -99,7 +99,7 @@ const e200_display_profile *e200_hal_display_profile(void)
 /* With E200_SIM_FLUSH_LOG set, each flush that changes pixels is logged
  * with the rows it changed: on e-paper each such flush is a visible
  * refresh, so a screen that changes with no key pressed costs one each
- * time (docs/architecture.md, "Display profiles"). */
+ * time (docs/dev/software/Dev-Architecture-Overview.md, "Display profiles"). */
 static void log_flush(const e200_fb *fb, bool new_screen)
 {
     static int on = -1;

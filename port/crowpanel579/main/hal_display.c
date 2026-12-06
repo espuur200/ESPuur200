@@ -1,6 +1,6 @@
 /* Display: the CrowPanel's 5.79" 792x272 e-paper panel (Good Display
  * GDEY0579T93 class), two SSD1683 controllers in cascade on one SPI bus
- * (docs/project_brief.md, "Step 13 on the CrowPanel e-paper board").
+ * (docs/dev/hardware/Port-CrowPanel-579.md).
  *
  * Wiring: SCK G12, MOSI G11 (SPI2's own pins), CS G45 for both
  * controllers, D/C G46, RES G47, BUSY G48 (high while busy); write-only.

@@ -3,7 +3,7 @@
 What Calc's numbers do, readable without the code. The decision behind it
 is [adr/ADR-Decimal-Math-Engine.md](adr/ADR-Decimal-Math-Engine.md). How
 it is built, and the history of each part, is in
-[architecture.md](architecture.md), "Calculator". The code is
+[Calculator internals](dev/software/Dev-Calculator.md). The code is
 `core/include/e200/dec.h` (the interface) with `core/src/dec.c`
 (arithmetic, parsing, formatting) and `core/src/decmath.c` (functions,
 money, dates, cash flows).
@@ -234,7 +234,7 @@ fit. Each copy is freed before the function returns.
 
 The stack budget is for the number functions alone. Solver equations add
 about 270 bytes a level of nesting; at the limit of 24 levels, the
-editor's task uses at most 10.2 KB of its 16 KB (architecture.md, "The
+editor's task uses at most 10.2 KB of its 16 KB (dev/software/Dev-Calculator.md, "The
 Solver").
 
 A budget may be exceeded for a clear gain in quality or function, with

@@ -72,7 +72,7 @@ config E200_I2C_LINK
     select ZMK_ENDPOINT_EXTERNAL
     help
       The I2C target at 0x6D that the ESPuur200's i2c_keyboard.c reads,
-      with the register frame in docs/architecture.md and the interrupt
+      with the register frame in docs/dev/hardware/Dev-Keyboard-Sources.md and the interrupt
       line low while a report waits. It is ZMK's external output
       (keyboard/patches/0001), so ZMK's keyboard reports can go to it
       instead of USB or BLE. Needs the 6-key HKRO report (ZMK's default).

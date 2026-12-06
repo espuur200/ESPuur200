@@ -1,4 +1,4 @@
 # Added after sdkconfig.defaults for a build without Bluetooth: no BLE
 # keyboard source, and none of Bluetooth's static RAM or code. See
-# "Keyboard sources" in docs/architecture.md for the command.
+# "The source setting" in docs/dev/hardware/Dev-Keyboard-Sources.md for the command.
 CONFIG_BT_ENABLED=n

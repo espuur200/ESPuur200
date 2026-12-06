@@ -3,8 +3,8 @@
  *
  * The bus also carries the PCF85063 RTC (0x51), the GT911 touch controller
  * (0x5D or 0x14; not used) and the I2C keyboard (0x6D), which is wired to
- * the touch panel's socket H1 in its place (docs/project_brief.md, "Step 13
- * on the Waveshare board"; G4 is its interrupt line).
+ * the touch panel's socket H1 in its place (docs/dev/hardware/Port-Waveshare5.md;
+ * G4 is its interrupt line).
  *
  * The CH422G is not addressed by register: each function is an I2C address
  * of its own, and a one-byte write to it sets that function.

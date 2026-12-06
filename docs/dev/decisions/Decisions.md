@@ -2,6 +2,16 @@
 
 Written for people working on ESPuur200's code or hardware.
 
-Index of the architecture decision records (ADR-NNNN-*.md in this folder): what was decided, why, and when to revisit.
+Architecture decision records: what was decided, why, what else was
+considered, and when to revisit. A record is not rewritten when things
+change; a new one supersedes it.
 
-> Placeholder: the documentation is being reorganized ([Doc conventions](../../Doc-Conventions.md)). This page is filled in phase 4, from dated decisions in architecture.md; docs/adr/ADR-Decimal-Math-Engine.md.
+| Record | Decision |
+|---|---|
+| [ADR-0001](ADR-0001-ESP-IDF-in-C.md) | ESP-IDF in C, pinned at v6.1.1 |
+| [ADR-0002](ADR-0002-Keyboard-Controller-on-I2C.md) | The keyboard has its own controller on I2C |
+| [ADR-0003](ADR-0003-Three-Target-Boards.md) | Three target boards |
+| [ADR-0004](ADR-0004-Tailnet-through-MicroLink.md) | The device joins the tailnet through MicroLink |
+| [Calc's decimal math engine](../../adr/ADR-Decimal-Math-Engine.md) | 12-digit decimal, Calc's own engine (becomes ADR-0005 in phase 5) |
+
+Smaller decisions are recorded where they apply, in the developer pages.

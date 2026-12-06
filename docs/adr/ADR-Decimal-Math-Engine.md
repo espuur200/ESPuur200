@@ -5,7 +5,7 @@
   registers, Solver, TVM, Cash Flows, List Stat, Conversions, plotting)
 - **Related:** [Decimal_Math_Specification.md](../Decimal_Math_Specification.md)
   (what the numbers do), [Decimal_Math_Roadmap.md](../Decimal_Math_Roadmap.md)
-  (what comes next), [architecture.md](../architecture.md), "Calculator"
+  (what comes next), [Calculator internals](../dev/software/Dev-Calculator.md)
   (how it is built), and the study in `research/decmath/` (its Japanese
   report is `research/decmath/docs/report.md`).
 

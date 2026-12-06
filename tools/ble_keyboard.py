@@ -12,7 +12,7 @@ The XIAO runs CircuitPython with tools/ble_kbd/code.py, which takes 8-byte
 boot reports over its second USB serial port and sends them as a BLE HID
 keyboard; see that file. "install" copies it and boot.py to the XIAO's
 drive; CircuitPython and the adafruit_ble library must be on it already
-(see docs/architecture.md, "Keyboard plan").
+(see docs/dev/hardware/Dev-Keyboard-Sources.md, "Keyboard plan").
 
 The keyboard's ZMK firmware (tools/zmk.py) in its Wireless mode works
 too, when no CircuitPython XIAO is plugged in: its "r" sends the report

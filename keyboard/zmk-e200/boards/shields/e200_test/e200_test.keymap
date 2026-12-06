@@ -6,7 +6,7 @@
  * through the keymap (tools/i2c_keyboard.py --keymap reads the positions
  * from this file), and the keys of a Japanese or Mac keyboard (K5).
  * Position 91 is Fn: with it, 1-7 are the app keys (F13-F19), 8 the
- * launcher (F20), the HP 200LX's "&..." key (docs/architecture.md, "App
+ * launcher (F20), the HP 200LX's "&..." key (docs/dev/software/Dev-App-Host.md, "App
  * launcher"), 9 the capture key (F21), 0 the memo key (F22), and - and =
  * a long recording on and off (F23, F24).
  */

@@ -3,7 +3,7 @@
 Status 2026-12-05: stages 1-3 done (first contact, skeleton, display): the
 editor runs on the Tab5 over the flash partition, shown on the glass and
 in the screen dump, keys over the console. Next: the SD card (stage 4), then
-the Tab5 Keyboard (5). See "Progress" at the end. Facts below come from
+the Tab5 Keyboard (5). See [Progress](#progress-2026-12-05-later) at the end. Facts below come from
 M5Stack's Tab5 page, the Espressif `m5stack_tab5` BSP (v1.3.4) and its
 dependency list; items marked (check) are not stated there and must be
 confirmed on the board or in M5Stack's schematic before they are relied on.

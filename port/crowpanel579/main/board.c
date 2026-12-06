@@ -1,6 +1,5 @@
 /* CrowPanel ESP32-S3 5.79" E-Paper (Elecrow DIS08792E) start-up, from its
- * schematic (docs/project_brief.md, "Step 13 on the CrowPanel e-paper
- * board"):
+ * schematic (docs/dev/hardware/Port-CrowPanel-579.md):
  *
  *   G7   the e-paper panel's ground, through a 2N7002 (high: powered)
  *   G42  the SD card's ground, the same way (high: powered)

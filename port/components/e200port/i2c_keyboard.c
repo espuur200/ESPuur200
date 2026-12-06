@@ -4,7 +4,7 @@
  * board.c; on a board with one I2C bus, that bus.
  *
  * The keyboard is an I2C target at 0x6D with the register frame of
- * M5Stack's Tab5 Keyboard (docs/architecture.md, "Keyboard plan"), and one
+ * M5Stack's Tab5 Keyboard (docs/dev/hardware/Dev-Keyboard-Sources.md, "Keyboard plan"), and one
  * mode added for keyboards that send whole HID boot reports, as this
  * project's own keyboard will:
  *

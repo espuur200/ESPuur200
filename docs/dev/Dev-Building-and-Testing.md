@@ -154,3 +154,76 @@ E200_UPDATE_GOLDEN=1 ./build/test_render
 ```
 
 The images are binary PBM files, which most image viewers open.
+
+## How the tests are designed
+
+- Every suite also runs clean under AddressSanitizer with
+  UndefinedBehaviorSanitizer and under ThreadSanitizer, in builds of their
+  own (`E200_SANITIZE=address` or `thread`; docs/dev/Dev-Building-and-Testing.md). A test frees
+  what it makes, so that a leak report always means something; the
+  calculator's app has `e200_calc_app_free` for that, though the board
+  never closes it.
+- Unit tests cover the core's building blocks.
+- App tests drive the editor with key presses on a small vault created on
+  disk, and check which note is open and what was saved.
+- Rendering tests draw a fixed screen for each profile and compare it byte
+  for byte with a reference image. A layout that breaks at one size fails
+  the build.
+- Japanese input tests use a small dictionary in Mozc's file format with
+  made-up costs, built with small blocks so that it has several. They cover
+  romaji, lookups, conversions, candidates, phrase lengths, learning and
+  its file, the input method's keys, random readings checked against
+  invariants, and the editor with the mode on. The dictionary is also read
+  with a one-block, one-row cache, and through a file that goes bad under
+  it (opened again at once, nothing found while it is empty, used again a
+  second after it comes back, and never when another dictionary takes its
+  place).
+- Completion tests run the real client against a stub server started on
+  the local machine, with a made-up key. They cover the request, the
+  streamed answer cut at awkward places, connection reuse, cancelling and
+  failures, and drive the editor's ghost text with key presses. The same
+  stub answers a conversion request, with the test dictionary, for the
+  offer, Tab, cancelling and the switch.
+- Terminal tests feed the emulator byte strings, split at awkward places,
+  and check the cells, the cursor, the answers and the bytes keys send. A
+  random run of sequence pieces with resizes checks that the cursor stays
+  on screen and wide characters stay in whole pairs.
+- SSH tests run the client and the terminal app over a real TCP connection
+  to a local listener, with a stand-in for the target's SSH that echoes
+  like a tty, and whose SFTP is a folder on the local disk refusing as
+  OpenSSH does; they cover a shared connection (joining, questions
+  answered from either handle, each side leaving and coming back), the
+  file requests, a full queue, a broken SFTP channel and a broken
+  session. A live test runs the simulator's libssh2 code against a
+  private sshd started as the current user, with keys made for the run
+  and `internal-sftp`: host-key trust, key login, a wrong and a right
+  passphrase, output with wide characters and a window title, a resize
+  seen by `stty size`, and SFTP joining the terminal's connection without
+  a question to list, upload (under a temporary name, then replacing),
+  download, rename and remove, with Japanese names, a link, and 5 MB both
+  ways beside the open shell. Filer's window on the server is tested
+  both ways too: over the stand-in (Connect from the alias file, the
+  host-key and password boxes, a wrong password asked again, links,
+  moving about, F6 both ways, the commands refused, joining the
+  terminal's connection with nothing asked, a connection lost under a
+  reading, a host typed badly), and live, with the sshd's SFTP started in
+  the run's folder (`internal-sftp -d`) so that the home directory Filer
+  opens on is that folder and nothing else is read; with
+  `E200_SCREEN_DIR` set it writes its screens there as PBM. Jobs with
+  the server (19e): over the stand-in, a tree with Japanese names up and
+  back down with the same bytes and times, Backup twice (the second
+  copies nothing), Create Dir, Rename and Delete there, a cancel half
+  way, and the connection dropped during a copy each way; live, the same
+  round trip, Backup and Delete against the private sshd. `test_filer`
+  runs the jobs through a file system that answers AGAIN to every call
+  once, stopping a copy after each step in turn and checking that no
+  temporary file is left and the old file stays or is replaced whole.
+- `editor`, `vault` and `complete` run in folders of their own in the
+  build directory (`run-*`), and `test_ssh` in a temporary folder, so
+  that a test listing its notes never meets another's save in progress
+  when ctest runs them side by side.
+- The simulator has a smoke test that runs without a display.
+- Save tests replace a file with a rename that refuses to overwrite, as
+  FAT's does, stop a save at each rename, and recover each state a stopped
+  save can leave, on open and in a folder listing. The same checks run on
+  the board's real FAT stack (see the CoreS3-SE storage notes).

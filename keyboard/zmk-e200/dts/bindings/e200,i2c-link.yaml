@@ -1,6 +1,6 @@
 description: |
   The link to the ESPuur200's main chip: an I2C target serving the register
-  frame in docs/architecture.md ("Keyboard plan"), with an interrupt line
+  frame in docs/dev/hardware/Dev-Keyboard-Sources.md ("Keyboard plan"), with an interrupt line
   that is low while a report waits (src/i2c_link.c).
 
 compatible: "e200,i2c-link"

@@ -1,7 +1,7 @@
 /*
  * The link to the ESPuur200's main chip: an I2C target on the nRF's TWIS with
  * the register frame that port/components/e200port/i2c_keyboard.c reads (the
- * table in docs/architecture.md, "Keyboard plan"):
+ * table in docs/dev/hardware/Dev-Keyboard-Sources.md, "Keyboard plan"):
  *
  *   0x00 R/W  interrupt enable (bit 3: reports)
  *   0x01 R/W  interrupt status; writing it sets it, and bit 3 comes back at

@@ -27,7 +27,7 @@ E200_HUB_KEY=...
 
 Listen on the machine's tailnet address, not on every address: the device
 reaches the Hub over the tailnet, with plain HTTP inside it (see
-`docs/architecture.md`, "Capture"). The tailnet's access rules are the
+`docs/dev/software/Dev-Capture-and-Audio.md`, "Capture"). The tailnet's access rules are the
 outer fence, and the key is the inner one.
 
 Other options: `--data DIR` (default `~/.local/share/esp200-hub`),

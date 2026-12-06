@@ -1,4 +1,4 @@
-/* Power (step 13j; docs/architecture.md, "Power states"):
+/* Power (step 13j; docs/dev/hardware/Dev-Port-Layer.md, "Power states"):
  *
  *   writing       the CPU at 240 MHz from each key until the app waits for
  *                 the next one; while it waits, 80 MHz and automatic light

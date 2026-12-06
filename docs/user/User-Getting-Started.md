@@ -55,7 +55,7 @@ default; copy it as a start.
 made for this purpose, with a spending limit.
 
 Most settings can be changed on the board in the Setup app (see
-"Setup" below); the SSH key and the host aliases, and settings it does
+[Setup](#setup) below); the SSH key and the host aliases, and settings it does
 not list, still come over the console. To give it a settings file, close
 the monitor and run:
 

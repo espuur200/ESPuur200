@@ -225,7 +225,7 @@ digit count. It changes the specification, so the owner decides.
 
 ## R7. Solver robustness (P0)
 
-**Exists** (architecture.md, "The Solver"):
+**Exists** (dev/software/Dev-Calculator.md, [The Solver](dev/software/Dev-Calculator.md#the-solver)):
 - direct inversion when the unknown appears once;
 - secant steps, capped at 64 times the last;
 - a level stretch stepped along four times wider each time;
@@ -329,7 +329,7 @@ board without serial traffic. Provisional targets (P95):
 | Worst case: I%YR's grid search with no root; the Solver's 800 evaluations | baseline |
 
 Run once on the bench (PPK2 and XIAO bridge) and record the results in
-architecture.md.
+dev/software/Dev-Calculator.md.
 
 ## R10. Test tiers and CI (P1)
 
@@ -367,7 +367,7 @@ specials. Those that do not apply are listed as such, as the study's
 
 ## R11. Documents (P1, done 2026-11-29)
 
-- architecture.md, "Decimal numbers" and "HP Calc compared": HP Calc is
+- dev/software/Dev-Calculator.md, [Decimal numbers](dev/software/Dev-Calculator.md#decimal-numbers) and [HP Calc compared](dev/software/Dev-Calculator.md#hp-calc-compared): HP Calc is
   16-digit decimal (ties to even, ±99), not binary doubles, and
   1/3 × 3 here is 0.999999999999, not 1.
 - `tools/hpcalc_compare.py`'s docstring says the same.

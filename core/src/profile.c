@@ -6,7 +6,7 @@
 #include "e200/fb.h"
 
 /* Panels considered for the device, plus the development boards used to
- * try layouts. See docs/architecture.md. */
+ * try layouts. See docs/dev/software/Dev-Architecture-Overview.md. */
 static const e200_display_profile profiles[] = {
     {"640x200", 640, 200, 16, 0},                        /* HP 200LX screen shape */
     {"640x480", 640, 480, 16, 0},                        /* reflective memory LCD */

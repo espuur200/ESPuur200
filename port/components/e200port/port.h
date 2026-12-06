@@ -82,7 +82,7 @@ esp_err_t port_display_sleep(bool sleep);
 void port_power_survey(bool start);
 
 /* power.c: frequency scaling and automatic light sleep, and the idle
- * states (docs/architecture.md, "Power states"). Call port_power_init
+ * states (docs/dev/hardware/Dev-Port-Layer.md, "Power states"). Call port_power_init
  * after port_board_init. */
 esp_err_t port_power_init(void);
 /* Around the key wait's blocking: false before it blocks lets the CPU drop

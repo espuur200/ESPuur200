@@ -1,5 +1,5 @@
 /* Captures: what the owner records to be dealt with later, kept on the card
- * until the Hub has them (docs/architecture.md, "Capture").
+ * until the Hub has them (docs/dev/software/Dev-Capture-and-Audio.md, "Capture").
  *
  * Each capture is one file, written once and never edited, in a hidden
  * folder beside the notes:

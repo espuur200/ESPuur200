@@ -1,6 +1,6 @@
 /* Display: the ESP32-S3-Touch-LCD-5's 800x480 RGB panel, through esp_lcd's
  * RGB panel driver, with no frame buffer (design B of
- * docs/project_brief.md, "Step 13 on the Waveshare board").
+ * docs/dev/hardware/Port-Waveshare5.md).
  *
  * The panel has no controller of its own to keep an image: the LCD
  * peripheral scans it out all the time, at 16 MHz (816 x 496 clocks a
