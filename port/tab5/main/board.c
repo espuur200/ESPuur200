@@ -285,7 +285,7 @@ esp_err_t port_mic_start(int rate)
         if (!mic_buf) return ESP_ERR_NO_MEM;
     }
     i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
-    cc.dma_desc_num = 6;
+    cc.dma_desc_num = 16;
     cc.dma_frame_num = 240;
     esp_err_t err = i2s_new_channel(&cc, NULL, &mic_rx);
     if (err != ESP_OK) return err;

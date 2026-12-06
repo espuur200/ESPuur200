@@ -287,7 +287,7 @@ the SSH config, known hosts and NVS (brightness, bonds) are still written to
 flash, so a flash flash is possible when those change. Anything new that
 writes often must go on the card on this board.
 
-## Touch and microphone (2026-12-06, written, not yet tried on the board)
+## Touch and microphone (2026-12-06, checked on the board)
 
 - Tab5 Keyboard: it works on 3.3 V, not EXT5V (checked by the owner); it is
   seen on Ext Port1 (SDA G0, SCL G1, interrupt G50).
