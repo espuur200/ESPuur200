@@ -1,0 +1,2 @@
+config SHIELD_LXM5X5
+    def_bool $(shields_list_contains,lxm5x5)

@@ -1,0 +1,8 @@
+file_format: "1"
+id: lxm5x5
+name: LXMechKey5x5 Xiao
+type: shield
+url: https://zmk.dev/docs/development/new-shield
+requires: [seeed_xiao]
+features:
+  - keys

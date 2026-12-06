@@ -117,7 +117,8 @@ static const struct device *const uart = DEVICE_DT_GET(DT_NODELABEL(e200_bench_u
 static char rx_line[CMD_LINE_MAX];
 static size_t rx_len;
 static bool rx_long;
-static int frame_left = -1; /* -1 not in a frame, 0 its length next */
+/* -1 not in a frame, 0 its length next; unused without the bridge */
+static __maybe_unused int frame_left = -1;
 static bool rx_paused;      /* the bridge's queue is short of room */
 K_MSGQ_DEFINE(lines, CMD_LINE_MAX, 8, 1);
 
@@ -131,8 +132,9 @@ static uint32_t n_dropped;
 static void run_lines(struct k_work *work);
 static K_WORK_DEFINE(line_work, run_lines);
 
-/* Microseconds, wrapping, as the sketch's micros(). */
-static uint32_t micros(void) { return (uint32_t)k_ticks_to_us_floor64(k_uptime_ticks()); }
+/* Microseconds, wrapping, as the sketch's micros(); unused without the
+ * bridge and the I2C link. */
+static __maybe_unused uint32_t micros(void) { return (uint32_t)k_ticks_to_us_floor64(k_uptime_ticks()); }
 
 static void take_line_byte(uint8_t c) {
     if (c == '\n' || c == '\r') {

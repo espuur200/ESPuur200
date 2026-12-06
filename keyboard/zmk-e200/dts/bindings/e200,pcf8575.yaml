@@ -1,0 +1,19 @@
+description: |
+  PCF8575 16-bit quasi-bidirectional I2C I/O expander, as a GPIO controller
+  for a polled key matrix (src/pcf8575.c). A pin configured as an input is
+  written high, so that the chip's weak pull-up holds it and a key can pull
+  it low; an output is driven low strongly and released high weakly. No
+  interrupt: the chip's INT pin is not used, so a matrix on it must be
+  polled (CONFIG_ZMK_KSCAN_MATRIX_POLLING).
+
+compatible: "e200,pcf8575"
+
+include: [i2c-device.yaml, gpio-controller.yaml]
+
+properties:
+  "#gpio-cells":
+    const: 2
+
+gpio-cells:
+  - pin
+  - flags

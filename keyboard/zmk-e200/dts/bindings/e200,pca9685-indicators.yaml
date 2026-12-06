@@ -1,0 +1,32 @@
+description: |
+  Indicator LEDs on a PCA9685 PWM driver (src/pca9685_indicators.c), each
+  wired from the supply to its channel's pin and only fully on or fully off.
+  The outputs are open-drain and inverted, so every channel floats while off
+  and the chip can sleep (oscillator off) with every LED dark. An LED for the
+  Fn layer and one for Shift follow the keyboard; the ON LED is lit for a
+  second at start.
+
+compatible: "e200,pca9685-indicators"
+
+include: i2c-device.yaml
+
+properties:
+  fn-layer:
+    type: int
+    default: 1
+    description: The layer whose state the Fn LED shows.
+
+  fn-channel:
+    type: int
+    default: -1
+    description: The Fn LED's channel, or -1 for none.
+
+  shift-channel:
+    type: int
+    default: -1
+    description: The Shift LED's channel (lit while a Shift is in the report), or -1 for none.
+
+  on-channel:
+    type: int
+    default: -1
+    description: The ON LED's channel (lit for a second at start), or -1 for none.

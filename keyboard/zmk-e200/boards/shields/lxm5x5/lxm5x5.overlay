@@ -1,0 +1,175 @@
+/*
+ * LXMechKey5x5 Xiao (2024 prototype, "LXMechkey5x5 Xiao v0.1, 8-Oct-2024"):
+ * 82 tactile keys in a 14 x 6 matrix and an ON key, on a XIAO nRF52840
+ * (docs/architecture.md, "Keyboard hardware: earlier prototypes and
+ * tools"). Pins from its KiCad board file and its KMK firmware.
+ *
+ * The matrix: diodes with the anode on the row. Most rows and columns are on
+ * a PCF8575 at 0x20 on the XIAO's I2C (D4 SDA, D5 SCL, 10 k pull-ups on the
+ * board), whose INT is not connected, so the matrix is polled. Columns are
+ * driven low one at a time (the expander sinks strongly and pulls up only
+ * weakly), rows read with pull-ups: ZMK's col2row with every pin active low.
+ *
+ *   Col 0-6  P00-P06     Row 0  P10
+ *   Col 7    P16         Row 1  P17
+ *   Col 8    P07         Row 2  P15
+ *   Col 9    P12         Row 3  D1
+ *   Col 10   P11         Row 4  P14
+ *   Col 11   D6          Row 5  P13
+ *   Col 12   D9
+ *   Col 13   D0
+ *
+ * No switch at row 0 column 13 (the ON key's place, on D10 to ground) or at
+ * row 3 column 12 (the home row is offset), so the keymap has 82 positions.
+ * The ON key held for 2 s turns the keyboard off (soft off); a press wakes it.
+ *
+ * Not used: the TrackPoint (PS/2 on D2/D3, its 5 V charge pump enabled by
+ * EN5V on NFC1, P0.09, held low here), the rotary encoder (A on D8, B on
+ * NFC2, push on D7), the white backlight (PCA9685 channel 7, kept off).
+ */
+#include <dt-bindings/zmk/matrix_transform.h>
+
+/ {
+    chosen {
+        zmk,kscan = &kscan0;
+        zmk,matrix-transform = &transform0;
+    };
+
+    kscan0: kscan {
+        compatible = "zmk,kscan-gpio-matrix";
+        diode-direction = "col2row";
+        /* Polled (CONFIG_ZMK_KSCAN_MATRIX_POLLING): a scan of the 14
+         * columns is about 40 I2C transfers. */
+        poll-period-ms = <10>;
+        /* The KMK firmware's typing test showed repeated letters; a longer
+         * release debounce is the cheap guard against chatter. */
+        debounce-press-ms = <5>;
+        debounce-release-ms = <10>;
+        col-gpios
+            = <&pcf8575 0 GPIO_ACTIVE_LOW>
+            , <&pcf8575 1 GPIO_ACTIVE_LOW>
+            , <&pcf8575 2 GPIO_ACTIVE_LOW>
+            , <&pcf8575 3 GPIO_ACTIVE_LOW>
+            , <&pcf8575 4 GPIO_ACTIVE_LOW>
+            , <&pcf8575 5 GPIO_ACTIVE_LOW>
+            , <&pcf8575 6 GPIO_ACTIVE_LOW>
+            , <&pcf8575 14 GPIO_ACTIVE_LOW>
+            , <&pcf8575 7 GPIO_ACTIVE_LOW>
+            , <&pcf8575 10 GPIO_ACTIVE_LOW>
+            , <&pcf8575 9 GPIO_ACTIVE_LOW>
+            , <&xiao_d 6 GPIO_ACTIVE_LOW>
+            , <&xiao_d 9 GPIO_ACTIVE_LOW>
+            , <&xiao_d 0 GPIO_ACTIVE_LOW>
+            ;
+        row-gpios
+            = <&pcf8575 8 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>
+            , <&pcf8575 15 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>
+            , <&pcf8575 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>
+            , <&xiao_d 1 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>
+            , <&pcf8575 12 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>
+            , <&pcf8575 11 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>
+            ;
+    };
+
+    transform0: keymap_transform {
+        compatible = "zmk,matrix-transform";
+        columns = <14>;
+        rows = <6>;
+        map = <
+RC(0,0) RC(0,1) RC(0,2) RC(0,3) RC(0,4) RC(0,5) RC(0,6) RC(0,7) RC(0,8) RC(0,9) RC(0,10) RC(0,11) RC(0,12)
+RC(1,0) RC(1,1) RC(1,2) RC(1,3) RC(1,4) RC(1,5) RC(1,6) RC(1,7) RC(1,8) RC(1,9) RC(1,10) RC(1,11) RC(1,12) RC(1,13)
+RC(2,0) RC(2,1) RC(2,2) RC(2,3) RC(2,4) RC(2,5) RC(2,6) RC(2,7) RC(2,8) RC(2,9) RC(2,10) RC(2,11) RC(2,12) RC(2,13)
+RC(3,0) RC(3,1) RC(3,2) RC(3,3) RC(3,4) RC(3,5) RC(3,6) RC(3,7) RC(3,8) RC(3,9) RC(3,10) RC(3,11)         RC(3,13)
+RC(4,0) RC(4,1) RC(4,2) RC(4,3) RC(4,4) RC(4,5) RC(4,6) RC(4,7) RC(4,8) RC(4,9) RC(4,10) RC(4,11) RC(4,12) RC(4,13)
+RC(5,0) RC(5,1) RC(5,2) RC(5,3) RC(5,4) RC(5,5) RC(5,6) RC(5,7) RC(5,8) RC(5,9) RC(5,10) RC(5,11) RC(5,12) RC(5,13)
+        >;
+    };
+
+    /* The ON key: soft off when held, and the key that wakes from it. */
+    keys {
+        compatible = "gpio-keys";
+        on_key: on_key {
+            gpios = <&xiao_d 10 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+        };
+    };
+
+    behaviors {
+        hw_soft_off: hw_soft_off {
+            compatible = "zmk,behavior-soft-off";
+            #binding-cells = <0>;
+            hold-time-ms = <2000>;
+        };
+    };
+
+    on_scan: on_scan {
+        compatible = "zmk,kscan-gpio-direct";
+        input-keys = <&on_key>;
+        wakeup-source;
+    };
+
+    side_band_behavior_triggers: side_band_behavior_triggers {
+        compatible = "zmk,kscan-sideband-behaviors";
+        kscan = <&on_scan>;
+        auto-enable;
+        wakeup-source;
+
+        soft_off {
+            column = <0>;
+            row = <0>;
+            bindings = <&hw_soft_off>;
+        };
+    };
+
+    soft_off_wakers {
+        compatible = "zmk,soft-off-wakeup-sources";
+        wakeup-sources = <&on_scan>;
+    };
+};
+
+&xiao_i2c {
+    status = "okay";
+    clock-frequency = <I2C_BITRATE_FAST>;
+
+    pcf8575: pcf8575@20 {
+        compatible = "e200,pcf8575";
+        reg = <0x20>;
+        gpio-controller;
+        #gpio-cells = <2>;
+        ngpios = <16>;
+    };
+
+    /* PCA9685 (A0-A5 to ground, OE low): channel 0 the Fn LED, 1 the three
+     * Shift LEDs and 8 the red ON LED, each from the battery to the pin;
+     * 7 the white backlight through a BSS138 whose gate has a 10 k
+     * pull-down, so it stays off with the driver's open-drain outputs. */
+    pca9685@40 {
+        compatible = "e200,pca9685-indicators";
+        reg = <0x40>;
+        fn-layer = <1>;
+        fn-channel = <0>;
+        shift-channel = <1>;
+        on-channel = <8>;
+    };
+};
+
+/* NFC1 (P0.09) is EN5V, the TrackPoint's charge pump: held off. */
+&uicr {
+    nfct-pins-as-gpios;
+};
+
+&gpio0 {
+    en5v-hog {
+        gpio-hog;
+        gpios = <9 GPIO_ACTIVE_HIGH>;
+        output-low;
+        line-name = "EN5V";
+    };
+};
+
+/* The command port (keyboard/zmk-e200/src/bench.c), beside the HID, for
+ * tools/zmk.py: "st", "kbd press POS", "out ble", "uf2". */
+&zephyr_udc0 {
+    e200_bench_uart: e200_bench_uart {
+        compatible = "zephyr,cdc-acm-uart";
+    };
+};

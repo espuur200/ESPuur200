@@ -4462,6 +4462,51 @@ JLCPCB. If the matrix goes through an I2C expander again, ZMK's support for
 scanning through it needs checking first, and the expander must leave pins
 for the mode switch and the interrupt line.
 
+**The 5×5 version under ZMK (shield `lxm5x5`, 2026-12-06).** The
+prototype runs this repository's ZMK as a BLE (and USB) keyboard:
+`tools/zmk.py flash --shield lxm5x5`, built in `keyboard/build-lxm5x5`.
+The pins come from its board file (the schematic's netlist has a column
+too many) and its KMK firmware: the matrix's diodes have the anode on the
+row, rows 0-2, 4 and 5 and columns 0-10 are on the PCF8575 (0x20), row 3
+and columns 11-13 on D1, D6, D9 and D0. ZMK scans it with its own matrix
+driver, `col2row` with every pin active low (columns sunk one at a time,
+rows read with the expander's weak pull-ups), polled every 10 ms because
+the expander's INT is not connected; a scan is about 40 I2C transfers at
+400 kHz. Zephyr's `pcf857x` driver cannot do this (it writes 0 to a pin
+configured as an input, which on this chip drives it low, and refuses the
+pull-up flag), so the module has its own small GPIO driver for the chip
+(`src/pcf8575.c`, compatible `e200,pcf8575`). The PCA9685 (0x40) comes
+out of reset with its outputs pushed and low, which lights the Fn, Shift
+and ON LEDs (wired from the battery to the pins), and asleep it holds every
+output in its off state, which is that same low: the first version, which
+put the chip to sleep with the outputs as they come from reset, kept all
+three lit whenever no LED was meant to be. `src/pca9685_indicators.c`
+therefore makes the outputs open-drain and inverted (MODE2 INVRT, OUTDRV
+clear), so that off is floating and on sinks: it lights the ON LED for a
+second at start, the Fn LED while the Fn layer is on and the Shift LEDs
+while a Shift is in the report, and puts the chip to sleep (it draws
+milliamps awake) while all are dark. The backlight's BSS138 gate has a 10 k
+pull-down, so its floating channel keeps it off; open-drain outputs could
+not light it. The ON key (D10 to ground) held for 2 s turns the keyboard off
+(ZMK's soft off, through a sideband kscan) and a press wakes it. EN5V
+(NFC1) is held low, so the TrackPoint's charge pump stays off; the
+TrackPoint, the encoder and the backlight are not used. The keymap is the
+KMK firmware's Mac layout with Fn momentary instead of a toggle, ESP200's
+app keys on Fn+1-0, - and = (as in `e200_test`), the KMK firmware's
+output, bond, restart and bootloader keys on Fn+Q-T, BLE profiles on
+Fn+A-G and PgUp, PgDn, Home and End on Fn and the arrows. The command port
+is in (`zmk.py st`, `tap`, `uf2`), so the tools reach it as they reach the
+bench XIAO; its USB and BLE name is "ESP200 LXM5x5". The KMK files on the
+XIAO's CircuitPython drive were saved in
+`~/.local/share/esp200/lxm5x5-circuitpy-backup` before the first flash.
+Checked 2026-12-06: both chips answer, the matrix scans with no I2C
+errors and no phantom keys, it pairs with the dev machine's BlueZ (an input
+device made from its HID service) and keys pressed through the keymap go
+out over BLE without errors. The owner's presses all reached the expected
+positions, the Fn layer included, and the ON key's hold took the keyboard
+off USB and a press brought it back (seen in the log; with the first LED
+driver nothing on the board showed it).
+
 **Tools and suppliers (decided 2026-11-23).**
 
 - Schematic and board layout in KiCad.

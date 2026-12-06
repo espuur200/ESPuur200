@@ -18,8 +18,10 @@ Zephyr SDK 0.16.9 with only the ARM toolchain, in
 `./setup.sh -h -c -t arm-zephyr-eabi`).
 
 "build" builds for xiao_ble/nrf52840/zmk with the shield in
-keyboard/zmk-e200/boards/shields (e200_test by default) and the module
-keyboard/zmk-e200; `--pristine` starts the build directory over.
+keyboard/zmk-e200/boards/shields (e200_test by default, or `--shield
+lxm5x5` for the LXMechKey5x5 Xiao prototype) and the module
+keyboard/zmk-e200, in keyboard/build (keyboard/build-SHIELD for a shield
+other than e200_test); `--pristine` starts the build directory over.
 
 "flash" gets the XIAO into its UF2 bootloader from whatever it runs (this
 firmware's "uf2" command, the I2C sketch's, or CircuitPython's REPL, as
@@ -52,7 +54,16 @@ VENV = os.path.join(DATA, "zmk-venv")
 SDK = os.path.join(DATA, "zephyr-sdk-0.16.9")
 BOARD = "xiao_ble/nrf52840/zmk"
 BUILD = os.path.join(WS, "build")
-UF2 = os.path.join(BUILD, "zephyr", "zmk.uf2")
+
+
+def build_dir(shield):
+    """keyboard/build for the bench's e200_test, keyboard/build-SHIELD for
+    the others, so that building one does not throw away another."""
+    return BUILD if shield == "e200_test" else f"{BUILD}-{shield}"
+
+
+def uf2_path(shield):
+    return os.path.join(build_dir(shield), "zephyr", "zmk.uf2")
 # Identity for the patch commits, which stay in the git-ignored checkout.
 GIT_ID = ["-c", "user.name=esp200", "-c", "user.email=esp200@invalid"]
 
@@ -98,11 +109,12 @@ def cmd_build(args):
     if not os.path.isdir(os.path.join(WS, "zmk")):
         raise SystemExit("no workspace: run 'setup' first")
     west("build", *(["-p", "always"] if args.pristine else []),
-         "-s", "zmk/app", "-d", BUILD, "-b", BOARD, "--",
+         "-s", "zmk/app", "-d", build_dir(args.shield), "-b", BOARD, "--",
          f"-DSHIELD={args.shield}",
          f"-DZMK_EXTRA_MODULES={os.path.join(WS, 'zmk-e200')}",
          f"-DZMK_CONFIG={os.path.join(WS, 'config')}")
-    print(f"built {os.path.relpath(UF2, ROOT)} ({os.path.getsize(UF2)} B)")
+    uf2 = uf2_path(args.shield)
+    print(f"built {os.path.relpath(uf2, ROOT)} ({os.path.getsize(uf2)} B)")
 
 
 def ports():
@@ -152,7 +164,7 @@ def find_port():
 def cmd_flash(args):
     from i2c_keyboard import copy_uf2
     cmd_build(args)
-    copy_uf2(UF2)
+    copy_uf2(uf2_path(args.shield))
     end = time.monotonic() + 20
     while time.monotonic() < end:
         try:

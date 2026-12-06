@@ -88,6 +88,36 @@ config E200_I2C_LINK_VERSION
 
 endif
 
+config E200_PCF8575
+    bool "PCF8575 I/O expander as a GPIO controller"
+    default y
+    depends on DT_HAS_E200_PCF8575_ENABLED
+    select I2C
+    select GPIO
+    help
+      src/pcf8575.c, for an e200,pcf8575 node: the expander as a GPIO
+      controller that ZMK's matrix can scan (by polling; the chip's INT is
+      not used). Zephyr's own pcf857x driver writes inputs low.
+
+config E200_PCF8575_INIT_PRIORITY
+    int "PCF8575 init priority"
+    default 60
+    depends on E200_PCF8575
+    help
+      After the I2C bus (KERNEL_INIT_PRIORITY_DEVICE, 50) and before the
+      key scan (KSCAN_INIT_PRIORITY, 90).
+
+config E200_PCA9685_INDICATORS
+    bool "Indicator LEDs on a PCA9685"
+    default y
+    depends on DT_HAS_E200_PCA9685_INDICATORS_ENABLED
+    select I2C
+    help
+      src/pca9685_indicators.c, for an e200,pca9685-indicators node:
+      open-drain inverted outputs, the ON LED lit for a second at start,
+      the Fn and Shift LEDs following the keyboard, the chip asleep while
+      they are all dark.
+
 config E200_MODE_SWITCH
     bool "ESP200 mode switch: I2C or Wireless at start-up"
     default y

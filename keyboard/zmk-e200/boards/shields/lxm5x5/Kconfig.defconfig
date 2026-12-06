@@ -1,0 +1,18 @@
+if SHIELD_LXM5X5
+
+config ZMK_KEYBOARD_NAME
+    default "ESP200 LXM5x5"
+
+# The command port, for tools/zmk.py (st, tap, uf2).
+config E200_BENCH
+    default y
+
+# The PCF8575's INT is not connected.
+config ZMK_KSCAN_MATRIX_POLLING
+    default y
+
+# The ON key held turns the keyboard off.
+config ZMK_PM_SOFT_OFF
+    default y
+
+endif
