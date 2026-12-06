@@ -10,8 +10,9 @@ __pycache__/
 notes.md
 vault/
 reference/
-docs/project_brief.md
-docs/project_brief_2.md
+# The owner's own notes: briefs, bring-up diaries (docs/Doc-Conventions.md)
+docs/private/
+CLAUDE.local.md
 .gstack/
 # Dictionary sources for Japanese input, downloaded by tools/fetch_mozc.py
 third_party/mozc/*
