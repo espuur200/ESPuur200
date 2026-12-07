@@ -106,7 +106,8 @@ A grey mode after InkBoy's (`kuslota/InkBoy`, its `docs/how-it-works.md`)
 draws four shades, black (K), dark grey (D), light grey (L) and white (W),
 without dithering, and only for the bench so far: the editor, typing and
 the core are untouched, and nothing but the console's `0x1D 'E' 'G'`
-brings it up. A shade is not a waveform of its own but a push of E6's own
+brings it up (how grey is to reach the editor:
+[ADR-0006](../decisions/ADR-0006-Grey-in-the-Core.md)). A shade is not a waveform of its own but a push of E6's own
 waveform towards black (VSH1) or white (VSL), whose length in frames sets
 where the pixel ends, followed by four frames at 0 V (below). Grey mode
 has a frame rate of its own, the byte 0x77: a frame of about 9 ms against
@@ -261,7 +262,9 @@ Seen by eye on the board (2026-12-08, the owner): the stripes show four
 clearly different shades, the editor's text in dark grey reads as grey
 and in light grey as light grey, and erasing it by pushes leaves the
 screen almost white, the text's place faintly visible to someone who
-knows where it was.
+knows where it was. The same screens with the table fitted on walks
+(later the same day) looked as good, and the owner judged the greys good
+enough for the product.
 
 A full refresh that came less than 3 s after a grey push (the analog
 supply still on) drew the last push's mask in black instead of the white

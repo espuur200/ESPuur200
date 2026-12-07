@@ -13,5 +13,6 @@ change; a new one supersedes it.
 | [ADR-0003](ADR-0003-Three-Target-Boards.md) | Three target boards |
 | [ADR-0004](ADR-0004-Tailnet-through-MicroLink.md) | The device joins the tailnet through MicroLink |
 | [ADR-0005](ADR-0005-Decimal-Math-Engine.md) | Calc's own 12-digit decimal engine |
+| [ADR-0006](ADR-0006-Grey-in-the-Core.md) | Four shades in the core beside the 1-bit image (proposed) |
 
 Smaller decisions are recorded where they apply, in the developer pages.

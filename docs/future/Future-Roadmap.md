@@ -59,6 +59,14 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   something other than the reset wakes it from deep standby, and a
   connected BLE keyboard tried under load
   ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md)).
+- **Grey in the product** ([ADR-0006](../dev/decisions/ADR-0006-Grey-in-the-Core.md)):
+  two grey planes in the core's framebuffer beside its 1-bit image, for
+  dimmed text and the checkerboard; the simulator showing them (`--mono`
+  for the 1-bit image, PGM screenshots); the CoreS3-SE and the Tab5
+  showing them as LCD greys; and on the CrowPanel an idle pass after
+  typing that turns the patterns into the bench's greys, in place of the
+  cleaning pass, fitted and measured with the camera
+  ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md#grey-levels-bench-only-step-e9)).
 - **The project's own device** around the 5.79-inch e-paper panel:
   [The project's own device](Future-Own-Device.md).
 
