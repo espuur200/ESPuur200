@@ -97,6 +97,8 @@ needs numpy, scipy, Pillow and pyserial (a venv is fine) and ffmpeg, and
 reads any UVC camera at 1920×1080 (`--camera`, or `ESP200_CAMERA`):
 
 ```sh
+python tools/ink_camera.py tone 200            # the camera at 1/200; then 100, 50, 25, 13
+python tools/ink_camera.py tone --fit          # the camera's tone curve from those steps
 python tools/ink_camera.py calibrate          # white, black and markers: where the panel is
 python tools/ink_camera.py check --rounds 3   # how far repeated measurements agree
 python tools/ink_camera.py measure out.png --rect 40,40,80,80   # L* of the panel and of areas
@@ -110,10 +112,14 @@ centres and keeps each camera pixel's own white and black, so uneven light
 and the room's reflections in the glass fall out of the figures; a
 measurement is the panel's light between those two as L*, white 100, in
 areas given in panel dots. The camera's exposure, white balance and focus
-must be fixed by hand, and the tool takes its output as sRGB: differences
-between areas and between pictures are reliable, absolute grey levels not
-until the camera's tone curve is calibrated. Calibrate again whenever the
-camera or the light has moved.
+must be fixed by hand. A camera's picture style makes its output far from
+sRGB, so its tone curve is measured once for its settings: `tone 200`,
+`tone 100` and so on at shutter speeds one stop apart (1/200 to 1/13; the
+person at the camera sets each), then `tone --fit`, then `calibrate`.
+Without it the output is taken as sRGB and only differences between areas
+can be trusted. Calibrate again whenever the camera or the light has
+moved; the board logs `bench screen X on the glass` when a screen is up,
+which the tool waits for before each picture.
 
 ## The tailnet
 

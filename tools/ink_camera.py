@@ -17,16 +17,24 @@ k and m: the markers give the map from panel to camera (a homography fitted
 to their centres), the white and black pictures each camera pixel's own
 white and black, so uneven light falls out of the figures.
 
-A measurement averages several frames in linear light (the camera's output
-taken as sRGB) and places each camera pixel between that pixel's own black
+A measurement averages several frames in linear light and places each camera pixel between that pixel's own black
 and white pictures. Light the glass reflects (the room, the lamps, the
 camera itself) is the same whatever the panel shows, so it falls out; the
 panel's own black is then the least black/white ratio the calibration saw
 (its 2nd percentile, where the reflections were weakest), the same all
-over. L* is computed from the result, so white is 100. The camera's tone curve
-is not exactly sRGB: absolute L* of greys is approximate until it is
-calibrated against dithered patches (E9b); differences between patches of
-one picture, and between pictures, are what the tool is for.
+over. L* is computed from the result, so white is 100.
+
+Linear light needs the camera's tone curve, which a camera's picture style
+makes far from sRGB. It is measured once for the camera's settings, from
+the white and black screens at a series of shutter speeds one stop apart
+(the person at the camera sets each, nothing else changes):
+
+    ink_camera.py tone 200        # at 1/200; then 100, 50, 25, 13
+    ink_camera.py tone --fit      # the curve from the steps recorded
+
+and kept beside the calibration (tone.json), which is to be made again
+after it. Without it the camera's output is taken as sRGB, and only
+differences between areas can be trusted.
 
 The camera is a UVC device (--camera, or ESP200_CAMERA in the environment;
 /dev/video0 by default), read as 1920x1080 MJPEG. Its
@@ -34,7 +42,7 @@ exposure, white balance and focus must be fixed (manual), or pictures cannot
 be compared. Its first frames after opening come out black, so --skip frames
 are thrown away first (90, about 3 s).
 
-Needs numpy, Pillow and pyserial (a venv is fine) and ffmpeg. The
+Needs numpy, scipy, Pillow and pyserial (a venv is fine) and ffmpeg. The
 calibration is kept in ~/.local/share/esp200/ink-camera unless --data says
 otherwise. Close idf.py monitor first: the tool opens the board's console.
 """
@@ -86,17 +94,22 @@ class Board:
         self.pending = b""
         self.s.write(b"\x1dET" + letter.encode())
         self.s.flush()
-        asked = False
+        # The board logs "bench screen X on the glass" once the refresh that
+        # put it up is over (or at once when it was up already); any other
+        # refresh under way, such as the full one at start-up, comes first.
+        done = f"bench screen {letter} on the glass"
+        asked, refresh = False, ""
         for line in self.lines(timeout):
-            if "bench screen" in line:
+            if f"bench screen {letter} asked for" in line:
                 asked = True
-            elif asked and "full refresh rows" in line:
+            elif "full refresh rows" in line:
+                refresh = line.split("display: ", 1)[-1]
+            elif done in line:
                 time.sleep(0.3)  # the glass settles a little after BUSY falls
-                return line.split("display: ", 1)[-1]
-        if asked:  # it was up already: nothing to refresh
-            return f"bench screen {letter!r} was up already"
-        raise SystemExit(f"bench screen {letter!r}: the board did not answer in {timeout:.0f} s "
-                         "(is the firmware from E9a on the board?)")
+                return refresh or f"bench screen {letter!r} was up already"
+        raise SystemExit(f"bench screen {letter!r}: " + ("not on the glass" if asked else
+                         "the board did not answer") + f" in {timeout:.0f} s (asleep? reset it; "
+                         "or is the firmware older than E9a?)")
 
 
 # ---- the camera ----
@@ -117,11 +130,27 @@ def capture(args, frames=None):
     if out.returncode != 0 or len(out.stdout) < w * h * 3 * n:
         raise SystemExit("the camera gave no picture: " + out.stderr.decode(errors="replace").strip())
     rgb = np.frombuffer(out.stdout, np.uint8)[: w * h * 3 * n].reshape(n, h, w, 3)
-    lin = srgb_to_linear(rgb.astype(np.float32) / 255.0)
-    y = lin[..., 0] * 0.2126 + lin[..., 1] * 0.7152 + lin[..., 2] * 0.0722
     if rgb[..., 1].mean(axis=(1, 2)).min() < 12:
         raise SystemExit("a frame came out black: raise --skip")
-    return y.mean(axis=0), rgb[-1]
+    luts = tone_luts(args)
+    y = np.zeros((h, w), np.float64)
+    for ch, k in enumerate((0.2126, 0.7152, 0.0722)):
+        y += k * luts[ch][rgb[..., ch]].mean(axis=0)
+    return y, rgb[-1]
+
+
+def tone_luts(args):
+    """Linear light for each 8-bit value of R, G and B: the camera's own
+    curve (tone.json) when measured, else sRGB's."""
+    if not hasattr(args, "_luts"):
+        try:
+            with open(os.path.join(args.data, "tone.json")) as f:
+                t = json.load(f)
+            args._luts = [np.asarray(t[c], np.float32) / t[c][255] for c in "RGB"]
+        except OSError:
+            z = srgb_to_linear(np.arange(256, dtype=np.float32) / 255.0)
+            args._luts = [z, z, z]
+    return args._luts
 
 
 def lstar(ratio):
@@ -277,6 +306,9 @@ def cmd_calibrate(args):
     white_l = straighten(pics["w"], hm, 1)
     black_r = straighten(pics["k"], hm, 1) / np.maximum(white_l, 1e-6)
     floor = float(np.nanpercentile(black_r, 2))
+    if np.nanpercentile(black_r, 95) > 0.5:
+        raise SystemExit("white and black do not differ over part of the panel: a picture "
+                         "was taken before its screen was up (just after a restart?); run again")
     cal = {"homography": hm.tolist(), "markers": n, "rms_dots": rms, "worst_dots": worst,
            "pixels_per_dot": scale, "camera": args.camera, "size": args.size,
            "black_floor": floor, "black_lstar": float(lstar(floor)), "time": time.strftime("%Y-%m-%d %H:%M:%S")}
@@ -347,6 +379,120 @@ def cmd_measure(args):
             json.dump(result, f, indent=1)
 
 
+TONE_KNOTS = np.arange(0, 257, 8, dtype=float)
+
+
+def exposure(denominator):
+    """A shutter speed 1/N as cameras mark it: the true time is on the
+    third-stop series (1/13 is 2^-11/3 s)."""
+    return 2.0 ** (round(3 * np.log2(1.0 / denominator)) / 3)
+
+
+def tone_raw(args):
+    """The camera's 8-bit values averaged over --frames, as they are."""
+    w, h = (int(v) for v in args.size.split("x"))
+    n = args.frames
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "v4l2", "-input_format", "mjpeg",
+           "-video_size", args.size, "-i", args.camera, "-vf", f"select=gte(n\\,{args.skip})",
+           "-fps_mode", "passthrough", "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    out = subprocess.run(cmd, capture_output=True, check=False)
+    if out.returncode != 0 or len(out.stdout) < w * h * 3 * n:
+        raise SystemExit("the camera gave no picture: " + out.stderr.decode(errors="replace").strip())
+    return np.frombuffer(out.stdout, np.uint8)[: w * h * 3 * n].reshape(n, h, w, 3).mean(axis=0)
+
+
+def tone_basis(z):
+    z = np.clip(np.asarray(z, dtype=float), 0, 255.999)
+    i = np.floor(z / 8).astype(int)
+    f = z / 8 - i
+    b = np.zeros((len(z), len(TONE_KNOTS)))
+    b[np.arange(len(z)), i] = 1 - f
+    b[np.arange(len(z)), i + 1] = f
+    return b
+
+
+def tone_fit(steps, args):
+    """Debevec and Malik's fit, g(z) = ln E + ln t with g piecewise linear
+    in z and smooth, from pixels spread over the values of the middle step.
+    Returns the linear light of each value 0-255 for R, G and B."""
+    rng = np.random.default_rng(1)
+    names = sorted(steps, key=lambda d: -d)  # shortest exposure first
+    lnt = np.log([exposure(d) for d in names])
+    mid = steps[names[len(names) // 2]]
+    nk = len(TONE_KNOTS)
+    curves = {}
+    for ch, cname in enumerate("RGB"):
+        picks = []
+        for screen in ("white", "black"):
+            m = mid[screen][..., ch]
+            ys = rng.integers(0, m.shape[0], 20000)
+            xs = rng.integers(0, m.shape[1], 20000)
+            v = m[ys, xs]
+            for lo in range(0, 256, 8):
+                for k in np.nonzero((v >= lo) & (v < lo + 8))[0][:25]:
+                    picks.append((screen, ys[k], xs[k]))
+        rows, rhs = [], []
+        for j, (screen, y, x) in enumerate(picks):
+            z = np.array([steps[d][screen][y, x, ch] for d in names])
+            wt = np.clip(np.minimum(z - 2, 252 - z), 0, None) / 125.0
+            b = tone_basis(z)
+            for k in range(len(names)):
+                if wt[k] > 0:
+                    r = np.zeros(nk + len(picks))
+                    r[:nk] = wt[k] * b[k]
+                    r[nk + j] = -wt[k]
+                    rows.append(r)
+                    rhs.append(wt[k] * lnt[k])
+        r = np.zeros(nk + len(picks))
+        r[16] = 1  # g(128) = 0
+        rows.append(r)
+        rhs.append(0.0)
+        for k in range(1, nk - 1):  # smooth
+            r = np.zeros(nk + len(picks))
+            r[k - 1], r[k], r[k + 1] = 30.0, -60.0, 30.0
+            rows.append(r)
+            rhs.append(0.0)
+        a, bv = np.asarray(rows), np.asarray(rhs)
+        sol = np.linalg.lstsq(a, bv, rcond=None)[0]
+        fit = a[: -(nk - 1)] @ sol - bv[: -(nk - 1)]
+        print(f"{cname}: {len(picks)} pixels, error rms {np.sqrt((fit ** 2).mean()):.3f} (log units)")
+        curves[cname] = np.exp(tone_basis(np.arange(256)) @ sol[:nk])
+    return curves
+
+
+def cmd_tone(args):
+    os.makedirs(args.data, exist_ok=True)
+    if args.fit:
+        steps = {}
+        for f in sorted(os.listdir(args.data)):
+            if f.startswith("tone-") and f.endswith(".npz"):
+                with np.load(os.path.join(args.data, f)) as z:
+                    steps[int(f[5:-4])] = {k: z[k] for k in ("white", "black")}
+        if len(steps) < 3:
+            raise SystemExit(f"{len(steps)} shutter steps recorded: three or more are needed")
+        curves = tone_fit(steps, args)
+        with open(os.path.join(args.data, "tone.json"), "w") as f:
+            json.dump({c: [float(v) for v in curves[c]] for c in "RGB"}, f)
+        g = curves["G"]
+        print("light against value (green, 200 = 1): "
+              + ", ".join(f"{v} {g[v] / g[200]:.3f}" for v in (16, 32, 64, 128, 200, 250)))
+        print("saved tone.json: run 'calibrate' again")
+        return
+    if args.step is None:
+        raise SystemExit("give the shutter step (200 for 1/200), or --fit")
+    board = Board(args.port)
+    pics = {}
+    for letter, name in (("w", "white"), ("k", "black")):
+        board.screen(letter)
+        pics[name] = tone_raw(args).astype(np.float32)
+    board.screen("0")
+    np.savez_compressed(os.path.join(args.data, f"tone-{args.step}.npz"), **pics)
+    g = pics["white"][..., 1]
+    clipped = 100 * (pics["white"].max(axis=2) >= 254.5).mean()
+    print(f"1/{args.step}: white's green 50% {np.percentile(g, 50):.0f}, 99.5% "
+          f"{np.percentile(g, 99.5):.0f}; {clipped:.2f}% of pixels at 255")
+
+
 def cmd_check(args):
     """White and black in turn, each measured: how far the figures move."""
     cal = load(args)
@@ -394,6 +540,10 @@ def main():
     s.add_argument("--screen", choices=list("wkmr0"), help="put this bench screen up first")
     s.add_argument("--json", help="the figures as JSON")
     s.set_defaults(fn=cmd_measure)
+    s = sub.add_parser("tone", help="the camera's tone curve from shutter steps")
+    s.add_argument("step", nargs="?", type=int, help="the shutter step on the camera: 200 for 1/200")
+    s.add_argument("--fit", action="store_true", help="fit the curve from the steps recorded")
+    s.set_defaults(fn=cmd_tone, frames=16)
     s = sub.add_parser("check", help="repeatability of white and black")
     s.add_argument("--rounds", type=int, default=3)
     s.set_defaults(fn=cmd_check)

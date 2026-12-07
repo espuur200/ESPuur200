@@ -551,10 +551,13 @@ static void display_task(void *arg)
             if (refresh((const uint8_t(*)[EPD_STRIDE])next, full, &us, &rows) != ESP_OK)
                 goto failed;
             memcpy(shown[y0], next[y0], (size_t)(y1 - y0 + 1) * EPD_STRIDE);
+            const bool bench_changed = screen != bench_shown;
             bench_shown = screen;
             clean_due = !full && variant == 2;
             ESP_LOGI(TAG, "%s refresh rows %d-%d (%d written): %lld ms", full ? "full" : "partial",
                      y0, y1, rows, (long long)(us / 1000));
+            /* What tools/ink_camera.py waits for before its picture. */
+            if (bench_changed) ESP_LOGI(TAG, "bench screen %c on the glass", screen ? screen : '0');
             if (keys.n) {
                 int64_t now = esp_timer_get_time();
                 printf("[e200-ink] %d keys: %lld to %lld us key to ink; %s refresh %lld us, "
@@ -710,7 +713,11 @@ void port_display_command(int c, int arg)
     case 'T':
         if (arg != '0' && arg != 'w' && arg != 'k' && arg != 'm' && arg != 'r') return;
         bench_want = arg == '0' ? 0 : arg;
-        ESP_LOGI(TAG, "bench screen %c", arg);
+        ESP_LOGI(TAG, "bench screen %c asked for", arg);
+        /* Already up: nothing will be refreshed (bench_shown is the
+         * display task's; a stale read only delays the answer to the next
+         * refresh). */
+        if (bench_want == bench_shown) ESP_LOGI(TAG, "bench screen %c on the glass", arg);
         xTaskNotifyGive(task);
         return;
     case 'v': variant = arg >= '0' && arg <= '2' ? arg - '0' : 0; break;

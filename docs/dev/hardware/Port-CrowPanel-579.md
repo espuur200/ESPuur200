@@ -97,7 +97,8 @@ markers (16-dot squares at x = 24 + 124 i, y = 24, 136, 248, and one at
 lines 1, 2 and 4 dots wide and single-dot checkerboards; `0` brings the
 editor's screen back the same way. The display task draws them
 (`bench_draw` in `hal_display.c`) and ignores the editor's flushes until
-then.
+then; it logs `bench screen X on the glass` when the refresh that put one
+up is over, which the camera tool waits for.
 
 Each refresh writes only the runs of rows that changed (runs fewer than
 four rows apart go as one): the status row and the line being typed are
