@@ -102,7 +102,11 @@ python tools/ink_camera.py tone --fit          # the camera's tone curve from th
 python tools/ink_camera.py calibrate          # white, black and markers: where the panel is
 python tools/ink_camera.py check --rounds 3   # how far repeated measurements agree
 python tools/ink_camera.py measure out.png --rect 40,40,80,80   # L* of the panel and of areas
-python tools/ink_camera.py screen m           # a bench screen: w k m r, 0 the editor's
+python tools/ink_camera.py screen m           # a bench screen: w k m r h, 0 the editor's
+python tools/ink_camera.py grid --start k      # grey: the transition grid, measured
+python tools/ink_camera.py tune --rounds 3     # grey: the frame table fitted by sweeps
+python tools/ink_camera.py cycle --rounds 10   # grey: the whole panel through K L D W
+python3 tools/check_epd_safety.py              # the e-paper code never programs the OTP
 ```
 
 The board shows the bench screens on the console's `0x1D 'E' 'T'` and a
@@ -120,6 +124,24 @@ Without it the output is taken as sRGB and only differences between areas
 can be trusted. Calibrate again whenever the camera or the light has
 moved; the board logs `bench screen X on the glass` when a screen is up,
 which the tool waits for before each picture.
+
+The grey commands drive the CrowPanel's grey mode (step E9, bench only;
+[CrowPanel 5.79-inch e-paper](Port-CrowPanel-579.md) says how it works).
+`grid` puts up the transition grid's two phases, first every cell from the
+starting shade (`--start`, white by default) to its row's shade, then to
+its column's, and prints each cell's L* after each; `--set W>K=24` (or
+`L+>D=3` for a pixel whose last push was towards white) changes an entry
+of the frame table first, until the board restarts. `tune` puts each
+starting shade up and pushes the grid's 32 cells 0 to 31 frames towards
+black or white (a sweep, `0x1D 'E' 'G' 'n'` or `'N'`), sets each entry to
+the count that comes nearest its target L* (K 35.5, D 55, L 77, W 98.5,
+black and white aimed a little past), and after the rounds asked for
+prints the table for `hal_display.c` (`--table` starts from another); a
+round of eleven sweeps takes about 4 minutes. `cycle` takes the
+whole panel through K, L, D and W round after round, to see whether the
+shades drift. `check_epd_safety.py` reads the display code's commands and
+fails if any could program the controllers' one-time memory; run it after
+changing `hal_display.c`.
 
 ## The tailnet
 

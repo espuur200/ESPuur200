@@ -100,6 +100,91 @@ editor's screen back the same way. The display task draws them
 then; it logs `bench screen X on the glass` when the refresh that put one
 up is over, which the camera tool waits for.
 
+## Grey levels (bench only, step E9)
+
+A grey mode after InkBoy's (`kuslota/InkBoy`, its `docs/how-it-works.md`)
+draws four shades, black (K), dark grey (D), light grey (L) and white (W),
+without dithering, and only for the bench so far: the editor, typing and
+the core are untouched, and nothing but the console's `0x1D 'E' 'G'`
+brings it up. A shade is not a waveform of its own but a push of E6's own
+waveform towards black (VSH1) or white (VSL), whose length in frames sets
+where the pixel ends. The two RAMs hold masks for each update instead of
+images: a pixel to push towards black has old white and new black and so
+takes the white-to-black LUT, one towards white the other way round, the
+rest white in both and the WW LUT, which drives nothing. What the glass
+shows is kept only in PSRAM, a byte a pixel (`gstate`: its shade, whether
+its last push was towards white, and while a screen goes up its frames).
+Entering grey mode is a full refresh to white and leaving it a full
+refresh of the editor's screen, the OTP's balanced waveform being the
+counterweight to the one-way pushes.
+
+What was learnt on the way, all measured with the camera on 2026-12-07:
+
+- Both RAMs are written whole for every update. Written only where a mask
+  had changed since the update before, many pushes did nothing: what the
+  controllers hold in their RAMs after an update in display mode 2 is not
+  simply what was written, nor the new RAM copied into the old (which an
+  earlier version assumed). The typing path does not depend on it, as it
+  writes the old RAM after each refresh anyway.
+- Pushes do not add up. Four 1-frame pushes from white reach L* 75, one
+  4-frame push 69; eight 1-frame pushes 60, one of 8 frames 52. So the
+  frames of a transition are given as up to five updates of 16, 8, 4, 2
+  and 1 frames (each pixel in the updates whose bits its count has), and
+  the table is measured for those counts as they are given, not added up
+  from shorter ones. A table of InkBoy's kind, a count of equal doses
+  with one update each, worked too, more slowly (2-frame doses: 15
+  updates and 1.45 s for black from white, against 5 updates and about
+  0.75 s).
+- A pixel that turns back moves further: dark grey reached from white and
+  then pushed towards white went about 5 L* further than the same dose
+  from a pixel last pushed that way. The table has two halves, by the
+  direction of a pixel's last push (white after a full refresh counting
+  as pushed towards black).
+- When a pixel last moved matters too: straight after a full refresh a
+  4-frame push from white reaches L* 71, five seconds later 74, while a
+  19-frame one reaches 38-39 and 35.5. Black and white are aimed past
+  their targets, where more frames change little, so that this matters
+  less there.
+- InkBoy's own table (its doses shorter than ours) gave light grey from
+  L* 63 to 89 by where a cell came from.
+
+The table is fitted by `tools/ink_camera.py tune` ([Bench](Dev-Bench.md)):
+for each starting shade and direction a sweep pushes the transition grid's
+32 cells 0 to 31 frames, and each entry takes the count that comes
+nearest its target (K 35.5, D 55, L 77, W 98.5 against white 100; black
+after a full refresh is about 32). Five rounds of sweeps settled on the
+table in `hal_display.c` (`gframes`); the transition grid with it, from
+white and from black, both halves:
+
+| Shade | L* where cells ended, whatever they came from |
+|---|---|
+| K | 34.6-38.3 |
+| D | 52.4-59.3 |
+| L | 71.4-82.8 |
+| W | 99.0-100.5 |
+
+Four shades that never overlap, so the screens show four distinguishable
+levels, but light grey is loose: near it one frame moves a pixel about 8
+L*, so the table cannot come closer than that. A faster frame rate (shorter
+frames) is the next thing to try. A screen goes up in 0.65-0.75 s (up to
+five updates, about 100 ms each for the masks and the RAMs, the rest
+driving). Taking the whole panel through K, L, D and W ten times (with the
+2-frame doses) left the shades within 0.5 L* of where they were after the
+first round: no drift over that. Light scattered in the camera adds about
+1 L* to black beside white (33 against 32, 34.4 within 4 dots of the
+edge), so half-black patterns reading 72-73 rather than 78 come from the
+panel's dots spreading. Erasing grey text to white by pushes leaves a
+faint ghost of it.
+
+In one sweep of about thirty, every cell that took part in the 1-frame
+update went darker instead of lighter; the same sweep repeated four
+times did not do it again, and the cause is not known.
+
+`tools/check_epd_safety.py` checks that the display code sends no command
+that programs the controllers' OTP (waveform, VCOM, display options):
+waveforms go only through the volatile LUT register, as InkBoy also
+insists.
+
 Each refresh writes only the runs of rows that changed (runs fewer than
 four rows apart go as one): the status row and the line being typed are
 far apart, and writing every row between them twice made each refresh

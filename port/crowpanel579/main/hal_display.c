@@ -333,7 +333,7 @@ static volatile bool clean_now;
 
 /* The own waveform for typing, or for the cleaning pass (`clean`), which
  * drives the pixels that keep their colour instead of those that change. */
-static void custom_lut(uint8_t *lut, bool clean)
+static void custom_lut(uint8_t *lut, bool clean, uint8_t n_frames)
 {
     memset(lut, 0, LUT_BYTES);
     /* VSH1 drives a pixel towards black and VSL towards white (seen by
@@ -354,7 +354,7 @@ static void custom_lut(uint8_t *lut, bool clean)
         {LUT_BW, to_black},
         {LUT_WB, to_white},
     };
-    const uint8_t n = (uint8_t)((clean ? clean_frames : frames) & 0x3F);
+    const uint8_t n = (uint8_t)(n_frames & 0x3F);
     for (size_t i = 0; i < sizeof luts / sizeof luts[0]; i++) {
         uint8_t *g = lut + luts[i].at;
         g[0] = 1;                                /* RP: once */
@@ -376,10 +376,10 @@ static esp_err_t load_otp(void)
     return ESP_OK;
 }
 
-static esp_err_t write_lut(bool clean)
+static esp_err_t write_lut(bool clean, uint8_t n_frames)
 {
     static uint8_t lut[LUT_BYTES];
-    custom_lut(lut, clean);
+    custom_lut(lut, clean, n_frames);
     for (int i = 0; i < 2; i++)
         ESP_RETURN_ON_ERROR(cmd(0x32 | sides[i], lut, sizeof lut), TAG, "LUT");
     return ESP_OK;
@@ -397,7 +397,7 @@ static esp_err_t prepare_lut(void)
         analog_on = false;
     } else {
         ESP_RETURN_ON_ERROR(load_otp(), TAG, "OTP");
-        ESP_RETURN_ON_ERROR(write_lut(false), TAG, "own LUT");
+        ESP_RETURN_ON_ERROR(write_lut(false, frames), TAG, "own LUT");
     }
     lut_ready = true;
     ESP_LOGI(TAG, "waveform %d ready (temp 0x%02x, %d frames, fr 0x%02x, polarity %d)", variant,
@@ -442,7 +442,7 @@ static esp_err_t clean(int64_t *us)
 {
     int64_t t0 = esp_timer_get_time();
     ESP_RETURN_ON_ERROR(load_otp(), TAG, "OTP");
-    ESP_RETURN_ON_ERROR(write_lut(true), TAG, "cleaning LUT");
+    ESP_RETURN_ON_ERROR(write_lut(true, clean_frames), TAG, "cleaning LUT");
     lut_ready = false; /* the typing LUT is written again before the next */
     ESP_RETURN_ON_ERROR(CMD(0x21, 0x00, CASCADE), TAG, "update control");
     ESP_RETURN_ON_ERROR(update(analog_on ? 0x0C : 0xCC, BUSY_TIMEOUT_MS), TAG, "cleaning");
@@ -485,6 +485,12 @@ static void ink_rect(uint8_t (*img)[EPD_STRIDE], int x0, int y0, int w, int h)
 static void bench_draw(uint8_t (*img)[EPD_STRIDE], int screen)
 {
     memset(img, screen == 'k' ? 0xFF : 0x00, (size_t)EPD_H * EPD_STRIDE);
+    if (screen == 'h') { /* the left half black: light scattered across the edge */
+        for (int y = 0; y < EPD_H; y++) memset(img[y], 0xFF, EPD_W / 2 / 8);
+        for (int y = 0; y < EPD_H; y++)
+            for (int x = EPD_W / 2 / 8 * 8; x < EPD_W / 2; x++) ink(img, x, y);
+        return;
+    }
     if (screen != 'm' && screen != 'r') return;
     for (int j = 0; j < 3; j++)
         for (int i = 0; i < 7; i++) ink_rect(img, 24 + 124 * i - 8, 24 + 112 * j - 8, 16, 16);
@@ -506,12 +512,288 @@ static void bench_draw(uint8_t (*img)[EPD_STRIDE], int screen)
     }
 }
 
+/* ---- grey (E9b) ----
+ *
+ * Four shades, K (black), D, L and W (white), after InkBoy's grayscale mode
+ * (docs/private, step E9): no waveform of its own per shade, but pushes of
+ * E6's own waveform towards black (VSH1) or white (VSL), whose length sets
+ * where a pixel ends. A pixel going from one shade to another gets
+ * frames[up * 16 + from * 4 + to] frames (`up` when its last push was
+ * towards white: a pixel that turns back moves further a frame), given as
+ * scans of 16, 8, 4, 2 and 1 frames in that order, each pixel taking part in
+ * the scans whose bits its count has: 31 frames at most, in five scans.
+ * The two RAMs are masks for each scan rather than images: a pixel to push
+ * towards black has old white and new black (the LUT for white to black),
+ * one to push towards white old black and new white, the rest old and new
+ * white (the WW LUT, which drives nothing). Both RAMs are written whole for
+ * every scan (grey_show says why). What the glass shows lives only in
+ * gstate: each pixel's shade, whether its last push was towards white
+ * (0 after a full refresh), and while a screen goes up its frames.
+ *
+ * Bench only, over the console (port_display_command 'G', 'i', 'd'):
+ * grey mode is entered by a full refresh to white and left by a full
+ * refresh of the editor's screen, the OTP's balanced waveform, which is the
+ * counterweight to the one-way pushes. While it is on, the editor's
+ * flushes, the cleaning pass and short idle are ignored; deep standby ends
+ * it. */
+#define G_K 0
+#define G_D 1
+#define G_L 2
+#define G_W 3
+#define G_SHADE(s)  ((s) & 3u)
+#define G_UP(s)     (((s) >> 2) & 1u)
+#define G_FRAMES(s) ((s) >> 3)
+#define G_STATE(shade, up, frames) ((uint8_t)((shade) | (up) << 2 | (frames) << 3))
+#define G_SCANS     5 /* of 16, 8, 4, 2 and 1 frames */
+
+EXT_RAM_BSS_ATTR static uint8_t gstate[EPD_H][EPD_W];
+/* A scan's masks, one bit a pixel as in the framebuffer: a set bit is a
+ * pixel pushed towards black (new RAM) or towards white (old RAM). */
+EXT_RAM_BSS_ATTR static uint8_t gpush_k[EPD_H][EPD_STRIDE], gpush_w[EPD_H][EPD_STRIDE];
+
+/* Frames from a shade (row) to a shade (column), first for a pixel whose
+ * last push was towards black (or that a full refresh left), then for one
+ * whose last was towards white. Fitted with the camera on 2026-12-07
+ * (tools/ink_camera.py tune, Port-CrowPanel-579.md); the room's temperature
+ * was not recorded. */
+static uint8_t gframes[32] = {
+    0, 3, 8, 31,  /* from K */
+    16, 0, 4, 19, /* from D, reached going darker */
+    20, 5, 0, 11, /* from L, reached going darker */
+    25, 8, 4, 0,  /* from W after a full refresh */
+    0, 3, 8, 31,  /* (K is never reached going lighter) */
+    9, 0, 4, 23,  /* from D, reached going lighter */
+    16, 4, 0, 11, /* from L, reached going lighter */
+    21, 7, 3, 0,  /* from W reached by pushes */
+};
+static volatile int gframes_index;
+static volatile int grey_cmd; /* a grey screen asked for, done by the display task */
+static bool grey_on;
+static volatile bool off_asked; /* deep standby: grey mode ends */
+static bool need_init = true;
+
+/* The cells of the transition grid: rows are the shade a cell comes from
+ * (phase 'a'), columns the shade it goes to (phase 'b'), K D L W from the
+ * top and from the left; one grid on each controller's half. The same
+ * numbers are in tools/ink_camera.py. */
+#define CELL_X(half, c) ((half) * 396 + 8 + (c) * 96)
+#define CELL_Y(r)       (8 + (r) * 66)
+#define CELL_W          88
+#define CELL_H          58
+
+/* For the text screens: the editor's screen, taken when one is asked for. */
+static bool inked(int x, int y)
+{
+    return next[y][x >> 3] & (0x80u >> (x & 7));
+}
+
+/* The grid's cell at a dot: half * 16 + row * 4 + column, or -1. */
+static int grey_cell_at(int x, int y)
+{
+    const int half = x >= 396;
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++)
+            if (x >= CELL_X(half, c) && x < CELL_X(half, c) + CELL_W && y >= CELL_Y(r) &&
+                y < CELL_Y(r) + CELL_H)
+                return half * 16 + r * 4 + c;
+    return -1;
+}
+
+static int grey_shade_at(int screen, int x, int y)
+{
+    switch (screen) {
+    case 'k': return G_K; /* the whole panel one shade */
+    case 'd': return G_D;
+    case 'l': return G_L;
+    case 't': return inked(x, y) ? G_D : G_W; /* the editor's text in a shade */
+    case 'u': return inked(x, y) ? G_L : G_W;
+    case 'v': return inked(x, y) ? G_K : G_W;
+    default: break;
+    }
+    if (screen == 's') return (x % 396) / 99; /* stripes K D L W on each half */
+    if (screen == 'a' || screen == 'b') {
+        const int cell = grey_cell_at(x, y);
+        if (cell >= 0) return screen == 'a' ? cell % 16 / 4 : cell % 4;
+    }
+    return G_W;
+}
+
+static esp_err_t wake_controllers(void)
+{
+    if (!need_init && !asleep) return ESP_OK;
+    ESP_RETURN_ON_ERROR(controllers_init(), TAG, "init");
+    ESP_RETURN_ON_ERROR(write_rows(0x26, (const uint8_t(*)[EPD_STRIDE])shown, 0, EPD_H - 1), TAG,
+                        "old RAM");
+    need_init = false;
+    asleep = false;
+    return ESP_OK;
+}
+
+/* Grey mode on: a full refresh to white, every pixel W. */
+static esp_err_t grey_enter(void)
+{
+    ESP_RETURN_ON_ERROR(wake_controllers(), TAG, "wake");
+    memset(next, 0, sizeof next);
+    int64_t us = 0;
+    int rows = 0;
+    ESP_RETURN_ON_ERROR(refresh((const uint8_t(*)[EPD_STRIDE])next, true, &us, &rows), TAG,
+                        "full refresh");
+    memset(shown, 0, sizeof shown);
+    memset(gstate, G_STATE(G_W, 0, 0), sizeof gstate);
+    grey_on = true;
+    lut_ready = false;
+    ESP_LOGI(TAG, "grey mode on: %lld ms", (long long)(us / 1000));
+    return ESP_OK;
+}
+
+/* Every pixel to the shade screen `screen` gives it, by scans of 16, 8, 4,
+ * 2 and 1 frames. */
+static esp_err_t grey_show(int screen)
+{
+    if (!grey_on) ESP_RETURN_ON_ERROR(grey_enter(), TAG, "grey on");
+    ESP_RETURN_ON_ERROR(wake_controllers(), TAG, "wake");
+    if (screen == 't' || screen == 'u' || screen == 'v') {
+        xSemaphoreTake(lock, portMAX_DELAY);
+        memcpy(next, wanted, sizeof next);
+        xSemaphoreGive(lock);
+    }
+    int moving = 0;
+    if (screen == 'n' || screen == 'N') {
+        /* A sweep for calibration (E9c): the grid's cells pushed towards
+         * black ('n') or white ('N'), as many frames as the cell's number
+         * (left half 0-15, right half 16-31, each row by row); their shade
+         * is not one of the four after, so 'W' comes next. */
+        for (int y = 0; y < EPD_H; y++)
+            for (int x = 0; x < EPD_W; x++) {
+                const int cell = grey_cell_at(x, y);
+                if (cell <= 0) continue;
+                gstate[y][x] = G_STATE(G_SHADE(gstate[y][x]), screen == 'N', (unsigned)cell);
+                moving++;
+            }
+    }
+    for (int y = 0; y < EPD_H && screen != 'n' && screen != 'N'; y++)
+        for (int x = 0; x < EPD_W; x++) {
+            const uint8_t st = gstate[y][x];
+            const unsigned from = G_SHADE(st), to = (unsigned)grey_shade_at(screen, x, y);
+            if (from == to) continue;
+            const unsigned n = gframes[G_UP(st) * 16 + from * 4 + to] & 31u;
+            gstate[y][x] = G_STATE(to, to > from, n);
+            moving += n != 0;
+        }
+    ESP_RETURN_ON_ERROR(load_otp(), TAG, "OTP");
+    lut_ready = false; /* the typing LUT is written again after grey mode */
+    ESP_RETURN_ON_ERROR(CMD(0x21, 0x00, CASCADE), TAG, "update control");
+    ESP_RETURN_ON_ERROR(CMD(0x3C, 0x80), TAG, "border");
+    const int64_t t0 = esp_timer_get_time();
+    int64_t t_mask = 0, t_write = 0, t_drive = 0;
+    int scans = 0;
+    for (int k = G_SCANS - 1; k >= 0; k--) {
+        int64_t t = esp_timer_get_time();
+        int pushed = 0;
+        memset(gpush_k, 0, sizeof gpush_k);
+        memset(gpush_w, 0, sizeof gpush_w);
+        for (int y = 0; y < EPD_H; y++)
+            for (int x = 0; x < EPD_W; x++) {
+                const uint8_t st = gstate[y][x];
+                if (!(G_FRAMES(st) >> k & 1u)) continue;
+                const uint8_t bit = (uint8_t)(0x80u >> (x & 7));
+                if (G_UP(st)) gpush_w[y][x >> 3] |= bit;
+                else gpush_k[y][x >> 3] |= bit;
+                pushed++;
+            }
+        t_mask += esp_timer_get_time() - t;
+        if (!pushed) continue;
+        /* Both RAMs whole every scan: a pixel pushed towards black is
+         * (old 0, new 1) and takes LUT_BW, one towards white (1, 0) LUT_WB,
+         * one held (0, 0) LUT_WW. Writing only the rows where a mask had
+         * changed since the scan before left pushes undone (seen 2026-12-07:
+         * the RAMs after an update in display mode 2 are not simply what
+         * was written, nor the new RAM copied into the old). */
+        t = esp_timer_get_time();
+        ESP_RETURN_ON_ERROR(write_lut(false, (uint8_t)(1u << k)), TAG, "push LUT");
+        ESP_RETURN_ON_ERROR(write_rows(0x24, (const uint8_t(*)[EPD_STRIDE])gpush_k, 0, EPD_H - 1),
+                            TAG, "new RAM");
+        ESP_RETURN_ON_ERROR(write_rows(0x26, (const uint8_t(*)[EPD_STRIDE])gpush_w, 0, EPD_H - 1),
+                            TAG, "old RAM");
+        t_write += esp_timer_get_time() - t;
+        t = esp_timer_get_time();
+        ESP_RETURN_ON_ERROR(update(analog_on ? 0x0C : 0xCC, BUSY_TIMEOUT_MS), TAG, "push");
+        analog_on = true;
+        t_drive += esp_timer_get_time() - t;
+        scans++;
+    }
+    /* At rest: the frames done. */
+    for (int y = 0; y < EPD_H; y++)
+        for (int x = 0; x < EPD_W; x++) gstate[y][x] &= 7u;
+    ESP_LOGI(TAG, "grey %c on the glass: %d pixels moved, %d scans, %lld ms (masks %lld, "
+                  "writes %lld, drives %lld)", screen, moving, scans,
+             (long long)((esp_timer_get_time() - t0) / 1000), (long long)(t_mask / 1000),
+             (long long)(t_write / 1000), (long long)(t_drive / 1000));
+    return ESP_OK;
+}
+
+/* Grey mode off: the editor's screen by a full refresh. */
+static esp_err_t grey_leave(void)
+{
+    ESP_RETURN_ON_ERROR(wake_controllers(), TAG, "wake");
+    xSemaphoreTake(lock, portMAX_DELAY);
+    memcpy(next, wanted, sizeof next);
+    xSemaphoreGive(lock);
+    if (bench_want) bench_draw(next, bench_want);
+    /* The RAMs hold masks: the old RAM must be what a full refresh leaves. */
+    int64_t us = 0;
+    int rows = 0;
+    ESP_RETURN_ON_ERROR(refresh((const uint8_t(*)[EPD_STRIDE])next, true, &us, &rows), TAG,
+                        "full refresh");
+    memcpy(shown, next, sizeof shown);
+    bench_shown = bench_want;
+    grey_on = false;
+    ESP_LOGI(TAG, "grey 0 on the glass: %lld ms", (long long)(us / 1000));
+    return ESP_OK;
+}
+
 static void display_task(void *arg)
 {
     (void)arg;
-    bool need_init = true;
     bool clean_due = false; /* partial refreshes since the last cleaning */
     for (;;) {
+        /* Grey mode (E9b) first: a screen asked for, or nothing else. */
+        const int g = grey_cmd;
+        if (g) {
+            grey_cmd = 0;
+            esp_err_t err = ESP_OK;
+            if (g == 'W') {
+                err = grey_enter(); /* a fresh start: full refresh to white */
+                if (err == ESP_OK) ESP_LOGI(TAG, "grey W on the glass");
+            } else if (g != '0') err = grey_show(g);
+            else if (grey_on) err = grey_leave();
+            else ESP_LOGI(TAG, "grey 0 on the glass"); /* it was off already */
+            if (err != ESP_OK) goto failed;
+            clean_due = false;
+            continue;
+        }
+        if (grey_on) {
+            if (off_asked) {
+                /* Deep standby: the glass keeps what it shows, and the first
+                 * refresh after the wake is a full one. */
+                if (analog_on) update(UPD_OFF, 1000);
+                analog_on = false;
+                CMD(0x10, 0x01);
+                asleep = true;
+                grey_on = false;
+                xSemaphoreTake(lock, portMAX_DELAY);
+                full_asked = true;
+                xSemaphoreGive(lock);
+                ESP_LOGI(TAG, "grey mode ended by deep standby; panel asleep");
+                continue;
+            }
+            if (!ulTaskNotifyTake(pdTRUE, analog_on ? pdMS_TO_TICKS(ANALOG_OFF_MS) : portMAX_DELAY) &&
+                analog_on) {
+                update(UPD_OFF, 1000);
+                analog_on = false;
+            }
+            continue;
+        }
         /* Take what is wanted. */
         xSemaphoreTake(lock, portMAX_DELAY);
         memcpy(next, wanted, sizeof next);
@@ -705,13 +987,39 @@ void e200_hal_display_new_screen(void)
  * byte and 'p' the polarity for waveform 2 (arg the raw byte), 'c' the
  * cleaning pass's frames (0: none) and 'w' its pause in tenths of a
  * second, 'k' a cleaning pass now, 'f' a full refresh now; E9a's 'T' a
- * bench screen (arg 'w', 'k', 'm', 'r'; '0' the editor's again). */
+ * bench screen (arg 'w', 'k', 'm', 'r'; '0' the editor's again); E9b's
+ * 'G' a grey screen (arg 'w' all white by doses, 'W' by a full refresh,
+ * 'k', 'd', 'l' all one shade, 'a' and 'b' the transition grid's two
+ * phases, 's' stripes, 't', 'u', 'v' the editor's text in D, L, K, 'n'
+ * and 'N' a sweep of the grid's cells towards black or white; '0'
+ * grey mode off), 'h' among the bench screens (the left half black), 'i'
+ * the frame table's entry (16 when the last push was towards white, +
+ * from * 4 + to) and 'd' its frames. */
 void port_display_command(int c, int arg)
 {
     if (!task) return;
+    port_power_key(); /* a bench command is activity: no idle or standby under a measurement */
     switch (c) {
+    case 'G':
+        if (!arg || !strchr("0wWabskdltuvnN", arg)) return;
+        grey_cmd = arg;
+        ESP_LOGI(TAG, "grey %c asked for", arg);
+        xTaskNotifyGive(task);
+        return;
+    case 'i':
+        gframes_index = arg & 31;
+        return;
+    case 'd':
+        gframes[gframes_index] = (uint8_t)(arg & 31);
+        for (int up = 0; up < 2; up++) {
+            const uint8_t *d = gframes + up * 16;
+            ESP_LOGI(TAG, "frames%s K>D %d K>L %d K>W %d D>K %d D>L %d D>W %d L>K %d L>D %d "
+                          "L>W %d W>K %d W>D %d W>L %d", up ? " (last up)" : "", d[1], d[2], d[3],
+                     d[4], d[6], d[7], d[8], d[9], d[11], d[12], d[13], d[14]);
+        }
+        return;
     case 'T':
-        if (arg != '0' && arg != 'w' && arg != 'k' && arg != 'm' && arg != 'r') return;
+        if (!arg || !strchr("0wkmrh", arg)) return;
         bench_want = arg == '0' ? 0 : arg;
         ESP_LOGI(TAG, "bench screen %c asked for", arg);
         /* Already up: nothing will be refreshed (bench_shown is the
@@ -750,6 +1058,7 @@ void port_display_command(int c, int arg)
 esp_err_t board_display_off(int timeout_ms)
 {
     if (!task) return ESP_OK;
+    off_asked = true;
     port_display_sleep(true);
     int64_t end = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
     while (!asleep && esp_timer_get_time() < end) vTaskDelay(pdMS_TO_TICKS(10));
