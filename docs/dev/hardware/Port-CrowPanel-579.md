@@ -70,15 +70,25 @@ controllers go into deep sleep; the next change resets them and writes the
 shown image back to the old-image RAM, about 60 ms before the refresh.
 
 Measured with a camera (`tools/ink_camera.py`, [Bench](Dev-Bench.md);
-2026-12-07, one run of each, good to about 1 L*): 60 characters typed at
-8 keys a second and erased, three times, in the Terminal's host field. With
-no cleaning pass the typed cells fell from L* 94.8 to 85.3, and white that
-was never drawn on fell too, from 98.0 to 93.0, over the same minute (the
-cause, partial refreshes or the white relaxing after the full refresh, is
-not known). With the cleaning pass, at 8, 16 or 20 frames alike, the typed
-cells ended at 98.6-99.2, the white of a full refresh, and untouched white
-at 105.8-106.4: the pass whitens beyond a full refresh, the erased cells
-less than the rest, so they stay 3-4 L* below their surroundings.
+2026-12-07): 60 characters typed at 8 keys a second into the Terminal's
+host field and erased, three times, after a full refresh; then the typed
+cells against the cells right of them in the same row, which were never
+typed in. Three runs of each setting, in mixed order:
+
+| Cleaning pass | Typed cells below their neighbours (L*) |
+|---|---|
+| none | 7.7 (7.4-8.0) |
+| 8 frames | 4.9 (4.2-6.3) |
+| 16 frames | 3.8 (3.2-4.8) |
+| 20 frames | 3.5 (2.9-4.6) |
+
+About 1 L* of each is there before the typing, straight after the full
+refresh (what earlier runs left, or the two places differing). So the pass
+takes away more than half of the ghost, and more frames take away a little
+more, with little between 16 and 20: as the eye judged in E6. The pass
+also whitens what it drives beyond a full refresh's white (the untyped
+cells from about 97 to 103), the erased cells less so. Without the pass,
+untouched white near the typing fell by 2-3 L* over the same minute.
 
 For the camera, `0x1D 'E' 'T'` and a letter show a bench screen in place of
 the editor's, by a full refresh: `w` all white, `k` all black, `m` 22
