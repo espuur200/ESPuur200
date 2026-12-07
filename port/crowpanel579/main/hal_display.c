@@ -454,6 +454,58 @@ static esp_err_t clean(int64_t *us)
 /* A copy of `wanted` taken under the lock, refreshed from without it. */
 EXT_RAM_BSS_ATTR static uint8_t next[EPD_H][EPD_STRIDE];
 
+/* Bench screens (E9a), for measuring the panel with a camera
+ * (tools/ink_camera.py): while one is asked for, it is on the glass in
+ * place of what the editor draws, put up by a full refresh; asking for none
+ * ('0') brings the editor's screen back the same way. A set bit is ink.
+ *   'w'  all white
+ *   'k'  all black
+ *   'm'  markers: 16 x 16 black squares centred at x = 24 + 124 i (i 0-6),
+ *        y = 24, 136, 248, and one more at (60, 24) that tells left from
+ *        right; tools/ink_camera.py has the same list
+ *   'r'  the markers, and between their rows blocks 80 dots square at
+ *        x = 40, 130, 220, 310 and 410, 500, 590, 680: from y 40 lines 1,
+ *        2 and 4 dots wide with gaps as wide and a checkerboard of single
+ *        dots, the lines vertical; from y 152 the same, the lines
+ *        horizontal */
+static volatile int bench_want;  /* the screen asked for, 0 for the editor's */
+static int bench_shown;          /* the one on the glass (display task) */
+
+static void ink(uint8_t (*img)[EPD_STRIDE], int x, int y)
+{
+    if (x >= 0 && x < EPD_W && y >= 0 && y < EPD_H) img[y][x >> 3] |= (uint8_t)(0x80u >> (x & 7));
+}
+
+static void ink_rect(uint8_t (*img)[EPD_STRIDE], int x0, int y0, int w, int h)
+{
+    for (int y = y0; y < y0 + h; y++)
+        for (int x = x0; x < x0 + w; x++) ink(img, x, y);
+}
+
+static void bench_draw(uint8_t (*img)[EPD_STRIDE], int screen)
+{
+    memset(img, screen == 'k' ? 0xFF : 0x00, (size_t)EPD_H * EPD_STRIDE);
+    if (screen != 'm' && screen != 'r') return;
+    for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 7; i++) ink_rect(img, 24 + 124 * i - 8, 24 + 112 * j - 8, 16, 16);
+    ink_rect(img, 60 - 8, 24 - 8, 16, 16);
+    if (screen != 'r') return;
+    static const int widths[] = {1, 2, 4};
+    static const int xs[] = {40, 130, 220, 310, 410, 500, 590, 680};
+    for (int row = 0; row < 2; row++) {
+        const int y0 = row ? 152 : 40;
+        for (int b = 0; b < 8; b++) {
+            const int kind = b % 4; /* 0-2 lines of widths[kind], 3 checkerboard */
+            for (int u = 0; u < 80; u++)
+                for (int v = 0; v < 80; v++) {
+                    const int across = row ? v : u; /* the line's width runs across it */
+                    const bool on = kind < 3 ? (across / widths[kind]) % 2 == 0 : (u + v) % 2 == 0;
+                    if (on) ink(img, xs[b] + u, y0 + v);
+                }
+        }
+    }
+}
+
 static void display_task(void *arg)
 {
     (void)arg;
@@ -469,6 +521,11 @@ static void display_task(void *arg)
         key_times keys = drawn;
         drawn.n = 0;
         xSemaphoreGive(lock);
+        /* A bench screen in place of the editor's, and a full refresh
+         * whenever that changes. */
+        const int screen = bench_want;
+        if (screen) bench_draw(next, screen);
+        if (screen != bench_shown) full = true;
 
         int y0 = EPD_H, y1 = -1;
         for (int y = 0; y < EPD_H; y++) {
@@ -494,6 +551,7 @@ static void display_task(void *arg)
             if (refresh((const uint8_t(*)[EPD_STRIDE])next, full, &us, &rows) != ESP_OK)
                 goto failed;
             memcpy(shown[y0], next[y0], (size_t)(y1 - y0 + 1) * EPD_STRIDE);
+            bench_shown = screen;
             clean_due = !full && variant == 2;
             ESP_LOGI(TAG, "%s refresh rows %d-%d (%d written): %lld ms", full ? "full" : "partial",
                      y0, y1, rows, (long long)(us / 1000));
@@ -643,11 +701,18 @@ void e200_hal_display_new_screen(void)
  * 't' the temperature for waveform 1, 'n' the frames, 'r' the frame rate
  * byte and 'p' the polarity for waveform 2 (arg the raw byte), 'c' the
  * cleaning pass's frames (0: none) and 'w' its pause in tenths of a
- * second, 'k' a cleaning pass now, 'f' a full refresh now. */
+ * second, 'k' a cleaning pass now, 'f' a full refresh now; E9a's 'T' a
+ * bench screen (arg 'w', 'k', 'm', 'r'; '0' the editor's again). */
 void port_display_command(int c, int arg)
 {
     if (!task) return;
     switch (c) {
+    case 'T':
+        if (arg != '0' && arg != 'w' && arg != 'k' && arg != 'm' && arg != 'r') return;
+        bench_want = arg == '0' ? 0 : arg;
+        ESP_LOGI(TAG, "bench screen %c", arg);
+        xTaskNotifyGive(task);
+        return;
     case 'v': variant = arg >= '0' && arg <= '2' ? arg - '0' : 0; break;
     case 't': temp = (uint8_t)arg; break;
     case 'n': frames = (uint8_t)(arg & 0x3F); break;

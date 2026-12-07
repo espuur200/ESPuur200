@@ -69,6 +69,26 @@ retaining images over months is not known. In short idle the
 controllers go into deep sleep; the next change resets them and writes the
 shown image back to the old-image RAM, about 60 ms before the refresh.
 
+Measured with a camera (`tools/ink_camera.py`, [Bench](Dev-Bench.md);
+2026-12-07, one run of each, good to about 1 L*): 60 characters typed at
+8 keys a second and erased, three times, in the Terminal's host field. With
+no cleaning pass the typed cells fell from L* 94.8 to 85.3, and white that
+was never drawn on fell too, from 98.0 to 93.0, over the same minute (the
+cause, partial refreshes or the white relaxing after the full refresh, is
+not known). With the cleaning pass, at 8, 16 or 20 frames alike, the typed
+cells ended at 98.6-99.2, the white of a full refresh, and untouched white
+at 105.8-106.4: the pass whitens beyond a full refresh, the erased cells
+less than the rest, so they stay 3-4 L* below their surroundings.
+
+For the camera, `0x1D 'E' 'T'` and a letter show a bench screen in place of
+the editor's, by a full refresh: `w` all white, `k` all black, `m` 22
+markers (16-dot squares at x = 24 + 124 i, y = 24, 136, 248, and one at
+(60, 24) that tells left from right), `r` the markers with blocks of
+lines 1, 2 and 4 dots wide and single-dot checkerboards; `0` brings the
+editor's screen back the same way. The display task draws them
+(`bench_draw` in `hal_display.c`) and ignores the editor's flushes until
+then.
+
 Each refresh writes only the runs of rows that changed (runs fewer than
 four rows apart go as one): the status row and the line being typed are
 far apart, and writing every row between them twice made each refresh
