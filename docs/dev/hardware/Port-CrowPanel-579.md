@@ -108,12 +108,16 @@ without dithering, and only for the bench so far: the editor, typing and
 the core are untouched, and nothing but the console's `0x1D 'E' 'G'`
 brings it up. A shade is not a waveform of its own but a push of E6's own
 waveform towards black (VSH1) or white (VSL), whose length in frames sets
-where the pixel ends. The two RAMs hold masks for each update instead of
-images: a pixel to push towards black has old white and new black and so
+where the pixel ends, followed by four frames at 0 V (below). Grey mode
+has a frame rate of its own, the byte 0x77: a frame of about 9 ms against
+the 15 ms of typing's 0x44, for finer steps. The two RAMs hold masks for
+each update instead of images: a pixel to push towards black has old white and new black and so
 takes the white-to-black LUT, one towards white the other way round, the
 rest white in both and the WW LUT, which drives nothing. What the glass
-shows is kept only in PSRAM, a byte a pixel (`gstate`: its shade, whether
-its last push was towards white, and while a screen goes up its frames).
+shows is kept only in PSRAM, a byte a pixel (`gstate`: its shade and the
+shade it had before), with another for its frames while a screen goes
+up. The frames of a move come from a table of 64 entries by the shade
+before, the shade now and the shade to go to (`gframes`).
 Entering grey mode is a full refresh to white and leaving it a full
 refresh of the editor's screen, the OTP's balanced waveform being the
 counterweight to the one-way pushes.
@@ -128,18 +132,21 @@ What was learnt on the way, all measured with the camera on 2026-12-07:
   writes the old RAM after each refresh anyway.
 - Pushes do not add up. Four 1-frame pushes from white reach L* 75, one
   4-frame push 69; eight 1-frame pushes 60, one of 8 frames 52. So the
-  frames of a transition are given as up to five updates of 16, 8, 4, 2
-  and 1 frames (each pixel in the updates whose bits its count has), and
-  the table is measured for those counts as they are given, not added up
-  from shorter ones. A table of InkBoy's kind, a count of equal doses
+  frames of a transition are given as up to six updates of 32, 16, 8, 4,
+  2 and 1 frames (each pixel in the updates whose bits its count has, 63
+  frames at most), and the table is measured for those counts as they
+  are given, not added up from shorter ones. A table of InkBoy's kind, a count of equal doses
   with one update each, worked too, more slowly (2-frame doses: 15
   updates and 1.45 s for black from white, against 5 updates and about
   0.75 s).
 - A pixel that turns back moves further: dark grey reached from white and
   then pushed towards white went about 5 L* further than the same dose
-  from a pixel last pushed that way. The table has two halves, by the
-  direction of a pixel's last push (white after a full refresh counting
-  as pushed towards black).
+  from a pixel last pushed that way. The first table had two halves, by
+  the direction of a pixel's last push; the random walks below showed
+  that the shade before matters more than the direction (dark grey from
+  light grey: 61 when that light grey had come from white, 51 from
+  black, both reached going the same way), so the table is now indexed
+  by the shade before.
 - When a pixel last moved matters too: straight after a full refresh a
   4-frame push from white reaches L* 71, five seconds later 74, while a
   19-frame one reaches 38-39 and 35.5. Black and white are aimed past
@@ -147,38 +154,123 @@ What was learnt on the way, all measured with the camera on 2026-12-07:
   less there.
 - InkBoy's own table (its doses shorter than ours) gave light grey from
   L* 63 to 89 by where a cell came from.
+- A pixel goes on moving after its push unless it is driven to 0 V
+  (2026-12-08). The same 16-frame push from white gave dark grey L* 45
+  over the whole panel, 51 in stripes and 53-54 in the transition grid:
+  not from how many pixels moved (a block of it 80 dots wide or the whole
+  panel, 46-47 either way), nor from which update it came in, but from
+  whether other updates followed. A pixel seems to keep the voltage of
+  its last frame when an update ends, and later updates, holding it at
+  0 V while they push other pixels, take it away. So each push now ends
+  with four frames at 0 V for every pixel: dark grey then measures 53.0,
+  53.7 and 56.0 in the three patterns and light grey 77.9, 77.1 and 79.0
+  (0, 1, 2, 4 and 8 such frames tried; most of the gain by 2, little past
+  4; what the grid keeps above the others is about the camera's flare
+  from the white around its cells). It costs about 35 ms an update.
+- Frame rate (2026-12-08): the byte at the end of the LUT took a frame
+  from about 15 ms (0x44) to 12, 10.5, 9 and 8 ms (0x55 to 0x88). Faster
+  frames give finer steps near light grey, about 2-3 L* a frame at 0x77
+  against 8 at 0x44, but need more of them: at 0x77 black from white
+  takes about 45 frames, hence the sixth update of 32; at 0x88, 63 frames
+  no longer reach black.
 
-The table is fitted by `tools/ink_camera.py tune` ([Bench](Dev-Bench.md)):
-for each starting shade and direction a sweep pushes the transition grid's
-32 cells 0 to 31 frames, and each entry takes the count that comes
-nearest its target (K 35.5, D 55, L 77, W 98.5 against white 100; black
-after a full refresh is about 32). Five rounds of sweeps settled on the
-table in `hal_display.c` (`gframes`); the transition grid with it, from
-white and from black, both halves:
+The table was first fitted by `tools/ink_camera.py tune`
+([Bench](Dev-Bench.md)): for each starting shade and direction a sweep
+pushes the transition grid's 32 cells 0 to 63 frames, and each entry
+takes the count that comes nearest its target (K 35.5, D 55, L 77, W 98.5
+against white 100; black after a full refresh is about 32). With 0x44
+and no frames at 0 V (2026-12-07) the grid gave K 34.6-38.3, D 52.4-59.3,
+L 71.4-82.8 and W 99.0-100.5: four shades that never overlap, but light
+grey loose, one frame moving it about 8 L*. With 0x77 and the frames at
+0 V the sweeps settled within four rounds (most entries the same in all
+four), and the grid's cells spread at most 3.4 L* in a column from black
+and 5.5 from white (light grey).
 
-| Shade | L* where cells ended, whatever they came from |
-|---|---|
-| K | 34.6-38.3 |
-| D | 52.4-59.3 |
-| L | 71.4-82.8 |
-| W | 99.0-100.5 |
+The grid takes each cell through one move only. A screen in use takes
+pixels along paths of any length, so the table is checked on random
+walks (`ink_camera.py walk`, step E9d): each of the grid's 32 cells gets
+a random shade on every screen, 60 screens one after another, each
+measured. With the sweep-fitted table (direction only, 32 entries):
 
-Four shades that never overlap, so the screens show four distinguishable
-levels, but light grey is loose: near it one frame moves a pixel about 8
-L*, so the table cannot come closer than that. A faster frame rate (shorter
-frames) is the next thing to try. A screen goes up in 0.65-0.75 s (up to
-five updates, about 100 ms each for the masks and the RAMs, the rest
-driving). Taking the whole panel through K, L, D and W ten times (with the
-2-frame doses) left the shades within 0.5 L* of where they were after the
-first round: no drift over that. Light scattered in the camera adds about
-1 L* to black beside white (33 against 32, 34.4 within 4 dots of the
-edge), so half-black patterns reading 72-73 rather than 78 come from the
-panel's dots spreading. Erasing grey text to white by pushes leaves a
-faint ghost of it.
+| Shade | Mean | SD | Within 3 L* of its target |
+|---|---|---|---|
+| K | 35.1 | 0.8 | 100% |
+| D | 54.8 | 4.7 | 42% |
+| L | 75.7 | 4.5 | 43% |
+| W | 97.7 | 1.3 | 94% |
 
-In one sweep of about thirty, every cell that took part in the 1-frame
-update went darker instead of lighter; the same sweep repeated four
-times did not do it again, and the cause is not known.
+Nothing drifted over the 60 screens (each quarter of the walk had the
+same means), so a long stay in grey mode needs no full refresh to keep
+its shades. The spread of the greys came from where a cell had been:
+dark grey reached from black ended at 51 and from white at 56, and from
+light grey at 51 to 61 by the shade before that. With the table indexed
+by the shade before, and fitted on walks rather than sweeps
+(`ink_camera.py fit`: each entry moved along a measured response curve
+by how far its moves missed, round after round; the table in
+`hal_display.c` is the mean of the last two measured), the same 60
+screens gave:
+
+| Shade | Mean | SD | Within 3 L* of its target |
+|---|---|---|---|
+| K | 34.1 | 0.5 | 100% |
+| D | 56.2 | 2.4 | 72% |
+| L | 77.9 | 1.9 | 86% |
+| W | 98.6 | 1.1 | 100% |
+
+The same screens half an hour earlier, with a table that differed from
+it by a frame in a few entries, gave light grey 74.5 (58% within 3 L*)
+and dark grey 54.4 (77%): from one run to the next the greys move by up
+to 3 L*, more than the last rounds of fitting change, and fitting swings
+around its targets by as much. The room's temperature, which was not
+recorded, is the likeliest cause. Most entries' moves spread 1-2 L*
+among themselves; what is left is mostly each entry's offset. Some targets fall between two counts: from
+black, 6 or 7 frames reach dark grey 53 and 8 frames 63, as 8 frames go
+as one update and 7 as three, so no count lands between. Updates of
+other lengths than powers of two would give the fit more to choose from.
+Black entries went up to 63 frames for half an L* more: in the grid's
+cells the camera's flare keeps black above its aim, so black is better
+aimed where it is measured over a larger area.
+
+A screen goes up in 0.65-0.95 s (up to six updates, each about 20 ms of
+masks, 26 ms of RAM writes and 50-60 ms of driving and frames at 0 V,
+plus the frames). Taking the whole panel through K, L, D and W twenty
+times settles after the first rounds (the first starts from white after
+a full refresh, the others from white reached by pushes) and then stays
+within 0.3 L*. Erasing a walk's cells to white by pushes left them at
+94.9-99.5 (mean 97.6) against 98.2-98.7 for the white between them,
+which no push had touched: a ghost of up to 3 L*, which a full refresh
+clears. Light scattered in the camera adds about 1 L* to black beside
+white (33 against 32, 34.4 within 4 dots of the edge), so half-black
+patterns reading 72-73 rather than 78 come from the panel's dots
+spreading.
+
+Held for three hours (the four stripes, measured every 10 minutes, the
+panel idle between), the shades move in the first 10 minutes and then
+hardly at all: black and dark grey lighten by up to 1 L* (K 32.7 to 33.7,
+D 52.5 to 53.2), light grey stays, and white darkens by 0.3. From then to
+three hours black, dark and light grey stay within 0.3 L*, and white eases
+down by about 0.1 L* every 20 minutes (98.8 to 98.4). The table is fitted
+on readings taken seconds after a push, so a screen left for minutes ends
+up to 1 L* lighter in its darks than the fit aimed at. Erasing the
+stripes by pushes after the three hours left the black stripes at 98.3
+against 99.0 for the white ones (dark grey 99.5, light grey 99.9): less
+ghost than the walk's, and a full refresh after it gave 99.6-100.1 all
+over. Retention over days has not been measured.
+
+Seen by eye on the board (2026-12-08, the owner): the stripes show four
+clearly different shades, the editor's text in dark grey reads as grey
+and in light grey as light grey, and erasing it by pushes leaves the
+screen almost white, the text's place faintly visible to someone who
+knows where it was.
+
+A full refresh that came less than 3 s after a grey push (the analog
+supply still on) drew the last push's mask in black instead of the white
+image written for it: every time within 3 s, never after, when the
+display task had turned the supply off (2026-12-08; 8 of 8 against 0 of
+24). It is what an earlier run had seen once in about thirty sweeps and
+taken for a 1-frame update going the wrong way. A full refresh now turns
+the supply off before it writes its image, which put it right (0 of 24
+at any delay); typing's full refreshes go through the same code.
 
 `tools/check_epd_safety.py` checks that the display code sends no command
 that programs the controllers' OTP (waveform, VCOM, display options):

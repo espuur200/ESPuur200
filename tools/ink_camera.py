@@ -52,10 +52,13 @@ white rather than a full refresh: 0x1D, 'E', 'G' and a letter. 'W' enters
 grey mode by a full refresh to white, 'w' turns the panel white by
 pushes, 'k', 'd' and 'l' turn it one shade, 's'
 draws stripes K D L W on each half, 'a' and 'b' the transition grid's two
-phases, 't', 'u' and 'v' the editor's text in D, L or K, and '0' leaves
-grey mode by a full refresh. 0x1D 'E' 'i' N and 'd' F set entry N (from *
-4 + to, shades K D L W; 16 more for a pixel whose last push was towards
-white) of the frame table to F frames.
+phases, 't', 'u' and 'v' the editor's text in D, L or K, 'x' the grid's
+cells in random shades (the seed by 0x1D 'E' 'x'), and '0' leaves grey
+mode by a full refresh. 0x1D 'E' 'i' N and 'd' F set entry N (before * 16
++ from * 4 + to, shades K D L W) of the frame table to F frames (0-63),
+'R' grey mode's frame rate byte and 'z' its frames of 0 V after each push
+(E9e). Arguments go as single bytes below 0xF8, which the CrowPanel's
+console drops.
 
 Needs numpy, scipy, Pillow and pyserial (a venv is fine) and ffmpeg. The
 calibration is kept in ~/.local/share/esp200/ink-camera unless --data says
@@ -532,30 +535,59 @@ def cell_rect(half, r, c, inset):
     return (x + inset, y + inset, 88 - 2 * inset, 58 - 2 * inset)
 
 
+def entry_index(prev, frm, to):
+    return prev * 16 + frm * 4 + to
+
+
+def entry_valid(index):
+    """The board's table (hal_display.c, gframes) is indexed by the shade a
+    pixel had before, the shade it has and the one it goes to; the shade
+    before equals the shade it has only for W after a full refresh."""
+    prev, frm, to = index >> 4, index >> 2 & 3, index & 3
+    return to != frm and (prev != frm or frm == 3)
+
+
 def parse_frames(text):
-    """'W>K=24' to (table index, frames); 'L+>D=3' for a pixel whose last
-    push was towards white (the board's second table)."""
+    """'WL>D=15' to [(table index, frames)]: L reached from W, to D; 'W>K=52'
+    is W after a full refresh; 'L>D=15' sets L to D whatever came before."""
     try:
         pair, n = text.split("=")
         a, b = pair.upper().split(">")
-        up = a.endswith("+")
-        a = a.rstrip("+")
-        if len(a) != 1 or len(b) != 1 or a == b:
+        if len(b) != 1 or len(a) not in (1, 2) or a[-1] == b:
             raise ValueError
-        return up * 16 + SHADES.index(a) * 4 + SHADES.index(b), int(n)
+        frm, to = SHADES.index(a[-1]), SHADES.index(b)
+        if len(a) == 2:
+            prevs = [SHADES.index(a[0])]
+        elif frm == 3:
+            prevs = [3]
+        else:
+            prevs = [q for q in range(4) if q != frm]
+        out = [(entry_index(q, frm, to), int(n)) for q in prevs]
+        if not all(entry_valid(i) for i, _ in out) or not 0 <= int(n) <= 63:
+            raise ValueError
+        return out
     except ValueError:
         raise argparse.ArgumentTypeError(
-            "an entry is FROM>TO=FRAMES, shades K D L W, such as W>K=24, or L+>D=3 for a pixel "
-            "whose last push was towards white")
+            "an entry is [BEFORE]FROM>TO=FRAMES, shades K D L W and 0-63 frames: WL>D=15 for L "
+            "reached from W going to D, L>D=15 for L to D whatever came before, W>K=52 for W "
+            "after a full refresh")
 
 
 def entry_name(index):
-    up, rest = divmod(index, 16)
-    return f"{SHADES[rest // 4]}{'+' if up else ''}>{SHADES[rest % 4]}"
+    prev, frm, to = index >> 4, index >> 2 & 3, index & 3
+    return f"{SHADES[prev] if prev != frm else ' '}{SHADES[frm]}>{SHADES[to]}"
+
+
+def set_rate(board, args):
+    """Grey mode's frame rate byte (E9e), when one is given."""
+    if args.rate is not None:
+        board.send(b"\x1dER" + bytes([args.rate]))
 
 
 def set_frames(board, entries):
-    for index, n in entries:
+    # --set gives lists of entries
+    flat = [e for x in entries for e in (x if isinstance(x, list) else [x])]
+    for index, n in flat:
         board.send(b"\x1dEi" + bytes([index]))
         board.send(b"\x1dEd" + bytes([n]))
 
@@ -585,6 +617,7 @@ def print_grid(res):
 
 def cmd_grey(args):
     board = Board(args.port)
+    set_rate(board, args)
     set_frames(board, args.set or [])
     print(board.grey(args.letter))
 
@@ -592,6 +625,7 @@ def cmd_grey(args):
 def cmd_grid(args):
     cal = load(args)
     board = Board(args.port)
+    set_rate(board, args)
     set_frames(board, args.set or [])
     print(board.grey("W"))
     if args.start != "w":
@@ -610,6 +644,7 @@ def cmd_cycle(args):
     how far a shade reached by pushes drifts (E9d)."""
     cal = load(args)
     board = Board(args.port)
+    set_rate(board, args)
     set_frames(board, args.set or [])
     print(board.grey("W"))
     seen = {c: [] for c in args.order}
@@ -632,6 +667,131 @@ def cmd_cycle(args):
             json.dump(seen, f, indent=1)
 
 
+def random_shade(seed, cell):
+    """The shade grey screen 'x' gives a cell (hal_display.c, grey_random_shade)."""
+    m = 0xFFFFFFFF
+    h = (seed * 0x9E3779B1 + cell * 0x85EBCA6B) & m
+    h ^= h >> 15
+    h = (h * 0x2C1B3C6D) & m
+    h ^= h >> 12
+    h = (h * 0x297A2D39) & m
+    h ^= h >> 15
+    return h & 3
+
+
+def print_table(table):
+    print("the table (hal_display.c, gframes), now on the board until it restarts:")
+    for prev in range(4):
+        for frm in range(4):
+            note = ("(unused)" if prev == frm and frm != 3 else "W after a full refresh"
+                    if prev == frm else f"{SHADES[frm]} reached from {SHADES[prev]}")
+            print("    " + ", ".join(f"{table[entry_index(prev, frm, to)]:2d}" for to in range(4))
+                  + f", /* {note} */")
+
+
+def walk_steps(args, cal, board, seed0, count, show=True):
+    """`count` random screens from a full refresh to white, each measured."""
+    print(board.grey("W"))
+    steps = []
+    for i in range(count):
+        seed = (seed0 + i) % 0xF8  # the UART console drops bytes from 0xF8 up (hal_keys.c)
+        board.send(b"\x1dEx" + bytes([seed]))
+        board.grey("x")
+        ratio = measure_once(args, cal)
+        got = [rect_stats(ratio, cell_rect(c // 16, c % 16 // 4, c % 4, args.inset),
+                          args.per_dot, 0)[0] for c in range(32)]
+        want = [SHADES[random_shade(seed, c)] for c in range(32)]
+        steps.append({"seed": seed, "want": want, "lstar": got})
+        by = {s: [v for v, w in zip(got, want) if w == s] for s in SHADES}
+        if show:
+            print(f"step {i + 1:3d}: " + "  ".join(
+                f"{s} {min(v):5.1f}-{max(v):5.1f}" if v else f"{s}      -    "
+                for s, v in by.items()), flush=True)
+    return steps
+
+
+def walk_entries(steps):
+    """Each move of a walk, by the table entry that made it: L* reached."""
+    out = {}
+    for c in range(32):
+        prev, cur = 3, 3
+        for st in steps:
+            to = SHADES.index(st["want"][c])
+            if to != cur:
+                out.setdefault(entry_index(prev, cur, to), []).append(st["lstar"][c])
+                prev, cur = cur, to
+    return out
+
+
+def cmd_walk(args):
+    """The grid's 32 cells along random paths of shades, one screen after
+    another, each measured (E9d): how close a shade stays to itself whatever
+    path led to it, and whether that drifts the longer grey mode lasts."""
+    cal = load(args)
+    board = Board(args.port)
+    set_rate(board, args)
+    set_frames(board, args.set or [])
+    steps = walk_steps(args, cal, board, args.seed, args.steps)
+    if not args.stay:
+        print(board.grey("0"))
+    summarize_walk(steps)
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump(steps, f, indent=1)
+
+
+def summarize_walk(steps):
+    for s in SHADES:
+        v = np.asarray([x for st in steps for x, w in zip(st["lstar"], st["want"]) if w == s])
+        if len(v):
+            near = np.mean(np.abs(v - TARGETS[s]) <= 3) * 100
+            print(f"{s}: {len(v)} cells, mean {v.mean():.2f}, sd {v.std():.2f}, "
+                  f"range {v.min():.2f}-{v.max():.2f}, {near:.0f}% within 3 of {TARGETS[s]}")
+
+
+def cmd_fit(args):
+    """The frame table fitted on random walks (E9d): each entry moved along
+    the response curve by how far the moves it made missed their target,
+    round after round. The curves are measured first: a sweep towards black
+    from white and one towards white from black."""
+    cal = load(args)
+    board = Board(args.port)
+    set_rate(board, args)
+    table = list(args.table or BOARD_FRAMES)
+    for i, n in [e for x in (args.set or []) for e in x]:
+        table[i] = n
+    curves = {"n": sweep(args, cal, board, "", "n"), "N": sweep(args, cal, board, "k", "N")}
+    log = {"curves": curves, "rounds": []}
+    for rnd in range(args.rounds):
+        set_frames(board, [(i, table[i]) for i in range(64) if entry_valid(i)])
+        steps = walk_steps(args, cal, board, args.seed + rnd * args.steps, args.steps, show=False)
+        print(f"round {rnd + 1}:")
+        summarize_walk(steps)
+        moves = walk_entries(steps)
+        for i in sorted(moves):
+            v = np.asarray(moves[i])
+            frm, to = i >> 2 & 3, i & 3
+            aim = TARGETS[SHADES[to]] + PAST.get(SHADES[to], 0.0)
+            curve = curves["N" if to > frm else "n"]
+            n = table[i]
+            if len(v) < 3:
+                continue
+            want = curve[n] + (aim - v.mean())
+            new = min(range(1, 64), key=lambda k: abs(curve[k] - want))
+            new = max(n - args.step, min(n + args.step, new))
+            print(f"    {entry_name(i)} {len(v):3d} moves, L* {v.mean():5.1f} sd {v.std():4.1f} "
+                  f"(aim {aim:4.1f}): {n:2d} -> {new:2d} frames", flush=True)
+            table[i] = new
+        log["rounds"].append({"table": list(table), "steps": steps})
+        if args.json:
+            with open(args.json, "w") as f:
+                json.dump(log, f, indent=1)
+    set_frames(board, [(i, table[i]) for i in range(64) if entry_valid(i)])
+    if not args.stay:
+        print(board.grey("0"))
+    print_table(table)
+
+
 # E9c: the shades' L* aimed at (K what the panel reaches; D and L evenly
 # between K and W).
 TARGETS = {"K": 35.5, "D": 55.0, "L": 77.0, "W": 98.5}
@@ -639,43 +799,49 @@ TARGETS = {"K": 35.5, "D": 55.0, "L": 77.0, "W": 98.5}
 # the same shade whether it was refreshed a moment ago or has rested.
 PAST = {"K": -1.5, "W": 1.0}
 # The board's frame table as built (hal_display.c, gframes).
-BOARD_FRAMES = [0, 3, 8, 31, 16, 0, 4, 19, 20, 5, 0, 11, 25, 8, 4, 0,
-                0, 3, 8, 31, 9, 0, 4, 23, 16, 4, 0, 11, 21, 7, 3, 0]
+BOARD_FRAMES = [0, 0, 0, 0, 29, 0, 8, 56, 37, 8, 0, 41, 62, 17, 9, 0,
+                0, 8, 16, 63, 0, 0, 0, 0, 46, 12, 0, 37, 63, 19, 11, 0,
+                0, 8, 16, 63, 36, 0, 7, 45, 0, 0, 0, 0, 63, 19, 11, 0,
+                0, 8, 16, 63, 41, 0, 7, 39, 57, 15, 0, 19, 63, 19, 8, 0]
 
 
 # The starting shades a sweep is made from: the grey screens that put the
 # whole panel there after a full refresh to white, and for each direction
 # ('n' towards black, 'N' towards white) the table entries it measures.
 ORIGINS = [
-    ("K", "k", {"N": [1, 2, 3]}),
-    ("D", "d", {"n": [4], "N": [6, 7]}),
-    ("L", "l", {"n": [8, 9], "N": [11]}),
-    ("W", "", {"n": [12, 13, 14]}),
-    ("D+", "kd", {"n": [20], "N": [22, 23]}),
-    ("L+", "kl", {"n": [24, 25], "N": [27]}),
-    ("W+", "kw", {"n": [28, 29, 30]}),
+    ("WK", "k", {"N": [49, 50, 51]}),
+    ("WD", "d", {"n": [52], "N": [54, 55]}),
+    ("WL", "l", {"n": [56, 57], "N": [59]}),
+    ("W", "", {"n": [60, 61, 62]}),
+    ("KD", "kd", {"n": [4], "N": [6, 7]}),
+    ("KL", "kl", {"n": [8, 9], "N": [11]}),
+    ("KW", "kw", {"n": [12, 13, 14]}),
 ]
 
 
 def sweep(args, cal, board, prep, direction):
-    """L* of the grid's cells after a sweep: cell i pushed i frames."""
-    print(board.grey("W"))
-    for c in prep:
-        print(board.grey(c))
-    time.sleep(args.rest)
-    print(board.grey(direction))
-    ratio = measure_once(args, cal)
+    """L* after 0 to 63 frames, in two sweeps: the grid's cell i pushed
+    base + i frames, base 0 and then 32."""
     out = []
-    for i in range(32):
-        h, r, c = i // 16, i % 16 // 4, i % 4
-        out.append(rect_stats(ratio, cell_rect(h, r, c, args.inset), args.per_dot, 0)[0])
+    for base in (0, 32):
+        print(board.grey("W"))
+        for c in prep:
+            print(board.grey(c))
+        time.sleep(args.rest)
+        board.send(b"\x1dEb" + bytes([base]))
+        print(board.grey(direction))
+        board.send(b"\x1dEb\x00")
+        ratio = measure_once(args, cal)
+        for i in range(32):
+            h, r, c = i // 16, i % 16 // 4, i % 4
+            out.append(rect_stats(ratio, cell_rect(h, r, c, args.inset), args.per_dot, 0)[0])
     return out
 
 
 def choose(curve, target, shade):
     """The frames whose L* is nearest the target; for K and W, the fewest
     that reach it (or the furthest the curve goes)."""
-    n = list(range(1, 32))
+    n = list(range(1, len(curve)))
     if shade in "KW":
         far = min(n, key=lambda i: curve[i]) if shade == "K" else max(n, key=lambda i: curve[i])
         ok = [i for i in n if (curve[i] <= target + 0.5 if shade == "K" else curve[i] >= target - 0.5)]
@@ -690,12 +856,13 @@ def cmd_tune(args):
     shades are put up with the table of the round before."""
     cal = load(args)
     board = Board(args.port)
+    set_rate(board, args)
     table = list(args.table or BOARD_FRAMES)
     for index, n in args.set or []:
         table[index] = n
     log = []
     for rnd in range(args.rounds):
-        set_frames(board, [(i, table[i]) for i in range(32) if i % 16 not in (0, 5, 10, 15)])
+        set_frames(board, [(i, table[i]) for i in range(64) if entry_valid(i)])
         curves = {}
         print(f"round {rnd + 1}:")
         for name, prep, dirs in ORIGINS:
@@ -708,19 +875,17 @@ def cmd_tune(args):
                 for i in entries:
                     to = SHADES[i % 4]
                     n = choose(curve, TARGETS[to] + PAST.get(to, 0.0), to)
-                    if i < 16 and i // 4 == 0:
-                        table[16 + i] = n   # K is the same either way
+                    if i >> 2 & 3 == 0:   # from K: the same whatever came before
+                        for q in (1, 2, 3):
+                            table[entry_index(q, 0, i & 3)] = n
                     print(f"    {entry_name(i):5s} {table[i]:2d} -> {n:2d} frames "
                           f"(L* {curve[table[i]]:5.1f} -> {curve[n]:5.1f}, aim {TARGETS[to]})")
                     table[i] = n
         log.append({"table": list(table), "curves": curves})
-    set_frames(board, [(i, table[i]) for i in range(32) if i % 16 not in (0, 5, 10, 15)])
+    set_frames(board, [(i, table[i]) for i in range(64) if entry_valid(i)])
     if not args.stay:
         print(board.grey("0"))
-    print("the table (hal_display.c, gframes), now on the board until it restarts:")
-    for up in range(2):
-        for r in range(4):
-            print("    " + ", ".join(f"{table[up * 16 + r * 4 + c]:d}" for c in range(4)) + ",")
+    print_table(table)
     if args.json:
         with open(args.json, "w") as f:
             json.dump(log, f, indent=1)
@@ -780,14 +945,34 @@ def main():
     for name, fn, hlp in (("grey", cmd_grey, "put a grey screen up (E9b)"),
                           ("grid", cmd_grid, "the transition grid, measured"),
                           ("cycle", cmd_cycle, "the panel through shades again and again"),
-                          ("tune", cmd_tune, "the frame table fitted by sweeps (E9c)")):
+                          ("tune", cmd_tune, "the frame table fitted by sweeps (E9c)"),
+                          ("walk", cmd_walk, "the grid's cells along random paths of shades (E9d)"),
+                          ("fit", cmd_fit, "the frame table fitted on random walks (E9d)")):
         s = sub.add_parser(name, help=hlp)
         if name == "grey":
             s.add_argument("letter", choices=list("wWabskdltuvnN0"))
+        elif name == "fit":
+            s.add_argument("--rounds", type=int, default=3, help="walks, each followed by a fit")
+            s.add_argument("--steps", type=int, default=40, help="screens a walk")
+            s.add_argument("--seed", type=int, default=100, help="the first screen's seed")
+            s.add_argument("--step", type=int, default=6, help="most frames an entry moves a round")
+            s.add_argument("--table", type=lambda t: [int(v) for v in t.split(",")],
+                           help="the 64 entries to start from, comma-separated")
+            s.add_argument("--rest", type=float, default=5.0,
+                           help="seconds a starting shade rests before its sweep")
+            s.add_argument("--inset", type=int, default=8, help="dots left out at each cell's edge")
+            s.add_argument("--json", help="every round's table and walk as JSON")
+            s.add_argument("--stay", action="store_true", help="stay in grey mode afterwards")
+        elif name == "walk":
+            s.add_argument("--steps", type=int, default=20, help="screens one after another")
+            s.add_argument("--seed", type=int, default=1, help="the first screen's seed (0-255)")
+            s.add_argument("--inset", type=int, default=8, help="dots left out at each cell's edge")
+            s.add_argument("--json", help="every step's shades and figures as JSON")
+            s.add_argument("--stay", action="store_true", help="stay in grey mode afterwards")
         elif name == "tune":
             s.add_argument("--rounds", type=int, default=2, help="rounds of sweeps")
             s.add_argument("--table", type=lambda t: [int(v) for v in t.split(",")],
-                           help="the 32 entries to start from, comma-separated (as printed)")
+                           help="the 64 entries to start from, comma-separated")
             s.add_argument("--rest", type=float, default=5.0,
                            help="seconds a starting shade rests before its sweep")
             s.add_argument("--inset", type=int, default=8, help="dots left out at each cell's edge")
@@ -804,9 +989,12 @@ def main():
             s.add_argument("--stay", action="store_true", help="stay in grey mode afterwards")
             s.add_argument("--start", choices=list("kdlw"), default="w",
                            help="the shade the whole panel takes before phase a")
+        s.add_argument("--rate", type=lambda v: int(v, 16),
+                       help="grey mode's frame rate byte in hex, such as 77 (until the board restarts)")
         s.add_argument("--set", type=parse_frames, action="append",
-                       help="FROM>TO=FRAMES, such as W>K=24; FROM+ when its last push was "
-                            "towards white")
+                       help="[BEFORE]FROM>TO=FRAMES, such as WL>D=15 (L reached from W, to "
+                            "D), L>D=15 (L to D whatever came before), W>K=63 (W after a full "
+                            "refresh)")
         s.set_defaults(fn=fn)
     s = sub.add_parser("check", help="repeatability of white and black")
     s.add_argument("--rounds", type=int, default=3)

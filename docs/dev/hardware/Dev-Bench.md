@@ -106,6 +106,8 @@ python tools/ink_camera.py screen m           # a bench screen: w k m r h, 0 the
 python tools/ink_camera.py grid --start k      # grey: the transition grid, measured
 python tools/ink_camera.py tune --rounds 3     # grey: the frame table fitted by sweeps
 python tools/ink_camera.py cycle --rounds 10   # grey: the whole panel through K L D W
+python tools/ink_camera.py walk --steps 60     # grey: the grid's cells along random paths
+python tools/ink_camera.py fit --rounds 3      # grey: the frame table fitted on walks
 python3 tools/check_epd_safety.py              # the e-paper code never programs the OTP
 ```
 
@@ -129,17 +131,30 @@ The grey commands drive the CrowPanel's grey mode (step E9, bench only;
 [CrowPanel 5.79-inch e-paper](Port-CrowPanel-579.md) says how it works).
 `grid` puts up the transition grid's two phases, first every cell from the
 starting shade (`--start`, white by default) to its row's shade, then to
-its column's, and prints each cell's L* after each; `--set W>K=24` (or
-`L+>D=3` for a pixel whose last push was towards white) changes an entry
-of the frame table first, until the board restarts. `tune` puts each
-starting shade up and pushes the grid's 32 cells 0 to 31 frames towards
-black or white (a sweep, `0x1D 'E' 'G' 'n'` or `'N'`), sets each entry to
+its column's, and prints each cell's L* after each; `--set WL>D=15`
+changes an entry of the frame table first (names below), until the board restarts, and `--rate 66` grey
+mode's frame rate byte. `tune` puts each
+starting shade up and pushes the grid's 32 cells 0 to 63 frames towards
+black or white (two sweeps, `0x1D 'E' 'G' 'n'` or `'N'`, the second with
+32 frames added by `0x1D 'E' 'b'`), sets each entry to
 the count that comes nearest its target L* (K 35.5, D 55, L 77, W 98.5,
 black and white aimed a little past), and after the rounds asked for
 prints the table for `hal_display.c` (`--table` starts from another); a
-round of eleven sweeps takes about 4 minutes. `cycle` takes the
+round of 22 sweeps takes about 11 minutes. `cycle` takes the
 whole panel through K, L, D and W round after round, to see whether the
-shades drift. `check_epd_safety.py` reads the display code's commands and
+shades drift. `walk` gives each of the grid's cells a shade of its own,
+screen after screen (grey screen `x`, its seed set by `0x1D 'E' 'x'`), so
+that every cell goes along a random path of shades, and prints how far
+each shade's cells spread at each step and over the whole walk. `fit`
+measures a response curve each way, then walks (40 screens a round) and
+moves each entry of the table along its curve by how far its moves
+missed their target (`--step` frames at most a round); it prints the
+table for `hal_display.c`. Entries are named by the shade before, the
+shade and the shade to go to: `--set WL>D=15` for light grey reached from
+white going to dark grey, `--set L>D=15` for every light grey whatever
+came before, `--set W>K=63` for white after a full refresh. Bench
+arguments go as single bytes, and the CrowPanel's console drops bytes
+from 0xF8 up, so walk seeds stay below 248. `check_epd_safety.py` reads the display code's commands and
 fails if any could program the controllers' one-time memory; run it after
 changing `hal_display.c`.
 
