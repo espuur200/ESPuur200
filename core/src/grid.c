@@ -48,7 +48,9 @@ void e200_grid_fill(const e200_grid *g, int col, int row, int ncols, int nrows, 
 {
     if (!clamp_cells(g, &col, &row, &ncols, &nrows)) return;
     e200_fb_fill_rect(g->fb, e200_grid_rect(g, col, row, ncols, nrows),
-                      (attrs & E200_ATTR_INVERSE) ? E200_BLACK : E200_WHITE);
+                      (attrs & E200_ATTR_INVERSE)  ? E200_BLACK
+                      : (attrs & E200_ATTR_SHADED) ? E200_LIGHT
+                                                   : E200_WHITE);
 }
 
 static const char *text_end(const char *s)
@@ -91,6 +93,7 @@ static pen pen_for(const e200_grid *g, unsigned *attrs)
 {
     bool inverse = (*attrs & E200_ATTR_INVERSE) != 0;
     pen p = {inverse ? E200_WHITE : E200_BLACK, inverse ? E200_BLACK : E200_WHITE, 0};
+    if (!inverse && (*attrs & E200_ATTR_SHADED)) p.bg = E200_LIGHT;
     /* Dimmed text is dark grey, or light grey on black, which is as far
      * from its background. In a font under 12 dots high it is drawn plain,
      * as it was when dimming took out every third pixel: how grey reads

@@ -4,7 +4,7 @@
  *
  * The graph fills the content area: a frame on the left and at the foot
  * with ticks at steps of 1, 2 or 5 times a power of ten and some of them
- * labelled, dotted lines where X and Y are 0, the curve, and the cursor
+ * labelled, light grey lines where X and Y are 0, the curve, and the cursor
  * (+). Its keys:
  *
  *   Arrows          the cursor by a jump (a 28th of the width, a 20th of
@@ -403,10 +403,15 @@ typedef struct {
     int x0, y0, w, h; /* the plot's pixels on the screen */
 } area;
 
-static void dot(const area *ar, long x, long y)
+static void dot_in(const area *ar, long x, long y, e200_color c)
 {
     if (x >= 0 && y >= 0 && x < ar->w && y < ar->h)
-        e200_fb_set_pixel(ar->fb, ar->x0 + (int)x, ar->y0 + (int)y, E200_BLACK);
+        e200_fb_set_pixel(ar->fb, ar->x0 + (int)x, ar->y0 + (int)y, c);
+}
+
+static void dot(const area *ar, long x, long y)
+{
+    dot_in(ar, x, y, E200_BLACK);
 }
 
 static void flip(const area *ar, long x, long y)
@@ -518,11 +523,12 @@ void e200_plot_ui_draw(e200_calc_app *a, const e200_grid *g, int col, int row, i
     /* The frame, left and foot. */
     e200_fb_vline(g->fb, ar.x0 - 1, ar.y0, ar.h + 1, E200_BLACK);
     e200_fb_hline(g->fb, ar.x0 - 1, ar.y0 + ar.h, ar.w + 1, E200_BLACK);
-    /* Dotted lines at 0. */
+    /* Light grey lines at 0, under the curve (dotted black before the
+     * greys). */
     long zx = e200_plot_pixel(e200_dec_zero, p->xmin, p->xmax, ar.w);
     long zy = (ar.h - 1) - e200_plot_pixel(e200_dec_zero, p->ymin, p->ymax, ar.h);
-    for (long y = 0; zx >= 0 && zx < ar.w && y < ar.h; y += 3) dot(&ar, zx, y);
-    for (long x = 0; zy >= 0 && zy < ar.h && x < ar.w; x += 3) dot(&ar, x, zy);
+    for (long y = 0; zx >= 0 && zx < ar.w && y < ar.h; y++) dot_in(&ar, zx, y, E200_LIGHT);
+    for (long x = 0; zy >= 0 && zy < ar.h && x < ar.w; x++) dot_in(&ar, x, zy, E200_LIGHT);
     /* Y ticks and labels, one a text row at most. */
     int last_row = -1;
     t = e200_plot_first_tick(p->ymin, ystep);

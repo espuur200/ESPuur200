@@ -16,6 +16,9 @@ extern "C" {
 #define E200_ATTR_DIM       0x02u
 #define E200_ATTR_BOLD      0x04u
 #define E200_ATTR_UNDERLINE 0x08u
+/* Light grey behind the text, which stays black: the editor's selection.
+ * Inverse wins over it. */
+#define E200_ATTR_SHADED    0x10u
 
 /* Smallest grid the UI is expected to work on. */
 #define E200_GRID_MIN_COLS 40

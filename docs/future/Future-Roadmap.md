@@ -77,8 +77,9 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   through the scan engine the bench experiment chose, its scan size
   (crisp 8 frames by default, or a softer 4) a setting in Setup (done,
   still to be measured with the camera for ghost and retention, and looked
-  at). Still to come: the greys put to use (a light-grey selection, the
-  small suggestion and the graph's dotted lines in grey); then smoothed
+  at); the greys put to use: the editor's selection light grey behind
+  black text, the suggestion dark grey from 12 dots, the graph's lines at
+  0 light grey (done, for the owner to judge). Still to come: smoothed
   glyphs tried, a monospaced outline font rendered into 2-bit cells beside
   Shinonome
   ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md#in-the-product-step-e10e)).

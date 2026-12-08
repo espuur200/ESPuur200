@@ -15,8 +15,8 @@ Use a key made for this purpose, with a spending limit. The other completion set
 
 When you stop typing for a moment with the cursor at the end of a line, the
 text before the cursor (the last 3,000 bytes at most) is sent to OpenRouter
-and the suggested continuation appears after the cursor, dimmed (underlined
-with the 12-dot font). It is not part of the note until you accept it. Tab
+and the suggested continuation appears after the cursor in grey (underlined
+with a font under 12 dots). It is not part of the note until you accept it. Tab
 accepts all of it, Ctrl+Right the next word, and typing the same characters
 keeps the rest; Esc or any other key dismisses it. Options, Text
 completion in the menus turns it off and on. Nothing is sent while it is off, while there is no key, or for

@@ -131,8 +131,8 @@ nothing); `Try again. Bad guesses`; and `Solution not found`.
 
 Plot draws the equation against its plot variable, as HP Calc's Function
 Plotting does: `Y=f(X)` plots f(X), any other equation its left side less
-its right, RES + 1 points joined by lines, with ticks, labels and dotted
-lines at 0. The coordinates, the trace and a root found show on the
+its right, RES + 1 points joined by lines, with ticks, labels and light
+grey lines at 0. The coordinates, the trace and a root found show on the
 graph's top row.
 
 Cash Flows and List Stat keep a list each, after HP Calc's (User's

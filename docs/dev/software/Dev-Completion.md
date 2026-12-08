@@ -24,9 +24,10 @@ The suggestion is not part of the document. To draw it, the app inserts it
 into the text buffer at the cursor, draws, and takes it out again; the undo
 history and the modified flag never see it. This makes it wrap, and push
 later lines down, exactly as it will once accepted. It is drawn dimmed and
-without Markdown styling. The 12-dot font is unreadable when dimmed, so
-there the suggestion is underlined instead (as it is with every font below
-14 dots). The character under the cursor
+without Markdown styling: dark grey from the 12-dot font up, where it
+used to be underlined while dimming meant leaving out pixels. Below 12 dots
+dimmed text is drawn plain (grid.c), so there the suggestion is underlined
+instead. The character under the cursor
 block is drawn plain.
 
 - Tab accepts the whole suggestion as one undo step, and the next one is

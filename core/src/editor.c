@@ -769,13 +769,14 @@ static void draw_pilcrow(const e200_grid *g, int col, int row)
     if (stem - left < 1) stem = (int16_t)(left + 1);
     e200_rect bowl = {left, top, (int16_t)(stem - left), bowl_h};
     e200_rect s1 = {stem, top, 1, (int16_t)(bottom - top)};
-    e200_fb_invert_rect(g->fb, bowl);
-    e200_fb_invert_rect(g->fb, s1);
+    /* Black, on white or on the selection's light grey. */
+    e200_fb_fill_rect(g->fb, bowl, E200_BLACK);
+    e200_fb_fill_rect(g->fb, s1, E200_BLACK);
     if (c.w >= 6) {
         e200_rect s2 = {(int16_t)(stem + 2), top, 1, (int16_t)(bottom - top)};
         e200_rect cap = {(int16_t)(stem + 1), top, 1, 1};
-        e200_fb_invert_rect(g->fb, s2);
-        e200_fb_invert_rect(g->fb, cap);
+        e200_fb_fill_rect(g->fb, s2, E200_BLACK);
+        e200_fb_fill_rect(g->fb, cap, E200_BLACK);
     }
 }
 
@@ -929,14 +930,15 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
             uint32_t cp = e200_buf_decode(&e->buf, p, &nx);
             int w = char_cells(g->font, cp, col);
             bool selected = has_sel && p >= sel_from && p < sel_to;
-            unsigned attrs = selected ? E200_ATTR_INVERSE : E200_ATTR_NORMAL;
+            /* The selection is light grey behind black text (ADR-0006). */
+            unsigned attrs = selected ? E200_ATTR_SHADED : E200_ATTR_NORMAL;
             if (cp != '\t') {
                 if (st.attrs) attrs |= st.attrs[p - st.line_start];
-                /* A suggestion is dimmed and takes no other styling. The
-                 * 12-dot font is too small to stay readable when dimmed, so
-                 * there it is underlined instead. */
+                /* A suggestion is dark grey and takes no other styling. In
+                 * a font under 12 dots dimmed text is drawn plain (grid.c),
+                 * so there it is underlined instead. */
                 if (p > e->cursor && p - e->cursor < e->ghost_len)
-                    attrs = g->font->cell_h >= 14 ? E200_ATTR_DIM : E200_ATTR_UNDERLINE;
+                    attrs = g->font->cell_h >= 12 ? E200_ATTR_DIM : E200_ATTR_UNDERLINE;
                 else if (p == e->cursor && e->ghost_len > 0)
                     attrs = E200_ATTR_NORMAL; /* under the cursor block: keep it legible */
                 /* Text being composed is underlined, the phrase in focus
@@ -957,8 +959,8 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
             col += w;
             p = nx;
         }
-        /* A selected line end is one inverse cell; Ctrl Characters puts a
-         * pilcrow there. */
+        /* A selected line end is one light-grey cell; Ctrl Characters puts
+         * a pilcrow there. */
         bool end_selected = false, pilcrow = false;
         if (r.ends_line) {
             end_selected = has_sel && r.end >= sel_from && r.end < sel_to && col < region.cols;
@@ -990,7 +992,7 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
         } else {
             draw_items(g, region.col + r.indent, region.row + y, items, n);
             if (end_selected)
-                e200_grid_fill(g, region.col + col, region.row + y, 1, 1, E200_ATTR_INVERSE);
+                e200_grid_fill(g, region.col + col, region.row + y, 1, 1, E200_ATTR_SHADED);
             if (pilcrow) draw_pilcrow(g, region.col + col, region.row + y);
             if (cache) {
                 cache_copy(cache, g->fb, py, cache_take(cache, key), false);

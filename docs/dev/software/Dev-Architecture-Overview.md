@@ -171,7 +171,9 @@ drawn as a hollow box of the right width.
 
 ### Attributes
 
-Text can be normal, inverse, bold, underlined or dimmed, in any combination.
+Text can be normal, inverse, bold, underlined, dimmed or shaded (light grey
+behind black text, the editor's selection), in any combination; inverse
+wins over shaded.
 
 Two attributes change with the font, because small glyphs do not survive
 them: in a font under 12 dots high dimmed text is drawn plain, and in a font
