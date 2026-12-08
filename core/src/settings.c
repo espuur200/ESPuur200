@@ -197,6 +197,12 @@ bool e200_settings_set(e200_settings *s, const char *key, const char *value)
         return true;
     }
     if (strcmp(key, "E200_SCREEN_OFF") == 0) return set_int(&s->screen_off_s, value, 0, 3600);
+    if (strcmp(key, "E200_INK") == 0) {
+        if (strcmp(value, "crisp") == 0) s->ink_soft = false;
+        else if (strcmp(value, "soft") == 0) s->ink_soft = true;
+        else return false;
+        return true;
+    }
     if (strcmp(key, "E200_STANDBY") == 0) return set_int(&s->standby_min, value, 0, 1440);
     if (strcmp(key, "E200_LOCK_AFTER") == 0) return set_int(&s->lock_after_min, value, 0, 1440);
     if (strcmp(key, "E200_PASSWORD") == 0) {

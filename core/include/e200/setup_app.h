@@ -54,6 +54,10 @@ typedef struct {
      * target cannot; saving then says they are used at the next start. */
     void (*restart)(void *ctx);
     void *restart_ctx;
+    /* An e-paper panel's style (e200_hal_ink_style), set at once when
+     * saved; NULL, or a target without the choice, leaves Display out. */
+    int (*ink)(int style);
+    int n_items;               /* the items listed: Display last, when offered */
     /* The clock: the time now, and how to set it; NULL for none. */
     int64_t (*now)(void);
     bool (*set_time)(int64_t unix_s);
@@ -97,6 +101,10 @@ void e200_setup_app_set_restart(e200_setup_app *a, void (*restart)(void *ctx), v
 /* The clock Setup shows and sets (e200_hal_unix_time, e200_hal_set_time):
  * it is set at once, not saved in the file. NULL `set`: it is only shown. */
 void e200_setup_app_set_clock(e200_setup_app *a, int64_t (*now)(void), bool (*set)(int64_t unix_s));
+
+/* The target's e-paper style (e200_hal_ink_style): Setup lists Display
+ * only when it returns 0 or more for -1, and sets a style saved at once. */
+void e200_setup_app_set_ink(e200_setup_app *a, int (*ink)(int style));
 
 /* Choose the row of a name in the file ("E200_TZ") or of a label shown
  * ("Network 2", "Date, time"). False if there is none. */

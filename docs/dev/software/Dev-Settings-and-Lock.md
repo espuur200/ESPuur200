@@ -22,7 +22,11 @@ number punctuation, memory and battery have nothing to set on this device.
   `E200_LOCK_AFTER`); Owner (`E200_OWNER_NAME`, `_CONTACT`, `_NOTE`);
   Completion (`E200_COMPLETE`, `OPENROUTER_API_KEY`, `E200_MODEL`); Hub
   (`E200_HUB_URL`, `E200_HUB_KEY`); Tailnet (`E200_TAILNET`,
-  `E200_TAILNET_AUTH_KEY`, `E200_TAILNET_NAME`). A choice steps through
+  `E200_TAILNET_AUTH_KEY`, `E200_TAILNET_NAME`); and last, only on a
+  target whose `e200_hal_ink_style(-1)` is 0 or more (the e-paper
+  boards), Display (`E200_INK`), which `e200_setup_app_set_ink` hands
+  Setup and which Setup applies at once when saved, besides the run loop
+  applying it at start. A choice steps through
   its values (Enter, Space, Left and Right): the power and lock times are
   a few fixed values (30 s to 10 min, 5 min to an hour, 1 min to an hour,
   and Never or At start only); a value in the file that is not one of
@@ -201,6 +205,7 @@ described in the section given:
 | `E200_TIME_FORMAT` | `24h` or `12h` (`24h`) | both | Setup app, [Date and time formats](#date-and-time-formats) |
 | `E200_SCREEN_OFF` | seconds, 0 (never) to 3600 (`60`) | device | Power states |
 | `E200_STANDBY` | minutes, 0 (never) to 1440 (`15`) | device | Power states |
+| `E200_INK` | `crisp` or `soft` (`crisp`) | device (e-paper) | `e200_hal_ink_style`, [Port: CrowPanel 5.79](../hardware/Port-CrowPanel-579.md) |
 | `E200_PASSWORD` | printable ASCII, up to 63 (none: no lock) | both | Lock |
 | `E200_LOCK_AFTER` | minutes, 0 (only at start) to 1440 (`0`) | both | Lock |
 | `E200_OWNER_NAME`, `_CONTACT`, `_NOTE` | up to 63 bytes each (none) | both | Lock, [Owner's card](#owners-card) |

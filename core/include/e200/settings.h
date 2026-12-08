@@ -102,6 +102,9 @@ typedef struct {
      * device into deep standby after standby_min minutes; 0 for never. */
     int screen_off_s;                /* E200_SCREEN_OFF: 60 by default */
     int standby_min;                 /* E200_STANDBY: 15 by default */
+    /* An e-paper panel's changes (hal.h, e200_hal_ink_style): crisp, the
+     * default, or soft. Others ignore it. */
+    bool ink_soft;                   /* E200_INK=crisp|soft */
     /* The lock (lock.h): with a password, it is asked for at every start
      * and after lock_after_min minutes without a key (0: only at start).
      * Kept in this file as it is, so it only keeps casual hands off. It

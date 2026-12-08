@@ -234,6 +234,13 @@ void e200_hal_display_new_screen(void)
 {
 }
 
+/* An LCD: no e-paper style to choose. */
+int e200_hal_ink_style(int style)
+{
+    (void)style;
+    return -1;
+}
+
 int e200_hal_brightness(int delta)
 {
     if (!io) return -1;

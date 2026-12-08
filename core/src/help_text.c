@@ -682,7 +682,7 @@ const e200_help_book e200_launcher_help = {
 static const e200_help_page setup_pages[] = {
     {"index", "Setup",
      "The settings file: Wi-Fi, the clock and its formats, the keyboard, power, the lock, "
-     "the owner's card, completion, the Hub and the tailnet.\n"
+     "the owner's card, completion, the Hub, the tailnet and, on e-paper, the display.\n"
      "\n"
      "Up, Down    Choose (PgUp, PgDn, Home, End)\n"
      "Enter, F5   Edit: a choice steps to its next value, anything else opens a box\n"
@@ -733,6 +733,9 @@ static const e200_help_page setup_pages[] = {
      "Screen off: the screen goes dark after this long without a key; any key brings it back "
      "and is kept. Standby: the device saves the session and sleeps after this long; a key "
      "on the keyboard starts it again. Never keeps it on, which uses the battery.\n"
+     "\n"
+     "Display, on e-paper: Crisp puts each character up black at once; Soft shows it a little "
+     "sooner and lets it darken a moment later. It is used as soon as it is saved.\n"
      "\n"
      "{Back to the index|index}."},
     {"lock", "The Lock",

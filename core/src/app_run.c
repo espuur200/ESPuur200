@@ -161,6 +161,7 @@ int e200_app_run(const char *path)
     e200_datefmt_parse_style(settings.date_format, &style);
     e200_datefmt_set(style, settings.clock_12h);
     e200_hal_power_timeouts(settings.screen_off_s, settings.standby_min);
+    e200_hal_ink_style(settings.ink_soft ? E200_INK_SOFT : E200_INK_CRISP);
     e200_lock_init(&lock, profile, &settings, e200_hal_unix_time, e200_hal_millis());
     make_owner_line(&settings);
     e200_complete *ai = settings.complete ? e200_complete_new(&settings) : NULL;
@@ -202,6 +203,7 @@ int e200_app_run(const char *path)
     e200_setup_app_init(&setup_app, profile, e200_hal_settings_file());
     if (e200_hal_can_restart()) e200_setup_app_set_restart(&setup_app, restart, &host);
     e200_setup_app_set_clock(&setup_app, e200_hal_unix_time, e200_hal_set_time);
+    e200_setup_app_set_ink(&setup_app, e200_hal_ink_style);
     e200_host_add(&host, &e200_setup_host_app, &setup_app);
     e200_launcher_init(&launcher, &host, profile, e200_launcher_device_status);
     e200_launcher_set_owner(&launcher, owner_line);

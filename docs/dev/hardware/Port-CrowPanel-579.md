@@ -17,15 +17,23 @@ bit-reversed; the last four RAM pixels of each are not on the glass.
 controller gets no clock and only the top right quarter of the panel is
 driven. Checked by eye on the board.
 
-A refresh takes far longer than a flush may, so `hal_display.c` never
-waits for one. A flush copies the changed rows into a 1-bit "wanted" image
-(in PSRAM) and wakes the display task, which refreshes the panel from it
-one refresh at a time: rows changed meanwhile go into the next, so the
-screen trails typing by one or two refreshes and never queues up. Each
-refresh writes the changed rows to the controllers' new-image RAM, drives
-the panel from the difference against their old-image RAM (display mode
-2), then writes the same rows to the old-image RAM. The screen dump gives
-"wanted".
+A change takes far longer to reach the glass than a flush may, so
+`hal_display.c` never waits for one. A flush copies the changed rows of the
+2-bit framebuffer's two planes into a "wanted" copy (in PSRAM), marks them,
+and wakes the display task. Since step E10e the display task runs the scan
+engine ([below](#in-the-product-step-e10e)), which moves every pixel
+towards its shade in short scans and takes the marked rows as new targets
+between them. The screen dump gives "wanted", 2 bits a pixel.
+
+Until then the display task refreshed the panel from a 1-bit image one
+refresh at a time, which the bench can still choose (`0x1D 'E' 'S' '0'`),
+the greys then shown as patterns (`e200_fb_mono_row`): rows changed
+meanwhile go into the next refresh, so the screen trails typing by one or
+two refreshes and never queues up. Each refresh writes the changed rows to
+the controllers' new-image RAM, drives the panel from the difference
+against their old-image RAM (display mode 2), then writes the same rows to
+the old-image RAM. The rest of this page up to the scan engine describes
+that refresh (steps E6 to E9).
 
 Times measured on the board (2026-12-05), key to glass with the latency
 trace:
@@ -322,7 +330,7 @@ refresh each time. The simulator's flush log (`E200_SIM_FLUSH_LOG=1`)
 lists the flushes that change pixels: in the editor nothing changes while
 idle, in the launcher the clock's row once a minute.
 
-## Scan engine (bench only, step E10a)
+## Scan engine (bench experiment, step E10a)
 
 A scan engine after InkBoy's, the experiment that settles decision 5 of
 [ADR-0006](../decisions/ADR-0006-Grey-in-the-Core.md): instead of
@@ -422,3 +430,51 @@ scan and when everything has settled. A burst of typing settles about
 black and to white, `V` those added to a move that turns back, `Z` the
 frames of 0 V when it settles; grey mode's
 `R`, `z` and the frame table are the engine's too.
+
+## In the product (step E10e)
+
+The engine is the display task's own from the start: the first flush is
+followed by a full refresh, then scans. Its targets are the editor's four
+shades, taken row by row from "wanted" as the flush marks them (copying
+the whole screen out of PSRAM for every scan cost about 2 ms a scan and
+showed in the latency). A full refresh, with the controllers' balanced
+waveform, puts up the screen's black and white everywhere else; the greys
+then move from white like any change, by the table's "W after a full
+refresh" entries. It comes, as typing's did, when another app comes to
+the front, when the screen goes off after 20 changes or more since the
+last (a change being one set of rows the engine took), and while typing
+after 1,000; the engine finishes moving before the controllers go to
+sleep in short idle. Deep standby puts the controllers to sleep at once,
+moves and all, and the next start is a full refresh, as before. The
+analog supply goes off 3 s after the last scan.
+
+The largest scan is Setup's Display, E-paper (`E200_INK`, through
+`e200_hal_ink_style`): Crisp, 8 frames, the default, or Soft, 4. Setup
+lists it only on a board that has the choice.
+
+The bench commands still work: a bench screen (`'E' 'T'`) is put up by a
+full refresh and holds the glass, nothing moving, until `'0'` brings the
+editor's screen back the same way; grey screens (`'E' 'G'`) are the
+engine's targets, except a sweep (`n`, `N`), for which grey mode takes over
+with its own full refresh, the engine coming back with `'G' '0'`; `'E'
+'S' '0'` gives typing's refresh with the cleaning pass, `'1'` the engine
+again.
+
+Latency with the latency trace, 2026-12-09, as in E10a (60 keys at 8 a
+second typed into the Terminal's host field and erased):
+
+| Refresh | Key to glass, median | p90 |
+|---|---|---|
+| Typing's refresh (bench) | 134 ms | 137 ms |
+| Engine, Crisp (8 frames) | 110 ms | 136 ms |
+| Engine, Soft (4 frames) | 76 ms | 92 ms |
+
+The engine is within E10a's figures at 8 frames and about 5 ms over them
+at 4; its planning takes 5.1 ms a scan against 4.3 then. Typing's refresh
+is 15 ms slower than in E10a: its flush and its own work now take the
+two planes and the black-and-white view, and at 8 keys a second its
+cycle runs past the gap between keys. A screen all in grey (the stripes)
+plans for about 95 ms a scan, as every pixel of every row moves.
+
+Still to do: E6's ghost runs and a retention run with the camera (the
+camera gave only black frames on 2026-12-09), and the owner's look.

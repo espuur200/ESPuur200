@@ -11,6 +11,7 @@
 
 #include "e200/datefmt.h"
 #include "e200/font.h"
+#include "e200/hal.h" /* the e-paper styles only: the app calls no hardware */
 #include "e200/tzones.h"
 #include "e200/grid.h"
 #include "e200/layout.h"
@@ -53,6 +54,8 @@ static const char *const standby_names[] = {"5 min", "15 min", "30 min", "1 hour
 static const char *const lock_values[] = {"0", "1", "5", "15", "30", "60", NULL};
 static const char *const lock_names[] = {"At start only", "1 min", "5 min", "15 min", "30 min",
                                          "1 hour"};
+static const char *const ink_values[] = {"crisp", "soft", NULL};
+static const char *const ink_names[] = {"Crisp", "Soft"};
 
 static const item items[] = {
     {I_HEAD, "Wi-Fi", NULL, NULL, NULL, NULL, NULL},
@@ -89,8 +92,12 @@ static const item items[] = {
     {I_CHOICE, "Tailnet", "E200_TAILNET", switch_values, switch_names, NULL, NULL},
     {I_SECRET, "Auth key", "E200_TAILNET_AUTH_KEY", NULL, NULL, NULL, "key"},
     {I_TEXT, "Name", "E200_TAILNET_NAME", NULL, NULL, "esp200", "Letters, digits and -"},
+    /* Last, as it is listed only on an e-paper target (DISPLAY_ITEMS). */
+    {I_HEAD, "Display", NULL, NULL, NULL, NULL, NULL},
+    {I_CHOICE, "E-paper", "E200_INK", ink_values, ink_names, NULL, NULL},
 };
 #define N_ITEMS ((int)(sizeof items / sizeof items[0]))
+#define DISPLAY_ITEMS 2
 
 /* The cells before a value: the label's column. */
 #define LABEL_COLS 12
@@ -133,6 +140,13 @@ void e200_setup_app_init(e200_setup_app *a, const e200_display_profile *profile,
     a->file = file;
     a->sel = 1;
     a->rows_shown = 1;
+    a->n_items = N_ITEMS - DISPLAY_ITEMS;
+}
+
+void e200_setup_app_set_ink(e200_setup_app *a, int (*ink)(int style))
+{
+    a->ink = ink;
+    a->n_items = ink && ink(-1) >= 0 ? N_ITEMS : N_ITEMS - DISPLAY_ITEMS;
 }
 
 void e200_setup_app_set_restart(e200_setup_app *a, void (*restart)(void *ctx), void *ctx)
@@ -225,6 +239,7 @@ static bool load(e200_setup_app *a)
                 snprintf(sl->value, sizeof sl->value, "%d", s->standby_min);
             if (strcmp(k, "E200_LOCK_AFTER") == 0)
                 snprintf(sl->value, sizeof sl->value, "%d", s->lock_after_min);
+            if (strcmp(k, "E200_INK") == 0) copy(sl->value, s->ink_soft ? "soft" : "crisp");
             break;
         case I_TEXT:
             if (strcmp(k, "E200_MODEL") == 0) copy(sl->value, s->model);
@@ -313,6 +328,11 @@ static bool save(e200_setup_app *a)
         set_msg(a, "Could not save");
         return false;
     }
+    /* The e-paper style is used at once. */
+    for (int k = 0; k < n; k++)
+        if (a->ink && strcmp(ch[k].key, "E200_INK") == 0)
+            a->ink(ch[k].value && strcmp(ch[k].value, "soft") == 0 ? E200_INK_SOFT
+                                                                    : E200_INK_CRISP);
     /* Saved: the keys typed are no longer needed, and the file is what the
      * list shows. */
     for (int i = 0; i < N_ITEMS; i++) {
@@ -327,7 +347,7 @@ static bool save(e200_setup_app *a)
 
 bool e200_setup_app_choose(e200_setup_app *a, const char *name)
 {
-    for (int i = 0; i < N_ITEMS; i++)
+    for (int i = 0; i < a->n_items; i++)
         if (items[i].kind != I_HEAD &&
             ((items[i].key && items[i].key[0] && strcmp(items[i].key, name) == 0) ||
              strcmp(items[i].label, name) == 0)) {
@@ -337,9 +357,9 @@ bool e200_setup_app_choose(e200_setup_app *a, const char *name)
     return false;
 }
 
-static bool choosable(int i)
+static bool choosable(const e200_setup_app *a, int i)
 {
-    return i >= 0 && i < N_ITEMS && items[i].kind != I_HEAD;
+    return i >= 0 && i < a->n_items && items[i].kind != I_HEAD;
 }
 
 /* Move the choice by `step` rows (or to an end), past the headings. */
@@ -349,8 +369,8 @@ static void move(e200_setup_app *a, int step)
     int i = a->sel;
     for (int left = step < 0 ? -step : step; left > 0; left--) {
         int j = i + dir;
-        while (j >= 0 && j < N_ITEMS && !choosable(j)) j += dir;
-        if (!choosable(j)) break;
+        while (j >= 0 && j < a->n_items && !choosable(a, j)) j += dir;
+        if (!choosable(a, j)) break;
         i = j;
     }
     a->sel = i;
@@ -415,7 +435,7 @@ static void text_box(e200_setup_app *a, int i)
 
 static void edit(e200_setup_app *a, int step)
 {
-    if (!a->slots || !choosable(a->sel)) return;
+    if (!a->slots || !choosable(a, a->sel)) return;
     const item *it = &items[a->sel];
     e200_setup_slot *sl = &a->slots[a->sel];
     a->msg[0] = '\0';
@@ -852,7 +872,7 @@ static e200_host_result key(void *self, const e200_key_event *ev)
         break;
     case E200_KEY_RIGHT:
     case E200_KEY_LEFT:
-        if (plain && choosable(a->sel) && items[a->sel].kind == I_CHOICE)
+        if (plain && choosable(a, a->sel) && items[a->sel].kind == I_CHOICE)
             edit(a, ev->key == E200_KEY_LEFT ? -1 : 1);
         break;
     case E200_KEY_F1:
@@ -872,7 +892,7 @@ static e200_host_result key(void *self, const e200_key_event *ev)
         if ((ev->mods & E200_MOD_ALT) && !(ev->mods & E200_MOD_CTRL)) {
             e200_menu_bar bar = settings_bar();
             e200_menu_open_letter(&bar, &a->menu, ev->ch);
-        } else if (plain && ev->ch == ' ' && choosable(a->sel) &&
+        } else if (plain && ev->ch == ' ' && choosable(a, a->sel) &&
                    items[a->sel].kind == I_CHOICE) {
             edit(a, 1);
         }
@@ -968,7 +988,7 @@ static void render(void *self, e200_fb *fb)
         if (a->top < 0) a->top = 0;
         int label_cols = LABEL_COLS;
         if (label_cols > g.cols / 3) label_cols = g.cols / 3;
-        for (int r = 0; r < rows && a->top + r < N_ITEMS; r++) {
+        for (int r = 0; r < rows && a->top + r < a->n_items; r++) {
             int i = a->top + r;
             int row = top + r;
             const item *it = &items[i];

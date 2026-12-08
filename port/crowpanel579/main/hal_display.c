@@ -17,17 +17,21 @@
  * as they are, and a master row is bytes 98 down to 49, each with its bits
  * reversed. A RAM bit is 1 for white, the framebuffer's 1 is ink.
  *
- * A refresh takes far longer than anything else the editor waits for
- * (about 0.4 s partial, 2.2 s full: GxEPD2's figures for this panel), so a
- * flush never waits for one. It copies the changed rows into `wanted` and
- * wakes the display task, which refreshes the panel from it, one refresh
- * at a time: rows that change during a refresh go out in the next. The
+ * A change takes far longer to reach the glass than anything else the
+ * editor waits for, so a flush never waits for one. It copies the changed
+ * rows of the 2-bit framebuffer (ADR-0006) into `wanted` and wakes the
+ * display task, which keeps every pixel moving towards its shade there:
+ * the scan engine (step E10), one short scan after another, new targets
+ * taken between scans. A full refresh with the controllers' own waveform
+ * puts up a new screen and comes after many changes (FULL_AT_IDLE,
+ * FULL_EVERY). The bench can still switch the engine off for typing's own
+ * refresh (E6), which shows the greys as patterns (e200_fb_mono_row): the
  * new image goes to the controllers' "new" RAM (0x24/0xA4), the panel is
  * driven from the difference against their "old" RAM (0x26/0xA6, display
  * mode 2), and afterwards the same rows are written to the old RAM.
  *
  * The screen dump (port_display_dump) gives `wanted`, what the editor
- * drew. */
+ * drew, 2 bits a pixel. */
 #include <stdio.h>
 #include <string.h>
 
@@ -99,14 +103,17 @@ static const uint8_t sides[2] = {0, SLAVE};
 static spi_device_handle_t spi;
 static uint8_t *band; /* BAND_BYTES of DMA-capable internal RAM */
 
-/* What the editor drew (`wanted`) and what is on the glass (`shown`), one
- * bit a pixel as in the framebuffer, a set bit ink. In PSRAM: nothing
+/* What the editor drew (`wanted`), the framebuffer's two planes (hi set
+ * for D and K, lo for L and K), and the image the controllers last took for
+ * a refresh (`shown`), one bit a pixel, a set bit ink. In PSRAM: nothing
  * scans them. `lock` covers wanted and the flags beside it. */
-EXT_RAM_BSS_ATTR static uint8_t wanted[EPD_H][EPD_STRIDE];
+EXT_RAM_BSS_ATTR static uint8_t wanted_hi[EPD_H][EPD_STRIDE], wanted_lo[EPD_H][EPD_STRIDE];
 EXT_RAM_BSS_ATTR static uint8_t shown[EPD_H][EPD_STRIDE];
 static SemaphoreHandle_t lock;
 static TaskHandle_t task;
 static bool drawn_any;      /* a flush has drawn into wanted */
+static bool wanted_new;     /* wanted changed since take_wanted */
+static bool wanted_rows[EPD_H]; /* and its rows that did */
 static bool full_asked;     /* the next refresh is a full one */
 static bool new_screen;     /* asked for; the next flush passes it on (editor's task) */
 static bool sleep_asked;    /* the panel to sleep when idle */
@@ -463,8 +470,48 @@ static esp_err_t clean(int64_t *us)
     return ESP_OK;
 }
 
-/* A copy of `wanted` taken under the lock, refreshed from without it. */
+/* A copy of `wanted` taken under the lock (take_wanted), used without it:
+ * its planes, kept up to date row by row, and `mono`, the same in black and
+ * white, the greys as the patterns e200_fb_mono_row gives (typing's
+ * refresh). `next` is one bit a pixel too: the image a refresh is to show. */
+EXT_RAM_BSS_ATTR static uint8_t next_hi[EPD_H][EPD_STRIDE], next_lo[EPD_H][EPD_STRIDE];
+EXT_RAM_BSS_ATTR static uint8_t mono[EPD_H][EPD_STRIDE];
 EXT_RAM_BSS_ATTR static uint8_t next[EPD_H][EPD_STRIDE];
+static bool took[EPD_H]; /* the rows the last take_wanted copied */
+
+/* The rows of the editor's screen that changed into next_hi and next_lo
+ * (marked in `took`), and in black and white into mono; the keys drawn
+ * into *keys when asked for. Copying only those keeps each scan's work
+ * small: the planes are in PSRAM. */
+static void take_wanted(key_times *keys)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    for (int y = 0; y < EPD_H; y++) {
+        took[y] = wanted_rows[y];
+        if (!took[y]) continue;
+        memcpy(next_hi[y], wanted_hi[y], EPD_STRIDE);
+        memcpy(next_lo[y], wanted_lo[y], EPD_STRIDE);
+        wanted_rows[y] = false;
+    }
+    wanted_new = false;
+    if (keys) {
+        *keys = drawn;
+        drawn.n = 0;
+    }
+    xSemaphoreGive(lock);
+    const e200_fb view = {.width = EPD_W, .height = EPD_H, .stride = EPD_STRIDE,
+                          .format = E200_FB_FORMAT_GREY2, .hi = &next_hi[0][0],
+                          .lo = &next_lo[0][0]};
+    for (int y = 0; y < EPD_H; y++)
+        if (took[y]) e200_fb_mono_row(&view, y, mono[y]);
+}
+
+/* A pixel's shade in the screen taken, E200_SHADE_W to E200_SHADE_K. */
+static unsigned next_shade(int x, int y)
+{
+    const unsigned bit = 7u - (unsigned)(x & 7);
+    return ((next_hi[y][x >> 3] >> bit) & 1u) << 1 | ((next_lo[y][x >> 3] >> bit) & 1u);
+}
 
 /* Bench screens (E9a), for measuring the panel with a camera
  * (tools/ink_camera.py): while one is asked for, it is on the glass in
@@ -634,10 +681,11 @@ static bool need_init = true;
 #define CELL_W          88
 #define CELL_H          58
 
-/* For the text screens: the editor's screen, taken when one is asked for. */
+/* For the text screens: the editor's screen, taken when one is asked for;
+ * anything not white is its text. */
 static bool inked(int x, int y)
 {
-    return next[y][x >> 3] & (0x80u >> (x & 7));
+    return next_shade(x, y) != E200_SHADE_W;
 }
 
 /* The grid's cell at a dot: half * 16 + row * 4 + column, or -1. */
@@ -712,11 +760,7 @@ static esp_err_t grey_show(int screen)
 {
     if (!grey_on) ESP_RETURN_ON_ERROR(grey_enter(), TAG, "grey on");
     ESP_RETURN_ON_ERROR(wake_controllers(), TAG, "wake");
-    if (screen == 't' || screen == 'u' || screen == 'v') {
-        xSemaphoreTake(lock, portMAX_DELAY);
-        memcpy(next, wanted, sizeof next);
-        xSemaphoreGive(lock);
-    }
+    if (screen == 't' || screen == 'u' || screen == 'v') take_wanted(NULL);
     int moving = 0;
     memset(gpend, 0, sizeof gpend);
     if (screen == 'n' || screen == 'N') {
@@ -795,13 +839,25 @@ static esp_err_t grey_show(int screen)
     return ESP_OK;
 }
 
-/* Grey mode off: the editor's screen by a full refresh. */
+static esp_err_t engine_enter(bool white);
+/* The scan engine shows the editor's screen (the product); the bench may
+ * switch it off ('E' 'S' '0') for typing's own refresh, and grey mode
+ * stops it until grey mode ends. */
+static volatile bool engine_wanted = true;
+
+/* Grey mode off: the editor's screen by a full refresh, the engine's when
+ * the engine is wanted. */
 static esp_err_t grey_leave(void)
 {
+    if (engine_wanted) {
+        grey_on = false;
+        ESP_RETURN_ON_ERROR(engine_enter(false), TAG, "engine");
+        ESP_LOGI(TAG, "grey 0 on the glass");
+        return ESP_OK;
+    }
     ESP_RETURN_ON_ERROR(wake_controllers(), TAG, "wake");
-    xSemaphoreTake(lock, portMAX_DELAY);
-    memcpy(next, wanted, sizeof next);
-    xSemaphoreGive(lock);
+    take_wanted(NULL);
+    memcpy(next, mono, sizeof next);
     if (bench_want) bench_draw(next, bench_want);
     /* The RAMs hold masks: the old RAM must be what a full refresh leaves. */
     int64_t us = 0;
@@ -815,12 +871,12 @@ static esp_err_t grey_leave(void)
     return ESP_OK;
 }
 
-/* ---- the scan engine (E10a) ----
+/* ---- the scan engine (E10a, in the product since E10e) ----
  *
- * Bench only, after InkBoy's: instead of refreshing an image, the display
- * task keeps every pixel moving towards a target shade, one scan at a
- * time, and takes new targets between scans. The targets are the editor's
- * screen (ink K, paper W) or a grey screen ('G' while the engine is on).
+ * After InkBoy's: instead of refreshing an image, the display task keeps
+ * every pixel moving towards a target shade, one scan at a time, and takes
+ * new targets between scans. The targets are the editor's screen, its four
+ * shades, or on the bench a grey screen ('G' while the engine is on).
  * A pixel's move is the grey table's (gframes, by the shade before, the
  * shade and the target), started when the pixel is still and its target
  * differs from its shade; a target that changes during a move waits until
@@ -834,17 +890,24 @@ static esp_err_t grey_leave(void)
  * every such row each scan, as the controllers do not keep the RAMs as
  * written across an update (grey_show).
  *
- * Over the console: 'E' 'S' '1' on (a full refresh of the editor's screen,
- * every pixel K or W) and '0' off (a full refresh, typing's own refresh
- * again); 'E' 'M' the largest scan in frames (1-63). Grey mode's frame
- * rate, frames of 0 V and frame table are the engine's too. */
+ * A full refresh (a new screen, after many changes, at the start) puts up
+ * the black of the screen and white everywhere else; the greys then move
+ * from white like any change. The engine is on from the start. Over the
+ * console: 'E' 'S' '0' off (a full refresh, typing's own refresh again)
+ * and '1' on again; 'E' 'M' the largest scan in frames (1-63), which Setup
+ * sets too (e200_hal_ink_style: 8 crisp, 4 soft). Grey mode's frame rate,
+ * frames of 0 V and frame table are the engine's too. A bench screen ('E'
+ * 'T') is put up by a full refresh and holds the glass until '0'. */
 static bool engine_on;
-static volatile int engine_cmd;      /* '1' or '0', done by the display task */
+static volatile int engine_cmd;      /* '1', '0' or 'W', done by the display task */
 static volatile int engine_screen;   /* a grey screen's letter, 0 for the editor's */
 static volatile bool engine_retarget; /* engine_screen changed */
 /* 8 frames chosen 2026-12-08 (E10a): a key on the glass in 105-108 ms
- * (median) against 117-120 ms for typing's refresh; 4 frames 69-72 ms. */
-static volatile uint8_t emax = 8;
+ * (median) against 117-120 ms for typing's refresh; 4 frames 69-72 ms, the
+ * text appearing softly and turning black a moment later (Setup's soft). */
+#define EMAX_CRISP 8
+#define EMAX_SOFT  4
+static volatile uint8_t emax = EMAX_CRISP;
 /* Frames of 0 V once the engine has nothing left to move ('E' 'Z'): with
  * scans back to back, a pixel a scan leaves alone is at 0 V during the
  * next one, so the frames of 0 V after each scan (gtail) can be left out
@@ -883,29 +946,31 @@ static struct {
     key_times keys;
 } eb;
 
-static void engine_targets_from_editor(bool all)
+/* The grey table's shade (G_K first) of the framebuffer's (E200_SHADE_W
+ * first). */
+#define G_OF(shade) (3u - (shade))
+
+/* New targets from the editor's screen: the rows that changed since they
+ * were last taken, or all of them. Returns whether any row changed. */
+static bool engine_targets_from_editor(bool all)
 {
-    xSemaphoreTake(lock, portMAX_DELAY);
-    memcpy(next, wanted, sizeof next);
-    key_times keys = drawn;
-    drawn.n = 0;
-    xSemaphoreGive(lock);
+    if (!all && !wanted_new) return false; /* read without the lock: a flush also wakes the task */
+    key_times keys;
+    take_wanted(&keys);
     key_times_add(&eb.keys, &keys);
+    bool any = false;
     for (int y = 0; y < EPD_H; y++) {
-        if (!all && memcmp(next[y], shown[y], EPD_STRIDE) == 0) continue;
-        for (int x = 0; x < EPD_W; x++) gtarget[y][x] = inked(x, y) ? G_K : G_W;
-        memcpy(shown[y], next[y], EPD_STRIDE);
+        if (!all && !took[y]) continue;
+        for (int x = 0; x < EPD_W; x++) gtarget[y][x] = (uint8_t)G_OF(next_shade(x, y));
         row_open[y] = true;
+        any = true;
     }
+    return any;
 }
 
 static void engine_targets_from_screen(int screen)
 {
-    if (screen == 't' || screen == 'u' || screen == 'v') {
-        xSemaphoreTake(lock, portMAX_DELAY);
-        memcpy(next, wanted, sizeof next);
-        xSemaphoreGive(lock);
-    }
+    if (screen == 't' || screen == 'u' || screen == 'v') take_wanted(NULL);
     for (int y = 0; y < EPD_H; y++) {
         for (int x = 0; x < EPD_W; x++) gtarget[y][x] = (uint8_t)grey_shade_at(screen, x, y);
         row_open[y] = true;
@@ -1081,26 +1146,17 @@ static esp_err_t engine_scan(bool *did)
     return ESP_OK;
 }
 
-/* Engine on: the editor's screen by a full refresh, each pixel K or W; or,
- * with `white`, the whole panel white (grey 'W'), the targets then white
- * until a grey screen is asked for. */
-static esp_err_t engine_enter(bool white)
+/* A full refresh of `img` (one bit a pixel, a set bit black) with the
+ * engine's state to match: every pixel K or W, still, and its target that
+ * shade; the caller sets other targets. */
+static esp_err_t engine_full(const uint8_t (*img)[EPD_STRIDE], int64_t *us)
 {
-    if (grey_on) grey_on = false;
-    ESP_RETURN_ON_ERROR(wake_controllers(), TAG, "wake");
-    xSemaphoreTake(lock, portMAX_DELAY);
-    memcpy(next, wanted, sizeof next);
-    drawn.n = 0;
-    xSemaphoreGive(lock);
-    if (white) memset(next, 0, sizeof next);
-    int64_t us = 0;
     int rows = 0;
-    ESP_RETURN_ON_ERROR(refresh((const uint8_t(*)[EPD_STRIDE])next, true, &us, &rows), TAG,
-                        "full refresh");
-    memcpy(shown, next, sizeof shown);
+    ESP_RETURN_ON_ERROR(refresh(img, true, us, &rows), TAG, "full refresh");
+    memcpy(shown, img, sizeof shown);
     for (int y = 0; y < EPD_H; y++) {
         for (int x = 0; x < EPD_W; x++) {
-            const unsigned s = inked(x, y) ? G_K : G_W;
+            const unsigned s = img[y][x >> 3] & (0x80u >> (x & 7)) ? G_K : G_W;
             gstate[y][x] = G_STATE(s, s);
             gtarget[y][x] = (uint8_t)s;
             gpend[y][x] = 0;
@@ -1111,9 +1167,38 @@ static esp_err_t engine_enter(bool white)
         row_open[y] = false;
         row_masked[y] = false;
     }
+    lut_frames = 0xFF;
+    return ESP_OK;
+}
+
+/* Engine on: the editor's screen by a full refresh, its black and white,
+ * the greys then moving from white; or, with `white`, the whole panel
+ * white (grey 'W'), the targets then white until a grey screen is asked
+ * for. */
+static esp_err_t engine_enter(bool white)
+{
+    if (grey_on) grey_on = false;
+    ESP_RETURN_ON_ERROR(wake_controllers(), TAG, "wake");
+    xSemaphoreTake(lock, portMAX_DELAY);
+    drawn.n = 0;
+    full_asked = false; /* this is the full refresh */
+    xSemaphoreGive(lock);
+    take_wanted(NULL);
+    /* The image: black where the screen is black (both planes set). */
+    for (int y = 0; y < EPD_H; y++)
+        for (int i = 0; i < EPD_STRIDE; i++)
+            next[y][i] = white ? 0 : (uint8_t)(next_hi[y][i] & next_lo[y][i]);
+    int64_t us = 0;
+    ESP_RETURN_ON_ERROR(engine_full((const uint8_t(*)[EPD_STRIDE])next, &us), TAG, "full");
+    if (!white) {
+        /* The greys' targets, taken from the same screen. */
+        for (int y = 0; y < EPD_H; y++) {
+            for (int x = 0; x < EPD_W; x++) gtarget[y][x] = (uint8_t)G_OF(next_shade(x, y));
+            row_open[y] = true;
+        }
+    }
     engine_screen = white ? 'w' : 0;
     engine_retarget = false;
-    lut_frames = 0xFF;
     bench_shown = 0;
     engine_on = true;
     memset(&eb, 0, sizeof eb);
@@ -1123,18 +1208,31 @@ static esp_err_t engine_enter(bool white)
     return ESP_OK;
 }
 
+/* A bench screen (E9a) by a full refresh, held until '0'. */
+static esp_err_t engine_bench(int screen)
+{
+    ESP_RETURN_ON_ERROR(wake_controllers(), TAG, "wake");
+    bench_draw(next, screen);
+    int64_t us = 0;
+    ESP_RETURN_ON_ERROR(engine_full((const uint8_t(*)[EPD_STRIDE])next, &us), TAG, "full");
+    bench_shown = screen;
+    ESP_LOGI(TAG, "full refresh rows 0-%d (%d written): %lld ms", EPD_H - 1, EPD_H,
+             (long long)(us / 1000));
+    return ESP_OK;
+}
+
 static esp_err_t engine_leave(void)
 {
     engine_on = false;
     ESP_RETURN_ON_ERROR(wake_controllers(), TAG, "wake");
-    xSemaphoreTake(lock, portMAX_DELAY);
-    memcpy(next, wanted, sizeof next);
-    xSemaphoreGive(lock);
+    take_wanted(NULL);
+    memcpy(next, mono, sizeof next);
     int64_t us = 0;
     int rows = 0;
     ESP_RETURN_ON_ERROR(refresh((const uint8_t(*)[EPD_STRIDE])next, true, &us, &rows), TAG,
                         "full refresh");
     memcpy(shown, next, sizeof shown);
+    bench_shown = 0;
     ESP_LOGI(TAG, "engine off: %lld ms", (long long)(us / 1000));
     return ESP_OK;
 }
@@ -1143,22 +1241,39 @@ static esp_err_t engine_leave(void)
 static esp_err_t engine_step(void)
 {
     xSemaphoreTake(lock, portMAX_DELAY);
-    const bool full = full_asked;
+    bool full = full_asked;
     full_asked = false;
     const bool to_sleep = sleep_asked;
     xSemaphoreGive(lock);
+    /* A bench screen asked for, or the editor's again after one. */
+    const int screen = bench_want;
+    if (screen != bench_shown) {
+        if (screen) {
+            ESP_RETURN_ON_ERROR(engine_bench(screen), TAG, "bench screen");
+        } else {
+            ESP_RETURN_ON_ERROR(engine_enter(false), TAG, "full");
+        }
+        ESP_LOGI(TAG, "bench screen %c on the glass", screen ? screen : '0');
+        return ESP_OK;
+    }
+    /* After a failed refresh the glass is not known; and many changes call
+     * for the balanced waveform (FULL_EVERY, as for typing's refreshes). */
+    if (need_init || (partials >= FULL_EVERY && !screen)) full = true;
     if (full) {
-        /* A new screen: a full refresh, each pixel K or W again. */
+        /* A new screen: a full refresh, the greys then moving again. */
         ESP_RETURN_ON_ERROR(engine_enter(false), TAG, "full");
         return ESP_OK;
     }
-    if (engine_retarget) {
+    if (screen) {
+        /* A bench screen holds the glass: nothing moves. */
+    } else if (engine_retarget) {
         engine_retarget = false;
         if (engine_screen) engine_targets_from_screen(engine_screen);
         else engine_targets_from_editor(true);
-        engine_announce = engine_screen != 0;
+        engine_announce = true;
     } else if (!engine_screen) {
-        engine_targets_from_editor(false);
+        /* Each change taken counts as one of typing's refreshes did. */
+        if (engine_targets_from_editor(false)) partials++;
     }
     const int64_t t = esp_timer_get_time();
     engine_plan();
@@ -1197,10 +1312,16 @@ static esp_err_t engine_step(void)
     }
     if (engine_announce) {
         engine_announce = false;
-        ESP_LOGI(TAG, "grey %c on the glass", engine_screen);
+        ESP_LOGI(TAG, "grey %c on the glass", engine_screen ? engine_screen : '0');
     }
     /* Nothing moving: the analog supply off after a while, the controllers
-     * to sleep when asked. */
+     * to sleep when asked; first, after many changes, a full refresh, whose
+     * greys the engine then moves before the controllers sleep. */
+    if (to_sleep && !asleep && partials >= FULL_AT_IDLE && !screen) {
+        ESP_RETURN_ON_ERROR(engine_enter(false), TAG, "full");
+        ESP_LOGI(TAG, "full refresh in short idle");
+        return ESP_OK;
+    }
     if (to_sleep && !asleep) {
         if (analog_on) update(UPD_OFF, 1000);
         analog_on = false;
@@ -1221,7 +1342,7 @@ static void display_task(void *arg)
     (void)arg;
     bool clean_due = false; /* partial refreshes since the last cleaning */
     for (;;) {
-        /* The scan engine (E10a), when on. */
+        /* The scan engine: switched on or off on the bench. */
         const int e = engine_cmd;
         if (e) {
             engine_cmd = 0;
@@ -1231,17 +1352,29 @@ static void display_task(void *arg)
             if (err != ESP_OK) goto failed;
             continue;
         }
+        /* On from the editor's first flush, and again after grey mode. */
+        if (!engine_on && engine_wanted && !grey_on && !grey_cmd && drawn_any && !off_asked) {
+            if (engine_enter(false) != ESP_OK) goto failed;
+            continue;
+        }
+        if (engine_on && grey_cmd) {
+            /* A screen only grey mode shows (a sweep): grey mode takes over,
+             * by its own full refresh, until 'G' '0'. */
+            engine_on = false;
+            continue;
+        }
         if (engine_on) {
             if (off_asked) {
-                if (analog_on) update(UPD_OFF, 1000);
-                analog_on = false;
-                CMD(0x10, 0x01);
-                asleep = true;
-                engine_on = false;
-                xSemaphoreTake(lock, portMAX_DELAY);
-                full_asked = true;
-                xSemaphoreGive(lock);
-                ESP_LOGI(TAG, "engine ended by deep standby; panel asleep");
+                /* Deep standby: the glass keeps what it shows, moves and
+                 * all; the board starts afresh, with a full refresh. */
+                if (!asleep) {
+                    if (analog_on) update(UPD_OFF, 1000);
+                    analog_on = false;
+                    CMD(0x10, 0x01);
+                    asleep = true;
+                    ESP_LOGI(TAG, "deep standby: panel asleep");
+                }
+                ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
                 continue;
             }
             if (engine_step() != ESP_OK) goto failed;
@@ -1284,15 +1417,15 @@ static void display_task(void *arg)
             }
             continue;
         }
-        /* Take what is wanted. */
+        /* Take what is wanted (typing's refresh, the engine off). */
         xSemaphoreTake(lock, portMAX_DELAY);
-        memcpy(next, wanted, sizeof next);
         bool full = full_asked;
         full_asked = false;
         bool to_sleep = sleep_asked;
-        key_times keys = drawn;
-        drawn.n = 0;
         xSemaphoreGive(lock);
+        key_times keys;
+        take_wanted(&keys);
+        memcpy(next, mono, sizeof next);
         /* A bench screen in place of the editor's, and a full refresh
          * whenever that changes. */
         const int screen = bench_want;
@@ -1495,8 +1628,9 @@ void port_display_command(int c, int arg)
     if (!task) return;
     port_power_key(); /* a bench command is activity: no idle or standby under a measurement */
     switch (c) {
-    case 'S': /* the scan engine on ('1') or off ('0') */
+    case 'S': /* the scan engine on ('1') or off ('0': typing's refresh) */
         if (arg != '0' && arg != '1') return;
+        engine_wanted = arg == '1';
         engine_cmd = arg;
         ESP_LOGI(TAG, "engine %c asked for", arg);
         xTaskNotifyGive(task);
@@ -1522,7 +1656,7 @@ void port_display_command(int c, int arg)
         ESP_LOGI(TAG, "engine: %d frames of 0 V when it settles", efinal);
         return;
     case 'G':
-        if (engine_on) {
+        if (engine_on && arg != 'n' && arg != 'N') {
             /* Grey screens are the engine's targets; '0' the editor's again. */
             if (!arg || !strchr("0wWabskdltuvxqj", arg)) return;
             ESP_LOGI(TAG, "grey %c asked for", arg);
@@ -1624,6 +1758,16 @@ int e200_hal_brightness(int delta)
     return -1;
 }
 
+/* Setup's choice (E10e): scans of at most 8 frames, each character black
+ * at once, or 4, softer and sooner. The engine takes it at its next scan. */
+int e200_hal_ink_style(int style)
+{
+    if (style == E200_INK_CRISP) emax = EMAX_CRISP;
+    else if (style == E200_INK_SOFT) emax = EMAX_SOFT;
+    if (style >= 0) ESP_LOGI(TAG, "engine: at most %d frames a scan", emax);
+    return emax <= EMAX_SOFT ? E200_INK_SOFT : E200_INK_CRISP;
+}
+
 /* The first key waiting for a flush, for the [e200-lat] line the other
  * boards print too (key to the end of the flush, tools/ime_bench.py). */
 static const char *lat_name;
@@ -1660,16 +1804,37 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
     int rows = 0;
     xSemaphoreTake(lock, portMAX_DELAY);
     for (int y = y0; y < y1; y++) {
-        /* The shades in black and white, until the engine shows the
-         * greys (ADR-0006). */
-        uint8_t now[E200_FB_MAX_DIM / 8];
-        e200_fb_mono_row(fb, y, now);
-        if (memcmp(now, wanted[y], nbytes) == 0) continue;
-        memcpy(wanted[y], now, nbytes);
+        /* The two planes as they are; a colour framebuffer (not built for
+         * this board) by its pixels' shades. */
+        uint8_t hi[EPD_STRIDE], lo[EPD_STRIDE];
+        if (fb->format == E200_FB_FORMAT_GREY2) {
+            memcpy(hi, fb->hi + (size_t)y * fb->stride, nbytes);
+            memcpy(lo, fb->lo + (size_t)y * fb->stride, nbytes);
+        } else {
+            memset(hi, 0, sizeof hi);
+            memset(lo, 0, sizeof lo);
+            for (int x = 0; x < width; x++) {
+                const int sh = e200_fb_get_shade(fb, x, y);
+                const uint8_t bit = (uint8_t)(0x80u >> (x & 7));
+                if (sh & 2) hi[x >> 3] |= bit;
+                if (sh & 1) lo[x >> 3] |= bit;
+            }
+        }
+        if (width & 7) { /* bits past the panel's width stay clear */
+            const uint8_t keep = (uint8_t)(0xFF00u >> (width & 7));
+            hi[nbytes - 1] &= keep;
+            lo[nbytes - 1] &= keep;
+        }
+        if (memcmp(hi, wanted_hi[y], nbytes) == 0 && memcmp(lo, wanted_lo[y], nbytes) == 0)
+            continue;
+        memcpy(wanted_hi[y], hi, nbytes);
+        memcpy(wanted_lo[y], lo, nbytes);
+        wanted_rows[y] = true;
         rows++;
     }
     drawn_any = true;
     if (new_screen && rows) full_asked = true;
+    if (rows) wanted_new = true;
     /* Keys whose effect is not drawn yet wait for a flush that is. */
     if (rows) {
         key_times_add(&drawn, &typed);
@@ -1696,7 +1861,10 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
 }
 
 /* The screen dump, in the CoreS3-SE's format (port/cores3/main/hal_display.c),
- * which tools/device_screenshot.py reads: what the editor drew. */
+ * which tools/device_screenshot.py reads: what the editor drew, 2 bits a
+ * pixel, four pixels a byte with the leftmost in the top two bits. Read
+ * without the lock: the console's task asks for it between keys. */
+#define DUMP_BYTES ((EPD_W + 3) / 4)
 void port_display_dump(void)
 {
     if (!drawn_any) {
@@ -1705,18 +1873,25 @@ void port_display_dump(void)
         return;
     }
     static const char hex[] = "0123456789abcdef";
-    char line[2 * EPD_STRIDE + 2];
+    static char line[2 * DUMP_BYTES + 2];
     uint32_t sum = 2166136261u;
-    printf("\n[e200-screen %d %d]\n", EPD_W, EPD_H);
+    printf("\n[e200-screen %d %d 2]\n", EPD_W, EPD_H);
     for (int y = 0; y < EPD_H; y++) {
-        for (size_t i = 0; i < EPD_STRIDE; i++) {
-            uint8_t b = wanted[y][i];
+        for (int i = 0; i < DUMP_BYTES; i++) {
+            uint8_t b = 0;
+            for (int k = 0; k < 4; k++) {
+                const int x = 4 * i + k;
+                const unsigned bit = 7u - (unsigned)(x & 7);
+                const unsigned sh = ((wanted_hi[y][x >> 3] >> bit) & 1u) << 1 |
+                                    ((wanted_lo[y][x >> 3] >> bit) & 1u);
+                b |= (uint8_t)(sh << (6 - 2 * k));
+            }
             line[2 * i] = hex[b >> 4];
             line[2 * i + 1] = hex[b & 15u];
             sum = (sum ^ b) * 16777619u;
         }
-        line[2 * EPD_STRIDE] = '\n';
-        fwrite(line, 1, 2 * EPD_STRIDE + 1, stdout);
+        line[2 * DUMP_BYTES] = '\n';
+        fwrite(line, 1, 2 * DUMP_BYTES + 1, stdout);
     }
     printf("[e200-screen end fnv1a=%08lx]\n", (unsigned long)sum);
     fflush(stdout);

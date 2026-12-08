@@ -453,6 +453,10 @@ static void test_new_settings(void)
     CHECK(e200_settings_set(&s, "E200_OWNER_CONTACT", "owner@example.org"));
     CHECK(e200_settings_set(&s, "E200_OWNER_NOTE", "Reward if found"));
     CHECK_STR(s.owner[2], "Reward if found");
+    CHECK(!s.ink_soft);
+    CHECK(e200_settings_set(&s, "E200_INK", "soft") && s.ink_soft);
+    CHECK(e200_settings_set(&s, "E200_INK", "crisp") && !s.ink_soft);
+    CHECK(!e200_settings_set(&s, "E200_INK", "fast"));
 }
 
 /* ---- The lock ------------------------------------------------------------------ */
@@ -644,6 +648,64 @@ static void test_setup_rows(void)
     e200_datefmt_set(E200_DF_ISO, false);
 }
 
+/* The e-paper style: listed only where the target has it, used at once
+ * when saved. */
+static int ink_now = E200_INK_CRISP, ink_sets;
+static int fake_ink(int style)
+{
+    if (style >= 0) {
+        ink_now = style;
+        ink_sets++;
+    }
+    return ink_now;
+}
+static int no_ink(int style)
+{
+    (void)style;
+    return -1;
+}
+
+static void test_setup_ink(void)
+{
+    e200_display_profile p;
+    CHECK(e200_profile_parse("320x240", &p));
+    write_file(FILE_NAME, "# mine\n");
+    static e200_setup_app a;
+    /* An LCD (or none given): no Display, and End stops at the tailnet. */
+    start(&a, &p);
+    CHECK(!e200_setup_app_choose(&a, "E200_INK"));
+    e200_setup_app_set_ink(&a, no_ink);
+    CHECK(!e200_setup_app_choose(&a, "E200_INK"));
+    press(&a, E200_KEY_END);
+    CHECK(e200_setup_app_choose(&a, "E200_TAILNET_NAME"));
+    e200_setup_app_close(&a);
+    /* E-paper: listed last, crisp first; soft saved and used at once. */
+    start(&a, &p);
+    e200_setup_app_set_ink(&a, fake_ink);
+    press(&a, E200_KEY_END);
+    draw(&a);
+    CHECK(e200_setup_app_choose(&a, "E200_INK"));
+    press(&a, E200_KEY_ENTER);
+    CHECK_EQ(ink_sets, 0);
+    press(&a, E200_KEY_F10);
+    CHECK(file_is(FILE_NAME, "# mine\n"
+                             "E200_INK=soft\n"));
+    CHECK_EQ(ink_sets, 1);
+    CHECK_EQ(ink_now, E200_INK_SOFT);
+    e200_setup_app_close(&a);
+    /* Read back as soft. */
+    start(&a, &p);
+    e200_setup_app_set_ink(&a, fake_ink);
+    CHECK(e200_setup_app_choose(&a, "E200_INK"));
+    press(&a, E200_KEY_ENTER); /* soft to crisp */
+    press(&a, E200_KEY_F10);
+    CHECK(file_is(FILE_NAME, "# mine\n"
+                             "E200_INK=crisp\n"));
+    CHECK_EQ(ink_now, E200_INK_CRISP);
+    e200_setup_app_close(&a);
+    remove(FILE_NAME);
+}
+
 /* ---- Time zones ------------------------------------------------------------------ */
 
 static void use_tz(const char *rule)
@@ -774,6 +836,7 @@ int main(void)
     test_new_settings();
     test_lock();
     test_setup_rows();
+    test_setup_ink();
     test_zones();
     return check_report("test_settings");
 }

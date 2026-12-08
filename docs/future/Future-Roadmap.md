@@ -73,12 +73,15 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   CoreS3-SE and the Tab5 show the greys or, built as an option, full
   colour, and their screen dumps and the tools follow (done, still to be
   looked at on the boards: the CoreS3-SE's greys on its reset gamma, the
-  colour build's redraw time). Still to come: on the CrowPanel the scan engine the bench
-  experiment chose, measured with the camera, its scan size (crisp 8
-  frames by default, or a softer 4) a setting in Setup; then smoothed
+  colour build's redraw time); the CrowPanel shows the four shades
+  through the scan engine the bench experiment chose, its scan size
+  (crisp 8 frames by default, or a softer 4) a setting in Setup (done,
+  still to be measured with the camera for ghost and retention, and looked
+  at). Still to come: the greys put to use (a light-grey selection, the
+  small suggestion and the graph's dotted lines in grey); then smoothed
   glyphs tried, a monospaced outline font rendered into 2-bit cells beside
   Shinonome
-  ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md#scan-engine-bench-only-step-e10a)).
+  ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md#in-the-product-step-e10e)).
 - **The project's own device** around the 5.79-inch e-paper panel:
   [The project's own device](Future-Own-Device.md).
 

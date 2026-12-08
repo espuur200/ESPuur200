@@ -41,6 +41,15 @@ void e200_hal_display_new_screen(void);
  * Ctrl+Alt+'-'. */
 int e200_hal_brightness(int delta);
 
+/* How an e-paper panel shows a change (Setup's Display, E200_INK):
+ * crisp, each character black at once, or soft, appearing a little
+ * sooner and turning black a moment later. A style below 0 only reads
+ * it. Returns the style now, or -1 when the target has no such choice
+ * (an LCD, the simulator), which Setup then does not offer. */
+#define E200_INK_CRISP 0
+#define E200_INK_SOFT  1
+int e200_hal_ink_style(int style);
+
 /* ---- Keyboard --------------------------------------------------------- */
 
 typedef enum {

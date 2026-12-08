@@ -126,6 +126,7 @@ ESP-IDF's bundle of root certificates.
 | `E200_HUB_KEY` | The device's key for the Hub (`esp200_hub.py add-key`) | none |
 | `E200_DEVICE` | The device's name in what it captures | `E200_TAILNET_NAME` |
 | `E200_KEYBOARD` | Device only: the layout of a keyboard (I2C or Bluetooth), `us` or `jis` | `us` |
+| `E200_INK` | Device only (e-paper): how typing reaches the glass, `crisp` (each character black at once) or `soft` (it appears a little sooner and darkens a moment later) | `crisp` |
 | `E200_KEYBOARD_SOURCE` | Device only: the keyboards to start, `any` (every source in the build), `i2c`, `ble` or `none` (the serial console works with each) | the build's, normally `any` |
 | `E200_TAILNET` | Device only (the CoreS3-SE): join the tailnet (`on` or `off`; see below) | `off` |
 | `E200_TAILNET_AUTH_KEY` | Its auth key, needed only to join the first time; without it the board logs a login URL | none |
@@ -193,6 +194,7 @@ file, comments and blank lines are kept as they are.
 | Completion | On or off (`E200_COMPLETE`), the OpenRouter API key, the model |
 | Hub | Its URL and key |
 | Tailnet | On or off, its auth key, the device's name |
+| Display | E-paper boards only: E-paper, Crisp or Soft (`E200_INK`), used at once when saved |
 
 The date and time formats are how the launcher's clock, Filer's file times
 (with a two-digit year), Calc's dates (see [Calculator](User-Calculator.md)) and the lock show dates and
