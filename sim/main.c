@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
 
@@ -64,9 +65,15 @@ static void usage(const char *argv0)
            "                       ~/.local/share/esp200/known_hosts; none with\n"
            "                       --screenshot)\n"
            "  --demo               show the display demo instead of the editor\n"
-           "  --screenshot OUT     write the first frame as a PBM image and exit;\n"
-           "                       opens no window\n"
-           "  --keys SCRIPT        with --screenshot: press these keys first, then\n"
+           "  --colour             a full-colour (RGB565) framebuffer, as on a board\n"
+           "                       built in colour, instead of the four shades\n"
+           "  --screenshot OUT     write the first frame as an image and exit; opens\n"
+           "                       no window. OUT.png has the screen's shades (or\n"
+           "                       colours with --colour); any other name is a PBM\n"
+           "                       in black and white, the greys as patterns\n"
+           "",
+           argv0);
+    printf("  --keys SCRIPT        with --screenshot: press these keys first, then\n"
            "                       write the frame that results; without it, press\n"
            "                       them in the window, one every 30 ms, where Wait\n"
            "                       is a pause of a second. SCRIPT is words\n"
@@ -93,8 +100,7 @@ static void usage(const char *argv0)
            "  --exit-after-ms N    quit after N milliseconds (for automated tests)\n"
            "  --list               list the built-in panels\n"
            "  --help               show this help\n"
-           "\n",
-           argv0);
+           "\n");
     printf("Editor keys:\n"
            "  Arrows, PgUp, PgDn   move; hold Shift to select\n"
            "  Home, End            start and end of the paragraph\n"
@@ -464,20 +470,22 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         e200_dict_close(dict);
     }
 
-    FILE *f = fopen(out, "wb");
+    /* PNG with the screen's shades or colours; anything else a PBM in
+     * black and white, the greys as the boards' patterns. */
     int rc = 1;
-    if (!f) {
-        perror(out);
+    size_t n = strlen(out);
+    if (n > 4 && strcasecmp(out + n - 4, ".png") == 0) {
+        rc = e200_png_write(&fb, out) == 0 ? 0 : 1;
+        if (rc) fprintf(stderr, "failed to write %s\n", out);
     } else {
-        size_t n = strlen(out);
-        if (n > 4 && strcmp(out + n - 4, ".png") == 0) {
-            fclose(f);
-            rc = e200_png_write(&fb, out) == 0 ? 0 : 1;
+        FILE *f = fopen(out, "wb");
+        if (!f) {
+            perror(out);
         } else {
             rc = e200_fb_write_pbm(&fb, f) == 0 ? 0 : 1;
             if (fclose(f) != 0) rc = 1;
+            if (rc) fprintf(stderr, "failed to write %s\n", out);
         }
-        if (rc) fprintf(stderr, "failed to write %s\n", out);
     }
     free(storage);
     return rc;
@@ -614,6 +622,11 @@ int main(int argc, char **argv)
             return 0;
         } else if (strcmp(a, "--demo") == 0) {
             demo = true;
+        } else if (strcmp(a, "--colour") == 0 || strcmp(a, "--color") == 0) {
+            if (e200_fb_use_format(E200_FB_FORMAT_RGB565) != 0) {
+                fprintf(stderr, "this build has no full-colour framebuffer\n");
+                return 2;
+            }
         } else if (strcmp(a, "--display") == 0 && v) {
             display = v;
             i++;

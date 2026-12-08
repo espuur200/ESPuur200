@@ -294,14 +294,14 @@ if(E200_BUILD_TESTS)
     # Key scripts: a good one writes an image, a bad one is refused.
     add_test(NAME sim_keys COMMAND esp200-sim --no-config --dict ${E200_TEST_DICT}
       --root ${CMAKE_CURRENT_BINARY_DIR}
-      --screenshot ${CMAKE_CURRENT_BINARY_DIR}/sim_keys.pbm
+      --screenshot ${CMAKE_CURRENT_BINARY_DIR}/sim_keys.png
       --keys "\"some text\" Enter a Space Shift+Left*3 Ctrl+A Kana \"kisha\" Space*2 Enter F4 Down*2"
       ${CMAKE_CURRENT_BINARY_DIR}/sim_keys_missing.md)
     # The terminal over real SSH, against a private sshd started for the run.
     if(LIBSSH2_FOUND)
       add_executable(test_ssh_live tests/test_ssh_live.c sim/sim_ssh.c)
       target_include_directories(test_ssh_live PRIVATE sim)
-      target_link_libraries(test_ssh_live PRIVATE e200core PkgConfig::LIBSSH2)
+      target_link_libraries(test_ssh_live PRIVATE e200core e200png PkgConfig::LIBSSH2)
       target_compile_options(test_ssh_live PRIVATE ${E200_WARNINGS})
       add_test(NAME ssh_live COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/ssh_live.sh
         $<TARGET_FILE:test_ssh_live>)
@@ -317,6 +317,17 @@ if(E200_BUILD_TESTS)
       ${CMAKE_CURRENT_BINARY_DIR}/sim_keys_missing.md)
     set_tests_properties(sim_keys_chat PROPERTIES ENVIRONMENT "OPENROUTER_API_KEY=")
 
+    # The same in full colour, and as the boards' black and white.
+    add_test(NAME sim_colour COMMAND esp200-sim --no-config --no-dict --colour
+      --root ${CMAKE_CURRENT_BINARY_DIR}
+      --screenshot ${CMAKE_CURRENT_BINARY_DIR}/sim_colour.png
+      --keys "\"some text\" Enter Alt e"
+      ${CMAKE_CURRENT_BINARY_DIR}/sim_keys_missing.md)
+    add_test(NAME sim_pbm COMMAND esp200-sim --no-config --no-dict
+      --root ${CMAKE_CURRENT_BINARY_DIR}
+      --screenshot ${CMAKE_CURRENT_BINARY_DIR}/sim_pbm.pbm --keys "Alt e"
+      ${CMAKE_CURRENT_BINARY_DIR}/sim_keys_missing.md)
+    set_tests_properties(sim_colour sim_pbm PROPERTIES ENVIRONMENT "OPENROUTER_API_KEY=")
     add_test(NAME sim_keys_bad COMMAND esp200-sim
       --screenshot ${CMAKE_CURRENT_BINARY_DIR}/sim_keys.pbm --keys "F4 Bogus")
     set_tests_properties(sim_keys_bad PROPERTIES WILL_FAIL TRUE)

@@ -20,7 +20,7 @@
 #include <unistd.h>
 
 #include "check.h"
-#include "e200/demo.h"
+#include "png.h"
 #include "e200/fb.h"
 #include "e200/app.h"
 #include "e200/filer_app.h"
@@ -376,7 +376,7 @@ static void f_choose(e200_filer_pane *p, const char *name)
         if (strcmp(e200_filer_name(p, i), name) == 0) p->sel = i;
 }
 
-/* The screen as a PBM in E200_SCREEN_DIR, when that is set, to look at. */
+/* The screen as a PNG in E200_SCREEN_DIR, when that is set, to look at. */
 static void f_shot(e200_filer_app *fa, const e200_display_profile *profile, const char *name)
 {
     const char *dir = getenv("E200_SCREEN_DIR");
@@ -386,11 +386,8 @@ static void f_shot(e200_filer_app *fa, const e200_display_profile *profile, cons
     if (e200_fb_init(&fb, px, sizeof px, profile->width, profile->height) != 0) return;
     e200_filer_host_app.render(fa, &fb);
     char path[512];
-    snprintf(path, sizeof path, "%s/%s.pbm", dir, name);
-    FILE *f = fopen(path, "wb");
-    if (!f) return;
-    e200_fb_write_pbm(&fb, f);
-    fclose(f);
+    snprintf(path, sizeof path, "%s/%s.png", dir, name);
+    e200_png_write(&fb, path);
 }
 
 /* Filer on the private sshd: Connect from the alias file, the window on

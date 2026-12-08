@@ -78,9 +78,23 @@ size_t e200_fb_storage_size_format(e200_fb_format format, int width, int height)
     }
 }
 
+static e200_fb_format format_in_use = E200_FB_FORMAT_DEFAULT;
+
+int e200_fb_use_format(e200_fb_format format)
+{
+    if (e200_fb_storage_size_format(format, 1, 1) == 0) return -1;
+    format_in_use = format;
+    return 0;
+}
+
+e200_fb_format e200_fb_format_in_use(void)
+{
+    return format_in_use;
+}
+
 size_t e200_fb_storage_size(int width, int height)
 {
-    return e200_fb_storage_size_format(E200_FB_FORMAT_DEFAULT, width, height);
+    return e200_fb_storage_size_format(format_in_use, width, height);
 }
 
 int e200_fb_init_format(e200_fb *fb, e200_fb_format format, uint8_t *storage, size_t storage_len,
@@ -108,7 +122,7 @@ int e200_fb_init_format(e200_fb *fb, e200_fb_format format, uint8_t *storage, si
 
 int e200_fb_init(e200_fb *fb, uint8_t *storage, size_t storage_len, int width, int height)
 {
-    return e200_fb_init_format(fb, E200_FB_FORMAT_DEFAULT, storage, storage_len, width, height);
+    return e200_fb_init_format(fb, format_in_use, storage, storage_len, width, height);
 }
 
 void e200_fb_mark_dirty(e200_fb *fb, e200_rect r)

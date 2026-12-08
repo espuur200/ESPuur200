@@ -75,6 +75,8 @@ libssh2 on mbedTLS (`hal_ssh.c`; see [SSH on the device](Dev-Terminal-and-SSH.md
   (decision 6). A build compiles the formats it names (`E200_FB_GREY2`,
   `E200_FB_RGB565`); the desktop compiles both, a device build only 2-bit
   so far. A drawing call checks the format once, never for each pixel.
+  The main loops take the format in use (`e200_fb_use_format`), which the
+  simulator's `--colour` sets to RGB565.
 - The caller owns the memory; the framebuffer code does not allocate. The
   main loops (`app_run.c`, `demo_run.c`) take storage of exactly the
   panel's size once, at start, with `malloc`, so a 320×240 panel costs

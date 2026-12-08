@@ -10,21 +10,6 @@
 #include "e200/hal.h"
 #include "e200/utf8.h"
 
-#define PAPER_ARGB 0xFFC8D0BCu
-#define INK_ARGB   0xFF202A24u
-
-/* A colour as the window shows it: each channel between ink's and
- * paper's, so black is ink, white paper and the greys in between. */
-static uint32_t window_color(e200_color c)
-{
-    uint32_t out = 0xFF000000u;
-    for (int sh = 0; sh < 24; sh += 8) {
-        uint32_t ink = (INK_ARGB >> sh) & 0xFFu, paper = (PAPER_ARGB >> sh) & 0xFFu;
-        uint32_t v = (c >> sh) & 0xFFu;
-        out |= ((ink * (255u - v) + paper * v + 127u) / 255u) << sh;
-    }
-    return out;
-}
 #define QUEUE_LEN  64
 
 static sim_config cfg;
@@ -163,7 +148,9 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
     if (SDL_LockTexture(texture, NULL, &pixels, &pitch) != 0) return;
     for (int y = 0; y < fb->height; y++) {
         uint32_t *dst = (uint32_t *)((uint8_t *)pixels + (size_t)y * (size_t)pitch);
-        for (int x = 0; x < fb->width; x++) dst[x] = window_color(e200_fb_get_pixel(fb, x, y));
+        /* The colours as they are: the shades in the LCD boards' greys
+         * (ADR-0006), or full colour with --colour. */
+        for (int x = 0; x < fb->width; x++) dst[x] = 0xFF000000u | e200_fb_get_pixel(fb, x, y);
     }
     SDL_UnlockTexture(texture);
     present();

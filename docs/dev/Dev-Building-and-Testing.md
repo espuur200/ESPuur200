@@ -213,7 +213,7 @@ PNG code is stb (`third_party/stb`), in the desktop build only
   reading, a host typed badly), and live, with the sshd's SFTP started in
   the run's folder (`internal-sftp -d`) so that the home directory Filer
   opens on is that folder and nothing else is read; with
-  `E200_SCREEN_DIR` set it writes its screens there as PBM. Jobs with
+  `E200_SCREEN_DIR` set it writes its screens there as PNG. Jobs with
   the server (19e): over the stand-in, a tree with Japanese names up and
   back down with the same bytes and times, Backup twice (the second
   copies nothing), Create Dir, Rename and Delete there, a cancel half

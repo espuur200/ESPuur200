@@ -52,6 +52,6 @@ The simulator asks the Hub with the settings' `E200_HUB_URL` and
 `Wait`, which then waits for the answer too:
 
 ```sh
-./build/esp200-sim --display 800x480 --screenshot out.pbm \
+./build/esp200-sim --display 800x480 --screenshot out.png \
     --keys 'Ctrl+F7 "What did I write about the keyboard?" F10 Wait' notes.md
 ```

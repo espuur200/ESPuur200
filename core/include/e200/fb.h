@@ -80,14 +80,22 @@ typedef struct {
 /* Bytes of storage needed for a framebuffer of the given format and size,
  * or 0 if the size or the format is not supported by this build. */
 size_t e200_fb_storage_size_format(e200_fb_format format, int width, int height);
-size_t e200_fb_storage_size(int width, int height); /* the default format */
+size_t e200_fb_storage_size(int width, int height); /* the format in use */
+
+/* The format e200_fb_storage_size and e200_fb_init give, which the main
+ * loops take: E200_FB_FORMAT_DEFAULT, unless another was chosen before
+ * they started (the simulator's --colour). Returns -1 if this build does
+ * not have the format. */
+int e200_fb_use_format(e200_fb_format format);
+e200_fb_format e200_fb_format_in_use(void);
 
 /* Attach caller-owned storage and clear it to white. Returns 0 on
  * success, -1 if the size or format is not supported, or the storage is
  * too small (or, for RGB565, not aligned to 2 bytes). */
 int e200_fb_init_format(e200_fb *fb, e200_fb_format format, uint8_t *storage, size_t storage_len,
                         int width, int height);
-int e200_fb_init(e200_fb *fb, uint8_t *storage, size_t storage_len, int width, int height);
+int e200_fb_init(e200_fb *fb, uint8_t *storage, size_t storage_len, int width,
+                 int height); /* the format in use */
 
 void e200_fb_clear(e200_fb *fb);
 void e200_fb_set_pixel(e200_fb *fb, int x, int y, e200_color c);

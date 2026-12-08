@@ -4,6 +4,12 @@ Written for people using an ESPuur200.
 
 The simulator runs the device's software on a PC (Linux; it has also been built on macOS), in a window that shows the panel. How to build it is in [Building and testing](../dev/Dev-Building-and-Testing.md).
 
+The window shows the screen's four shades as the LCD boards show them:
+black, dark grey (dimmed text, such as a suggestion or a menu item that
+cannot be chosen), light grey (a menu's shadow) and white. `--colour`
+gives it a full-colour framebuffer instead, as on a board built in colour;
+the screens look the same, as nothing uses colour yet.
+
 ```sh
 ./build/esp200-sim notes.md                     # edit a file on a 640x200 panel
 ./build/esp200-sim --display 640x480 notes.md   # another built-in panel
@@ -16,6 +22,7 @@ The simulator runs the device's software on a PC (Linux; it has also been built 
 ./build/esp200-sim --root vault vault/Home.md    # a note inside a vault folder
 ./build/esp200-sim                              # edit untitled.md
 ./build/esp200-sim --demo                       # display demo instead of the editor
+./build/esp200-sim --colour notes.md             # a full-colour framebuffer
 ./build/esp200-sim --list                       # list the built-in panels
 ./build/esp200-sim --help
 ```
@@ -24,17 +31,18 @@ To capture a screen without opening a window, use `--screenshot`. Add
 `--keys` to press keys first and capture the screen that results:
 
 ```sh
-./build/esp200-sim --screenshot shot.pbm notes.md
-./build/esp200-sim --screenshot shot.pbm --keys 'Alt f f Down Enter' --root vault vault/Home.md
-./build/esp200-sim --screenshot shot.pbm --keys 'Ctrl+End "some text" Enter Shift+Left*4' notes.md
-./build/esp200-sim --screenshot shot.pbm --net lost,joining notes.md
 ./build/esp200-sim --screenshot shot.png notes.md
+./build/esp200-sim --screenshot shot.png --keys 'Alt f f Down Enter' --root vault vault/Home.md
+./build/esp200-sim --screenshot shot.png --keys 'Ctrl+End "some text" Enter Shift+Left*4' notes.md
+./build/esp200-sim --screenshot shot.png --net lost,joining notes.md
+./build/esp200-sim --screenshot shot.pbm notes.md
 ```
 
-A name ending in `.png` gives a PNG with the screen's four shades (black,
-dark grey, light grey and white). Any other name gives a PBM in black and
-white, with the greys as patterns: dark grey with every third pixel left
-out along the diagonals, light grey as a checkerboard.
+A name ending in `.png` gives a PNG with the screen's four shades, 2 bits
+a pixel, or 8-bit RGB with `--colour`. Any other name gives a PBM in black
+and white, with the greys as patterns, which is what the boards show until
+their drivers show grey: dark grey with every third pixel left out along
+the diagonals, light grey as a checkerboard.
 
 `--net WIFI[:DBM][,TAILNET]` sets what the status row shows of the network
 ([the status row](User-Keys.md#the-screen)): WIFI is `up`, `connecting`, `lost`, `off` or `none`, DBM the
