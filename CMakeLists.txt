@@ -91,6 +91,16 @@ set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 target_link_libraries(e200core PUBLIC Threads::Threads e200opus)
 target_compile_options(e200core PRIVATE ${E200_WARNINGS})
+# Both framebuffer formats, for the simulator and the tests (ADR-0006,
+# decision 6); a device build compiles only the one it chooses.
+target_compile_definitions(e200core PUBLIC E200_FB_GREY2=1 E200_FB_RGB565=1)
+
+# PNG files of the framebuffer through stb, on the desktop only: the
+# simulator's screenshots and the render tests' golden images.
+add_library(e200png STATIC sim/png.c)
+target_include_directories(e200png PUBLIC sim PRIVATE third_party/stb)
+target_link_libraries(e200png PUBLIC e200core)
+target_compile_options(e200png PRIVATE ${E200_WARNINGS})
 
 # ---- Desktop simulator ------------------------------------------------------
 
@@ -99,7 +109,7 @@ if(E200_BUILD_SIM)
   find_package(SDL2 QUIET)
   if(TARGET SDL2::SDL2)
     add_executable(esp200-sim sim/main.c sim/sim_hal.c)
-    target_link_libraries(esp200-sim PRIVATE e200core SDL2::SDL2)
+    target_link_libraries(esp200-sim PRIVATE e200core e200png SDL2::SDL2)
     target_compile_options(esp200-sim PRIVATE ${E200_WARNINGS})
     target_compile_definitions(esp200-sim PRIVATE E200_SIM_DICT="${E200_DICT}")
     set(E200_HAVE_SIM ON)
@@ -142,7 +152,7 @@ if(E200_BUILD_TESTS)
   enable_testing()
 
   add_executable(test_core tests/test_core.c)
-  target_link_libraries(test_core PRIVATE e200core)
+  target_link_libraries(test_core PRIVATE e200core e200png)
   target_compile_options(test_core PRIVATE ${E200_WARNINGS})
   add_test(NAME core COMMAND test_core)
 
@@ -264,7 +274,7 @@ if(E200_BUILD_TESTS)
   add_test(NAME ime COMMAND test_ime)
 
   add_executable(test_render tests/test_render.c)
-  target_link_libraries(test_render PRIVATE e200core)
+  target_link_libraries(test_render PRIVATE e200core e200png)
   target_compile_options(test_render PRIVATE ${E200_WARNINGS})
   target_compile_definitions(test_render PRIVATE
     E200_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden"

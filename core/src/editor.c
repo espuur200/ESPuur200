@@ -769,13 +769,13 @@ static void draw_pilcrow(const e200_grid *g, int col, int row)
     if (stem - left < 1) stem = (int16_t)(left + 1);
     e200_rect bowl = {left, top, (int16_t)(stem - left), bowl_h};
     e200_rect s1 = {stem, top, 1, (int16_t)(bottom - top)};
-    e200_fb_fill_rect(g->fb, bowl, E200_FILL_INVERT);
-    e200_fb_fill_rect(g->fb, s1, E200_FILL_INVERT);
+    e200_fb_invert_rect(g->fb, bowl);
+    e200_fb_invert_rect(g->fb, s1);
     if (c.w >= 6) {
         e200_rect s2 = {(int16_t)(stem + 2), top, 1, (int16_t)(bottom - top)};
         e200_rect cap = {(int16_t)(stem + 1), top, 1, 1};
-        e200_fb_fill_rect(g->fb, s2, E200_FILL_INVERT);
-        e200_fb_fill_rect(g->fb, cap, E200_FILL_INVERT);
+        e200_fb_invert_rect(g->fb, s2);
+        e200_fb_invert_rect(g->fb, cap);
     }
 }
 
@@ -810,12 +810,14 @@ void e200_rowcache_free(e200_rowcache *c)
     memset(c, 0, sizeof *c);
 }
 
-/* Make the cache fit rows of this span and height, with room for `slots`
- * rows; it is emptied when they change. False if memory ran out. */
-static bool cache_fit(e200_rowcache *c, e200_rect row, int slots)
+/* Make the cache fit rows of this span and height in fb's format, with
+ * room for `slots` rows; it is emptied when they change. False if memory
+ * ran out. */
+static bool cache_fit(e200_rowcache *c, const e200_fb *fb, e200_rect row, int slots)
 {
+    size_t slot_bytes = e200_fb_area_bytes(fb, row.x, row.w, row.h);
     if (c->pixels && c->x0 == row.x && c->x1 == row.x + row.w && c->cell_h == row.h &&
-        c->slots >= slots)
+        c->slot_bytes == slot_bytes && c->slots >= slots)
         return true;
     unsigned long hits = c->hits, misses = c->misses;
     e200_rowcache_free(c);
@@ -825,8 +827,7 @@ static bool cache_fit(e200_rowcache *c, e200_rect row, int slots)
     c->x0 = row.x;
     c->x1 = row.x + row.w;
     c->cell_h = row.h;
-    c->row_bytes = (size_t)(((c->x1 - 1) >> 3) - (c->x0 >> 3) + 1);
-    c->slot_bytes = c->row_bytes * (size_t)row.h;
+    c->slot_bytes = slot_bytes;
     c->pixels = malloc(c->slot_bytes * (size_t)slots);
     c->keys = calloc((size_t)slots, sizeof *c->keys);
     c->stamps = calloc((size_t)slots, sizeof *c->stamps);
@@ -843,26 +844,11 @@ static bool cache_fit(e200_rowcache *c, e200_rect row, int slots)
 /* Copy one row's pixels between the frame (at row.y) and a slot. */
 static void cache_copy(const e200_rowcache *c, e200_fb *fb, int y, uint8_t *slot, bool to_frame)
 {
-    int b0 = c->x0 >> 3;
-    uint8_t first = (uint8_t)(0xFFu >> (c->x0 & 7));
-    uint8_t last = (uint8_t)(0xFFu << (7 - ((c->x1 - 1) & 7)));
-    size_t n = c->row_bytes;
-    if (n == 1) first = last = (uint8_t)(first & last);
-    for (int k = 0; k < c->cell_h; k++) {
-        if (y + k < 0 || y + k >= fb->height) continue;
-        uint8_t *d = fb->bits + (size_t)(y + k) * fb->stride + b0;
-        uint8_t *s = slot + (size_t)k * n;
-        if (!to_frame) {
-            memcpy(s, d, n);
-            continue;
-        }
-        d[0] = (uint8_t)((d[0] & ~first) | (s[0] & first));
-        if (n > 2) memcpy(d + 1, s + 1, n - 2);
-        if (n > 1) d[n - 1] = (uint8_t)((d[n - 1] & ~last) | (s[n - 1] & last));
-    }
+    e200_rect r = {(int16_t)c->x0, (int16_t)y, (int16_t)(c->x1 - c->x0), (int16_t)c->cell_h};
     if (to_frame)
-        e200_fb_mark_dirty(fb, (e200_rect){(int16_t)c->x0, (int16_t)y,
-                                           (int16_t)(c->x1 - c->x0), (int16_t)c->cell_h});
+        e200_fb_restore(fb, r, slot);
+    else
+        e200_fb_save(fb, r, slot);
 }
 
 /* The slot holding `key`, or NULL. */
@@ -912,7 +898,7 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
     e200_rowcache *cache = e->rows;
     if (cache) {
         e200_rect span = e200_grid_rect(g, region.col, region.row, region.cols, 1);
-        if (cache_fit(cache, span, 2 * region.rows + 2))
+        if (cache_fit(cache, g->fb, span, 2 * region.rows + 2))
             cache->draws++;
         else
             cache = NULL;
@@ -990,11 +976,8 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
         uint64_t key = 0;
         uint8_t *slot = NULL;
         if (cache) {
-            /* Dimmed text's pixels follow (x + y) % 3, so the row's place
-             * in that pattern is part of what it looks like. */
             key = mix(mix(mix(14695981039346656037ull, (uintptr_t)g->font), (uint64_t)r.indent),
-                      (uint64_t)n | (uint64_t)end_selected << 32 | (uint64_t)pilcrow << 33 |
-                          (uint64_t)(py % 3) << 34);
+                      (uint64_t)n | (uint64_t)end_selected << 32 | (uint64_t)pilcrow << 33);
             for (int i = 0; i < n; i++)
                 key = mix(key, (uint64_t)items[i].cp | (uint64_t)items[i].w << 32 |
                                    (uint64_t)items[i].attrs << 40);
@@ -1027,7 +1010,7 @@ void e200_editor_draw(const e200_editor *e, const e200_grid *g, e200_region regi
         /* A block cursor would be indistinguishable from the end of a
          * selection, so while selecting the cursor is a thin bar. */
         if (has_sel) cell.w = 2;
-        e200_fb_fill_rect(g->fb, cell, E200_FILL_INVERT);
+        e200_fb_invert_rect(g->fb, cell);
     }
 }
 

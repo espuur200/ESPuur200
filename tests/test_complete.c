@@ -792,7 +792,7 @@ static void test_client(void)
 
 static e200_app app;
 static uint64_t now_ms = 1000;
-static uint8_t fb_bits[(640 / 8) * 200];
+static uint8_t fb_bits[E200_FB_BYTES(640, 200)];
 
 static bool press(e200_key key, uint32_t ch, uint8_t mods)
 {

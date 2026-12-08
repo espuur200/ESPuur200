@@ -710,7 +710,7 @@ void e200_chatpane_draw(e200_chatpane *p, const e200_grid *g, e200_region r, boo
         e200_editor_draw(&p->trans, g, t);
     }
     e200_rect line = e200_grid_rect(g, r.col, t.row + t.rows - 1, r.cols, 1);
-    e200_fb_hline(g->fb, line.x, line.y + line.h - 1, line.w, 1);
+    e200_fb_hline(g->fb, line.x, line.y + line.h - 1, line.w, E200_BLACK);
 
     /* The quotes waiting, then the question after a prompt. */
     int qrow = t.row + t.rows;

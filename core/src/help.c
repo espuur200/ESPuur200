@@ -342,7 +342,7 @@ void e200_help_draw(e200_help *h, const e200_grid *g, const e200_layout *l)
     e200_grid_put(g, c.col + (tw < c.cols ? (c.cols - tw) / 2 : 0), c.row, p->title, c.cols,
                   E200_ATTR_BOLD);
     e200_rect r = e200_grid_rect(g, c.col, c.row, c.cols, 1);
-    e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, 1);
+    e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, E200_BLACK);
 
     h->font = g->font;
     h->width = c.cols - 2;

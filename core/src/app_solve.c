@@ -707,7 +707,7 @@ static void framed(const e200_grid *g, int right, int bottom, int w, const char 
     e200_grid_fill(g, col, bottom - 2, w, 2, E200_ATTR_NORMAL);
     e200_grid_put(g, col + 1, bottom - 2, l1, w - 2, E200_ATTR_NORMAL);
     e200_grid_put(g, col + 1, bottom - 1, l2, w - 2, E200_ATTR_NORMAL);
-    e200_fb_frame_rect(g->fb, e200_grid_rect(g, col, bottom - 2, w, 2));
+    e200_fb_frame_rect(g->fb, e200_grid_rect(g, col, bottom - 2, w, 2), E200_BLACK);
 }
 
 static void draw_calc(e200_calc_app *a, const e200_grid *g, int top, int bottom, int left,

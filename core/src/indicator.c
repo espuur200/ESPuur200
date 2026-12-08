@@ -66,10 +66,10 @@ int e200_indicator_cells(void)
 typedef struct {
     e200_fb *fb;
     int x, y, w, s; /* the icon's box: w by s pixels */
-    int fg, bg;  /* ink values */
+    e200_color fg, bg;
 } pen;
 
-static void dot(const pen *p, int x, int y, int ink)
+static void dot(const pen *p, int x, int y, e200_color ink)
 {
     if (x >= p->x && x < p->x + p->w && y >= p->y && y < p->y + p->s)
         e200_fb_set_pixel(p->fb, x, y, ink);
@@ -179,7 +179,8 @@ void e200_indicator_draw(const e200_grid *g, int col, int row, unsigned attrs)
     bool wifi, lock;
     if (!g || !g->fb || icons(&wifi, &lock) == 0) return;
     bool inverse = (attrs & E200_ATTR_INVERSE) != 0;
-    pen p = {g->fb, 0, 0, 0, 0, inverse ? 0 : 1, inverse ? 1 : 0};
+    pen p = {g->fb, 0, 0, 0, 0, inverse ? E200_WHITE : E200_BLACK,
+             inverse ? E200_BLACK : E200_WHITE};
     e200_grid_fill(g, col, row, e200_indicator_cells(), 1, attrs);
     if (wifi) {
         e200_rect r = e200_grid_rect(g, col, row, WIFI_CELLS, 1);

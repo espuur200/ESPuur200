@@ -775,7 +775,7 @@ static void test_app(void)
     /* Into notes, tag both files, copy them to the other window (the
      * root) with F2 and F10. */
     e200_fb fb;
-    static uint8_t px[640 * 200 / 8];
+    static uint8_t px[E200_FB_BYTES(640, 200)];
     e200_fb_init(&fb, px, sizeof px, 640, 200);
     press(&a, &e200_filer_host_app, E200_KEY_ENTER, 0, 0);
     CHECK_EQ(strcmp(a.pane[0].rel, "notes"), 0);
@@ -914,7 +914,7 @@ static void test_narrow(void)
     e200_filer_app_init(&a, &prof, NULL, root);
     e200_filer_host_app.shown(&a);
     e200_fb fb;
-    static uint8_t px[320 * 240 / 8];
+    static uint8_t px[E200_FB_BYTES(320, 240)];
     e200_fb_init(&fb, px, sizeof px, 320, 240);
     e200_filer_host_app.render(&a, &fb);
     CHECK(a.narrow);
@@ -1063,7 +1063,7 @@ static void test_app_19b(void)
     e200_filer_app_init(&a, &prof, NULL, root);
     e200_filer_host_app.shown(&a);
     e200_fb fb;
-    static uint8_t px[640 * 200 / 8];
+    static uint8_t px[E200_FB_BYTES(640, 200)];
     e200_fb_init(&fb, px, sizeof px, 640, 200);
     e200_filer_host_app.render(&a, &fb);
 

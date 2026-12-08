@@ -24,8 +24,10 @@ experiment decides whether it can.
    for each pixel. The drawing calls take a colour instead of ink and
    paper (decision 6); the four shades are named colours, and a 2-bit
    framebuffer takes each colour as the nearest of them. The layout of the
-   bits in memory is chosen in the first core step, for what the drivers
-   need. It takes 54 KB at 792×272, 58 KB at 640×360 and
+   bits in memory was chosen in the first core step (E10b): two planes of
+   1 bit a pixel, one set for dark grey and black, the other for light
+   grey and black, so that the glyph code works a plane at a time as it
+   did on one, and a driver can take either plane as it is. It takes 54 KB at 792×272, 58 KB at 640×360 and
    19 KB at 320×240. Every board's framebuffer is already in PSRAM (a
    `malloc` over 2 KB goes there).
 2. **Every board being developed shows the four shades.** The CrowPanel

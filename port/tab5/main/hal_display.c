@@ -10,6 +10,7 @@
 #include "driver/ledc.h"
 #include "esp_cache.h"
 #include "esp_check.h"
+#include "esp_heap_caps.h"
 #include "esp_ldo_regulator.h"
 #include "esp_lcd_mipi_dsi.h"
 #include "esp_lcd_panel_io.h"
@@ -48,6 +49,12 @@ static const char *TAG = "display";
 static uint16_t *frame;
 static esp_lcd_panel_handle_t panel;
 static const e200_fb *shown_fb; /* the framebuffer the editor draws in, for the dump */
+/* The framebuffer in black and white (e200_fb_mono_row), each flush's rows
+ * brought up to date first: dark and light grey show as the patterns the
+ * core drew before it had grey, until this driver shows the greys
+ * (ADR-0006). In PSRAM, taken at the first flush. */
+static uint8_t *view;
+static int view_stride;
 static bool asleep;
 static int bright = BRIGHT_DEFAULT;
 
@@ -256,12 +263,18 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
     if (x1 > LOGICAL_W) x1 = LOGICAL_W;
     if (y1 > LOGICAL_H) y1 = LOGICAL_H;
     if (x1 <= x0 || y1 <= y0) return;
+    if (!view) {
+        view_stride = (fb->width + 7) / 8;
+        view = heap_caps_calloc((size_t)fb->height, (size_t)view_stride, MALLOC_CAP_SPIRAM);
+        if (!view) return;
+    }
+    for (int y = y0; y < y1; y++) e200_fb_mono_row(fb, y, view + (size_t)y * view_stride);
     for (int x = x0; x < x1; x++) {
         uint16_t *top = frame + (size_t)(PANEL_H - 2 - 2 * x) * PANEL_W;
-        const uint8_t *col = fb->bits + (x >> 3);
+        const uint8_t *col = view + (x >> 3);
         const unsigned shift = 7u - (unsigned)(x & 7);
         for (int y = y0; y < y1; y++) {
-            const uint16_t c = ((col[(size_t)y * fb->stride] >> shift) & 1u) ? INK : PAPER;
+            const uint16_t c = ((col[(size_t)y * view_stride] >> shift) & 1u) ? INK : PAPER;
             uint16_t *p = top + 2 * y;
             p[0] = c;
             p[1] = c;
@@ -293,7 +306,8 @@ void port_display_dump(void)
     uint32_t sum = 2166136261u;
     printf("\n[e200-screen %d %d]\n", fb->width, fb->height);
     for (int y = 0; y < fb->height; y++) {
-        const uint8_t *row = fb->bits + (size_t)y * fb->stride;
+        uint8_t row[128];
+        e200_fb_mono_row(fb, y, row);
         for (size_t i = 0; i < nbytes; i++) {
             line[2 * i] = hex[row[i] >> 4];
             line[2 * i + 1] = hex[row[i] & 15u];

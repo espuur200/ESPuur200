@@ -1255,8 +1255,7 @@ static bool draw_shape(const e200_grid *g, int col, int row, uint32_t cp, unsign
 {
     e200_rect r = e200_grid_rect(g, col, row, 1, 1);
     bool inv = (attrs & E200_ATTR_INVERSE) != 0;
-    int ink = inv ? 0 : 1;
-    e200_fill fg = inv ? E200_FILL_PAPER : E200_FILL_INK;
+    e200_color ink = inv ? E200_WHITE : E200_BLACK;
 
     if (cp >= 0x2500 && cp <= 0x257F) {
         unsigned arms = box_arms[cp - 0x2500];
@@ -1282,8 +1281,8 @@ static bool draw_shape(const e200_grid *g, int col, int row, uint32_t cp, unsign
     } else if (cp == 0x2590) {
         b.w = (int16_t)(r.w - r.w / 2);
         b.x = (int16_t)(r.x + r.w / 2);
-    } else if (cp >= 0x2591 && cp <= 0x2593) { /* shades */
-        e200_fb_fill_rect(g->fb, r, E200_FILL_DITHER);
+    } else if (cp >= 0x2591 && cp <= 0x2593) { /* shades: light, medium and dark */
+        e200_fb_fill_rect(g->fb, r, cp == 0x2593 ? E200_DARK : E200_LIGHT);
         return true;
     } else if (cp == 0x2594) {
         b.h = (int16_t)(r.h / 8 > 0 ? r.h / 8 : 1);
@@ -1291,7 +1290,7 @@ static bool draw_shape(const e200_grid *g, int col, int row, uint32_t cp, unsign
         b.w = (int16_t)(r.w / 8 > 0 ? r.w / 8 : 1);
         b.x = (int16_t)(r.x + r.w - b.w);
     }
-    if (b.w > 0 && b.h > 0) e200_fb_fill_rect(g->fb, b, fg);
+    if (b.w > 0 && b.h > 0) e200_fb_fill_rect(g->fb, b, ink);
     return true;
 }
 

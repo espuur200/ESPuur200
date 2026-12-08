@@ -244,7 +244,9 @@ static void flush(const e200_fb *fb, e200_rect dirty)
     int64_t t0 = esp_timer_get_time();
     int rows = 0;
     for (int y = y0; y < y1; y++) {
-        const uint8_t *now = fb->bits + (size_t)y * fb->stride;
+        /* The shades in black and white: the panel shows only those. */
+        uint8_t now[E200_FB_MAX_DIM / 8];
+        e200_fb_mono_row(fb, y, now);
         if (memcmp(now, image[y], nbytes) == 0) continue;
         memcpy(image[y], now, nbytes);
         rows++;

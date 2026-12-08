@@ -11,7 +11,8 @@ This project is not affiliated with or endorsed by HP.
 
 ## What it does
 
-- A portable C core: 1-bit framebuffer, bitmap fonts with Japanese support,
+- A portable C core: a framebuffer of four shades of grey (full colour as an
+  option), bitmap fonts with Japanese support,
   UTF-8 handling, a character-cell grid, display profiles and a first set of
   layout rules.
 - A hardware layer interface that the core uses for the display, keyboard,

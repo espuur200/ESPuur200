@@ -842,7 +842,7 @@ static void type(e200_app *app, const char *ascii)
 static void test_app(void)
 {
     static e200_app app;
-    static uint8_t storage[(640 / 8) * 200];
+    static uint8_t storage[E200_FB_BYTES(640, 200)];
     const char *path = "test_app_tmp.md";
     const e200_display_profile *profile = e200_profile_find("640x200");
     char back[128];
@@ -1138,7 +1138,7 @@ static void test_app_search(void)
     CHECK_EQ(app.ed.cursor, e200_buf_len(&app.ed.buf) - 3);
 
     /* Every dialog draws, on a narrow screen too. */
-    static uint8_t storage[(640 / 8) * 200];
+    static uint8_t storage[E200_FB_BYTES(640, 200)];
     e200_fb fb;
     CHECK_EQ(e200_fb_init(&fb, storage, sizeof storage, 640, 200), 0);
     CHECK(press(&app, E200_KEY_F5, 0, 0));
@@ -1252,7 +1252,7 @@ static void menu_keys_press(e200_app *app, const char *keys)
 static void test_app_view(void)
 {
     static e200_app app;
-    static uint8_t storage[(640 / 8) * 200];
+    static uint8_t storage[E200_FB_BYTES(640, 200)];
     const e200_display_profile *profile = e200_profile_find("640x200");
     e200_fb fb;
     CHECK_EQ(e200_fb_init(&fb, storage, sizeof storage, 640, 200), 0);
@@ -1382,7 +1382,7 @@ static void test_row_cache(void)
         "> quote ", "`code` ", "```\n", "x", "a long run of words to wrap the row ",
     };
     enum { W = 330, H = 120 };
-    static uint8_t a_bits[(W + 7) / 8 * H], b_bits[(W + 7) / 8 * H];
+    static uint8_t a_bits[E200_FB_BYTES(W, H)], b_bits[E200_FB_BYTES(W, H)];
     const int sizes[] = {16, 12};
     unsigned long hits = 0;
     int mismatches = 0;

@@ -1,6 +1,10 @@
 /* Render fixed screens for several panels and compare each result with a
  * reference image in tests/golden.
  *
+ * The references are PNG, compared by their decoded pixels. Each screen is
+ * also drawn into an RGB565 framebuffer, whose every pixel must read as
+ * the same shade as in the 2-bit one (ADR-0006, decision 6).
+ *
  * To accept new output as the reference, run with E200_UPDATE_GOLDEN=1 and
  * review the changed images before committing them. */
 #define _POSIX_C_SOURCE 200809L
@@ -25,6 +29,7 @@
 #include "e200/launcher.h"
 #include "e200/llmconv.h"
 #include "e200/term_app.h"
+#include "png.h"
 
 #ifndef E200_TEST_DICT
 #error "E200_TEST_DICT must be defined by the build"
@@ -34,11 +39,9 @@
 #error "E200_GOLDEN_DIR must be defined by the build"
 #endif
 
-#define MAX_IMAGE (32 + (1024 / 8) * 768)
-
-static uint8_t storage[(1024 / 8) * 768];
-static uint8_t actual[MAX_IMAGE];
-static uint8_t expected[MAX_IMAGE + 1];
+static uint8_t storage[E200_FB_BYTES_GREY2(1024, 768)];
+static uint16_t storage565[1024 * 768];
+static uint8_t actual_rgb[1024 * 768 * 3];
 
 typedef enum {
     SCREEN_DEMO, SCREEN_EDITOR, SCREEN_BROWSER, SCREEN_SWITCHER, SCREEN_GHOST, SCREEN_IME, SCREEN_OFFER,
@@ -732,14 +735,19 @@ static const struct {
     {{E200_WIFI_UP, -50, E200_TAILNET_NONE}, 0},
 };
 
-static size_t render(screen kind, const char *display, int font_px, int net)
+static bool render(screen kind, const char *display, int font_px, int net, e200_fb_format format,
+                   e200_fb *out)
 {
     e200_indicator_update(NULL, 0);
     if (net > 0) e200_indicator_update(&nets[net].net, nets[net].now_ms);
     e200_display_profile p;
     e200_fb fb;
     if (!e200_profile_parse(display, &p)) return 0;
-    if (e200_fb_init(&fb, storage, sizeof storage, p.width, p.height) != 0) return 0;
+    if (format == E200_FB_FORMAT_GREY2
+            ? e200_fb_init_format(&fb, format, storage, sizeof storage, p.width, p.height) != 0
+            : e200_fb_init_format(&fb, format, (uint8_t *)storage565, sizeof storage565, p.width,
+                                  p.height) != 0)
+        return 0;
 
     if (kind == SCREEN_DEMO)
         render_demo(&fb, &p, font_px);
@@ -848,19 +856,19 @@ static size_t render(screen kind, const char *display, int font_px, int net)
     } else if (!render_lists(&fb, &p, font_px, kind))
         return 0;
 
-    int n = snprintf((char *)actual, 32, "P4\n%u %u\n", (unsigned)fb.width, (unsigned)fb.height);
-    size_t body = (size_t)fb.stride * fb.height;
-    memcpy(actual + n, fb.bits, body);
     e200_indicator_update(NULL, 0);
-    return (size_t)n + body;
+    *out = fb;
+    return true;
 }
 
-static int write_file(const char *path, const uint8_t *data, size_t len)
+/* Pixels whose shade differs between two framebuffers of the same size. */
+static long shade_diff(const e200_fb *a, const e200_fb *b)
 {
-    FILE *f = fopen(path, "wb");
-    if (!f) return -1;
-    int ok = fwrite(data, 1, len, f) == len;
-    return (fclose(f) == 0 && ok) ? 0 : -1;
+    long n = 0;
+    for (int y = 0; y < a->height; y++)
+        for (int x = 0; x < a->width; x++)
+            n += e200_fb_get_shade(a, x, y) != e200_fb_get_shade(b, x, y);
+    return n;
 }
 
 int main(void)
@@ -995,37 +1003,47 @@ int main(void)
                  cases[i].font_px);
         if (cases[i].net > 0)
             snprintf(name + strlen(name), sizeof name - strlen(name), "_net%d", cases[i].net);
-        snprintf(golden, sizeof golden, "%s/%s.pbm", E200_GOLDEN_DIR, name);
-        snprintf(out, sizeof out, "%s.actual.pbm", name);
+        snprintf(golden, sizeof golden, "%s/%s.png", E200_GOLDEN_DIR, name);
+        snprintf(out, sizeof out, "%s.actual.png", name);
 
-        size_t len = render(cases[i].kind, cases[i].display, cases[i].font_px, cases[i].net);
-        CHECK(len > 0);
-        if (len == 0) continue;
+        e200_fb fb, fb565;
+        bool ok = render(cases[i].kind, cases[i].display, cases[i].font_px, cases[i].net,
+                         E200_FB_FORMAT_RGB565, &fb565);
+        CHECK(ok);
+        ok = ok && render(cases[i].kind, cases[i].display, cases[i].font_px, cases[i].net,
+                          E200_FB_FORMAT_GREY2, &fb);
+        CHECK(ok);
+        if (!ok) continue;
+        long mixed = shade_diff(&fb, &fb565);
+        if (mixed) fprintf(stderr, "FAIL %s: %ld pixels of another shade in RGB565\n", name, mixed);
+        CHECK_EQ(mixed, 0);
 
         if (update) {
-            CHECK_EQ(write_file(golden, actual, len), 0);
+            CHECK_EQ(e200_png_write(&fb, golden), 0);
             printf("updated %s\n", golden);
             continue;
         }
 
-        FILE *f = fopen(golden, "rb");
-        if (!f) {
-            check_count++;
+        int gw = 0, gh = 0;
+        uint8_t *expected = NULL;
+        check_count++;
+        if (e200_png_read_rgb(golden, &gw, &gh, &expected) != 0) {
             check_failures++;
             fprintf(stderr, "FAIL %s: no reference image at %s\n", name, golden);
-            write_file(out, actual, len);
+            e200_png_write(&fb, out);
             continue;
         }
-        size_t got = fread(expected, 1, sizeof expected, f);
-        fclose(f);
-        if (got != len || memcmp(expected, actual, len) != 0) {
-            check_count++;
+        e200_png_fb_rgb(&fb, actual_rgb);
+        long differ = 0;
+        if (gw == fb.width && gh == fb.height)
+            for (size_t k = 0, n = (size_t)gw * (size_t)gh; k < n; k++)
+                differ += memcmp(expected + 3 * k, actual_rgb + 3 * k, 3) != 0;
+        free(expected);
+        if (gw != fb.width || gh != fb.height || differ) {
             check_failures++;
-            write_file(out, actual, len);
-            fprintf(stderr, "FAIL %s: differs from %s; actual output written to %s\n", name,
-                    golden, out);
-        } else {
-            check_count++;
+            e200_png_write(&fb, out);
+            fprintf(stderr, "FAIL %s: %ld pixels differ from %s; actual output written to %s\n",
+                    name, differ, golden, out);
         }
     }
     return check_report("test_render");

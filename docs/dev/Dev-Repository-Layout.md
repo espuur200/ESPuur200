@@ -6,7 +6,7 @@ Written for people working on ESPuur200's code or hardware.
 |---|---|
 | `core/` | Portable C code. Depends only on the hardware layer, the C library and POSIX files, folders, sockets and threads. |
 | `core/include/e200/hal.h` | The hardware layer interface. |
-| `sim/` | Desktop simulator: the hardware layer on SDL2, with TLS from OpenSSL and SSH from libssh2. |
+| `sim/` | Desktop simulator: the hardware layer on SDL2, with TLS from OpenSSL and SSH from libssh2; PNG files of the framebuffer (`png.c`), which the render tests use too. |
 | `port/components/e200core/` | The core as an ESP-IDF component, shared by the device ports. |
 | `port/components/e200port/` | The port code every board shares: start-up, keys, keyboards, Wi-Fi and TLS, the console uploads, the SD card, power states, the storage checks; `port.h` lists what each board provides. |
 | `port/cores3/` | ESP-IDF project for the M5Stack CoreS3-SE: its board, display and SD card files, configuration and partition table. |
@@ -35,6 +35,7 @@ Written for people working on ESPuur200's code or hardware.
 | `third_party/mozc/` | Where the Mozc open-source dictionary is downloaded to. Only its README is checked in. |
 | `third_party/libssh2/` | libssh2 at a pinned, unmerged revision with mbedTLS 4 support and three local fixes, for the device's terminal; its README says which and why. |
 | `port/components/libssh2/` | Builds it as an ESP-IDF component. |
+| `third_party/stb/` | stb's PNG writer and reader (public domain or MIT), for the simulator's screenshots and the render tests' golden images; the desktop build only. |
 | `third_party/opus/` | libopus 1.5.2 (BSD 3-clause), the encoder for long recordings, built in fixed point for both targets (`cmake/opus.cmake`); the parts of the release the build uses, unchanged. |
 | `third_party/naga10/` | Naga10 10-dot bitmap font, the complete upstream archive (its own terms; see the README's Licence). |
 | `docs/` | The documentation ([Home](../Home.md)). |

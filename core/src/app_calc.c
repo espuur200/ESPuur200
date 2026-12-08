@@ -959,7 +959,7 @@ static void draw_pick(e200_calc_app *a, const e200_grid *g, const e200_layout *l
             unsigned at = i == a->pick_focus ? E200_ATTR_INVERSE : E200_ATTR_NORMAL;
             e200_grid_put_field(g, x + 4, y, 9, choice_label(a->pick_keys[i]), at);
             if (at == E200_ATTR_NORMAL) /* a field's outline, as HP Calc's */
-                e200_fb_frame_rect(g->fb, e200_grid_rect(g, x + 4, y, 9, 1));
+                e200_fb_frame_rect(g->fb, e200_grid_rect(g, x + 4, y, 9, 1), E200_BLACK);
         }
         return;
     }
@@ -2277,7 +2277,7 @@ static void render(void *self, e200_fb *fb)
     /* The rule above the calc line, with the annunciators. */
     int xrow = r.row + r.rows - 1, arow = xrow - 1;
     e200_rect rule = e200_grid_rect(&g, left, arow, r.col + r.cols - left, 1);
-    e200_fb_hline(fb, rule.x, rule.y + rule.h / 2, rule.w, 1);
+    e200_fb_hline(fb, rule.x, rule.y + rule.h / 2, rule.w, E200_BLACK);
     e200_grid_put_field(&g, left + 1, arow, 5, " RPN ", E200_ATTR_NORMAL);
     int ann = left + 7; /* where the next annunciator goes */
     if (math && c->angle != E200_DEC_DEG) {

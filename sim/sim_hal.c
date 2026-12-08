@@ -12,6 +12,19 @@
 
 #define PAPER_ARGB 0xFFC8D0BCu
 #define INK_ARGB   0xFF202A24u
+
+/* A colour as the window shows it: each channel between ink's and
+ * paper's, so black is ink, white paper and the greys in between. */
+static uint32_t window_color(e200_color c)
+{
+    uint32_t out = 0xFF000000u;
+    for (int sh = 0; sh < 24; sh += 8) {
+        uint32_t ink = (INK_ARGB >> sh) & 0xFFu, paper = (PAPER_ARGB >> sh) & 0xFFu;
+        uint32_t v = (c >> sh) & 0xFFu;
+        out |= ((ink * (255u - v) + paper * v + 127u) / 255u) << sh;
+    }
+    return out;
+}
 #define QUEUE_LEN  64
 
 static sim_config cfg;
@@ -107,7 +120,9 @@ static void log_flush(const e200_fb *fb, bool new_screen)
     static size_t last_size;
     if (on < 0) on = getenv("E200_SIM_FLUSH_LOG") != NULL;
     if (!on) return;
-    size_t size = (size_t)fb->height * fb->stride;
+    /* A row of the framebuffer's storage: both planes, or the pixels. */
+    size_t row_bytes = fb->format == E200_FB_FORMAT_GREY2 ? 2 * (size_t)fb->stride : fb->stride;
+    size_t size = (size_t)fb->height * row_bytes;
     if (last_size != size) {
         free(last);
         last = calloc(1, size);
@@ -116,13 +131,22 @@ static void log_flush(const e200_fb *fb, bool new_screen)
     }
     int y0 = -1, y1 = -1;
     for (int y = 0; y < fb->height; y++) {
-        const uint8_t *row = fb->bits + (size_t)y * fb->stride;
-        if (memcmp(row, last + (size_t)y * fb->stride, fb->stride) == 0) continue;
+        uint8_t *was = last + (size_t)y * row_bytes;
+        const uint8_t *now = fb->format == E200_FB_FORMAT_GREY2
+                                 ? fb->hi + (size_t)y * fb->stride
+                                 : (const uint8_t *)(fb->rgb + (size_t)y * fb->width);
+        bool same = memcmp(was, now, fb->stride) == 0;
+        if (fb->format == E200_FB_FORMAT_GREY2)
+            same = same &&
+                   memcmp(was + fb->stride, fb->lo + (size_t)y * fb->stride, fb->stride) == 0;
+        if (same) continue;
         if (y0 < 0) y0 = y;
         y1 = y;
+        memcpy(was, now, fb->stride);
+        if (fb->format == E200_FB_FORMAT_GREY2)
+            memcpy(was + fb->stride, fb->lo + (size_t)y * fb->stride, fb->stride);
     }
     if (y0 < 0) return;
-    memcpy(last, fb->bits, size);
     fprintf(stderr, "[flush] %llu ms: rows %d-%d%s\n", (unsigned long long)e200_hal_millis(), y0,
             y1, new_screen ? ", new screen" : "");
 }
@@ -139,9 +163,7 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
     if (SDL_LockTexture(texture, NULL, &pixels, &pitch) != 0) return;
     for (int y = 0; y < fb->height; y++) {
         uint32_t *dst = (uint32_t *)((uint8_t *)pixels + (size_t)y * (size_t)pitch);
-        const uint8_t *src = fb->bits + (size_t)y * fb->stride;
-        for (int x = 0; x < fb->width; x++)
-            dst[x] = ((src[x >> 3] >> (7 - (x & 7))) & 1) ? INK_ARGB : PAPER_ARGB;
+        for (int x = 0; x < fb->width; x++) dst[x] = window_color(e200_fb_get_pixel(fb, x, y));
     }
     SDL_UnlockTexture(texture);
     present();

@@ -406,14 +406,13 @@ typedef struct {
 static void dot(const area *ar, long x, long y)
 {
     if (x >= 0 && y >= 0 && x < ar->w && y < ar->h)
-        e200_fb_set_pixel(ar->fb, ar->x0 + (int)x, ar->y0 + (int)y, 1);
+        e200_fb_set_pixel(ar->fb, ar->x0 + (int)x, ar->y0 + (int)y, E200_BLACK);
 }
 
 static void flip(const area *ar, long x, long y)
 {
     if (x < 0 || y < 0 || x >= ar->w || y >= ar->h) return;
-    int sx = ar->x0 + (int)x, sy = ar->y0 + (int)y;
-    e200_fb_set_pixel(ar->fb, sx, sy, !e200_fb_get_pixel(ar->fb, sx, sy));
+    e200_fb_invert_rect(ar->fb, (e200_rect){(int16_t)(ar->x0 + x), (int16_t)(ar->y0 + y), 1, 1});
 }
 
 static int outcode(const area *ar, long x, long y)
@@ -517,8 +516,8 @@ void e200_plot_ui_draw(e200_calc_app *a, const e200_grid *g, int col, int row, i
     if (ar.w < 8 || ar.h < 8) return;
     compute(a, ar.w, ar.h);
     /* The frame, left and foot. */
-    e200_fb_vline(g->fb, ar.x0 - 1, ar.y0, ar.h + 1, 1);
-    e200_fb_hline(g->fb, ar.x0 - 1, ar.y0 + ar.h, ar.w + 1, 1);
+    e200_fb_vline(g->fb, ar.x0 - 1, ar.y0, ar.h + 1, E200_BLACK);
+    e200_fb_hline(g->fb, ar.x0 - 1, ar.y0 + ar.h, ar.w + 1, E200_BLACK);
     /* Dotted lines at 0. */
     long zx = e200_plot_pixel(e200_dec_zero, p->xmin, p->xmax, ar.w);
     long zy = (ar.h - 1) - e200_plot_pixel(e200_dec_zero, p->ymin, p->ymax, ar.h);
@@ -529,7 +528,7 @@ void e200_plot_ui_draw(e200_calc_app *a, const e200_grid *g, int col, int row, i
     t = e200_plot_first_tick(p->ymin, ystep);
     for (int i = 0; i < 40 && e200_dec_cmp(t, p->ymax) <= 0; i++) {
         long py = (ar.h - 1) - e200_plot_pixel(t, p->ymin, p->ymax, ar.h);
-        e200_fb_hline(g->fb, ar.x0 - 4, ar.y0 + (int)py, 3, 1);
+        e200_fb_hline(g->fb, ar.x0 - 4, ar.y0 + (int)py, 3, E200_BLACK);
         int trow = row + (ar.y0 + (int)py - all.y) / ch;
         if (trow != last_row && trow >= row && trow < row + rows - 1) {
             char s[E200_DEC_TEXT_MAX];
@@ -548,7 +547,7 @@ void e200_plot_ui_draw(e200_calc_app *a, const e200_grid *g, int col, int row, i
     int free_col = col;
     for (int i = 0; i < 40 && e200_dec_cmp(t, p->xmax) <= 0; i++) {
         long px = e200_plot_pixel(t, p->xmin, p->xmax, ar.w);
-        e200_fb_vline(g->fb, ar.x0 + (int)px, ar.y0 + ar.h + 1, 3, 1);
+        e200_fb_vline(g->fb, ar.x0 + (int)px, ar.y0 + ar.h + 1, 3, E200_BLACK);
         char s[E200_DEC_TEXT_MAX];
         label_of(t, s, sizeof s);
         int n = (int)strlen(s);

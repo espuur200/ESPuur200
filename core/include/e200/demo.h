@@ -37,7 +37,8 @@ void e200_demo_render(e200_fb *fb, const e200_display_profile *profile,
  * process exit status. */
 int e200_demo_run(void);
 
-/* Write the framebuffer as a binary PBM (P4) image. Returns 0 on success. */
+/* Write the framebuffer as a binary PBM (P4) image, in black and white
+ * (e200_fb_mono_row). Returns 0 on success. */
 int e200_fb_write_pbm(const e200_fb *fb, FILE *out);
 
 #ifdef __cplusplus

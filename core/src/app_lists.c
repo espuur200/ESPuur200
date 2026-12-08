@@ -497,7 +497,7 @@ void e200_list_ui_draw(e200_calc_app *a, const e200_grid *g, int top, int bottom
             e200_grid_put(g, left + 2, row + 1, t, bw - 2, E200_ATTR_NORMAL);
             snprintf(t, sizeof t, "I%%YR = %s", i);
             e200_grid_put(g, left + 2, row + 2, t, bw - 2, E200_ATTR_NORMAL);
-            e200_fb_frame_rect(g->fb, e200_grid_rect(g, left + 1, row, bw, 4));
+            e200_fb_frame_rect(g->fb, e200_grid_rect(g, left + 1, row, bw, 4), E200_BLACK);
             list_left = left + bw + 2;
         } else {
             snprintf(t, sizeof t, "P/YR = %s   I%%YR = %s", p, i);
@@ -560,7 +560,7 @@ void e200_list_ui_draw(e200_calc_app *a, const e200_grid *g, int top, int bottom
             int rr = col ? col1_right : col0_right, n = e200_text_cells(g->font, s);
             e200_grid_put(g, rr - n + 1, bottom, s, n, E200_ATTR_NORMAL);
         }
-        e200_fb_frame_rect(g->fb, e200_grid_rect(g, left, bottom, width, 1));
+        e200_fb_frame_rect(g->fb, e200_grid_rect(g, left, bottom, width, 1), E200_BLACK);
     }
     static const char *const cf_keys[9] = {"Insert", "Delete", "IRR%/YR", "NPV", "NUS",
                                            "NFV",    "I%YR",   "P/YR",    "Plot"};

@@ -48,7 +48,7 @@ void e200_grid_fill(const e200_grid *g, int col, int row, int ncols, int nrows, 
 {
     if (!clamp_cells(g, &col, &row, &ncols, &nrows)) return;
     e200_fb_fill_rect(g->fb, e200_grid_rect(g, col, row, ncols, nrows),
-                      (attrs & E200_ATTR_INVERSE) ? E200_FILL_INK : E200_FILL_PAPER);
+                      (attrs & E200_ATTR_INVERSE) ? E200_BLACK : E200_WHITE);
 }
 
 static const char *text_end(const char *s)
@@ -73,44 +73,45 @@ int e200_text_cells(const e200_font *font, const char *utf8)
 static void draw_missing(const e200_grid *g, e200_rect cell, unsigned attrs)
 {
     int inverse = (attrs & E200_ATTR_INVERSE) != 0;
-    e200_fb_fill_rect(g->fb, cell, inverse ? E200_FILL_INK : E200_FILL_PAPER);
+    e200_fb_fill_rect(g->fb, cell, inverse ? E200_BLACK : E200_WHITE);
     e200_rect box = {(int16_t)(cell.x + 1), (int16_t)(cell.y + 2), (int16_t)(cell.w - 2),
                      (int16_t)(cell.h - 4)};
     if (box.w < 2 || box.h < 2) return;
-    if (inverse) {
-        e200_fb_hline(g->fb, box.x, box.y, box.w, 0);
-        e200_fb_hline(g->fb, box.x, box.y + box.h - 1, box.w, 0);
-        e200_fb_vline(g->fb, box.x, box.y, box.h, 0);
-        e200_fb_vline(g->fb, box.x + box.w - 1, box.y, box.h, 0);
-    } else {
-        e200_fb_frame_rect(g->fb, box);
-    }
+    e200_fb_frame_rect(g->fb, box, inverse ? E200_WHITE : E200_BLACK);
 }
 
-/* The blit flags for attrs; attrs may gain an underline in their place. */
-static unsigned blit_flags(const e200_grid *g, unsigned *attrs)
+/* How text is drawn. */
+typedef struct {
+    e200_color fg, bg;
+    unsigned blit; /* e200_fb_blit's flags */
+} pen;
+
+/* The pen for attrs; attrs may gain an underline in place of bold. */
+static pen pen_for(const e200_grid *g, unsigned *attrs)
 {
-    unsigned blit = 0;
-    if (*attrs & E200_ATTR_INVERSE) blit |= E200_BLIT_INVERSE;
-    /* Dimming takes out every third pixel, which leaves nothing readable in a
-     * font under 12 dots high: there dimmed text is drawn plain. */
-    if ((*attrs & E200_ATTR_DIM) && g->font->cell_h >= 12) blit |= E200_BLIT_DIM;
+    bool inverse = (*attrs & E200_ATTR_INVERSE) != 0;
+    pen p = {inverse ? E200_WHITE : E200_BLACK, inverse ? E200_BLACK : E200_WHITE, 0};
+    /* Dimmed text is dark grey, or light grey on black, which is as far
+     * from its background. In a font under 12 dots high it is drawn plain,
+     * as it was when dimming took out every third pixel: how grey reads
+     * there is still to be judged on the e-paper panel. */
+    if ((*attrs & E200_ATTR_DIM) && g->font->cell_h >= 12) p.fg = inverse ? E200_LIGHT : E200_DARK;
     /* Bold inks each pixel's right neighbour, which fills in the glyphs of a
      * font with cells under 6 pixels wide: there bold text is underlined. */
     if (*attrs & E200_ATTR_BOLD) {
         if (g->font->cell_w >= 6)
-            blit |= E200_BLIT_BOLD;
+            p.blit |= E200_BLIT_BOLD;
         else
             *attrs |= E200_ATTR_UNDERLINE;
     }
-    return blit;
+    return p;
 }
 
 /* One character at (col, row) with `limit` cells left (at least 1).
  * Returns the cells used; *full is set when the character did not fit and
  * the cells left were blanked instead. */
 static int put_one(const e200_grid *g, int col, int row, uint32_t cp, int limit, unsigned attrs,
-                   unsigned blit, bool *full)
+                   const pen *p, bool *full)
 {
     *full = false;
     if (cp < 0x20 || (cp >= 0x7F && cp < 0xA0)) return 0;
@@ -125,12 +126,12 @@ static int put_one(const e200_grid *g, int col, int row, uint32_t cp, int limit,
     }
     e200_rect cell = e200_grid_rect(g, col, row, cells, 1);
     if (bits)
-        e200_fb_blit(g->fb, cell.x, cell.y, bits, cell.w, cell.h, stride, blit);
+        e200_fb_blit(g->fb, cell.x, cell.y, bits, cell.w, cell.h, stride, p->fg, p->bg, p->blit);
     else
         draw_missing(g, cell, attrs);
     if (attrs & E200_ATTR_UNDERLINE)
         e200_fb_hline(g->fb, cell.x, cell.y + cell.h - 1, cell.w,
-                      (attrs & E200_ATTR_INVERSE) ? 0 : 1);
+                      (attrs & E200_ATTR_INVERSE) ? E200_WHITE : E200_BLACK);
     return cells;
 }
 
@@ -145,7 +146,7 @@ int e200_grid_put(const e200_grid *g, int col, int row, const char *utf8, int ma
 {
     if (!g || !utf8 || row < 0 || row >= g->rows || col < 0 || col >= g->cols) return 0;
     int limit = cells_left(g, col, max_cells);
-    unsigned blit = blit_flags(g, &attrs);
+    pen pn = pen_for(g, &attrs);
 
     const char *p = utf8, *end = text_end(utf8);
     int used = 0;
@@ -153,7 +154,7 @@ int e200_grid_put(const e200_grid *g, int col, int row, const char *utf8, int ma
         uint32_t cp = e200_utf8_next(&p, end);
         if (cp == '\n') break;
         bool full;
-        used += put_one(g, col + used, row, cp, limit - used, attrs, blit, &full);
+        used += put_one(g, col + used, row, cp, limit - used, attrs, &pn, &full);
         if (full) break;
     }
     return used;
@@ -165,9 +166,9 @@ int e200_grid_put_char(const e200_grid *g, int col, int row, uint32_t cp, int ma
     if (!g || row < 0 || row >= g->rows || col < 0 || col >= g->cols || cp == '\n') return 0;
     int limit = cells_left(g, col, max_cells);
     if (limit <= 0) return 0;
-    unsigned blit = blit_flags(g, &attrs);
+    pen pn = pen_for(g, &attrs);
     bool full;
-    return put_one(g, col, row, cp, limit, attrs, blit, &full);
+    return put_one(g, col, row, cp, limit, attrs, &pn, &full);
 }
 
 void e200_grid_put_field(const e200_grid *g, int col, int row, int width, const char *utf8,

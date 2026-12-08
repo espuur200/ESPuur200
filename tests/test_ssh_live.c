@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "e200/demo.h"
 #include "e200/fb.h"
 #include "e200/app.h"
 #include "e200/filer_app.h"
@@ -380,7 +381,7 @@ static void f_shot(e200_filer_app *fa, const e200_display_profile *profile, cons
 {
     const char *dir = getenv("E200_SCREEN_DIR");
     if (!dir) return;
-    static uint8_t px[800 * 480 / 8];
+    static uint8_t px[E200_FB_BYTES(800, 480)];
     e200_fb fb;
     if (e200_fb_init(&fb, px, sizeof px, profile->width, profile->height) != 0) return;
     e200_filer_host_app.render(fa, &fb);
@@ -388,8 +389,7 @@ static void f_shot(e200_filer_app *fa, const e200_display_profile *profile, cons
     snprintf(path, sizeof path, "%s/%s.pbm", dir, name);
     FILE *f = fopen(path, "wb");
     if (!f) return;
-    fprintf(f, "P4\n%d %d\n", fb.width, fb.height);
-    for (int y = 0; y < fb.height; y++) fwrite(fb.bits + (size_t)y * fb.stride, 1, (size_t)(fb.width + 7) / 8, f);
+    e200_fb_write_pbm(&fb, f);
     fclose(f);
 }
 

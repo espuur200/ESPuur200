@@ -1,6 +1,9 @@
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "check.h"
+#include "png.h"
 #include "e200/demo.h"
 #include "e200/dialog.h"
 #include "e200/fb.h"
@@ -71,78 +74,135 @@ static void test_utf8(void)
     CHECK_EQ(e200_utf8_encode(0x110000, buf), 0);
 }
 
-static int count_ink(const e200_fb *fb)
+/* 1 where a pixel is black, 0 elsewhere. */
+static int ink_at(const e200_fb *fb, int x, int y)
+{
+    return e200_fb_get_shade(fb, x, y) == E200_SHADE_K;
+}
+
+static int count_shade(const e200_fb *fb, int shade)
 {
     int n = 0;
     for (int y = 0; y < fb->height; y++)
-        for (int x = 0; x < fb->width; x++) n += e200_fb_get_pixel(fb, x, y);
+        for (int x = 0; x < fb->width; x++) n += e200_fb_get_shade(fb, x, y) == shade;
     return n;
 }
 
-/* The blit as it was first written, a pixel at a time: the reference for
- * the word-wide one. */
+static int count_ink(const e200_fb *fb)
+{
+    return count_shade(fb, E200_SHADE_K);
+}
+
+/* A blit a pixel at a time: the reference for the word-wide one. */
 static void ref_blit(e200_fb *fb, int x, int y, const uint8_t *src, int w, int h, int stride,
-                     unsigned flags)
+                     e200_color fg, e200_color bg, unsigned flags)
 {
     for (int row = 0; row < h; row++) {
-        int py = y + row;
-        if (py < 0 || py >= fb->height) continue;
         const uint8_t *s = src + (size_t)row * (size_t)stride;
-        uint8_t *d = fb->bits + (size_t)py * fb->stride;
         int prev = 0;
         for (int col = 0; col < w; col++) {
-            int px = x + col;
             int bit = (s[col >> 3] >> (7 - (col & 7))) & 1;
-            int ink = bit;
-            if ((flags & E200_BLIT_BOLD) && prev) ink = 1;
+            int ink = bit || ((flags & E200_BLIT_BOLD) && prev);
             prev = bit;
-            if ((flags & E200_BLIT_DIM) && ((px + py) % 3) == 0) ink = 0;
-            if (flags & E200_BLIT_INVERSE) ink = !ink;
-            if (px < 0 || px >= fb->width) continue;
-            uint8_t m = (uint8_t)(0x80u >> (px & 7));
-            if (ink)
-                d[px >> 3] |= m;
-            else
-                d[px >> 3] &= (uint8_t)~m;
+            e200_fb_set_pixel(fb, x + col, y + row, ink ? fg : bg);
         }
     }
 }
 
+static uint32_t next_rand(uint32_t *seed)
+{
+    *seed = *seed * 1103515245u + 12345u;
+    return *seed;
+}
+
 /* Random blits of every width up to 70 pixels, at every offset, clipped at
- * every edge, with every flag, against the reference. */
+ * every edge, bold or not, in random colours, against the reference, in
+ * both formats. */
 static void test_blit_against_reference(void)
 {
     enum { W = 77, H = 9, STRIDE = 10 };
-    uint8_t a_bits[((W + 7) / 8) * H], b_bits[sizeof a_bits], src[STRIDE * 4];
-    e200_fb a, b;
-    CHECK_EQ(e200_fb_init(&a, a_bits, sizeof a_bits, W, H), 0);
-    CHECK_EQ(e200_fb_init(&b, b_bits, sizeof b_bits, W, H), 0);
-    uint32_t seed = 12345;
-    int mismatches = 0;
-    for (int i = 0; i < 20000; i++) {
-        for (size_t k = 0; k < sizeof a_bits; k++) {
-            seed = seed * 1103515245u + 12345u;
-            a_bits[k] = b_bits[k] = (uint8_t)(seed >> 16);
+    static uint16_t a_px[W * H], b_px[W * H]; /* room for either format */
+    uint8_t src[STRIDE * 4];
+    static const e200_color colors[] = {E200_BLACK, E200_DARK, E200_LIGHT, E200_WHITE,
+                                        0xFF0000u, 0x00A0FFu, 0x123456u};
+    for (int f = 0; f < 2; f++) {
+        e200_fb_format format = f ? E200_FB_FORMAT_RGB565 : E200_FB_FORMAT_GREY2;
+        size_t bytes = e200_fb_storage_size_format(format, W, H);
+        e200_fb a, b;
+        CHECK_EQ(e200_fb_init_format(&a, format, (uint8_t *)a_px, sizeof a_px, W, H), 0);
+        CHECK_EQ(e200_fb_init_format(&b, format, (uint8_t *)b_px, sizeof b_px, W, H), 0);
+        uint32_t seed = 12345;
+        int mismatches = 0;
+        for (int i = 0; i < 20000; i++) {
+            for (size_t k = 0; k < bytes; k++)
+                ((uint8_t *)a_px)[k] = ((uint8_t *)b_px)[k] = (uint8_t)(next_rand(&seed) >> 16);
+            for (size_t k = 0; k < sizeof src; k++) src[k] = (uint8_t)(next_rand(&seed) >> 16);
+            next_rand(&seed);
+            int w = 1 + (int)((seed >> 8) % 70);
+            int x = (int)((seed >> 16) % 110) - 20;
+            if (i % 4 == 0) { /* byte aligned, as with 8-pixel cells */
+                w = 8 * (1 + w % 8);
+                x &= ~7;
+            }
+            next_rand(&seed);
+            int y = (int)((seed >> 8) % 14) - 4;
+            unsigned flags = (seed >> 16) & 1u ? E200_BLIT_BOLD : 0u;
+            e200_color fg = colors[(seed >> 20) % 7], bg = colors[(seed >> 24) % 7];
+            e200_fb_blit(&a, x, y, src, w, 4, STRIDE, fg, bg, flags);
+            ref_blit(&b, x, y, src, w, 4, STRIDE, fg, bg, flags);
+            if (memcmp(a_px, b_px, bytes) != 0) mismatches++;
         }
-        for (size_t k = 0; k < sizeof src; k++) {
-            seed = seed * 1103515245u + 12345u;
-            src[k] = (uint8_t)(seed >> 16);
-        }
-        seed = seed * 1103515245u + 12345u;
-        int w = 1 + (int)((seed >> 8) % 70);
-        int x = (int)((seed >> 16) % 110) - 20;
-        if (i % 4 == 0) { /* byte aligned, as with 8-pixel cells */
-            w = 8 * (1 + w % 8);
-            x &= ~7;
-        }
-        seed = seed * 1103515245u + 12345u;
-        int y = (int)((seed >> 8) % 14) - 4;
-        unsigned flags = (seed >> 16) & 7u;
-        e200_fb_blit(&a, x, y, src, w, 4, STRIDE, flags);
-        ref_blit(&b, x, y, src, w, 4, STRIDE, flags);
-        if (memcmp(a_bits, b_bits, sizeof a_bits) != 0) mismatches++;
+        CHECK_EQ(mismatches, 0);
     }
-    CHECK_EQ(mismatches, 0);
+}
+
+/* The black-and-white view: dark grey leaves out the pixels where x + y is
+ * a multiple of 3, light grey inks those where it is even. */
+static void check_mono(e200_fb *fb)
+{
+    static const e200_color shades[] = {E200_WHITE, E200_LIGHT, E200_DARK, E200_BLACK};
+    for (int s = 0; s < 4; s++) {
+        e200_fb_fill_rect(fb, (e200_rect){0, 0, fb->width, fb->height}, shades[s]);
+        int bad = 0;
+        for (int y = 0; y < fb->height; y++) {
+            uint8_t row[8] = {0};
+            e200_fb_mono_row(fb, y, row);
+            for (int x = 0; x < fb->width; x++) {
+                int want = s == E200_SHADE_K || (s == E200_SHADE_D && (x + y) % 3 != 0) ||
+                           (s == E200_SHADE_L && (x + y) % 2 == 0);
+                bad += ((row[x >> 3] >> (7 - (x & 7))) & 1) != want;
+            }
+            for (int x = fb->width; x < 8 * ((fb->width + 7) / 8); x++)
+                bad += (row[x >> 3] >> (7 - (x & 7))) & 1; /* the bits past the edge */
+        }
+        CHECK_EQ(bad, 0);
+    }
+}
+
+/* Keep an area, change the frame, and put the area back. */
+static void check_save_restore(e200_fb *fb)
+{
+    e200_fb_clear(fb);
+    for (int y = 0; y < fb->height; y++)
+        for (int x = 0; x < fb->width; x++)
+            e200_fb_set_pixel(fb, x, y, e200_shade_color((x * 7 + y * 3) % 4));
+    e200_rect r = {3, -1, 11, 5}; /* a row above the frame, skipped both ways */
+    uint8_t keep[256];
+    CHECK(e200_fb_area_bytes(fb, r.x, r.w, r.h) <= sizeof keep);
+    e200_fb_save(fb, r, keep);
+    e200_fb_fill_rect(fb, (e200_rect){0, 0, fb->width, fb->height}, E200_WHITE);
+    e200_fb_take_dirty(fb);
+    e200_fb_restore(fb, r, keep);
+    e200_rect d = e200_fb_take_dirty(fb);
+    CHECK(d.x == 3 && d.y == 0 && d.w == 11 && d.h == 4);
+    int bad = 0;
+    for (int y = 0; y < fb->height; y++)
+        for (int x = 0; x < fb->width; x++) {
+            bool in = x >= 3 && x < 14 && y < 4;
+            int want = in ? (x * 7 + y * 3) % 4 : E200_SHADE_W;
+            bad += e200_fb_get_shade(fb, x, y) != want;
+        }
+    CHECK_EQ(bad, 0);
 }
 
 static void test_fb(void)
@@ -150,13 +210,14 @@ static void test_fb(void)
     uint8_t storage[64];
     e200_fb fb;
 
-    CHECK_EQ(e200_fb_storage_size(20, 10), 30);
+    CHECK_EQ(e200_fb_storage_size(20, 10), 60); /* two planes of 3 bytes a row */
+    CHECK_EQ(e200_fb_storage_size_format(E200_FB_FORMAT_RGB565, 20, 10), 400);
     CHECK_EQ(e200_fb_storage_size(0, 10), 0);
     CHECK_EQ(e200_fb_storage_size(10, E200_FB_MAX_DIM + 1), 0);
-    CHECK_EQ(e200_fb_init(&fb, storage, 29, 20, 10), -1); /* storage too small */
+    CHECK_EQ(e200_fb_init(&fb, storage, 59, 20, 10), -1); /* storage too small */
     CHECK_EQ(e200_fb_init(&fb, storage, sizeof storage, 20, 10), 0);
     CHECK_EQ(fb.stride, 3);
-    CHECK_EQ(count_ink(&fb), 0);
+    CHECK_EQ(count_shade(&fb, E200_SHADE_W), 200);
 
     /* Init reports the whole surface as changed. */
     e200_rect d = e200_fb_take_dirty(&fb);
@@ -164,58 +225,148 @@ static void test_fb(void)
     d = e200_fb_take_dirty(&fb);
     CHECK(d.w == 0 && d.h == 0);
 
-    e200_fb_set_pixel(&fb, 19, 9, 1);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 19, 9), 1);
+    e200_fb_set_pixel(&fb, 19, 9, E200_BLACK);
+    CHECK_EQ(e200_fb_get_pixel(&fb, 19, 9), E200_BLACK);
     CHECK_EQ(count_ink(&fb), 1);
-    e200_fb_set_pixel(&fb, 20, 9, 1); /* out of range: ignored */
-    e200_fb_set_pixel(&fb, -1, 0, 1);
+    e200_fb_set_pixel(&fb, 20, 9, E200_BLACK); /* out of range: ignored */
+    e200_fb_set_pixel(&fb, -1, 0, E200_BLACK);
     CHECK_EQ(count_ink(&fb), 1);
     d = e200_fb_take_dirty(&fb);
     CHECK(d.x == 19 && d.y == 9 && d.w == 1 && d.h == 1);
+    e200_fb_set_pixel(&fb, 3, 3, 0x999999u); /* the nearest shade */
+    CHECK_EQ(e200_fb_get_pixel(&fb, 3, 3), E200_DARK);
 
     /* A fill that crosses byte boundaries, and clipping at the edges. */
     e200_fb_clear(&fb);
-    e200_fb_fill_rect(&fb, (e200_rect){5, 2, 9, 3}, E200_FILL_INK);
+    e200_fb_fill_rect(&fb, (e200_rect){5, 2, 9, 3}, E200_BLACK);
     CHECK_EQ(count_ink(&fb), 27);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 4, 2), 0);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 5, 2), 1);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 13, 4), 1);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 14, 4), 0);
-    e200_fb_fill_rect(&fb, (e200_rect){-5, -5, 100, 100}, E200_FILL_INVERT);
+    CHECK_EQ(ink_at(&fb, 4, 2), 0);
+    CHECK_EQ(ink_at(&fb, 5, 2), 1);
+    CHECK_EQ(ink_at(&fb, 13, 4), 1);
+    CHECK_EQ(ink_at(&fb, 14, 4), 0);
+    e200_fb_invert_rect(&fb, (e200_rect){-5, -5, 100, 100});
     CHECK_EQ(count_ink(&fb), 200 - 27);
-    e200_fb_fill_rect(&fb, (e200_rect){0, 0, 20, 10}, E200_FILL_DITHER);
-    CHECK_EQ(count_ink(&fb), 100);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 0, 0), 1);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 1, 0), 0);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 0, 1), 0);
-    e200_fb_fill_rect(&fb, (e200_rect){30, 30, 5, 5}, E200_FILL_INK); /* fully outside */
-    CHECK_EQ(count_ink(&fb), 100);
+    CHECK_EQ(count_shade(&fb, E200_SHADE_W), 27);
+    e200_fb_fill_rect(&fb, (e200_rect){0, 0, 20, 10}, E200_DARK);
+    CHECK_EQ(count_shade(&fb, E200_SHADE_D), 200);
+    e200_fb_invert_rect(&fb, (e200_rect){0, 0, 10, 10}); /* the greys swap */
+    CHECK_EQ(count_shade(&fb, E200_SHADE_L), 100);
+    CHECK_EQ(e200_fb_get_pixel(&fb, 0, 0), E200_LIGHT);
+    e200_fb_fill_rect(&fb, (e200_rect){30, 30, 5, 5}, E200_BLACK); /* fully outside */
+    CHECK_EQ(count_shade(&fb, E200_SHADE_D), 100);
 
     /* The padding bits right of the last column stay clear. */
-    e200_fb_fill_rect(&fb, (e200_rect){0, 0, 20, 10}, E200_FILL_INK);
-    for (int y = 0; y < 10; y++) CHECK_EQ(fb.bits[y * 3 + 2] & 0x0F, 0);
+    e200_fb_fill_rect(&fb, (e200_rect){0, 0, 20, 10}, E200_BLACK);
+    for (int y = 0; y < 10; y++) {
+        CHECK_EQ(fb.hi[y * 3 + 2] & 0x0F, 0);
+        CHECK_EQ(fb.lo[y * 3 + 2] & 0x0F, 0);
+    }
 
     /* Frame: perimeter of a 6x4 box is 16 pixels. */
     e200_fb_clear(&fb);
-    e200_fb_frame_rect(&fb, (e200_rect){2, 2, 6, 4});
+    e200_fb_frame_rect(&fb, (e200_rect){2, 2, 6, 4}, E200_BLACK);
     CHECK_EQ(count_ink(&fb), 16);
 
     /* Blit a 3x2 bitmap "101 / 010", then its variants. */
     static const uint8_t bmp[] = {0xA0, 0x40};
     e200_fb_clear(&fb);
-    e200_fb_blit(&fb, 4, 4, bmp, 3, 2, 1, 0);
+    e200_fb_blit(&fb, 4, 4, bmp, 3, 2, 1, E200_BLACK, E200_WHITE, 0);
     CHECK_EQ(count_ink(&fb), 3);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 4, 4), 1);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 5, 4), 0);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 5, 5), 1);
-    e200_fb_blit(&fb, 4, 4, bmp, 3, 2, 1, E200_BLIT_INVERSE);
+    CHECK_EQ(ink_at(&fb, 4, 4), 1);
+    CHECK_EQ(ink_at(&fb, 5, 4), 0);
+    CHECK_EQ(ink_at(&fb, 5, 5), 1);
+    e200_fb_blit(&fb, 4, 4, bmp, 3, 2, 1, E200_WHITE, E200_BLACK, 0); /* inverse */
     CHECK_EQ(count_ink(&fb), 3);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 5, 4), 1);
-    e200_fb_blit(&fb, 4, 4, bmp, 3, 2, 1, E200_BLIT_BOLD);
+    CHECK_EQ(ink_at(&fb, 5, 4), 1);
+    e200_fb_blit(&fb, 4, 4, bmp, 3, 2, 1, E200_BLACK, E200_WHITE, E200_BLIT_BOLD);
     CHECK_EQ(count_ink(&fb), 5); /* each pixel also inks its right neighbour: "111 / 011" */
+    e200_fb_blit(&fb, 4, 4, bmp, 3, 2, 1, E200_DARK, E200_LIGHT, 0);
+    CHECK_EQ(count_shade(&fb, E200_SHADE_D), 3);
+    CHECK_EQ(count_shade(&fb, E200_SHADE_L), 3);
+    CHECK_EQ(e200_fb_get_shade(&fb, 5, 4), E200_SHADE_L);
     e200_fb_clear(&fb);
-    e200_fb_blit(&fb, 18, 9, bmp, 3, 2, 1, 0); /* clipped at the corner */
+    e200_fb_blit(&fb, 18, 9, bmp, 3, 2, 1, E200_BLACK, E200_WHITE, 0); /* clipped at the corner */
     CHECK_EQ(count_ink(&fb), 1);
+
+    check_mono(&fb);
+    check_save_restore(&fb);
+}
+
+/* Colours to shades, and the RGB565 framebuffer. */
+static void test_fb_rgb565(void)
+{
+    CHECK_EQ(e200_color_shade(E200_BLACK), E200_SHADE_K);
+    CHECK_EQ(e200_color_shade(E200_DARK), E200_SHADE_D);
+    CHECK_EQ(e200_color_shade(E200_LIGHT), E200_SHADE_L);
+    CHECK_EQ(e200_color_shade(E200_WHITE), E200_SHADE_W);
+    CHECK_EQ(e200_color_shade(0x404040u), E200_SHADE_K);
+    CHECK_EQ(e200_color_shade(0xA0A0A0u), E200_SHADE_D);
+    CHECK_EQ(e200_color_shade(0xB0B0B0u), E200_SHADE_L);
+    CHECK_EQ(e200_color_shade(0xE0E0E0u), E200_SHADE_W);
+    CHECK_EQ(e200_color_shade(0xFF0000u), E200_SHADE_D); /* red reads as dark grey */
+    CHECK_EQ(e200_color_shade(0xFFFF00u), E200_SHADE_W); /* yellow as white */
+    for (int s = 0; s < 4; s++) CHECK_EQ(e200_color_shade(e200_shade_color(s)), s);
+
+    static uint16_t px[20 * 10];
+    e200_fb fb;
+    CHECK_EQ(e200_fb_init_format(&fb, E200_FB_FORMAT_RGB565, (uint8_t *)px + 1, sizeof px - 1, 20,
+                                 10),
+             -1); /* not aligned */
+    CHECK_EQ(e200_fb_init_format(&fb, E200_FB_FORMAT_RGB565, (uint8_t *)px, sizeof px, 20, 10), 0);
+    CHECK_EQ(fb.stride, 40);
+    CHECK_EQ(e200_fb_get_pixel(&fb, 0, 0), E200_WHITE);
+    e200_fb_set_pixel(&fb, 2, 3, 0x123456u);
+    CHECK_EQ(e200_fb_get_pixel(&fb, 2, 3), 0x103452u); /* 5, 6 and 5 bits, widened back */
+    CHECK_EQ(px[3 * 20 + 2], 0x11AAu);
+    e200_fb_fill_rect(&fb, (e200_rect){-1, -1, 5, 5}, E200_BLACK);
+    CHECK_EQ(count_ink(&fb), 16);
+    e200_fb_invert_rect(&fb, (e200_rect){0, 0, 20, 10});
+    CHECK_EQ(count_ink(&fb), 200 - 16);
+    CHECK_EQ(e200_fb_get_pixel(&fb, 0, 0), E200_WHITE);
+    /* The greys swap as in 2 bits; other colours flip their bits. */
+    e200_fb_set_pixel(&fb, 0, 0, E200_DARK);
+    e200_fb_set_pixel(&fb, 1, 0, E200_LIGHT);
+    e200_fb_set_pixel(&fb, 2, 0, 0xFF0000u);
+    e200_fb_invert_rect(&fb, (e200_rect){0, 0, 3, 1});
+    CHECK_EQ(e200_fb_get_shade(&fb, 0, 0), E200_SHADE_L);
+    CHECK_EQ(e200_fb_get_shade(&fb, 1, 0), E200_SHADE_D);
+    CHECK_EQ(e200_fb_get_pixel(&fb, 2, 0), 0x00FFFFu);
+    e200_fb_clear(&fb);
+    static const uint8_t bmp[] = {0xA0, 0x40};
+    e200_fb_blit(&fb, 4, 4, bmp, 3, 2, 1, 0xFF0000u, 0x0000FFu, 0);
+    CHECK_EQ(e200_fb_get_pixel(&fb, 4, 4), 0xFF0000u);
+    CHECK_EQ(e200_fb_get_pixel(&fb, 5, 4), 0x0000FFu);
+    CHECK_EQ(e200_fb_get_pixel(&fb, 7, 4), E200_WHITE);
+    check_mono(&fb);
+    check_save_restore(&fb);
+}
+
+/* A framebuffer written as PNG reads back as the same pixels, in either
+ * format. */
+static void test_fb_png(void)
+{
+    static uint16_t px[37 * 11];
+    for (int f = 0; f < 2; f++) {
+        e200_fb_format format = f ? E200_FB_FORMAT_RGB565 : E200_FB_FORMAT_GREY2;
+        e200_fb fb;
+        CHECK_EQ(e200_fb_init_format(&fb, format, (uint8_t *)px, sizeof px, 37, 11), 0);
+        for (int y = 0; y < 11; y++)
+            for (int x = 0; x < 37; x++)
+                e200_fb_set_pixel(&fb, x, y, f ? (e200_color)(x * 0x070301u + y * 0x0B1700u)
+                                               : e200_shade_color((x + 2 * y) % 4));
+        char path[64];
+        snprintf(path, sizeof path, "test_fb_png_%d.png", f);
+        CHECK_EQ(e200_png_write(&fb, path), 0);
+        int w = 0, h = 0;
+        uint8_t *got = NULL;
+        CHECK_EQ(e200_png_read_rgb(path, &w, &h, &got), 0);
+        CHECK(w == 37 && h == 11);
+        static uint8_t want[37 * 11 * 3];
+        e200_png_fb_rgb(&fb, want);
+        CHECK(got && memcmp(got, want, sizeof want) == 0);
+        free(got);
+        remove(path);
+    }
 }
 
 static void test_font(void)
@@ -297,7 +448,7 @@ static void test_small_font(void)
                                           0x80, 0x01, 0x80, 0x01, 0xFF, 0xFF, 0x00, 0x00};
     static const e200_font tiny = {8, 8, 1, 1, half_cp, half_bits, full_cp, full_bits};
 
-    static uint8_t storage[(640 / 8) * 200];
+    static uint8_t storage[E200_FB_BYTES(640, 200)];
     e200_fb fb;
     e200_grid g;
     e200_layout l;
@@ -314,16 +465,16 @@ static void test_small_font(void)
     e200_fb_clear(&fb);
     int used = e200_grid_put(&g, 0, 0, "A\xE3\x81\x82", -1, E200_ATTR_NORMAL);
     CHECK_EQ(used, 3);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 0, 0), 1);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 7, 7), 1);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 1, 0), 0);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 8, 0), 1);   /* top edge of the full-width glyph */
-    CHECK_EQ(e200_fb_get_pixel(&fb, 23, 0), 1);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 8, 3), 1);   /* left edge */
-    CHECK_EQ(e200_fb_get_pixel(&fb, 12, 3), 0);  /* inside */
-    CHECK_EQ(e200_fb_get_pixel(&fb, 12, 7), 0);  /* blank last row */
+    CHECK_EQ(ink_at(&fb, 0, 0), 1);
+    CHECK_EQ(ink_at(&fb, 7, 7), 1);
+    CHECK_EQ(ink_at(&fb, 1, 0), 0);
+    CHECK_EQ(ink_at(&fb, 8, 0), 1);   /* top edge of the full-width glyph */
+    CHECK_EQ(ink_at(&fb, 23, 0), 1);
+    CHECK_EQ(ink_at(&fb, 8, 3), 1);   /* left edge */
+    CHECK_EQ(ink_at(&fb, 12, 3), 0);  /* inside */
+    CHECK_EQ(ink_at(&fb, 12, 7), 0);  /* blank last row */
     /* Dimmed text is drawn plain in a font this small. */
-    static uint8_t plain[(640 / 8) * 200];
+    static uint8_t plain[E200_FB_BYTES(640, 200)];
     memcpy(plain, storage, sizeof plain);
     e200_fb_clear(&fb);
     e200_grid_put(&g, 0, 0, "A\xE3\x81\x82", -1, E200_ATTR_DIM);
@@ -334,7 +485,7 @@ static void test_small_font(void)
 
 static void test_grid_and_layout(void)
 {
-    static uint8_t storage[(1024 / 8) * 768];
+    static uint8_t storage[E200_FB_BYTES(1024, 768)];
     static const struct {
         int w, h, px, cols, rows, status_rows, key_rows, key_px, info;
     } cases[] = {
@@ -451,7 +602,7 @@ static void test_grid_and_layout(void)
     e200_fb_clear(&fb);
     e200_grid_put(&g, 0, 0, " ", -1, E200_ATTR_UNDERLINE);
     CHECK_EQ(count_ink(&fb), 8);
-    CHECK_EQ(e200_fb_get_pixel(&fb, 0, 4 + 15), 1);
+    CHECK_EQ(ink_at(&fb, 0, 4 + 15), 1);
 }
 
 static void test_profiles(void)
@@ -1162,7 +1313,7 @@ static void test_indicator(void)
 
     /* In the status row the icons come first, then the info; the title is
      * cut and keeps its mark for unsaved changes. */
-    static uint8_t bits[(320 / 8) * 240];
+    static uint8_t bits[E200_FB_BYTES(320, 240)];
     e200_fb fb;
     e200_grid g;
     e200_layout l;
@@ -1177,12 +1328,12 @@ static void test_indicator(void)
     e200_rect star = e200_grid_rect(&g, 19, 0, 1, 1);
     bool star_ink = false;
     for (int y = star.y; y < star.y + star.h; y++)
-        for (int x = star.x; x < star.x + star.w; x++) star_ink |= e200_fb_get_pixel(&fb, x, y) == 0;
+        for (int x = star.x; x < star.x + star.w; x++) star_ink |= ink_at(&fb, x, y) == 0;
     CHECK(star_ink);
     e200_rect gap = e200_grid_rect(&g, 32, 0, 1, 1);
     bool gap_all_ink = true;
     for (int y = gap.y; y < gap.y + gap.h; y++)
-        for (int x = gap.x; x < gap.x + gap.w; x++) gap_all_ink &= e200_fb_get_pixel(&fb, x, y) == 1;
+        for (int x = gap.x; x < gap.x + gap.w; x++) gap_all_ink &= ink_at(&fb, x, y) == 1;
     CHECK(gap_all_ink);
     e200_indicator_update(NULL, 0);
 }
@@ -1272,7 +1423,7 @@ static void test_menu(void)
 
     /* Drawn on the smallest grid and on a wide one without going outside
      * the framebuffer: the menus are wider than 40 cells together. */
-    static uint8_t bits[(640 / 8) * 200];
+    static uint8_t bits[E200_FB_BYTES(640, 200)];
     e200_fb fb;
     CHECK_EQ(e200_fb_init(&fb, bits, sizeof bits, 320, 160), 0);
     e200_grid g;
@@ -1399,7 +1550,7 @@ static void test_dialog(void)
     CHECK_EQ(strlen(e200_dialog_text(&d, 0)), E200_DLG_TEXT_MAX - 1);
 
     /* Drawn in the middle and at the foot of small and wide screens. */
-    static uint8_t bits[(640 / 8) * 200];
+    static uint8_t bits[E200_FB_BYTES(640, 200)];
     e200_fb fb;
     for (int wide = 0; wide < 2; wide++) {
         CHECK_EQ(e200_fb_init(&fb, bits, sizeof bits, wide ? 640 : 320, wide ? 200 : 160), 0);
@@ -1454,7 +1605,7 @@ static void test_dialog(void)
     static const e200_dlg_spec wide_spec = {"Host Key", wide_ctl, 2, 1, false};
     e200_dialog wd;
     e200_dialog_open(&wd, &wide_spec);
-    static uint8_t bits2[(320 / 8) * 240];
+    static uint8_t bits2[E200_FB_BYTES(320, 240)];
     e200_fb fb2;
     CHECK_EQ(e200_fb_init(&fb, bits, sizeof bits, 320, 240), 0);
     CHECK_EQ(e200_fb_init(&fb2, bits2, sizeof bits2, 320, 240), 0);
@@ -1533,7 +1684,7 @@ static void test_help(void)
 
     /* Drawn on 40 columns: the long line wraps under its text, and the
      * page scrolls no further than its end. */
-    static uint8_t bits[(640 / 8) * 200];
+    static uint8_t bits[E200_FB_BYTES(640, 200)];
     e200_fb fb;
     CHECK_EQ(e200_fb_init(&fb, bits, sizeof bits, 320, 240), 0);
     e200_grid g;
@@ -1577,6 +1728,8 @@ int main(void)
 {
     test_utf8();
     test_fb();
+    test_fb_rgb565();
+    test_fb_png();
     test_blit_against_reference();
     test_font();
     test_small_font();

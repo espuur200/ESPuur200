@@ -1660,7 +1660,10 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
     int rows = 0;
     xSemaphoreTake(lock, portMAX_DELAY);
     for (int y = y0; y < y1; y++) {
-        const uint8_t *now = fb->bits + (size_t)y * fb->stride;
+        /* The shades in black and white, until the engine shows the
+         * greys (ADR-0006). */
+        uint8_t now[E200_FB_MAX_DIM / 8];
+        e200_fb_mono_row(fb, y, now);
         if (memcmp(now, wanted[y], nbytes) == 0) continue;
         memcpy(wanted[y], now, nbytes);
         rows++;

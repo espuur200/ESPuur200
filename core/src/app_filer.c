@@ -2213,7 +2213,8 @@ static void draw_pane(e200_filer_app *a, const e200_grid *g, int idx, int col, i
             int indent = 3 * e->level;
             if (indent) {
                 e200_rect c0 = e200_grid_rect(g, col + 1, y, indent - 1, 1);
-                e200_fb_hline(g->fb, c0.x, c0.y + c0.h / 2, c0.w, attrs & E200_ATTR_INVERSE ? 0 : 1);
+                e200_fb_hline(g->fb, c0.x, c0.y + c0.h / 2, c0.w,
+                              attrs & E200_ATTR_INVERSE ? E200_WHITE : E200_BLACK);
             }
             int used = e200_grid_put(g, col + 1 + indent, y, e200_filer_base(p, i),
                                      cols - 1 - indent, attrs | E200_ATTR_BOLD);
@@ -2388,7 +2389,7 @@ static void draw_results(e200_filer_app *a, const e200_grid *g, const e200_layou
         e200_grid_put(g, col + 3, list_row + k, e200_filer_search_hit(a->search, i), bw - 6, attrs);
     }
     e200_rect frame = e200_grid_rect(g, col + 2, list_row, bw - 4, list_rows);
-    e200_fb_frame_rect(g->fb, frame);
+    e200_fb_frame_rect(g->fb, frame, E200_BLACK);
 }
 
 /* The progress of a job, in a box over the windows. */
@@ -2442,7 +2443,7 @@ static void draw_connect(e200_filer_app *a, const e200_grid *g, const e200_layou
         int x = e200_grid_put(g, fx, row + 1, t, fw - 1, E200_ATTR_NORMAL);
         e200_grid_put(g, fx + x, row + 1, " ", 1, E200_ATTR_INVERSE);
         e200_rect u = e200_grid_rect(g, fx, row + 1, fw, 1);
-        e200_fb_hline(g->fb, u.x, u.y + u.h - 1, u.w, 1);
+        e200_fb_hline(g->fb, u.x, u.y + u.h - 1, u.w, E200_BLACK);
     }
     const char *hint = a->conn_msg[0] ? a->conn_msg
                        : n ? "Up, Down: a host; or type user@host"
@@ -2466,7 +2467,7 @@ static void draw_connect(e200_filer_app *a, const e200_grid *g, const e200_layou
         e200_grid_put(g, col + 3, list_row + k, line, bw - 6, attrs);
     }
     e200_rect frame = e200_grid_rect(g, col + 2, list_row, bw - 4, list_rows);
-    e200_fb_frame_rect(g->fb, frame);
+    e200_fb_frame_rect(g->fb, frame, E200_BLACK);
 }
 
 static void render(void *self, e200_fb *fb)
@@ -2517,12 +2518,13 @@ static void render(void *self, e200_fb *fb)
         draw_pane(a, &g, 0, r.col, r.row, w0, rows);
         draw_pane(a, &g, 1, r.col + w0 + 1, r.row, w0, rows);
         e200_rect sep = e200_grid_rect(&g, r.col + w0, r.row, 1, rows + 1);
-        e200_fb_vline(fb, (int16_t)(sep.x + sep.w / 2), sep.y, sep.h, 1);
+        e200_fb_vline(fb, (int16_t)(sep.x + sep.w / 2), sep.y, sep.h, E200_BLACK);
     } else {
         draw_pane(a, &g, a->active, r.col, r.row, r.cols, rows);
     }
     e200_rect rule = e200_grid_rect(&g, r.col, r.row + r.rows - 1, r.cols, 1);
-    e200_fb_hline(fb, rule.x, rule.y - 1, rule.w, 1); /* under the list, above the counts */
+    /* Under the list, above the counts. */
+    e200_fb_hline(fb, rule.x, rule.y - 1, rule.w, E200_BLACK);
     draw_foot(a, &g, r.col, r.row + r.rows - 1, r.cols);
 
     static const char *const split_keys[E200_KEYBAR_MAX_KEYS] = {

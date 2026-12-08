@@ -25,6 +25,7 @@
 #include "e200/setup_app.h"
 #include "e200/term_app.h"
 #include "e200/utf8.h"
+#include "png.h"
 #include "sim.h"
 
 static void usage(const char *argv0)
@@ -468,8 +469,14 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
     if (!f) {
         perror(out);
     } else {
-        rc = e200_fb_write_pbm(&fb, f) == 0 ? 0 : 1;
-        if (fclose(f) != 0) rc = 1;
+        size_t n = strlen(out);
+        if (n > 4 && strcmp(out + n - 4, ".png") == 0) {
+            fclose(f);
+            rc = e200_png_write(&fb, out) == 0 ? 0 : 1;
+        } else {
+            rc = e200_fb_write_pbm(&fb, f) == 0 ? 0 : 1;
+            if (fclose(f) != 0) rc = 1;
+        }
         if (rc) fprintf(stderr, "failed to write %s\n", out);
     }
     free(storage);

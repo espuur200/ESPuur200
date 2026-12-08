@@ -201,7 +201,13 @@ int e200_fb_write_pbm(const e200_fb *fb, FILE *out)
 {
     if (!fb || !out) return -1;
     if (fprintf(out, "P4\n%u %u\n", (unsigned)fb->width, (unsigned)fb->height) < 0) return -1;
-    size_t n = (size_t)fb->stride * fb->height;
-    /* Bits past the right edge of each row are always zero, as PBM requires. */
-    return fwrite(fb->bits, 1, n, out) == n ? 0 : -1;
+    /* The black-and-white view, whose bits past the right edge of each row
+     * are zero, as PBM requires. */
+    uint8_t row[E200_FB_MAX_DIM / 8];
+    size_t n = (size_t)(fb->width + 7) / 8;
+    for (int y = 0; y < fb->height; y++) {
+        e200_fb_mono_row(fb, y, row);
+        if (fwrite(row, 1, n, out) != n) return -1;
+    }
+    return 0;
 }

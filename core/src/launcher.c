@@ -168,7 +168,8 @@ static void draw_icon(e200_fb *fb, int x, int y, const uint8_t *icon)
 {
     for (int r = 0; r < E200_HOST_ICON_PX; r++)
         for (int c = 0; c < E200_HOST_ICON_PX; c++)
-            if (icon[r * 4 + c / 8] & (0x80u >> (c % 8))) e200_fb_set_pixel(fb, x + c, y + r, 1);
+            if (icon[r * 4 + c / 8] & (0x80u >> (c % 8)))
+                e200_fb_set_pixel(fb, x + c, y + r, E200_BLACK);
 }
 
 /* Memory as the 200LX shows it: "162K free / 320K". */

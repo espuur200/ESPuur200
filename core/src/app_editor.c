@@ -3616,7 +3616,7 @@ static void draw_ruler(const e200_app *app, const e200_grid *g, const e200_layou
     line[n] = '\0';
     e200_grid_put(g, l->content.col, row, line, n, E200_ATTR_NORMAL);
     e200_rect r = e200_grid_rect(g, l->content.col, row, n, 1);
-    e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, 1);
+    e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, E200_BLACK);
 }
 
 /* The title of a server's note, host:/path, cut at the front of the
@@ -3721,7 +3721,7 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
         e200_chatpane_draw(app->chat, g, cr, pane_keys);
         if (split) {
             e200_rect sep = e200_grid_rect(g, cr.col - 1, cr.row, 1, cr.rows);
-            e200_fb_vline(g->fb, (int16_t)(sep.x + sep.w / 2), sep.y, sep.h, 1);
+            e200_fb_vline(g->fb, (int16_t)(sep.x + sep.w / 2), sep.y, sep.h, E200_BLACK);
         }
     }
 

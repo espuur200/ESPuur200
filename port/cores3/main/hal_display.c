@@ -233,8 +233,18 @@ int e200_hal_brightness(int delta)
     return bright;
 }
 
+/* The framebuffer in black and white (e200_fb_mono_row), the rows of each
+ * flush brought up to date first: the panel shows dark and light grey as
+ * the patterns the core drew before it had grey, until this driver shows
+ * the greys (ADR-0006). In PSRAM, taken at the first flush. */
+typedef struct {
+    int width, height, stride;
+    uint8_t *bits;
+} mono_image;
+static mono_image view;
+
 /* Expand rows y..y+h-1 of columns x..x+w-1 into `out`. */
-static void expand(const e200_fb *fb, int x, int y, int w, int h, uint16_t *out)
+static void expand(const mono_image *fb, int x, int y, int w, int h, uint16_t *out)
 {
     for (int r = 0; r < h; r++) {
         const uint8_t *row = fb->bits + (size_t)(y + r) * fb->stride;
@@ -262,7 +272,7 @@ static void expand(const e200_fb *fb, int x, int y, int w, int h, uint16_t *out)
  * transfer ended before this one's command went out. The buffers are taken
  * in turn across flushes too, since the last strip of one flush may still
  * be going out when the next flush starts. */
-static esp_err_t flush_rect(const e200_fb *fb, e200_rect d)
+static esp_err_t flush_rect(const mono_image *fb, e200_rect d)
 {
     const int rows_per_strip = (int)(STRIP_BYTES / 2) / d.w;
     for (int y = d.y; y < d.y + d.h; y += rows_per_strip) {
@@ -294,7 +304,7 @@ static bool shown_unknown; /* a flush failed part way: compare every row */
 #define BAND_GAP 4
 
 /* Send rows y0..y1-1, bytes b0..b1-1 of each, and record them as shown. */
-static esp_err_t send_band(const e200_fb *fb, int y0, int y1, int b0, int b1, int width)
+static esp_err_t send_band(const mono_image *fb, int y0, int y1, int b0, int b1, int width)
 {
     int x = b0 * 8, x_end = b1 * 8 > width ? width : b1 * 8;
     e200_rect r = {(int16_t)x, (int16_t)y0, (int16_t)(x_end - x), (int16_t)(y1 - y0)};
@@ -308,7 +318,7 @@ static esp_err_t send_band(const e200_fb *fb, int y0, int y1, int b0, int b1, in
 /* Send what differs from `shown` in rows y0..y1-1, whole rows wide: the
  * framebuffer marks everything it draws, so nothing outside the dirty
  * rows can differ, and comparing whole rows is as cheap as part of them. */
-static esp_err_t flush_changes(const e200_fb *fb, int y0, int y1, int width, int *rows_sent)
+static esp_err_t flush_changes(const mono_image *fb, int y0, int y1, int width, int *rows_sent)
 {
     const int nbytes = (width + 7) / 8;
     int band_y0 = -1, band_last = -1, b0 = 0, b1 = 0;
@@ -391,9 +401,22 @@ static void flush(const e200_fb *fb, e200_rect dirty)
     if (!io || x1 <= x0 || y1 <= y0) return;
     e200_rect d = {(int16_t)x0, (int16_t)y0, (int16_t)(x1 - x0), (int16_t)(y1 - y0)};
 
+    if (!view.bits) {
+        view.width = fb->width;
+        view.height = fb->height;
+        view.stride = (fb->width + 7) / 8;
+        view.bits = heap_caps_calloc((size_t)fb->height, (size_t)view.stride, MALLOC_CAP_SPIRAM);
+        if (!view.bits) {
+            ESP_LOGE(TAG, "no memory for the black-and-white view");
+            return;
+        }
+    }
+    if (fb->width != view.width || fb->height != view.height) return;
+    for (int y = y0; y < y1; y++) e200_fb_mono_row(fb, y, view.bits + (size_t)y * view.stride);
+
     if (!shown && first) {
-        shown = heap_caps_calloc((size_t)height, fb->stride, MALLOC_CAP_INTERNAL);
-        shown_stride = fb->stride;
+        shown = heap_caps_calloc((size_t)height, (size_t)view.stride, MALLOC_CAP_INTERNAL);
+        shown_stride = (size_t)view.stride;
         shown_w = width;
         shown_h = height;
         if (!shown) ESP_LOGW(TAG, "no memory for the shown copy; flushing whole rectangles");
@@ -406,9 +429,7 @@ static void flush(const e200_fb *fb, e200_rect dirty)
 
     int64_t t0 = esp_timer_get_time();
     int rows = d.h;
-    esp_err_t err = shown && fb->stride == shown_stride
-                        ? flush_changes(fb, y0, y1, width, &rows)
-                        : flush_rect(fb, d);
+    esp_err_t err = shown ? flush_changes(&view, y0, y1, width, &rows) : flush_rect(&view, d);
     int64_t us = esp_timer_get_time() - t0;
     last_flush_us = us;
     last_flush_rows = rows;

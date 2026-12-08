@@ -306,11 +306,11 @@ void e200_box_draw(const e200_grid *g, int col, int row, int w, int h, int extra
         int16_t sx = (int16_t)(cell.w / 2 > 2 ? cell.w / 2 : 2);
         e200_rect right = {(int16_t)(box.x + box.w), (int16_t)(box.y + sx), sx, box.h};
         e200_rect under = {(int16_t)(box.x + sx), (int16_t)(box.y + box.h), box.w, sx};
-        e200_fb_fill_rect(g->fb, right, E200_FILL_DITHER);
-        e200_fb_fill_rect(g->fb, under, E200_FILL_DITHER);
+        e200_fb_fill_rect(g->fb, right, E200_LIGHT);
+        e200_fb_fill_rect(g->fb, under, E200_LIGHT);
     }
-    e200_fb_fill_rect(g->fb, box, E200_FILL_PAPER);
-    e200_fb_frame_rect(g->fb, box);
+    e200_fb_fill_rect(g->fb, box, E200_WHITE);
+    e200_fb_frame_rect(g->fb, box, E200_BLACK);
     if (!title) return;
     e200_grid_fill(g, col, row, w, 1, E200_ATTR_INVERSE);
     int tw = e200_text_cells(g->font, title);
@@ -369,7 +369,7 @@ static void draw_menu(const e200_menu_bar *bar, const e200_menu_state *s, const 
         if (!it->label) {
             if (sep_rows) {
                 e200_rect r = e200_grid_rect(g, col, y, w, 1);
-                e200_fb_hline(g->fb, r.x, r.y + r.h / 2, r.w, 1);
+                e200_fb_hline(g->fb, r.x, r.y + r.h / 2, r.w, E200_BLACK);
                 y++;
             } else {
                 line_above = seen > skip;
@@ -392,7 +392,7 @@ static void draw_menu(const e200_menu_bar *bar, const e200_menu_state *s, const 
         }
         if (line_above) {
             e200_rect r = e200_grid_rect(g, col, y, w, 1);
-            e200_fb_hline(g->fb, r.x, r.y, r.w, 1);
+            e200_fb_hline(g->fb, r.x, r.y, r.w, E200_BLACK);
             line_above = false;
         }
         y++;
@@ -400,7 +400,7 @@ static void draw_menu(const e200_menu_bar *bar, const e200_menu_state *s, const 
     /* The frame again, over a chosen row that reached the edges. */
     e200_rect box = e200_grid_rect(g, col, row + 1, w, shown);
     box.h = (int16_t)(box.h + 2);
-    e200_fb_frame_rect(g->fb, box);
+    e200_fb_frame_rect(g->fb, box, E200_BLACK);
 }
 
 void e200_menu_draw(const e200_menu_bar *bar, const e200_menu_state *s, const e200_grid *g,
@@ -423,6 +423,6 @@ void e200_menu_draw(const e200_menu_bar *bar, const e200_menu_state *s, const e2
                   tw - (padded ? 1 : 0), attrs);
     }
     e200_rect r = e200_grid_rect(g, 0, row, g->cols, 1);
-    e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, 1);
+    e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, E200_BLACK);
     if (s->down) draw_menu(bar, s, g, x[s->menu], row, bottom);
 }

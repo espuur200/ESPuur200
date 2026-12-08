@@ -63,7 +63,7 @@ typedef struct {
     uint32_t draws;
     int slots;
     int x0, x1, cell_h; /* the pixel span and row height the slots hold */
-    size_t row_bytes, slot_bytes;
+    size_t slot_bytes; /* bytes a row of cells takes (e200_fb_area_bytes) */
     unsigned long hits, misses; /* rows copied and rows drawn, for tests */
 } e200_rowcache;
 

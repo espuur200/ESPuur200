@@ -28,7 +28,13 @@ To capture a screen without opening a window, use `--screenshot`. Add
 ./build/esp200-sim --screenshot shot.pbm --keys 'Alt f f Down Enter' --root vault vault/Home.md
 ./build/esp200-sim --screenshot shot.pbm --keys 'Ctrl+End "some text" Enter Shift+Left*4' notes.md
 ./build/esp200-sim --screenshot shot.pbm --net lost,joining notes.md
+./build/esp200-sim --screenshot shot.png notes.md
 ```
+
+A name ending in `.png` gives a PNG with the screen's four shades (black,
+dark grey, light grey and white). Any other name gives a PBM in black and
+white, with the greys as patterns: dark grey with every third pixel left
+out along the diagonals, light grey as a checkerboard.
 
 `--net WIFI[:DBM][,TAILNET]` sets what the status row shows of the network
 ([the status row](User-Keys.md#the-screen)): WIFI is `up`, `connecting`, `lost`, `off` or `none`, DBM the

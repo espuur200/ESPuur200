@@ -67,17 +67,17 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   connected BLE keyboard tried under load
   ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md)).
 - **Grey in the product** ([ADR-0006](../dev/decisions/ADR-0006-Grey-in-the-Core.md)):
-  first a bench experiment on the CrowPanel, a scan engine after
-  InkBoy's that keeps running and brings typing and grey to the glass
-  together; then a 2-bit framebuffer of four shades in the core with
-  colours in its drawing calls, PNG screenshots and golden images, the
-  simulator, the CoreS3-SE and the Tab5 showing greys or, built as an
-  option, full colour, and on the CrowPanel the engine (or, if it cannot
-  keep up with typing, a black-and-white refresh with an idle pass to
-  grey) measured with the camera, its scan size (crisp 8 frames by
-  default, or a softer 4) a setting in Setup; then smoothed glyphs tried, a
-  monospaced outline font rendered into 2-bit cells beside Shinonome
-  ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md#grey-levels-bench-only-step-e9)).
+  the core draws four shades into a 2-bit framebuffer, with colours in its
+  drawing calls and an RGB565 format beside it, and its golden images are
+  PNG (done); the boards still show the shades in black and white, as
+  patterns. Still to come: the simulator's window in the LCD greys and a
+  flag for full colour; the CoreS3-SE and the Tab5 showing greys or, built
+  as an option, full colour; on the CrowPanel the scan engine the bench
+  experiment chose, measured with the camera, its scan size (crisp 8
+  frames by default, or a softer 4) a setting in Setup; then smoothed
+  glyphs tried, a monospaced outline font rendered into 2-bit cells beside
+  Shinonome
+  ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md#scan-engine-bench-only-step-e10a)).
 - **The project's own device** around the 5.79-inch e-paper panel:
   [The project's own device](Future-Own-Device.md).
 

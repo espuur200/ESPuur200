@@ -1064,7 +1064,7 @@ static const char *doc(void)
 
 static void render(void)
 {
-    static uint8_t storage[(640 / 8) * 200];
+    static uint8_t storage[E200_FB_BYTES(640, 200)];
     e200_fb fb;
     if (e200_fb_init(&fb, storage, sizeof storage, 640, 200) == 0) e200_app_render(&app, &fb);
 }

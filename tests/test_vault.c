@@ -338,7 +338,7 @@ static void test_vault_listing(void)
 
 static e200_app app;
 static e200_fb fb;
-static uint8_t fb_storage[(640 / 8) * 200];
+static uint8_t fb_storage[E200_FB_BYTES(640, 200)];
 
 static bool press(e200_key k, uint32_t ch, uint8_t mods)
 {

@@ -150,7 +150,7 @@ static bool holds(const void *p, size_t n, const char *needle)
 
 static void draw(e200_setup_app *a)
 {
-    static uint8_t storage[320 * 240 / 8 + 64];
+    static uint8_t storage[E200_FB_BYTES(320, 240)];
     e200_fb fb;
     CHECK(e200_fb_init(&fb, storage, sizeof storage, 320, 240) == 0);
     e200_setup_host_app.render(a, &fb);
@@ -480,7 +480,7 @@ static void test_lock(void)
     static e200_settings s;
     e200_settings_defaults(&s);
     static e200_lock l;
-    static uint8_t storage[320 * 240 / 8 + 64];
+    static uint8_t storage[E200_FB_BYTES(320, 240)];
     e200_fb fb;
     CHECK(e200_fb_init(&fb, storage, sizeof storage, 320, 240) == 0);
 

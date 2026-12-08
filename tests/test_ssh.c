@@ -1835,7 +1835,7 @@ static void make_file(const char *path, const char *text)
  * crash; the text itself is checked through the app's state. */
 static void filer_render(e200_filer_app *fa)
 {
-    static uint8_t pixels[640 * 200 / 8];
+    static uint8_t pixels[E200_FB_BYTES(640, 200)];
     e200_fb fb;
     e200_fb_init(&fb, pixels, sizeof pixels, 640, 200);
     e200_filer_host_app.render(fa, &fb);

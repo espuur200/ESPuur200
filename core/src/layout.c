@@ -150,7 +150,7 @@ void e200_keybar_draw(const e200_grid *g, const e200_layout *l,
         e200_rect box = e200_grid_rect(g, 0, l->key_row[i], 1, 1);
         box.x = l->key_x[i];
         box.w = (int16_t)w;
-        e200_fb_fill_rect(g->fb, box, E200_FILL_INK);
+        e200_fb_fill_rect(g->fb, box, E200_BLACK);
         const char *label = labels ? labels[i] : NULL;
         if (!label || !*label) continue;
         /* Centred to the pixel: the text is drawn through a grid whose
@@ -166,6 +166,6 @@ void e200_keybar_draw(const e200_grid *g, const e200_layout *l,
      * one below it. */
     if (l->keys.rows == 2 && g->fb) {
         e200_rect r = e200_grid_rect(g, 0, l->keys.row, g->cols, 1);
-        e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, 0);
+        e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, E200_WHITE);
     }
 }

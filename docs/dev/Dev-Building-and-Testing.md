@@ -140,7 +140,8 @@ kernels ThreadSanitizer otherwise sometimes stops at start-up with
   server through their copies (fetching, sending, unsent across a
   restart, conflicts), with a folder answering as the server does.
 - `render` draws the demo, editor, ghost text, Japanese input, file browser, switcher, terminal, launcher, calculator and Filer screens for several panels and compares
-  each result with a reference image in `tests/golden`.
+  each result with a reference image in `tests/golden`, and also draws each
+  into an RGB565 framebuffer, whose every pixel must read as the same shade.
 - `sim_smoke` and `sim_smoke_demo` start the simulator on SDL's dummy video
   driver.
 - `sim_keys` and `sim_keys_bad` check that a key script is accepted or
@@ -153,7 +154,10 @@ them before committing:
 E200_UPDATE_GOLDEN=1 ./build/test_render
 ```
 
-The images are binary PBM files, which most image viewers open.
+The images are PNG, 2 bits a pixel with the four shades as their palette,
+which any image viewer opens; the test compares their decoded pixels. The
+PNG code is stb (`third_party/stb`), in the desktop build only
+(`sim/png.c`).
 
 ## How the tests are designed
 

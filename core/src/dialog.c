@@ -314,16 +314,16 @@ void e200_button_draw(const e200_grid *g, int col, int row, int dy, const char *
     e200_rect r = e200_grid_rect(&at, col, row, cells, 1);
     int t = E200_BUTTON_EDGE;
     e200_fb *fb = g->fb;
-    e200_fb_hline(fb, r.x + 1, r.y, r.w - 2, 1);
-    e200_fb_vline(fb, r.x, r.y + 1, r.h + t - 2, 1);
+    e200_fb_hline(fb, r.x + 1, r.y, r.w - 2, E200_BLACK);
+    e200_fb_vline(fb, r.x, r.y + 1, r.h + t - 2, E200_BLACK);
     e200_fb_fill_rect(fb, (e200_rect){(int16_t)(r.x + r.w - t), (int16_t)(r.y + 1), (int16_t)t,
                                       (int16_t)(r.h + t - 2)},
-                      E200_FILL_INK);
+                      E200_BLACK);
     e200_fb_fill_rect(fb, (e200_rect){(int16_t)(r.x + 1), (int16_t)(r.y + r.h), (int16_t)(r.w - 2),
                                       (int16_t)t},
-                      E200_FILL_INK);
-    e200_fb_set_pixel(fb, r.x, r.y, 0);
-    e200_fb_set_pixel(fb, r.x + r.w - 1, r.y, 0);
+                      E200_BLACK);
+    e200_fb_set_pixel(fb, r.x, r.y, E200_WHITE);
+    e200_fb_set_pixel(fb, r.x + r.w - 1, r.y, E200_WHITE);
 }
 
 /* Rows the buttons take in `width` cells, and the first button of each. */
@@ -362,7 +362,7 @@ static void draw_field(const e200_dialog *d, int i, const e200_grid *g, int col,
         for (int k = 0; k < shown; k++) e200_grid_put(g, col + k, row, "*", 1, E200_ATTR_NORMAL);
         if (focus && shown < w) e200_grid_put(g, col + shown, row, " ", 1, E200_ATTR_INVERSE);
         e200_rect r = e200_grid_rect(g, col, row, w, 1);
-        e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, 1);
+        e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, E200_BLACK);
         return;
     }
     if (!focus || (d->whole[i] && !composing)) {
@@ -393,7 +393,7 @@ static void draw_field(const e200_dialog *d, int i, const e200_grid *g, int col,
         if (x < w) e200_grid_put(g, col + x, row, p, w - x, E200_ATTR_NORMAL);
     }
     e200_rect r = e200_grid_rect(g, col, row, w, 1);
-    e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, 1);
+    e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, E200_BLACK);
 }
 
 /* The bytes of the next line of `s` that fit in `width` cells: up to the

@@ -58,13 +58,27 @@ libssh2 on mbedTLS (`hal_ssh.c`; see [SSH on the device](Dev-Terminal-and-SSH.md
 
 ## Framebuffer
 
-- One bit per pixel. A set bit is ink.
-- Rows run top to bottom with the most significant bit on the left. This is
-  also the layout of a binary PBM image, which keeps test images trivial.
+- Four shades: black, dark grey, light grey and white
+  ([ADR-0006](../decisions/ADR-0006-Grey-in-the-Core.md)). The drawing
+  calls take colours (`e200_color`, 0xRRGGBB); the shades are named colours
+  (`E200_BLACK`, `E200_DARK`, `E200_LIGHT`, `E200_WHITE`), and a 2-bit
+  framebuffer keeps any other colour as the nearest shade by its luma.
+- The 2-bit format is two planes of one bit a pixel, rows top to bottom
+  and the most significant bit on the left: `hi` is set for dark grey and
+  black, `lo` for light grey and black, so a pixel's shade is
+  `hi * 2 + lo` and white is all zero. A glyph is drawn into each plane
+  with the same word-wide code as before, and a driver that can show only
+  black and white takes `e200_fb_mono_row`, a row with dark grey and light
+  grey as the patterns the core drew before it had grey (every third pixel
+  left out along the diagonals, and a checkerboard).
+- An RGB565 format, full colour, sits beside it for the LCD boards
+  (decision 6). A build compiles the formats it names (`E200_FB_GREY2`,
+  `E200_FB_RGB565`); the desktop compiles both, a device build only 2-bit
+  so far. A drawing call checks the format once, never for each pixel.
 - The caller owns the memory; the framebuffer code does not allocate. The
   main loops (`app_run.c`, `demo_run.c`) take storage of exactly the
   panel's size once, at start, with `malloc`, so a 320×240 panel costs
-  9,600 bytes rather than the largest panel's worth.
+  19,200 bytes rather than the largest panel's worth.
 - Drawing calls record a dirty rectangle. A driver for a slow panel can use
   it to refresh only what changed.
 - Each frame is drawn whole: the app clears the framebuffer and draws
@@ -75,22 +89,22 @@ libssh2 on mbedTLS (`hal_ssh.c`; see [SSH on the device](Dev-Terminal-and-SSH.md
   byte per row, any other glyph up to 24 pixels wide is shifted into place
   a 32-bit word per row, and the font tables are indexed directly for a
   run of code points from their first (ASCII). `tests/test_core.c` checks
-  the blit against the pixel-at-a-time original on random cases.
+  the blit against a pixel-at-a-time one on random cases in both formats.
 - The note's rows are kept as drawn (`e200_rowcache` in `editor.h`, owned
   by the app and given to the editor for its draw). Each row is found by a
   64-bit hash of what decides its pixels: its characters with their widths
   and attributes (Markdown styling, selection, text being composed, a
-  suggestion), its hanging indent, a selected line end or pilcrow, the
-  font, and the row's place in the (x + y) mod 3 pattern of dimmed text. A
-  row found is copied back in place of drawing its glyphs; one not found is
+  suggestion), its hanging indent, a selected line end or pilcrow and the
+  font. A row found is copied back in place of drawing its glyphs; one not found is
   drawn and kept, in the slot used longest ago (twice the window's rows).
   The cursor, the candidates and anything over the text are drawn after it
   as before, so the frame is the same as drawing it all; `test_editor`
   draws random edits both ways and compares the frames. The pixels go to
-  PSRAM on the boards (about 94 KB at 800×480).
+  PSRAM on the boards (about 188 KB at 800×480).
 
-A colour or greyscale development board is driven the same way: its driver
-maps ink and paper to two colours.
+Each board's driver turns the framebuffer into what its panel takes. Until
+the drivers learn the greys, they show `e200_fb_mono_row`, so the boards
+look as they did with one bit a pixel.
 
 ## Text
 
@@ -161,11 +175,15 @@ them: in a font under 12 dots high dimmed text is drawn plain, and in a font
 whose cells are under 6 pixels wide bold text is underlined instead (bold
 inks each pixel's right neighbour, which fills a 3-pixel glyph in).
 
-Dimming removes every third pixel along diagonals. On a 1-bit display this is
-lossy: at small sizes, single-pixel details such as the dots of a colon can
-disappear. In the editor it turned out to work for Markdown punctuation
-(`#`, `**`, brackets), but it made link targets and code fences unreadable
-with the 12-dot font, so those are drawn plain.
+Dimmed text is dark grey, or light grey on an inverse cell, which is as far
+from black as dark grey is from white. It was drawn by leaving out every
+third pixel along the diagonals before the framebuffer had grey, which lost
+single-pixel details such as the dots of a colon at small sizes. In the
+editor it turned out to work for Markdown punctuation (`#`, `**`,
+brackets), but it made link targets and code fences unreadable with the
+12-dot font, so those are drawn plain, and fonts under 12 dots still draw
+dimmed text plain: how grey reads at those sizes is still to be judged on
+the e-paper panel.
 
 ## Display profiles
 

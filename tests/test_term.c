@@ -402,9 +402,15 @@ static void test_fuzz(void)
     e200_term_free(t);
 }
 
+/* 1 where a pixel is black. */
+static int ink_at(const e200_fb *fb, int x, int y)
+{
+    return e200_fb_get_shade(fb, x, y) == E200_SHADE_K;
+}
+
 static void test_draw(void)
 {
-    static uint8_t bits[(160 / 8) * 64];
+    static uint8_t bits[E200_FB_BYTES(160, 64)];
     e200_fb fb;
     CHECK_EQ(e200_fb_init(&fb, bits, sizeof bits, 160, 64), 0);
     e200_grid g;
@@ -414,18 +420,18 @@ static void test_draw(void)
     e200_term_draw(t, &g, 0, 0, true);
     /* The corner's arms meet in the middle of its cell. */
     e200_rect r = e200_grid_rect(&g, 0, 0, 1, 1);
-    CHECK(e200_fb_get_pixel(&fb, r.x + r.w / 2, r.y + r.h / 2));
-    CHECK(e200_fb_get_pixel(&fb, r.x + r.w - 1, r.y + r.h / 2));
-    CHECK(e200_fb_get_pixel(&fb, r.x + r.w / 2, r.y + r.h - 1));
-    CHECK(!e200_fb_get_pixel(&fb, r.x, r.y + r.h / 2));
-    CHECK(!e200_fb_get_pixel(&fb, r.x + r.w / 2, r.y));
+    CHECK(ink_at(&fb, r.x + r.w / 2, r.y + r.h / 2));
+    CHECK(ink_at(&fb, r.x + r.w - 1, r.y + r.h / 2));
+    CHECK(ink_at(&fb, r.x + r.w / 2, r.y + r.h - 1));
+    CHECK(!ink_at(&fb, r.x, r.y + r.h / 2));
+    CHECK(!ink_at(&fb, r.x + r.w / 2, r.y));
     /* The inverse cell has ink in its corner, and so does the cursor after 日. */
     r = e200_grid_rect(&g, 2, 0, 1, 1);
-    CHECK(e200_fb_get_pixel(&fb, r.x, r.y));
+    CHECK(ink_at(&fb, r.x, r.y));
     r = e200_grid_rect(&g, 5, 0, 1, 1);
-    CHECK(e200_fb_get_pixel(&fb, r.x, r.y));
+    CHECK(ink_at(&fb, r.x, r.y));
     r = e200_grid_rect(&g, 6, 0, 1, 1);
-    CHECK(!e200_fb_get_pixel(&fb, r.x, r.y));
+    CHECK(!ink_at(&fb, r.x, r.y));
     e200_term_free(t);
 }
 
