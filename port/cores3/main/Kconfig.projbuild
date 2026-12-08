@@ -1,0 +1,26 @@
+menu "ESPuur200 display"
+
+choice ESP200_FB_FORMAT
+    prompt "Framebuffer format"
+    default ESP200_FB_GREY2
+    help
+        What the core draws into (ADR-0006, decision 6). The user
+        interface is in four shades either way; full colour is for
+        features that bring colour (images first).
+
+config ESP200_FB_GREY2
+    bool "2 bits a pixel: black, two greys and white"
+    help
+        The four shades the e-paper device shows, here as LCD greys
+        (19,200 bytes of framebuffer).
+
+config ESP200_FB_RGB565
+    bool "RGB565: full colour"
+    help
+        A 16-bit framebuffer in PSRAM (153,600 bytes), the format the
+        panel takes. Build it apart from the usual one, with the file
+        sdkconfig.colour (its first lines say how).
+
+endchoice
+
+endmenu

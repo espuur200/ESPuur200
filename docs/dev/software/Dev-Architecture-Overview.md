@@ -23,7 +23,7 @@ completion      request, answer stream, worker thread
 Japanese input  romaji to kana, conversion, candidates, learning, dictionary file
 UI toolkit      layout regions, status bar, key bar (first version)
 text            cell grid, fonts, UTF-8
-framebuffer     1 bit per pixel
+framebuffer     2 bits per pixel (four shades), or RGB565
 hardware layer  display, keyboard, clock, storage, network
 target          desktop simulator (SDL2) | device (ESP-IDF; CoreS3-SE being brought up)
 ```
@@ -104,9 +104,10 @@ libssh2 on mbedTLS (`hal_ssh.c`; see [SSH on the device](Dev-Terminal-and-SSH.md
   draws random edits both ways and compares the frames. The pixels go to
   PSRAM on the boards (about 188 KB at 800×480).
 
-Each board's driver turns the framebuffer into what its panel takes. Until
-the drivers learn the greys, they show `e200_fb_mono_row`, so the boards
-look as they did with one bit a pixel.
+Each board's driver turns the framebuffer into what its panel takes. The
+CoreS3-SE and the Tab5 show the four shades as LCD greys, or colour when
+built for it; the e-paper boards show `e200_fb_mono_row` until their
+drivers learn the greys, so they look as they did with one bit a pixel.
 
 ## Text
 

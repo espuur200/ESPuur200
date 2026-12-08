@@ -22,8 +22,9 @@ python3 tools/device_screenshot.py --reset --keys 'Ctrl+Space "nihongo" Enter' -
 
 The board sends what its panel shows over the USB console when it gets
 Ctrl+] (which the monitor never sends; followed by `S` it starts a
-settings upload instead), and the tool saves it as PBM, or as
-PNG when Pillow is installed. `--keys` presses keys first, in the same
+settings upload instead), and the tool saves it as PNG (it needs Pillow,
+which ESP-IDF's Python lacks: run it with the system's), in the four
+shades or in colour, or as PBM, black and white with the greys as patterns. `--keys` presses keys first, in the same
 script syntax as the simulator's (see [Simulator](../../user/User-Simulator.md)), as a terminal would send
 them. Chords with no byte of their own, such as Ctrl+Alt+= (brighter),
 Ctrl+Enter or Ctrl+], go in the "CSI u" form (`ESC [ 61 ; 7 u`), which the
@@ -227,7 +228,8 @@ python3 tools/i2c_keyboard.py tab5 3.1 3.7 +3.0 0.1 -3.0   # its keys: Aa tap, h
 `latency` and `burst` empty the open note first (and `burst` restarts the
 board); use a scratch note. `burst` types 30 numbered lines of 20 keys,
 then compares the board's screen, at the end and page by page from the
-top, with the simulator's (`build/esp200-sim`) for the same keys; `--gap`
+top, with the simulator's (`build/esp200-sim`) for the same keys, shade for
+shade (in black and white for a board that dumps 1 bit a pixel); `--gap`
 sets the pause after each key (none by default: as fast as the XIAO takes
 commands, some 460 keys a second, which overflows the keyboard's queue).
 With the ZMK firmware, `--keymap` presses key positions through its keymap

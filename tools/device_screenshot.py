@@ -4,11 +4,15 @@
     python3 tools/device_screenshot.py shot.png
     python3 tools/device_screenshot.py --reset --keys 'Ctrl+Space "nihongo" Enter' shot.png
 
-The firmware (port/cores3, with CONFIG_ESP200_SCREEN_DUMP on) writes what
-its panel shows when the byte 0x1D (Ctrl+]) arrives on the console; see
-port_display_dump in port/cores3/main/hal_display.c for the format. This
-tool sends that byte, reads the dump, checks it and saves it as PBM, or as
-PNG when Pillow is installed.
+The firmware (with CONFIG_ESP200_SCREEN_DUMP on) writes what its panel
+shows when the byte 0x1D (Ctrl+]) arrives on the console; see
+port_display_dump in port/cores3/main/hal_display.c for the format. A board
+sends 1 bit a pixel (the e-paper boards until their drivers take the
+greys), 2 bits (the four shades of ADR-0006) or 16 (RGB565, the colour
+build). This tool sends that byte, reads the dump, checks it and saves it
+as PNG (needs Pillow), in the four shades or in colour, or as PBM, black and
+white with the greys as the patterns the e-paper boards show
+(e200_fb_mono_row).
 
 --keys presses keys on the board first, in the simulator's key script
 syntax (docs/user/User-Simulator.md): key names, modifiers such as Ctrl+S, single
@@ -233,7 +237,7 @@ class Board:
         self.s.flush()
 
     def dump(self, timeout):
-        """Ask for the screen; returns (width, height, rows of bytes)."""
+        """Ask for the screen; returns a Screen."""
         self.pending = b""
         self.s.reset_input_buffer()
         self.s.write(DUMP_BYTE)
@@ -245,19 +249,13 @@ class Board:
                     raise SystemExit("the board has no screen to send: "
                                      + line[len("[e200-screen none: "):-1])
                 if line.startswith("[e200-screen ") and not line.startswith("[e200-screen end"):
-                    w, h = (int(v) for v in line[13:-1].split())
-                    head = (w, h)
+                    head = parse_head(line)
                 else:
                     self.log(line)
                 continue
             if line.startswith("[e200-screen end fnv1a="):
                 want = int(line[len("[e200-screen end fnv1a="):-1], 16)
-                w, h = head
-                if len(rows) != h or any(len(r) != (w + 7) // 8 for r in rows):
-                    raise ValueError(f"{len(rows)} rows of {h} arrived")
-                if fnv1a(b"".join(rows)) != want:
-                    raise ValueError("the checksum does not match")
-                return w, h, rows
+                return Screen.checked(head, rows, want)
             if is_hex(line):
                 rows.append(bytes.fromhex(line))
             else:
@@ -276,21 +274,107 @@ def fnv1a(data):
     return h
 
 
-def save(path, w, h, rows, scale):
-    pbm = b"P4\n%d %d\n" % (w, h) + b"".join(rows)
+# The four shades, white first, as the simulator's PNG and the LCD boards
+# show them (E200_WHITE, E200_LIGHT, E200_DARK, E200_BLACK in fb.h).
+SHADE_RGB = ((0xFF, 0xFF, 0xFF), (0xC1, 0xC1, 0xC1), (0x86, 0x86, 0x86), (0, 0, 0))
+
+
+def parse_head(line):
+    """(width, height, bits) from "[e200-screen W H BITS]"; a dump with no
+    BITS is 1 bit a pixel."""
+    v = [int(x) for x in line[len("[e200-screen "):-1].split()]
+    if len(v) == 2:
+        v.append(1)
+    if len(v) != 3 or v[2] not in (1, 2, 16) or v[0] <= 0 or v[1] <= 0:
+        raise ValueError(f"not a screen header: {line}")
+    return tuple(v)
+
+
+def row_bytes(w, bits):
+    return (w * bits + 7) // 8
+
+
+def luma_shade(r, g, b):
+    """The nearest shade by luma, as e200_color_shade."""
+    y = (77 * r + 150 * g + 29 * b + 128) >> 8
+    return 3 if y < 67 else 2 if y < 164 else 1 if y < 224 else 0
+
+
+class Screen:
+    """A board's screen dump: rows of bytes as they came, bits a pixel."""
+
+    def __init__(self, w, h, bits, rows):
+        self.w, self.h, self.bits, self.rows = w, h, bits, rows
+
+    @classmethod
+    def checked(cls, head, rows, want):
+        w, h, bits = head
+        if len(rows) != h or any(len(r) != row_bytes(w, bits) for r in rows):
+            raise ValueError(f"{len(rows)} rows of {h} arrived")
+        if fnv1a(b"".join(rows)) != want:
+            raise ValueError("the checksum does not match")
+        return cls(w, h, bits, rows)
+
+    def rgb_row(self, y):
+        """Row y as (r, g, b) tuples."""
+        r = self.rows[y]
+        if self.bits == 16:
+            out = []
+            for x in range(self.w):
+                c = r[2 * x] << 8 | r[2 * x + 1]
+                r5, g6, b5 = c >> 11, (c >> 5) & 63, c & 31
+                out.append(((r5 << 3) | (r5 >> 2), (g6 << 2) | (g6 >> 4), (b5 << 3) | (b5 >> 2)))
+            return out
+        return [SHADE_RGB[s] for s in self.shade_row(y)]
+
+    def shade_row(self, y):
+        """Row y as shades, 0 white to 3 black; 1 bit gives 0 and 3 only,
+        a colour its nearest shade."""
+        r = self.rows[y]
+        if self.bits == 1:
+            return [3 if r[x >> 3] >> (7 - (x & 7)) & 1 else 0 for x in range(self.w)]
+        if self.bits == 2:
+            return [r[x >> 2] >> (6 - 2 * (x & 3)) & 3 for x in range(self.w)]
+        return [luma_shade(*c) for c in self.rgb_row(y)]
+
+    def mono_row(self, y):
+        """Row y in black and white as the e-paper boards show it (and as
+        the simulator's .pbm): dark grey inks all but the pixels where x + y
+        is a multiple of 3, light grey those where it is even. A bytes of
+        PBM bits."""
+        if self.bits == 1:
+            return self.rows[y]
+        out = bytearray(row_bytes(self.w, 1))
+        for x, s in enumerate(self.shade_row(y)):
+            if s == 3 or (s == 2 and (x + y) % 3) or (s == 1 and (x + y) % 2 == 0):
+                out[x >> 3] |= 0x80 >> (x & 7)
+        return bytes(out)
+
+
+def save(path, screen, scale=1):
+    """Write a Screen: .pbm in black and white, anything else with Pillow
+    (PNG in the four shades, or RGB for a colour dump)."""
+    w, h = screen.w, screen.h
     if path.lower().endswith(".pbm"):
         if scale != 1:
             raise SystemExit("--scale needs a PNG output")
         with open(path, "wb") as f:
-            f.write(pbm)
+            f.write(b"P4\n%d %d\n" % (w, h) + b"".join(screen.mono_row(y) for y in range(h)))
         return
     try:
         from PIL import Image
     except ImportError:
         raise SystemExit("saving anything but .pbm needs Pillow; try a .pbm name")
-    import io
 
-    img = Image.open(io.BytesIO(pbm)).convert("1")
+    if screen.bits == 16:
+        img = Image.new("RGB", (w, h))
+        img.putdata([c for y in range(h) for c in screen.rgb_row(y)])
+    else:
+        img = Image.new("P", (w, h))
+        img.putpalette([v for c in SHADE_RGB for v in c])
+        img.putdata([s for y in range(h) for s in screen.shade_row(y)])
+        if screen.bits == 1:
+            img = img.convert("1")
     if scale != 1:
         img = img.resize((w * scale, h * scale), Image.NEAREST)
     img.save(path)
@@ -300,7 +384,7 @@ def main():
     ap = argparse.ArgumentParser(
         description="Capture the device's screen over its USB console.",
         epilog="The keys in --keys act for real on the board.")
-    ap.add_argument("output", nargs="?", help="image to write: .pbm, or .png and others with Pillow")
+    ap.add_argument("output", nargs="?", help="image to write: .png (and others) with Pillow, or .pbm in black and white")
     ap.add_argument("-p", "--port", default="/dev/ttyACM0", help="serial port (default %(default)s)")
     ap.add_argument("--reset", action="store_true",
                     help="restart the board first and wait for the editor")
@@ -340,15 +424,15 @@ def main():
     timeout = 5 + 0.05 * len(steps)
     for attempt in range(3):
         try:
-            w, h, rows = board.dump(timeout)
+            screen = board.dump(timeout)
             break
         except ValueError as e:
             print(f"screen dump: {e}; asking again", file=sys.stderr)
             timeout = 5
     else:
         raise SystemExit("no good screen dump in three tries")
-    save(args.output, w, h, rows, args.scale)
-    print(f"wrote {args.output} ({w}x{h})")
+    save(args.output, screen, args.scale)
+    print(f"wrote {args.output} ({screen.w}x{screen.h}, {screen.bits} bit{'s' if screen.bits > 1 else ''})")
 
 
 if __name__ == "__main__":

@@ -82,14 +82,20 @@ The screen dump is the device's debugging view, the counterpart of the
 simulator's `--screenshot`. With `CONFIG_ESP200_SCREEN_DUMP` (on by
 default), the byte 0x1D (Ctrl+]) on the console is not a key: the key
 reader calls `port_display_dump`, which writes the display driver's copy of
-what the panel shows as hex rows between a header and a line with a 32-bit
-FNV-1a checksum. Dumping that copy rather than the app's framebuffer shows
+what the panel shows as hex rows between a header,
+`[e200-screen W H BITS]`, and a line with a 32-bit FNV-1a checksum of the
+rows' bytes. BITS is 2 for the four shades (4 pixels a byte, the leftmost
+in the top two bits, 0 white to 3 black), 16 for the colour build (RGB565,
+high byte first), and absent for 1 bit a pixel (PBM rows, 1 for ink), which
+the e-paper boards send until their drivers take the greys. Dumping that copy rather than the app's framebuffer shows
 what the panel really got, and it outlives the editor's run loop. The byte
 is taken in order with the keys, so every key sent before it has been drawn
 when the dump goes out. `tools/device_screenshot.py` sends keys (in the
 simulator's key script syntax, encoded as a terminal would send them, with
 a pause after a lone Esc), asks for the dump, checks it, asks again if a log
-line or a dropped byte broke it, and saves the image. idf.py monitor uses
+line or a dropped byte broke it, and saves the image: PNG in the four
+shades or in colour, or PBM in black and white with the greys as the
+patterns the e-paper boards show. idf.py monitor uses
 Ctrl+] to exit and never sends it, so the dump does not get in the way of
 typing.
 

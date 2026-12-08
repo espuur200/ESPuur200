@@ -81,11 +81,15 @@ Start-up follows the BSP: LCD_EN released as an input with its pull-up
 variant's commands, then `esp_lcd_panel_disp_on_off(true)`, which must be
 called even though the panel already reports "display on".
 
-`hal_display.c` draws the editor's 640×360 one-bit framebuffer into a
-16-bit frame in PSRAM, each pixel as a 2×2 block, turned to landscape on
-the way; the DSI bridge scans that frame out all the time. Brightness 1-9
+`hal_display.c` draws the editor's 640×360 framebuffer (the four shades as
+the LCD greys of [ADR-0006](../decisions/ADR-0006-Grey-in-the-Core.md), or
+RGB565 in the colour build) into a 16-bit frame in PSRAM, each pixel as a
+2×2 block, turned to landscape on the way; the DSI bridge scans that frame out all the time. Brightness 1-9
 is the backlight's PWM, kept in NVS (`e200`/`bright`). The screen dump
-works as on the other boards.
+works as on the other boards. The framebuffer's format is chosen as on the
+CoreS3-SE ([Port: CoreS3-SE](Port-CoreS3-SE.md)): `ESP200_FB_FORMAT` in
+`main/Kconfig.projbuild`, the colour build in `build-colour` with
+`sdkconfig.colour`.
 
 A write to the internal flash freezes the cache that the scan-out reads the
 PSRAM frame through, and the glass flashes blue (ESP-IDF's underrun log

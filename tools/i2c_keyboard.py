@@ -41,8 +41,10 @@ board asked for them ("i2c wait", in both firmwares).
 "burst" types 30 numbered lines of 20 keys (--gap after each key, none by
 default), waits for the keyboard's queue to empty and the board to go
 quiet, and compares the board's screen at the end and page by page from
-the top with the simulator's (build/esp200-sim, 320x240) for the same keys;
-with the ZMK firmware it also says how many reports a full queue replaced.
+the top with the simulator's (build/esp200-sim, 320x240) for the same keys,
+by shade, or in black and white for a board that dumps 1 bit a pixel (it
+needs Pillow to read the simulator's PNG); with the ZMK firmware it also
+says how many reports a full queue replaced.
 
 --keymap (the ZMK firmware only) presses key positions through its keymap,
 modifiers first ("kbd press POS"), as scanned keys would be, instead of
@@ -87,7 +89,7 @@ import board_port  # noqa: E402
 from board_port import bridge_paths, bridge_running  # noqa: E402
 from ble_keyboard import (AI_TOGGLE_KEYS, NAMED, US, R_ALT, R_CTRL, R_SHIFT, Board, Keyboard,  # noqa: E402
                           ScriptError, parse_script, press_measured, stats, type_keys)
-from device_screenshot import fnv1a, is_hex  # noqa: E402
+from device_screenshot import SHADE_RGB, Screen, is_hex, parse_head  # noqa: E402
 
 FQBN = "Seeeduino:nrf52:xiaonRF52840Sense"
 UF2_FAMILY = "0xADA52840"
@@ -641,7 +643,7 @@ def link_counts(kbd):
 
 def dump_screen(board, timeout=10):
     """The board's screen (CONFIG_ESP200_SCREEN_DUMP) over the console that
-    board reads already: (width, height, PBM rows)."""
+    board reads already, as a device_screenshot.Screen."""
     while board.line(0)[0] is not None:
         pass
     board.port.write("\x1d")
@@ -655,29 +657,43 @@ def dump_screen(board, timeout=10):
             if line.startswith("[e200-screen ") and not line.startswith("[e200-screen end"):
                 if line.startswith("[e200-screen none"):
                     raise SystemExit(f"no screen: {line}")
-                head = tuple(int(v) for v in line[13:-1].split())
+                head = parse_head(line)
             continue
         if line.startswith("[e200-screen end fnv1a="):
-            w, h = head
-            if len(rows) != h or fnv1a(b"".join(rows)) != int(line[23:-1], 16):
-                raise ValueError("a broken screen dump")
-            return w, h, rows
+            return Screen.checked(head, rows, int(line[23:-1], 16))
         if is_hex(line):
             rows.append(bytes.fromhex(line))
     raise ValueError("no screen dump")
 
 
 def sim_screen(script, tmp):
-    """The simulator's screen for the same panel after a key script."""
-    out = os.path.join(tmp, "sim.pbm")
+    """The simulator's screen for the same panel after a key script, as a
+    2-bit Screen (its PNG is in the four shades)."""
+    from PIL import Image
+
+    out = os.path.join(tmp, "sim.png")
     subprocess.run([SIM, "--display", "320x240", "--no-config", "--no-dict", "--no-session",
                     "--root", tmp, "--screenshot", out, "--keys", script], check=True,
                    stdout=subprocess.DEVNULL)
-    with open(out, "rb") as f:
-        data = f.read()
-    w, h = 320, 240
-    body = data[-h * ((w + 7) // 8):]
-    return [body[i * 40:(i + 1) * 40] for i in range(h)]
+    img = Image.open(out).convert("RGB")
+    w, h = img.size
+    shade = {c: i for i, c in enumerate(SHADE_RGB)}
+    px = list(img.getdata())
+    rows = []
+    for y in range(h):
+        row = bytearray((w + 3) // 4)
+        for x in range(w):
+            row[x >> 2] |= shade[px[y * w + x]] << (6 - 2 * (x & 3))
+        rows.append(bytes(row))
+    return Screen(w, h, 2, rows)
+
+
+def same_row(board, sim, y):
+    """Whether row y looks the same on the board and in the simulator: in
+    black and white for a 1-bit board, by shade otherwise."""
+    if board.bits == 1:
+        return board.mono_row(y) == sim.mono_row(y)
+    return board.shade_row(y) == sim.shade_row(y)
 
 
 def burst_lines(n):
@@ -751,7 +767,7 @@ def cmd_burst(args, board, kbd):
                 time.sleep(0.3)
             for attempt in range(3):
                 try:
-                    w, h, rows = dump_screen(board)
+                    got = dump_screen(board)
                     break
                 except ValueError as e:
                     print(f"screen dump: {e}; asking again", file=sys.stderr)
@@ -761,11 +777,11 @@ def cmd_burst(args, board, kbd):
             want = sim_screen(f"{text} {nav}", tmp)
             # The title bar says "Recovered" and the like on the board; the
             # rows below it are the text.
-            differ = [y for y in range(args.skip_top, h) if rows[y] != want[y]]
+            differ = [y for y in range(args.skip_top, got.h) if not same_row(got, want, y)]
             if args.save:
                 from device_screenshot import save
-                for who, r in (("board", rows), ("sim", want)):
-                    save(f"{args.save}-{name.replace(' ', '')}-{who}.png", w, h, r, 1)
+                for who, screen in (("board", got), ("sim", want)):
+                    save(f"{args.save}-{name.replace(' ', '')}-{who}.png", screen)
             if differ:
                 bad += 1
                 print(f"{name}: rows {differ[0]}-{differ[-1]} differ from the simulator's")

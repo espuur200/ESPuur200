@@ -4,16 +4,21 @@
  *
  * Only standard MIPI DCS commands are sent. Boards have shipped with an
  * ILI9342C and, later, an ILI9342E, whose vendor power and gamma commands
- * differ; the reset defaults of both show black and white well, which is
- * all a 1-bit framebuffer needs.
+ * differ; the reset defaults of both show black and white well. The greys
+ * (ADR-0006) and colours on those defaults are still to be judged by eye
+ * on both kinds of unit.
+ *
+ * The framebuffer is 2 bits a pixel, its four shades sent as the LCD
+ * greys, or RGB565 when the build chooses full colour
+ * (CONFIG_ESP200_FB_RGB565).
  *
  * D/C shares G35 with the SD card's MISO. The bus is set up in storage.c
  * with G35 as MISO; esp_lcd drives the pin as D/C only during its own
  * transactions (see storage.c).
  *
  * A flush sends only the rows that differ from what the panel shows (a
- * copy of it is kept), narrowed to the columns that differ. It expands them
- * to RGB565 a strip of rows at a time, in two DMA-capable buffers taken in
+ * copy of it is kept), narrowed to the columns that differ. It expands or
+ * copies them to RGB565 a strip of rows at a time, in two DMA-capable buffers taken in
  * turn, so that the next strip is expanded while the previous one is
  * sent.
  *
@@ -54,10 +59,8 @@ static const char *TAG = "display";
 #define STRIP_ROWS  20
 #define STRIP_BYTES (LCD_W * STRIP_ROWS * 2)
 
-/* Colours as sent: RGB565, high byte first. Black and white are the same
- * in either byte order and in RGB or BGR. */
+/* White as sent: the same in either byte order and in RGB or BGR. */
 #define PAPER 0xFFFFu
-#define INK   0x0000u
 
 #define MADCTL_BGR 0x08u
 
@@ -70,6 +73,20 @@ static const char *TAG = "display";
 #define NVS_BRIGHT     "bright"
 
 static int bright = BRIGHT_DEFAULT;
+
+/* A colour as the panel takes it: RGB565, high byte first. */
+static uint16_t panel565(uint16_t c)
+{
+    return (uint16_t)((c << 8) | (c >> 8));
+}
+
+static uint16_t to565(e200_color c)
+{
+    return (uint16_t)(((c >> 8) & 0xF800u) | ((c >> 5) & 0x07E0u) | ((c >> 3) & 0x001Fu));
+}
+
+/* The four shades as sent, white first: the LCD greys of ADR-0006. */
+static uint16_t shade_px[4];
 
 static esp_lcd_panel_io_handle_t io;
 static uint16_t *strip[2];
@@ -129,6 +146,7 @@ esp_err_t port_display_init(void)
     bright_load();
 
     ESP_RETURN_ON_ERROR(port_spi_init(STRIP_BYTES), TAG, "SPI bus");
+    for (int i = 0; i < 4; i++) shade_px[i] = panel565(to565(e200_shade_color(i)));
 
     const esp_lcd_panel_io_spi_config_t io_cfg = {
         .cs_gpio_num = LCD_CS,
@@ -233,37 +251,38 @@ int e200_hal_brightness(int delta)
     return bright;
 }
 
-/* The framebuffer in black and white (e200_fb_mono_row), the rows of each
- * flush brought up to date first: the panel shows dark and light grey as
- * the patterns the core drew before it had grey, until this driver shows
- * the greys (ADR-0006). In PSRAM, taken at the first flush. */
-typedef struct {
-    int width, height, stride;
-    uint8_t *bits;
-} mono_image;
-static mono_image view;
-
 /* Expand rows y..y+h-1 of columns x..x+w-1 into `out`. */
-static void expand(const mono_image *fb, int x, int y, int w, int h, uint16_t *out)
+static void expand(const e200_fb *fb, int x, int y, int w, int h, uint16_t *out)
 {
     for (int r = 0; r < h; r++) {
-        const uint8_t *row = fb->bits + (size_t)(y + r) * fb->stride;
+        if (fb->format == E200_FB_FORMAT_RGB565) {
+            const uint16_t *row = fb->rgb + (size_t)(y + r) * fb->width;
+            for (int px = x; px < x + w; px++) *out++ = panel565(row[px]);
+            continue;
+        }
+        const uint8_t *hi = fb->hi + (size_t)(y + r) * fb->stride;
+        const uint8_t *lo = fb->lo + (size_t)(y + r) * fb->stride;
         int px = x;
         /* Up to the first whole byte, then eight pixels at a time. */
-        for (; px < x + w && (px & 7); px++)
-            *out++ = (row[px >> 3] >> (7 - (px & 7))) & 1u ? INK : PAPER;
+        for (; px < x + w && (px & 7); px++) {
+            unsigned sh = 7u - (unsigned)(px & 7);
+            *out++ = shade_px[((hi[px >> 3] >> sh) & 1u) << 1 | ((lo[px >> 3] >> sh) & 1u)];
+        }
         for (; px + 8 <= x + w; px += 8) {
-            uint8_t b = row[px >> 3];
-            if (b == 0x00) {
-                for (int i = 0; i < 8; i++) *out++ = PAPER;
-            } else if (b == 0xFF) {
-                for (int i = 0; i < 8; i++) *out++ = INK;
+            uint8_t bh = hi[px >> 3], bl = lo[px >> 3];
+            if ((bh | bl) == 0x00) {
+                for (int i = 0; i < 8; i++) *out++ = shade_px[E200_SHADE_W];
+            } else if ((bh & bl) == 0xFF) {
+                for (int i = 0; i < 8; i++) *out++ = shade_px[E200_SHADE_K];
             } else {
-                for (int i = 7; i >= 0; i--) *out++ = (b >> i) & 1u ? INK : PAPER;
+                for (int i = 7; i >= 0; i--)
+                    *out++ = shade_px[((bh >> i) & 1u) << 1 | ((bl >> i) & 1u)];
             }
         }
-        for (; px < x + w; px++)
-            *out++ = (row[px >> 3] >> (7 - (px & 7))) & 1u ? INK : PAPER;
+        for (; px < x + w; px++) {
+            unsigned sh = 7u - (unsigned)(px & 7);
+            *out++ = shade_px[((hi[px >> 3] >> sh) & 1u) << 1 | ((lo[px >> 3] >> sh) & 1u)];
+        }
     }
 }
 
@@ -272,7 +291,7 @@ static void expand(const mono_image *fb, int x, int y, int w, int h, uint16_t *o
  * transfer ended before this one's command went out. The buffers are taken
  * in turn across flushes too, since the last strip of one flush may still
  * be going out when the next flush starts. */
-static esp_err_t flush_rect(const mono_image *fb, e200_rect d)
+static esp_err_t flush_rect(const e200_fb *fb, e200_rect d)
 {
     const int rows_per_strip = (int)(STRIP_BYTES / 2) / d.w;
     for (int y = d.y; y < d.y + d.h; y += rows_per_strip) {
@@ -289,67 +308,100 @@ static esp_err_t flush_rect(const mono_image *fb, e200_rect d)
     return ESP_OK;
 }
 
-/* What the panel shows, one bit per pixel like the framebuffer, so that a
- * flush sends only what differs. The editor draws the whole screen afresh
- * for each key, so its dirty rectangle is nearly always the whole panel,
- * while a key changes a line or two. Taken at the first flush; all paper,
- * as port_display_init left the panel. */
+/* What the panel shows, in the framebuffer's own format (a row of the two
+ * planes one after the other, or of RGB565 pixels), so that a flush sends
+ * only what differs. The editor draws the whole screen afresh for each
+ * key, so its dirty rectangle is nearly always the whole panel, while a
+ * key changes a line or two. Taken at the first flush: 19,200 bytes of
+ * internal RAM for 2 bits a pixel, 153,600 of PSRAM in colour; all
+ * white, as port_display_init left the panel. */
 static uint8_t *shown;
-static size_t shown_stride;
-static int shown_w, shown_h;
+static size_t shown_row; /* bytes a row */
+static int shown_w, shown_h, shown_format;
 static bool shown_unknown; /* a flush failed part way: compare every row */
 
 /* Changed rows closer together than this go out as one band: a band costs
  * a few commands, a row of 320 pixels 128 us on the wire. */
 #define BAND_GAP 4
 
-/* Send rows y0..y1-1, bytes b0..b1-1 of each, and record them as shown. */
-static esp_err_t send_band(const mono_image *fb, int y0, int y1, int b0, int b1, int width)
+/* Copy row y of the framebuffer into `shown`, or compare it with it. */
+static void row_take(const e200_fb *fb, int y, uint8_t *dst)
 {
-    int x = b0 * 8, x_end = b1 * 8 > width ? width : b1 * 8;
-    e200_rect r = {(int16_t)x, (int16_t)y0, (int16_t)(x_end - x), (int16_t)(y1 - y0)};
+    if (fb->format == E200_FB_FORMAT_RGB565) {
+        memcpy(dst, fb->rgb + (size_t)y * fb->width, shown_row);
+    } else {
+        memcpy(dst, fb->hi + (size_t)y * fb->stride, fb->stride);
+        memcpy(dst + fb->stride, fb->lo + (size_t)y * fb->stride, fb->stride);
+    }
+}
+
+/* The columns [*x0, *x1) of row y that differ from what is shown; false
+ * when none do. */
+static bool row_differs(const e200_fb *fb, int y, int width, int *x0, int *x1)
+{
+    const uint8_t *was = shown + (size_t)y * shown_row;
+    if (fb->format == E200_FB_FORMAT_RGB565) {
+        const uint16_t *now = fb->rgb + (size_t)y * fb->width;
+        const uint16_t *w16 = (const uint16_t *)(const void *)was;
+        if (memcmp(now, w16, (size_t)width * 2) == 0) return false;
+        int a = 0, b = width - 1;
+        while (now[a] == w16[a]) a++;
+        while (now[b] == w16[b]) b--;
+        *x0 = a;
+        *x1 = b + 1;
+        return true;
+    }
+    const int n = (width + 7) / 8;
+    const uint8_t *hi = fb->hi + (size_t)y * fb->stride, *lo = fb->lo + (size_t)y * fb->stride;
+    const uint8_t *whi = was, *wlo = was + fb->stride;
+    if (memcmp(hi, whi, (size_t)n) == 0 && memcmp(lo, wlo, (size_t)n) == 0) return false;
+    int a = 0, b = n - 1;
+    while (hi[a] == whi[a] && lo[a] == wlo[a]) a++;
+    while (hi[b] == whi[b] && lo[b] == wlo[b]) b--;
+    *x0 = a * 8;
+    *x1 = (b + 1) * 8 > width ? width : (b + 1) * 8;
+    return true;
+}
+
+/* Send rows y0..y1-1, columns x0..x1-1 of each, and record them as shown. */
+static esp_err_t send_band(const e200_fb *fb, int y0, int y1, int x0, int x1)
+{
+    e200_rect r = {(int16_t)x0, (int16_t)y0, (int16_t)(x1 - x0), (int16_t)(y1 - y0)};
     ESP_RETURN_ON_ERROR(flush_rect(fb, r), TAG, "band");
-    for (int y = y0; y < y1; y++)
-        memcpy(shown + (size_t)y * shown_stride + b0, fb->bits + (size_t)y * fb->stride + b0,
-               (size_t)(b1 - b0));
+    for (int y = y0; y < y1; y++) row_take(fb, y, shown + (size_t)y * shown_row);
     return ESP_OK;
 }
 
 /* Send what differs from `shown` in rows y0..y1-1, whole rows wide: the
  * framebuffer marks everything it draws, so nothing outside the dirty
  * rows can differ, and comparing whole rows is as cheap as part of them. */
-static esp_err_t flush_changes(const mono_image *fb, int y0, int y1, int width, int *rows_sent)
+static esp_err_t flush_changes(const e200_fb *fb, int y0, int y1, int width, int *rows_sent)
 {
-    const int nbytes = (width + 7) / 8;
-    int band_y0 = -1, band_last = -1, b0 = 0, b1 = 0;
+    int band_y0 = -1, band_last = -1, bx0 = 0, bx1 = 0;
     *rows_sent = 0;
     for (int y = y0; y < y1; y++) {
-        const uint8_t *now = fb->bits + (size_t)y * fb->stride;
-        const uint8_t *was = shown + (size_t)y * shown_stride;
-        if (memcmp(now, was, (size_t)nbytes) == 0) {
+        int x0, x1;
+        if (!row_differs(fb, y, width, &x0, &x1)) {
             if (band_y0 >= 0 && y - band_last > BAND_GAP) {
-                ESP_RETURN_ON_ERROR(send_band(fb, band_y0, band_last + 1, b0, b1, width), TAG,
+                ESP_RETURN_ON_ERROR(send_band(fb, band_y0, band_last + 1, bx0, bx1), TAG,
                                     "band");
                 *rows_sent += band_last + 1 - band_y0;
                 band_y0 = -1;
             }
             continue;
         }
-        int lo = 0, hi = nbytes - 1;
-        while (now[lo] == was[lo]) lo++;
-        while (now[hi] == was[hi]) hi--;
         if (band_y0 < 0) {
             band_y0 = y;
-            b0 = lo;
-            b1 = hi + 1;
+            bx0 = x0;
+            bx1 = x1;
         } else {
-            if (lo < b0) b0 = lo;
-            if (hi + 1 > b1) b1 = hi + 1;
+            if (x0 < bx0) bx0 = x0;
+            if (x1 > bx1) bx1 = x1;
         }
         band_last = y;
     }
     if (band_y0 >= 0) {
-        ESP_RETURN_ON_ERROR(send_band(fb, band_y0, band_last + 1, b0, b1, width), TAG, "band");
+        ESP_RETURN_ON_ERROR(send_band(fb, band_y0, band_last + 1, bx0, bx1), TAG, "band");
         *rows_sent += band_last + 1 - band_y0;
     }
     return ESP_OK;
@@ -401,25 +453,24 @@ static void flush(const e200_fb *fb, e200_rect dirty)
     if (!io || x1 <= x0 || y1 <= y0) return;
     e200_rect d = {(int16_t)x0, (int16_t)y0, (int16_t)(x1 - x0), (int16_t)(y1 - y0)};
 
-    if (!view.bits) {
-        view.width = fb->width;
-        view.height = fb->height;
-        view.stride = (fb->width + 7) / 8;
-        view.bits = heap_caps_calloc((size_t)fb->height, (size_t)view.stride, MALLOC_CAP_SPIRAM);
-        if (!view.bits) {
-            ESP_LOGE(TAG, "no memory for the black-and-white view");
-            return;
-        }
-    }
-    if (fb->width != view.width || fb->height != view.height) return;
-    for (int y = y0; y < y1; y++) e200_fb_mono_row(fb, y, view.bits + (size_t)y * view.stride);
-
     if (!shown && first) {
-        shown = heap_caps_calloc((size_t)height, (size_t)view.stride, MALLOC_CAP_INTERNAL);
-        shown_stride = (size_t)view.stride;
+        shown_format = fb->format;
+        shown_row = fb->format == E200_FB_FORMAT_RGB565 ? (size_t)fb->width * 2
+                                                        : 2 * (size_t)fb->stride;
+        shown = fb->format == E200_FB_FORMAT_RGB565
+                    ? heap_caps_malloc((size_t)height * shown_row, MALLOC_CAP_SPIRAM)
+                    : heap_caps_malloc((size_t)height * shown_row, MALLOC_CAP_INTERNAL);
         shown_w = width;
         shown_h = height;
-        if (!shown) ESP_LOGW(TAG, "no memory for the shown copy; flushing whole rectangles");
+        if (shown) {
+            /* All white, as the panel was cleared. */
+            if (fb->format == E200_FB_FORMAT_RGB565)
+                memset(shown, 0xFF, (size_t)height * shown_row);
+            else
+                memset(shown, 0, (size_t)height * shown_row);
+        } else {
+            ESP_LOGW(TAG, "no memory for the shown copy; flushing whole rectangles");
+        }
     }
 
     if (shown && shown_unknown) {
@@ -429,14 +480,16 @@ static void flush(const e200_fb *fb, e200_rect dirty)
 
     int64_t t0 = esp_timer_get_time();
     int rows = d.h;
-    esp_err_t err = shown ? flush_changes(&view, y0, y1, width, &rows) : flush_rect(&view, d);
+    esp_err_t err = shown && fb->format == shown_format
+                        ? flush_changes(fb, y0, y1, width, &rows)
+                        : flush_rect(fb, d);
     int64_t us = esp_timer_get_time() - t0;
     last_flush_us = us;
     last_flush_rows = rows;
     if (err != ESP_OK) {
         /* What the panel shows is not known now; send everything next time. */
         if (shown) {
-            memset(shown, 0xA5, (size_t)height * shown_stride);
+            memset(shown, 0xA5, (size_t)height * shown_row);
             shown_unknown = true;
         }
         ESP_LOGE(TAG, "flush failed: %s", esp_err_to_name(err));
@@ -457,14 +510,17 @@ static void flush(const e200_fb *fb, e200_rect dirty)
 
 /* The screen dump, in a form tools/device_screenshot.py reads:
  *
- *   [e200-screen W H]
- *   one line per row: (W + 7) / 8 bytes in hex, the leftmost pixel in the
- *   top bit, a set bit ink
+ *   [e200-screen W H BITS]
+ *   one line per row in hex: for BITS 2, (W + 3) / 4 bytes, four pixels a
+ *   byte, the leftmost in the top two bits, each a shade (0 white, 1 light
+ *   grey, 2 dark grey, 3 black); for BITS 16, W RGB565 pixels, high byte
+ *   first
  *   [e200-screen end fnv1a=XXXXXXXX]
  *
- * The checksum (32-bit FNV-1a of the row bytes) lets the tool notice a
- * log line from another task landing in the middle, or bytes the console
- * dropped. When there is nothing to send, one line says why:
+ * (A board with a 1-bit image leaves BITS out: (W + 7) / 8 bytes, a set
+ * bit black.) The checksum (32-bit FNV-1a of the row bytes) lets the tool
+ * notice a log line from another task landing in the middle, or bytes the
+ * console dropped. When there is nothing to send, one line says why:
  *   [e200-screen none: REASON] */
 void port_display_dump(void)
 {
@@ -474,18 +530,30 @@ void port_display_dump(void)
         fflush(stdout);
         return;
     }
-    const size_t nbytes = ((size_t)shown_w + 7) / 8;
-    char line[2 * 128 + 2];
-    if (nbytes > 128) {
-        printf("\n[e200-screen none: rows too wide]\n");
-        fflush(stdout);
-        return;
-    }
+    const bool colour = shown_format == E200_FB_FORMAT_RGB565;
+    const size_t nbytes = colour ? (size_t)shown_w * 2 : ((size_t)shown_w + 3) / 4;
+    static char line[2 * LCD_W * 2 + 2];
+    static uint8_t row[LCD_W * 2];
     static const char hex[] = "0123456789abcdef";
     uint32_t sum = 2166136261u;
-    printf("\n[e200-screen %d %d]\n", shown_w, shown_h);
+    const size_t stride = shown_row / 2; /* of one plane, for 2 bits */
+    printf("\n[e200-screen %d %d %d]\n", shown_w, shown_h, colour ? 16 : 2);
     for (int y = 0; y < shown_h; y++) {
-        const uint8_t *row = shown + (size_t)y * shown_stride;
+        const uint8_t *was = shown + (size_t)y * shown_row;
+        if (colour) {
+            const uint16_t *px = (const uint16_t *)(const void *)was;
+            for (int x = 0; x < shown_w; x++) {
+                row[2 * x] = (uint8_t)(px[x] >> 8);
+                row[2 * x + 1] = (uint8_t)px[x];
+            }
+        } else {
+            memset(row, 0, nbytes);
+            for (int x = 0; x < shown_w; x++) {
+                unsigned sh = 7u - (unsigned)(x & 7);
+                unsigned s = ((was[x >> 3] >> sh) & 1u) << 1 | ((was[stride + (x >> 3)] >> sh) & 1u);
+                row[x >> 2] |= (uint8_t)(s << (6 - 2 * (x & 3)));
+            }
+        }
         for (size_t i = 0; i < nbytes; i++) {
             line[2 * i] = hex[row[i] >> 4];
             line[2 * i + 1] = hex[row[i] & 15u];

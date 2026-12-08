@@ -46,8 +46,12 @@ esp_lcd's SPI panel IO on SPI2 at 40 MHz (SCK G36, MOSI G37, CS G3, D/C
 G35). It sends only standard MIPI DCS commands (reset, sleep out, 16-bit
 colour, BGR order, inversion on, display on), because the board has
 shipped with an ILI9342C and later an ILI9342E whose vendor commands
-differ, and their defaults show black and white well. A flush expands the
-dirty rectangle to RGB565 (ink black, paper white) a strip at a time, in
+differ, and their defaults show black and white well; the greys and
+colours on that reset gamma are still to be checked by eye on both kinds
+of unit. A flush expands the dirty rectangle to RGB565 a strip at a time
+(the four shades as the LCD greys of
+[ADR-0006](../decisions/ADR-0006-Grey-in-the-Core.md), or the colour build's
+pixels as they are, high byte first), in
 two 12,800-byte DMA-capable internal buffers taken in turn, so one strip
 is expanded while the other is sent. esp_lcd sends each command only after
 the queued colour transfers have finished, so the buffer being filled is
@@ -57,11 +61,26 @@ bytes at 40 MHz.
 
 The editor draws the whole screen afresh for each key, so the dirty
 rectangle is nearly always the whole panel. The driver therefore keeps a
-copy of what the panel shows (9,600 bytes, internal RAM, taken at the first
-flush) and sends only rows that differ from it, narrowed to the bytes that
-differ and grouped into bands where changed rows are fewer than five apart.
-A key then costs about 1 ms of flushing instead of 31. After a failed
-flush every row is compared on the next one.
+copy of what the panel shows, in the framebuffer's own format (19,200
+bytes of internal RAM for the four shades, 153,600 bytes of PSRAM in the
+colour build; taken at the first flush), and sends only rows that differ
+from it, narrowed to the pixels that differ and grouped into bands where
+changed rows are fewer than five apart. A key then costs about 1 ms of
+flushing instead of 31 (measured with one bit a pixel; the colour build's
+cost is still to be measured). After a failed flush every row is compared
+on the next one.
+
+The framebuffer's format is a Kconfig choice, `ESP200_FB_FORMAT` (in
+`main/Kconfig.projbuild`): the four shades by default, or RGB565 full
+colour, which the build in its own folder takes from `sdkconfig.colour`:
+
+```sh
+idf.py -C port/cores3 -B port/cores3/build-colour -D SDKCONFIG=build-colour/sdkconfig \
+    -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.colour" build
+```
+
+The ESP-IDF component `e200core` then compiles the core for that one
+format (`E200_FB_GREY2` or `E200_FB_RGB565`).
 
 ## Power measurements
 

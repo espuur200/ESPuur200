@@ -97,8 +97,8 @@ experiment decides whether it can.
    pixel after decoding. The PNG code comes from stb (`stb_image_write`
    and `stb_image`, vendored in `third_party`). It is used in the desktop
    build only, the simulator and the tests, and never on a device. The
-   board's screen dump sends 2 bits a pixel, and `device_screenshot.py`
-   writes PNG as before.
+   board's screen dump sends 2 bits a pixel (16 in a colour build), and
+   `device_screenshot.py` writes PNG as before.
 5. **The e-paper engine is decided on the bench first.** The aim is one
    engine for everything: each flush hands the latest image to a scan
    engine on the display task. In each scan, every pixel not at its

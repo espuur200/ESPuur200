@@ -69,10 +69,11 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
 - **Grey in the product** ([ADR-0006](../dev/decisions/ADR-0006-Grey-in-the-Core.md)):
   the core draws four shades into a 2-bit framebuffer, with colours in its
   drawing calls and an RGB565 format beside it, and its golden images are
-  PNG, and the simulator shows them, or full colour with `--colour`
-  (done); the boards still show the shades in black and white, as
-  patterns. Still to come: the CoreS3-SE and the Tab5 showing greys or, built
-  as an option, full colour; on the CrowPanel the scan engine the bench
+  PNG, and the simulator shows them, or full colour with `--colour`; the
+  CoreS3-SE and the Tab5 show the greys or, built as an option, full
+  colour, and their screen dumps and the tools follow (done, still to be
+  looked at on the boards: the CoreS3-SE's greys on its reset gamma, the
+  colour build's redraw time). Still to come: on the CrowPanel the scan engine the bench
   experiment chose, measured with the camera, its scan size (crisp 8
   frames by default, or a softer 4) a setting in Setup; then smoothed
   glyphs tried, a monospaced outline font rendered into 2-bit cells beside

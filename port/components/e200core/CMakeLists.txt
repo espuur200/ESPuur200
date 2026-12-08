@@ -20,6 +20,15 @@ idf_component_register(
   # folders and poll() (buf.c, vault.c, net.c).
   REQUIRES lwip pthread vfs opus)
 
+# The framebuffer's format, which a board's build chooses (its own
+# Kconfig, ADR-0006): only that one is compiled. Public, so that every
+# component including fb.h sees the same.
+if(CONFIG_ESP200_FB_RGB565)
+  target_compile_definitions(${COMPONENT_LIB} PUBLIC E200_FB_RGB565=1)
+else()
+  target_compile_definitions(${COMPONENT_LIB} PUBLIC E200_FB_GREY2=1)
+endif()
+
 # The desktop build's warnings, so that the core stays clean on both
 # compilers; ESP-IDF already adds -Wall and -Werror. -Wpedantic is left out
 # because ESP-IDF's own libc headers use #include_next. C11 as on the

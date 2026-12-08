@@ -1,0 +1,8 @@
+# Full colour (ADR-0006, decision 6): an RGB565 framebuffer instead of
+# the four shades. Build it apart from the usual one, with its own
+# sdkconfig:
+#
+#   idf.py -C port/cores3 -B port/cores3/build-colour \
+#       -D SDKCONFIG=build-colour/sdkconfig \
+#       -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.colour" build
+CONFIG_ESP200_FB_RGB565=y
