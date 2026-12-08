@@ -22,6 +22,13 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   change the links to a note ([Vault, known limits](../dev/software/Dev-Vault.md#known-limits)).
 - **Filer:** telling the editor when its open note is renamed, moved or
   deleted; Japanese input in Filer's boxes ([Filer, known limits](../dev/software/Dev-Filer.md#known-limits)).
+- **Images in Filer's File View**, once the core draws grey
+  ([ADR-0006](../dev/decisions/ADR-0006-Grey-in-the-Core.md)): PNG and
+  JPEG files on the card shown on F8 or Enter, decoded on the board,
+  scaled to the screen and diffused to the four shades; then files on the
+  server, where File View does not reach yet
+  ([Filer, known limits](../dev/software/Dev-Filer.md#known-limits)), and
+  later pictures linked from Markdown notes.
 - **Menus for the remaining apps**: the calculator's Edit (the clipboard),
   and a launcher whose list can be changed ([Menus](../dev/software/Dev-UI-Toolkit.md#menus)).
 
@@ -60,12 +67,15 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   connected BLE keyboard tried under load
   ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md)).
 - **Grey in the product** ([ADR-0006](../dev/decisions/ADR-0006-Grey-in-the-Core.md)):
-  two grey planes in the core's framebuffer beside its 1-bit image, for
-  dimmed text and the checkerboard; the simulator showing them (`--mono`
-  for the 1-bit image, PGM screenshots); the CoreS3-SE and the Tab5
-  showing them as LCD greys; and on the CrowPanel an idle pass after
-  typing that turns the patterns into the bench's greys, in place of the
-  cleaning pass, fitted and measured with the camera
+  first a bench experiment on the CrowPanel, a scan engine after
+  InkBoy's that keeps running and brings typing and grey to the glass
+  together; then a 2-bit framebuffer of four shades in the core with
+  colours in its drawing calls, PNG screenshots and golden images, the
+  simulator, the CoreS3-SE and the Tab5 showing greys or, built as an
+  option, full colour, and on the CrowPanel the engine (or, if it cannot
+  keep up with typing, a black-and-white refresh with an idle pass to
+  grey) measured with the camera; then smoothed glyphs tried, a
+  monospaced outline font rendered into 2-bit cells beside Shinonome
   ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md#grey-levels-bench-only-step-e9)).
 - **The project's own device** around the 5.79-inch e-paper panel:
   [The project's own device](Future-Own-Device.md).
