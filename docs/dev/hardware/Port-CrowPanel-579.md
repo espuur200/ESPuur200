@@ -321,3 +321,104 @@ On e-paper a screen that changes with no key pressed costs a visible
 refresh each time. The simulator's flush log (`E200_SIM_FLUSH_LOG=1`)
 lists the flushes that change pixels: in the editor nothing changes while
 idle, in the launcher the clock's row once a minute.
+
+## Scan engine (bench only, step E10a)
+
+A scan engine after InkBoy's, the experiment that settles decision 5 of
+[ADR-0006](../decisions/ADR-0006-Grey-in-the-Core.md): instead of
+refreshing an image, the display task keeps every pixel moving towards a
+target shade, one scan after another, and takes new targets between
+scans. The targets are the editor's screen (ink black, paper white) or a
+grey screen. A pixel's move is the grey table's (`gframes`), started when
+the pixel is still. A move between black and white whose target flips back
+before it is done turns at once, with the frames it had so far and 8 more
+(`erev`); a move to or from a grey runs to its end first. (Letting every
+move run to its end first left a black block in each cell the Terminal's
+cursor passed while typing, all of them turning back together when typing
+stopped.) Each scan pushes the pixels with at least s frames left by
+s frames, s a power of two. Only the rows with pixels still moving, and
+those that moved in the scan before, are written: both RAMs, as masks,
+every such row each scan, as the controllers do not keep their RAMs as
+written across an update. Planning and writing take about 5 ms a scan;
+the rest is driving, about 7.3 ms a frame at the frame rate 0x77. It
+replaces typing's refresh and the cleaning pass while it is on
+(`0x1D 'E' 'S' '1'`, `'0'` off, each by a full refresh), and the grey
+screens of `0x1D 'E' 'G'` become its targets.
+
+Measured on 2026-12-08, the latency with the latency trace (60 keys at 8
+a second typed into the Terminal's host field and erased), the rest with
+the camera:
+
+- **A push does not add up across scans.** The same 63 frames in scans
+  of 4 frames left black at 43.8 L*, and in scans of 8 dark grey at 61
+  instead of 55: a pixel moves less for its frames when they come in
+  short updates. So moves to black and white, which end where a push
+  ends anyway, go first, in short scans with no frames of 0 V after them,
+  and moves to a grey wait until none of those is left and then go as
+  grey mode's batches (32, 16, ... frames, four frames of 0 V after each).
+  Without those frames of 0 V the greys spread twice as wide (dark grey
+  62% within 3 L* of its target rather than 84%); black and white did
+  not need them. One pass of four frames of 0 V follows when nothing is
+  left to move.
+- **Latency.** A key reaches the glass sooner than with typing's refresh,
+  as a scan is shorter than the refresh; its text then darkens over the
+  next scans and settles about a second after typing stops.
+
+  | Scans of at most | Key to glass, median | p90 |
+  |---|---|---|
+  | (typing's refresh) | 117-120 ms | 119-128 ms |
+  | 16 frames | 180 ms | 221 ms |
+  | 8 frames | 105-108 ms | 132-137 ms |
+  | 4 frames | 69-72 ms | 87-91 ms |
+
+- **Darkness and ghost.** The typed line against the same line put up by
+  a full refresh, and the erase ghost as in E6 (typed cells against the
+  same row's untyped cells after three rounds of type and erase, the
+  figure before the test in brackets):
+
+  | Refresh | Text, of a full refresh's darkness | Ghost (L*) |
+  |---|---|---|
+  | Typing's refresh, 16-frame cleaning pass | 113-118% | 3.2-4.1 (0.8-1.5) |
+  | Engine, the table alone | 80% | 1.7 (1.5) |
+  | Engine, 32 frames more to black and to white | 97% | 1.5 (1.5) |
+  | Engine, 64 more each way | 105% | 0.9-1.4 (1.6-3.0) |
+  | Engine, 64 more to black only | 104-106% | 2.9-3.7 (1.5-3.0) |
+
+  Text driven blacker is harder to erase, so frames to white go with
+  frames to black. Part of the cleaning pass's ghost is its whitening of
+  the cells it never typed in (103 L* against 98-99); the engine drives
+  nothing that does not change.
+- **Greys.** Random walks of 60 screens, as in E9d (D within 3 L* of 55,
+  L of 77):
+
+  | Shades by | K | D | L | W |
+  |---|---|---|---|---|
+  | Grey mode's batches (reference, the same evening) | 33.9 | 54.2 (80%) | 75.3 (75%) | 97.7 |
+  | Engine, black and white in scans of 8, greys as batches | 34.6 | 56.8 (70%) | 78.3 (75%) | 98.5 |
+  | The same, 32 frames more to black and to white | 33.3 | 55.1 (70%) | 76.8 (90%) | 99.4 |
+  | The same, 64 more each way | 33.4 | 54.4 (45%) | 76.2 (67%) | 99.6 |
+
+  With 64 frames more, dark grey reached from the deeper black came out
+  at 48 and from the deeper white at 62: the table's entries from black
+  and white would have to be fitted again for that depth.
+
+Seen by eye on the board (2026-12-08, the owner), the same line typed and
+erased with typing's refresh and the engine at 8 and at 4 frames a scan:
+both engine settings are better than typing's refresh, which shows a light
+grey background behind the text while typing and while erasing (not bad,
+and its pass turning that grey white at a pause looks like magic). The
+engine shows none. At 8 frames each character appears full black at once
+and erasing goes straight to white: crisp and sharp, like the screen's
+own fixed text. At 4 frames a character appears softly and becomes black
+a moment later, a little softer than at 8 frames, more readable than
+typing's refresh, and pleasing to watch.
+
+The engine's defaults are the chosen setting, scans of at most 8 frames
+the owner's choice for crisp response (4 frames to become a setting):
+32 frames more to black and to white, four frames of 0 V after each grey
+scan and when everything has settled. A burst of typing settles about
+2.5 s after the last key. Over the console (`0x1D 'E'` and a letter):
+`M` the largest scan in frames, `K` and `W` the frames added to moves to
+black and to white, `V` those added to a move that turns back, `Z` the
+frames of 0 V when it settles; grey mode's
+`R`, `z` and the frame table are the engine's too.

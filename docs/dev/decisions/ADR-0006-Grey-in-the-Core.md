@@ -2,8 +2,12 @@
 
 Written for people working on ESPuur200's code or hardware.
 
-- **Status:** accepted (2026-12-08). Decision 5's choice between the scan
-  engine and its fallback waits for the bench experiment (step E10a).
+- **Status:** accepted (2026-12-08). Decision 5 settled by the bench
+  experiment (step E10a, 2026-12-08): the scan engine, which the owner
+  judged better than typing's refresh by eye and which measured faster
+  (105-108 ms a key against 117-120), with no erase ghost added and the
+  greys as accurate as grey mode's; how it does it is in [Port: CrowPanel
+  5.79](../hardware/Port-CrowPanel-579.md#scan-engine-bench-only-step-e10a).
 
 ## Decision
 

@@ -576,7 +576,7 @@ EXT_RAM_BSS_ATTR static uint8_t gpush_k[EPD_H][EPD_STRIDE], gpush_w[EPD_H][EPD_S
  * then fit on random walks, Port-CrowPanel-579.md); the room's temperature
  * was not recorded. */
 static uint8_t gframes[64] = {
-     0,  0,  0,  0, /* (unused) */
+     0,  8, 16, 63, /* K after a full refresh (the scan engine), as K reached from W */
     29,  0,  8, 56, /* D reached from K */
     37,  8,  0, 41, /* L reached from K */
     62, 17,  9,  0, /* W reached from K */
@@ -815,11 +815,438 @@ static esp_err_t grey_leave(void)
     return ESP_OK;
 }
 
+/* ---- the scan engine (E10a) ----
+ *
+ * Bench only, after InkBoy's: instead of refreshing an image, the display
+ * task keeps every pixel moving towards a target shade, one scan at a
+ * time, and takes new targets between scans. The targets are the editor's
+ * screen (ink K, paper W) or a grey screen ('G' while the engine is on).
+ * A pixel's move is the grey table's (gframes, by the shade before, the
+ * shade and the target), started when the pixel is still and its target
+ * differs from its shade; a target that changes during a move waits until
+ * the move is done. Each scan drives the pixels that still have at least
+ * s frames to go by s frames, s the largest power of two not above the
+ * largest count left and not above emax: as in grey_show, a batch of moves
+ * goes as scans of 32, 16, 8, 4, 2 and 1 frames (emax 32), but new moves
+ * can join at any scan, and with a smaller emax the first scan of a key's
+ * text comes sooner. Only rows with pixels still moving, and those that
+ * did in the scan before, are written: both RAMs, masks as in grey mode,
+ * every such row each scan, as the controllers do not keep the RAMs as
+ * written across an update (grey_show).
+ *
+ * Over the console: 'E' 'S' '1' on (a full refresh of the editor's screen,
+ * every pixel K or W) and '0' off (a full refresh, typing's own refresh
+ * again); 'E' 'M' the largest scan in frames (1-63). Grey mode's frame
+ * rate, frames of 0 V and frame table are the engine's too. */
+static bool engine_on;
+static volatile int engine_cmd;      /* '1' or '0', done by the display task */
+static volatile int engine_screen;   /* a grey screen's letter, 0 for the editor's */
+static volatile bool engine_retarget; /* engine_screen changed */
+/* 8 frames chosen 2026-12-08 (E10a): a key on the glass in 105-108 ms
+ * (median) against 117-120 ms for typing's refresh; 4 frames 69-72 ms. */
+static volatile uint8_t emax = 8;
+/* Frames of 0 V once the engine has nothing left to move ('E' 'Z'): with
+ * scans back to back, a pixel a scan leaves alone is at 0 V during the
+ * next one, so the frames of 0 V after each scan (gtail) can be left out
+ * (E10a), and only the last scan needs them. */
+static volatile uint8_t efinal = 4;
+/* Frames added to a move to black ('E' 'K') and to white ('E' 'W'), beyond
+ * the grey table's 63 at most (E10a, 2026-12-08): with the table alone
+ * typed text came out at about 80% of a full refresh's darkness; 32 more
+ * each way gave 97%, no more ghost after erasing than before typing, and
+ * the greys as before (64 each way: 105%, but dark grey reached from the
+ * deeper black and white split into 48 and 62). */
+static volatile uint8_t eblack = 32;
+static volatile uint8_t ewhite = 32;
+EXT_RAM_BSS_ATTR static uint8_t gtarget[EPD_H][EPD_W];
+/* Frames a pixel has had of its move so far, for turning it back. */
+EXT_RAM_BSS_ATTR static uint8_t gdone[EPD_H][EPD_W];
+/* A move between black and white whose target flips back before it is
+ * done turns at once, with the frames it had plus erev ('E' 'V'): waiting
+ * for the end of the move left a black block in every cell the Terminal's
+ * cursor passed while typing (seen by the owner, 2026-12-08). */
+static volatile uint8_t erev = 8;
+/* The most frames a pixel of the row has left, of those going to K or W
+ * and of those going to D or L. */
+static uint8_t row_max_bw[EPD_H], row_max_g[EPD_H];
+static bool row_open[EPD_H];       /* a pixel of the row is moving or not at its target */
+static bool row_masked[EPD_H];     /* the last scan wrote masks into the row */
+static uint8_t lut_frames = 0xFF;  /* the scan size of the LUT loaded, 0xFF none */
+static uint8_t lut_tail;           /* and its frames of 0 V */
+static bool engine_announce;       /* log the grey screen when it has settled */
+
+/* What the engine is doing since it last had nothing to do: for the log. */
+static struct {
+    int64_t start, first_end;
+    int scans, frames;
+    int64_t t_plan, t_write, t_drive;
+    key_times keys;
+} eb;
+
+static void engine_targets_from_editor(bool all)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    memcpy(next, wanted, sizeof next);
+    key_times keys = drawn;
+    drawn.n = 0;
+    xSemaphoreGive(lock);
+    key_times_add(&eb.keys, &keys);
+    for (int y = 0; y < EPD_H; y++) {
+        if (!all && memcmp(next[y], shown[y], EPD_STRIDE) == 0) continue;
+        for (int x = 0; x < EPD_W; x++) gtarget[y][x] = inked(x, y) ? G_K : G_W;
+        memcpy(shown[y], next[y], EPD_STRIDE);
+        row_open[y] = true;
+    }
+}
+
+static void engine_targets_from_screen(int screen)
+{
+    if (screen == 't' || screen == 'u' || screen == 'v') {
+        xSemaphoreTake(lock, portMAX_DELAY);
+        memcpy(next, wanted, sizeof next);
+        xSemaphoreGive(lock);
+    }
+    for (int y = 0; y < EPD_H; y++) {
+        for (int x = 0; x < EPD_W; x++) gtarget[y][x] = (uint8_t)grey_shade_at(screen, x, y);
+        row_open[y] = true;
+    }
+}
+
+/* Start the moves of still pixels whose target differs from their shade. */
+static void engine_plan(void)
+{
+    for (int y = 0; y < EPD_H; y++) {
+        if (!row_open[y]) continue;
+        unsigned most_bw = 0, most_g = 0;
+        bool open = false;
+        for (int x = 0; x < EPD_W; x++) {
+            unsigned left = gpend[y][x];
+            const unsigned to = gtarget[y][x];
+            const unsigned going_to = G_SHADE(gstate[y][x]);
+            if (left && going_to != to && (to == G_K || to == G_W) &&
+                (going_to == G_K || going_to == G_W)) {
+                /* Turned back half-way: as far back as it went, and a little more. */
+                const unsigned n = gdone[y][x] + erev;
+                left = n > 255 ? 255 : n;
+                gstate[y][x] = G_STATE(to, going_to);
+                gpend[y][x] = (uint8_t)left;
+                gdone[y][x] = 0;
+            } else if (!left && going_to != to) {
+                const uint8_t st = gstate[y][x];
+                const unsigned from = G_SHADE(st);
+                left = gframes[G_PREV(st) * 16 + from * 4 + to] & G_MAX;
+                if (to == G_K) left = left + eblack > 255 ? 255 : left + eblack;
+                if (to == G_W) left = left + ewhite > 255 ? 255 : left + ewhite;
+                gstate[y][x] = G_STATE(to, from);
+                gpend[y][x] = (uint8_t)left;
+                gdone[y][x] = 0;
+            }
+            const unsigned going = G_SHADE(gstate[y][x]);
+            if (going == G_D || going == G_L) {
+                if (left > most_g) most_g = left;
+            } else if (left > most_bw) {
+                most_bw = left;
+            }
+            if (left || going != to) open = true;
+        }
+        row_max_bw[y] = (uint8_t)most_bw;
+        row_max_g[y] = (uint8_t)most_g;
+        row_open[y] = open;
+    }
+}
+
+/* Both RAMs of rows y0-y1 from the masks. */
+static esp_err_t engine_write(int y0, int y1)
+{
+    ESP_RETURN_ON_ERROR(write_rows(0x24, (const uint8_t(*)[EPD_STRIDE])gpush_k, y0, y1), TAG,
+                        "new RAM");
+    return write_rows(0x26, (const uint8_t(*)[EPD_STRIDE])gpush_w, y0, y1);
+}
+
+/* One scan, if any pixel is moving; *did says whether there was one. */
+static esp_err_t engine_scan(bool *did)
+{
+    *did = false;
+    int64_t t = esp_timer_get_time();
+    /* Moves to black or white first, in scans of at most emax frames and
+     * no frames of 0 V: where a push ends anyway, so typing goes fast. Moves
+     * to a grey only when none of those is left, as grey mode's batches
+     * (32, 16, ... frames, gtail frames of 0 V after each): split into
+     * smaller scans, the same frames moved a pixel less (walks 2026-12-08:
+     * in scans of 8 dark grey 61 rather than 55, of 4 black 44). */
+    unsigned most_bw = 0, most_g = 0;
+    for (int y = 0; y < EPD_H; y++) {
+        if (row_max_bw[y] > most_bw) most_bw = row_max_bw[y];
+        if (row_max_g[y] > most_g) most_g = row_max_g[y];
+    }
+    if (!most_bw && !most_g) return ESP_OK;
+    const bool grey = most_bw == 0;
+    const unsigned most = grey ? most_g : most_bw, cap = grey ? G_MAX : emax;
+    unsigned s = 1;
+    while (s * 2 <= most && s * 2 <= cap) s *= 2;
+
+    bool row_now[EPD_H];
+    for (int y = 0; y < EPD_H; y++) {
+        row_now[y] = false;
+        const unsigned row_most = grey ? row_max_g[y] : row_max_bw[y];
+        if (row_most < s && !row_masked[y]) continue;
+        memset(gpush_k[y], 0, EPD_STRIDE);
+        memset(gpush_w[y], 0, EPD_STRIDE);
+        if (row_most < s) continue; /* written as held: it was pushed in the last scan */
+        unsigned left_bw = 0, left_g = 0;
+        for (int x = 0; x < EPD_W; x++) {
+            unsigned left = gpend[y][x];
+            const uint8_t st = gstate[y][x];
+            const bool to_grey = G_SHADE(st) == G_D || G_SHADE(st) == G_L;
+            if (left >= s && to_grey == grey) {
+                const uint8_t bit = (uint8_t)(0x80u >> (x & 7));
+                if (G_SHADE(st) > G_PREV(st)) gpush_w[y][x >> 3] |= bit;
+                else gpush_k[y][x >> 3] |= bit;
+                left -= s;
+                gpend[y][x] = (uint8_t)left;
+                const unsigned done = gdone[y][x] + s;
+                gdone[y][x] = (uint8_t)(done > 255 ? 255 : done);
+            }
+            if (to_grey) {
+                if (left > left_g) left_g = left;
+            } else if (left > left_bw) {
+                left_bw = left;
+            }
+        }
+        row_max_bw[y] = (uint8_t)left_bw;
+        row_max_g[y] = (uint8_t)left_g;
+        row_now[y] = true;
+    }
+    eb.t_plan += esp_timer_get_time() - t;
+
+    if (asleep || need_init) {
+        /* The RAMs were lost: both hold what is shown (old = new, held). */
+        ESP_RETURN_ON_ERROR(controllers_init(), TAG, "init");
+        ESP_RETURN_ON_ERROR(write_rows(0x24, (const uint8_t(*)[EPD_STRIDE])shown, 0, EPD_H - 1),
+                            TAG, "new RAM");
+        ESP_RETURN_ON_ERROR(write_rows(0x26, (const uint8_t(*)[EPD_STRIDE])shown, 0, EPD_H - 1),
+                            TAG, "old RAM");
+        asleep = false;
+        need_init = false;
+        for (int y = 0; y < EPD_H; y++) row_masked[y] = false;
+    }
+    t = esp_timer_get_time();
+    if (!otp_loaded) lut_frames = 0xFF;
+    ESP_RETURN_ON_ERROR(load_otp(), TAG, "OTP");
+    /* Frames of 0 V after the push only in grey scans: without them the
+     * greys spread twice as wide (walks 2026-12-08), black and white did
+     * not. */
+    const uint8_t tail = grey ? gtail : 0;
+    if (lut_frames != s || lut_tail != tail) {
+        ESP_RETURN_ON_ERROR(write_lut(false, (uint8_t)s, gfr, tail), TAG, "scan LUT");
+        lut_frames = (uint8_t)s;
+        lut_tail = tail;
+    }
+    lut_ready = false; /* typing's LUT is written again after the engine */
+    ESP_RETURN_ON_ERROR(CMD(0x21, 0x00, CASCADE), TAG, "update control");
+    ESP_RETURN_ON_ERROR(CMD(0x3C, 0x80), TAG, "border");
+    /* Runs of rows to write: those pushed now and those pushed last time. */
+    for (int y = 0; y < EPD_H;) {
+        if (!row_now[y] && !row_masked[y]) {
+            y++;
+            continue;
+        }
+        int a = y, b = y, quiet = 0;
+        for (y++; y < EPD_H && quiet < RUN_GAP; y++) {
+            if (row_now[y] || row_masked[y]) {
+                b = y;
+                quiet = 0;
+            } else {
+                quiet++;
+            }
+        }
+        y = b + 1;
+        /* Rows between in the run hold: clear their masks. */
+        for (int r = a; r <= b; r++)
+            if (!row_now[r] && !row_masked[r]) {
+                memset(gpush_k[r], 0, EPD_STRIDE);
+                memset(gpush_w[r], 0, EPD_STRIDE);
+            }
+        ESP_RETURN_ON_ERROR(engine_write(a, b), TAG, "masks");
+    }
+    eb.t_write += esp_timer_get_time() - t;
+    t = esp_timer_get_time();
+    ESP_RETURN_ON_ERROR(update(analog_on ? 0x0C : 0xCC, BUSY_TIMEOUT_MS), TAG, "scan");
+    analog_on = true;
+    eb.t_drive += esp_timer_get_time() - t;
+    for (int y = 0; y < EPD_H; y++) row_masked[y] = row_now[y];
+    eb.scans++;
+    eb.frames += (int)s;
+    *did = true;
+    return ESP_OK;
+}
+
+/* Engine on: the editor's screen by a full refresh, each pixel K or W; or,
+ * with `white`, the whole panel white (grey 'W'), the targets then white
+ * until a grey screen is asked for. */
+static esp_err_t engine_enter(bool white)
+{
+    if (grey_on) grey_on = false;
+    ESP_RETURN_ON_ERROR(wake_controllers(), TAG, "wake");
+    xSemaphoreTake(lock, portMAX_DELAY);
+    memcpy(next, wanted, sizeof next);
+    drawn.n = 0;
+    xSemaphoreGive(lock);
+    if (white) memset(next, 0, sizeof next);
+    int64_t us = 0;
+    int rows = 0;
+    ESP_RETURN_ON_ERROR(refresh((const uint8_t(*)[EPD_STRIDE])next, true, &us, &rows), TAG,
+                        "full refresh");
+    memcpy(shown, next, sizeof shown);
+    for (int y = 0; y < EPD_H; y++) {
+        for (int x = 0; x < EPD_W; x++) {
+            const unsigned s = inked(x, y) ? G_K : G_W;
+            gstate[y][x] = G_STATE(s, s);
+            gtarget[y][x] = (uint8_t)s;
+            gpend[y][x] = 0;
+            gdone[y][x] = 0;
+        }
+        row_max_bw[y] = 0;
+        row_max_g[y] = 0;
+        row_open[y] = false;
+        row_masked[y] = false;
+    }
+    engine_screen = white ? 'w' : 0;
+    engine_retarget = false;
+    lut_frames = 0xFF;
+    bench_shown = 0;
+    engine_on = true;
+    memset(&eb, 0, sizeof eb);
+    ESP_LOGI(TAG, "engine on: %lld ms; at most %d frames a scan, fr 0x%02x, %d frames of 0 V",
+             (long long)(us / 1000), emax, gfr, gtail);
+    if (white) ESP_LOGI(TAG, "grey W on the glass");
+    return ESP_OK;
+}
+
+static esp_err_t engine_leave(void)
+{
+    engine_on = false;
+    ESP_RETURN_ON_ERROR(wake_controllers(), TAG, "wake");
+    xSemaphoreTake(lock, portMAX_DELAY);
+    memcpy(next, wanted, sizeof next);
+    xSemaphoreGive(lock);
+    int64_t us = 0;
+    int rows = 0;
+    ESP_RETURN_ON_ERROR(refresh((const uint8_t(*)[EPD_STRIDE])next, true, &us, &rows), TAG,
+                        "full refresh");
+    memcpy(shown, next, sizeof shown);
+    ESP_LOGI(TAG, "engine off: %lld ms", (long long)(us / 1000));
+    return ESP_OK;
+}
+
+/* The engine's turn of the display task: new targets, a scan, or idle. */
+static esp_err_t engine_step(void)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const bool full = full_asked;
+    full_asked = false;
+    const bool to_sleep = sleep_asked;
+    xSemaphoreGive(lock);
+    if (full) {
+        /* A new screen: a full refresh, each pixel K or W again. */
+        ESP_RETURN_ON_ERROR(engine_enter(false), TAG, "full");
+        return ESP_OK;
+    }
+    if (engine_retarget) {
+        engine_retarget = false;
+        if (engine_screen) engine_targets_from_screen(engine_screen);
+        else engine_targets_from_editor(true);
+        engine_announce = engine_screen != 0;
+    } else if (!engine_screen) {
+        engine_targets_from_editor(false);
+    }
+    const int64_t t = esp_timer_get_time();
+    engine_plan();
+    eb.t_plan += esp_timer_get_time() - t;
+    bool did = false;
+    if (eb.scans == 0) eb.start = t;
+    ESP_RETURN_ON_ERROR(engine_scan(&did), TAG, "scan");
+    if (did) {
+        const int64_t now = esp_timer_get_time();
+        if (eb.scans == 1) eb.first_end = now;
+        if (eb.keys.n) {
+            printf("[e200-ink] %d keys: %lld to %lld us key to ink; scan %d of %d frames\n",
+                   eb.keys.n, (long long)(now - eb.keys.last), (long long)(now - eb.keys.first),
+                   eb.scans, lut_frames);
+            eb.keys.n = 0;
+        }
+        return ESP_OK;
+    }
+    if (eb.scans && efinal) {
+        /* The last scan's pixels to 0 V: no frames of drive, efinal of 0 V. */
+        ESP_RETURN_ON_ERROR(write_lut(false, 0, gfr, efinal), TAG, "0 V LUT");
+        lut_frames = 0xFF;
+        const int64_t t0 = esp_timer_get_time();
+        ESP_RETURN_ON_ERROR(update(analog_on ? 0x0C : 0xCC, BUSY_TIMEOUT_MS), TAG, "0 V");
+        analog_on = true;
+        eb.t_drive += esp_timer_get_time() - t0;
+    }
+    if (eb.scans) {
+        const int64_t now = esp_timer_get_time();
+        ESP_LOGI(TAG, "engine settled: %d scans, %d frames, %lld ms (first scan ended at %lld; "
+                      "plan %lld, writes %lld, drives %lld)",
+                 eb.scans, eb.frames, (long long)((now - eb.start) / 1000),
+                 (long long)((eb.first_end - eb.start) / 1000), (long long)(eb.t_plan / 1000),
+                 (long long)(eb.t_write / 1000), (long long)(eb.t_drive / 1000));
+        memset(&eb, 0, sizeof eb);
+    }
+    if (engine_announce) {
+        engine_announce = false;
+        ESP_LOGI(TAG, "grey %c on the glass", engine_screen);
+    }
+    /* Nothing moving: the analog supply off after a while, the controllers
+     * to sleep when asked. */
+    if (to_sleep && !asleep) {
+        if (analog_on) update(UPD_OFF, 1000);
+        analog_on = false;
+        CMD(0x10, 0x01);
+        asleep = true;
+        ESP_LOGI(TAG, "panel asleep");
+    }
+    if (!ulTaskNotifyTake(pdTRUE, analog_on ? pdMS_TO_TICKS(ANALOG_OFF_MS) : portMAX_DELAY) &&
+        analog_on) {
+        update(UPD_OFF, 1000);
+        analog_on = false;
+    }
+    return ESP_OK;
+}
+
 static void display_task(void *arg)
 {
     (void)arg;
     bool clean_due = false; /* partial refreshes since the last cleaning */
     for (;;) {
+        /* The scan engine (E10a), when on. */
+        const int e = engine_cmd;
+        if (e) {
+            engine_cmd = 0;
+            esp_err_t err = ESP_OK;
+            if (e == '1' || e == 'W') err = engine_enter(e == 'W');
+            else if (engine_on) err = engine_leave();
+            if (err != ESP_OK) goto failed;
+            continue;
+        }
+        if (engine_on) {
+            if (off_asked) {
+                if (analog_on) update(UPD_OFF, 1000);
+                analog_on = false;
+                CMD(0x10, 0x01);
+                asleep = true;
+                engine_on = false;
+                xSemaphoreTake(lock, portMAX_DELAY);
+                full_asked = true;
+                xSemaphoreGive(lock);
+                ESP_LOGI(TAG, "engine ended by deep standby; panel asleep");
+                continue;
+            }
+            if (engine_step() != ESP_OK) goto failed;
+            continue;
+        }
         /* Grey mode (E9b) first: a screen asked for, or nothing else. */
         const int g = grey_cmd;
         if (g) {
@@ -1068,7 +1495,46 @@ void port_display_command(int c, int arg)
     if (!task) return;
     port_power_key(); /* a bench command is activity: no idle or standby under a measurement */
     switch (c) {
+    case 'S': /* the scan engine on ('1') or off ('0') */
+        if (arg != '0' && arg != '1') return;
+        engine_cmd = arg;
+        ESP_LOGI(TAG, "engine %c asked for", arg);
+        xTaskNotifyGive(task);
+        return;
+    case 'M':
+        emax = (uint8_t)(arg < 1 ? 1 : arg > G_MAX ? G_MAX : arg);
+        ESP_LOGI(TAG, "engine: at most %d frames a scan", emax);
+        return;
+    case 'K':
+        eblack = (uint8_t)arg;
+        ESP_LOGI(TAG, "engine: %d frames more to black", eblack);
+        return;
+    case 'V':
+        erev = (uint8_t)arg;
+        ESP_LOGI(TAG, "engine: %d frames more when a move turns back", erev);
+        return;
+    case 'W':
+        ewhite = (uint8_t)arg;
+        ESP_LOGI(TAG, "engine: %d frames more to white", ewhite);
+        return;
+    case 'Z':
+        efinal = (uint8_t)(arg & 0x3F);
+        ESP_LOGI(TAG, "engine: %d frames of 0 V when it settles", efinal);
+        return;
     case 'G':
+        if (engine_on) {
+            /* Grey screens are the engine's targets; '0' the editor's again. */
+            if (!arg || !strchr("0wWabskdltuvxqj", arg)) return;
+            ESP_LOGI(TAG, "grey %c asked for", arg);
+            if (arg == 'W') {
+                engine_cmd = 'W';
+            } else {
+                engine_screen = arg == '0' ? 0 : arg;
+                engine_retarget = true;
+            }
+            xTaskNotifyGive(task);
+            return;
+        }
         if (!arg || !strchr("0wWabskdltuvnNxqj", arg)) return;
         grey_cmd = arg;
         ESP_LOGI(TAG, "grey %c asked for", arg);

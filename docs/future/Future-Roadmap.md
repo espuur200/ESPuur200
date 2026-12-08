@@ -74,7 +74,8 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   simulator, the CoreS3-SE and the Tab5 showing greys or, built as an
   option, full colour, and on the CrowPanel the engine (or, if it cannot
   keep up with typing, a black-and-white refresh with an idle pass to
-  grey) measured with the camera; then smoothed glyphs tried, a
+  grey) measured with the camera, its scan size (crisp 8 frames by
+  default, or a softer 4) a setting in Setup; then smoothed glyphs tried, a
   monospaced outline font rendered into 2-bit cells beside Shinonome
   ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md#grey-levels-bench-only-step-e9)).
 - **The project's own device** around the 5.79-inch e-paper panel:
