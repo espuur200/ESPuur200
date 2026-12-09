@@ -59,8 +59,10 @@ void port_fonts_start(void)
     char sizes[64] = "";
     int px[E200_FONT_SIZES_MAX];
     int n = e200_font_sizes(px, E200_FONT_SIZES_MAX);
-    for (int i = 0, at = 0; i < n && px[i] > E200_FONT_BITMAP_MAX && at < (int)sizeof sizes - 4; i++)
-        at += snprintf(sizes + at, sizeof sizes - (size_t)at, "%s%d", at ? "," : "", px[i]);
+    /* The bitmap sizes come first in the list (16 to 8), then these. */
+    for (int i = 0, at = 0; i < n && at < (int)sizeof sizes - 4; i++)
+        if (px[i] > E200_FONT_BITMAP_MAX)
+            at += snprintf(sizes + at, sizeof sizes - (size_t)at, "%s%d", at ? "," : "", px[i]);
     ESP_LOGI(TAG, "[e200-fonts] %u bytes, %d faces, sizes above 16: %s%s; map %lld us, load %lld us%s",
              (unsigned)size, fonts.count, sizes[0] ? sizes : "none",
              e200_font_smooth(16) ? " (and 16)" : "", (long long)(t1 - t0), (long long)(t2 - t1),

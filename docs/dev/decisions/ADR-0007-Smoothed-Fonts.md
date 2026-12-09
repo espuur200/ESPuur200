@@ -149,9 +149,13 @@ font with `e200_font_by_px`, and today one font sets the whole screen.
   CrowPanel (step E11d) a page of Japanese text redraws in 11-22 ms at
   every size, against 11 ms in Shinonome 16, and typing reaches the glass
   as fast in the smoothed 16 as in Shinonome (122 ms median) and 12 ms
-  later at 24.
+  later at 24. On the CoreS3-SE a page of mixed English and Japanese
+  redraws in 15-25 ms at every size the first time and 15-17 ms once its
+  glyphs are in the cache, against 11 ms in Shinonome 16; with the LCD's
+  flush a page is 38-54 ms from the key, against 40 ms.
 - The board checks the file's structure at start (7 ms for 2.8 MB on the
-  CrowPanel) but not its CRC (205 ms there), which
+  CrowPanel, 29 ms for the whole 7.7 MB on the CoreS3-SE) but not its CRC
+  (205 ms for 2.8 MB), which
   `CONFIG_ESP200_FONTS_CHECK_CRC` adds; `tools/device_fonts.py` checks
   what it writes.
 - Every edge of a smoothed glyph is grey, so on e-paper more grey moves

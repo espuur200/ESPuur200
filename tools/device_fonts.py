@@ -16,7 +16,7 @@ The board is reset into its bootloader through the serial port's RTS and
 DTR, as `idf.py flash` does, the file is written at the partition's offset
 (only the sectors it needs are erased, and esptool checks what it wrote),
 and the board restarts with it, as after any reset: the session brings
-back unsaved text it had kept. Writing 7.7 MB takes about 2 minutes over the
+back unsaved text it had kept. Writing 7.7 MB takes about 35 seconds over the
 CoreS3-SE's USB.
 
 Run it from a shell with ESP-IDF's environment (`. ~/esp/esp-idf/export.sh`),

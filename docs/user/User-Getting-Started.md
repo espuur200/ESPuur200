@@ -49,7 +49,7 @@ CoreS3-SE, the Tab5 and the CrowPanel, once the firmware is flashed, from
 a shell with ESP-IDF's environment:
 
 ```sh
-python3 tools/device_fonts.py                        # build/fonts.bin, about 2 minutes
+python3 tools/device_fonts.py                        # build/fonts.bin, about 35 seconds
 python3 tools/make_fonts.py --sizes 16,20,24,32 --weights regular -o crowpanel-fonts.bin
 python3 tools/device_fonts.py -p /dev/ttyUSB0 crowpanel-fonts.bin   # the CrowPanel's 3008 KB
 ```
