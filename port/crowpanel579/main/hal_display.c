@@ -929,11 +929,24 @@ EXT_RAM_BSS_ATTR static uint8_t gdone[EPD_H][EPD_W];
  * for the end of the move left a black block in every cell the Terminal's
  * cursor passed while typing (seen by the owner, 2026-12-08). */
 static volatile uint8_t erev = 8;
+/* Greys held while the screen keeps changing ('E' 'H', in tens of ms; 0
+ * never): for this long after a change taken from the editor no pixel
+ * starts a move to a grey, and no grey scan runs, so that a key waits
+ * neither for a grey scan nor for planning the whole screen's grey edges
+ * after a new screen (E11d: 210-250 ms a key against 120 while they
+ * settled). Black and white move at once; the greys follow once typing
+ * pauses (E11e). */
+static volatile uint8_t ehold = 60;
+static int64_t changed_at; /* the last change taken from the editor */
 /* The most frames a pixel of the row has left, of those going to K or W
  * and of those going to D or L. */
 static uint8_t row_max_bw[EPD_H], row_max_g[EPD_H];
 static bool row_open[EPD_H];       /* a pixel of the row is moving or not at its target */
 static bool row_masked[EPD_H];     /* the last scan wrote masks into the row */
+static bool row_new[EPD_H];        /* its targets changed since it was planned */
+static bool row_held[EPD_H];       /* a pixel of the row waits to start a grey move */
+static bool row_restart[EPD_H];    /* a pixel of it is to start another move when this one ends */
+static bool zero_due;              /* a scan's pixels still want their frames of 0 V */
 static uint8_t lut_frames = 0xFF;  /* the scan size of the LUT loaded, 0xFF none */
 static uint8_t lut_tail;           /* and its frames of 0 V */
 static bool engine_announce;       /* log the grey screen when it has settled */
@@ -963,6 +976,7 @@ static bool engine_targets_from_editor(bool all)
         if (!all && !took[y]) continue;
         for (int x = 0; x < EPD_W; x++) gtarget[y][x] = (uint8_t)G_OF(next_shade(x, y));
         row_open[y] = true;
+        row_new[y] = true;
         any = true;
     }
     return any;
@@ -974,16 +988,25 @@ static void engine_targets_from_screen(int screen)
     for (int y = 0; y < EPD_H; y++) {
         for (int x = 0; x < EPD_W; x++) gtarget[y][x] = (uint8_t)grey_shade_at(screen, x, y);
         row_open[y] = true;
+        row_new[y] = true;
     }
 }
 
-/* Start the moves of still pixels whose target differs from their shade. */
-static void engine_plan(void)
+/* Start the moves of still pixels whose target differs from their shade;
+ * with `hold`, none to a grey. Only rows that can start one are looked at:
+ * those with new targets, those with a pixel to move again once its move
+ * ends, and those with greys held once the hold is over. A row whose
+ * pixels are only moving is left to engine_scan, which counts their frames
+ * down: looking at the whole screen before each scan took 75 ms a scan
+ * after a new screen, and a key waited for it (E11e). */
+static void engine_plan(bool hold)
 {
     for (int y = 0; y < EPD_H; y++) {
         if (!row_open[y]) continue;
+        if (!row_new[y] && !row_restart[y] && !(row_held[y] && !hold)) continue;
+        row_new[y] = false;
         unsigned most_bw = 0, most_g = 0;
-        bool open = false;
+        bool open = false, held = false, restart = false;
         for (int x = 0; x < EPD_W; x++) {
             unsigned left = gpend[y][x];
             const unsigned to = gtarget[y][x];
@@ -996,6 +1019,8 @@ static void engine_plan(void)
                 gstate[y][x] = G_STATE(to, going_to);
                 gpend[y][x] = (uint8_t)left;
                 gdone[y][x] = 0;
+            } else if (!left && going_to != to && hold && (to == G_D || to == G_L)) {
+                held = true; /* until typing pauses */
             } else if (!left && going_to != to) {
                 const uint8_t st = gstate[y][x];
                 const unsigned from = G_SHADE(st);
@@ -1013,10 +1038,13 @@ static void engine_plan(void)
                 most_bw = left;
             }
             if (left || going != to) open = true;
+            if (left && going != to) restart = true;
         }
         row_max_bw[y] = (uint8_t)most_bw;
         row_max_g[y] = (uint8_t)most_g;
         row_open[y] = open;
+        row_held[y] = held;
+        row_restart[y] = restart;
     }
 }
 
@@ -1028,8 +1056,9 @@ static esp_err_t engine_write(int y0, int y1)
     return write_rows(0x26, (const uint8_t(*)[EPD_STRIDE])gpush_w, y0, y1);
 }
 
-/* One scan, if any pixel is moving; *did says whether there was one. */
-static esp_err_t engine_scan(bool *did)
+/* One scan, if any pixel is moving (with `hold`, only to black or white);
+ * *did says whether there was one. */
+static esp_err_t engine_scan(bool *did, bool hold)
 {
     *did = false;
     int64_t t = esp_timer_get_time();
@@ -1044,7 +1073,7 @@ static esp_err_t engine_scan(bool *did)
         if (row_max_bw[y] > most_bw) most_bw = row_max_bw[y];
         if (row_max_g[y] > most_g) most_g = row_max_g[y];
     }
-    if (!most_bw && !most_g) return ESP_OK;
+    if (!most_bw && (!most_g || hold)) return ESP_OK;
     const bool grey = most_bw == 0;
     const unsigned most = grey ? most_g : most_bw, cap = grey ? G_MAX : emax;
     unsigned s = 1;
@@ -1142,6 +1171,7 @@ static esp_err_t engine_scan(bool *did)
     for (int y = 0; y < EPD_H; y++) row_masked[y] = row_now[y];
     eb.scans++;
     eb.frames += (int)s;
+    zero_due = true;
     *did = true;
     return ESP_OK;
 }
@@ -1166,8 +1196,12 @@ static esp_err_t engine_full(const uint8_t (*img)[EPD_STRIDE], int64_t *us)
         row_max_g[y] = 0;
         row_open[y] = false;
         row_masked[y] = false;
+        row_new[y] = false;
+        row_held[y] = false;
+        row_restart[y] = false;
     }
     lut_frames = 0xFF;
+    zero_due = false;
     return ESP_OK;
 }
 
@@ -1195,10 +1229,12 @@ static esp_err_t engine_enter(bool white)
         for (int y = 0; y < EPD_H; y++) {
             for (int x = 0; x < EPD_W; x++) gtarget[y][x] = (uint8_t)G_OF(next_shade(x, y));
             row_open[y] = true;
+            row_new[y] = true;
         }
     }
     engine_screen = white ? 'w' : 0;
     engine_retarget = false;
+    changed_at = esp_timer_get_time(); /* a new screen: its greys wait as after a key */
     bench_shown = 0;
     engine_on = true;
     memset(&eb, 0, sizeof eb);
@@ -1273,14 +1309,21 @@ static esp_err_t engine_step(void)
         engine_announce = true;
     } else if (!engine_screen) {
         /* Each change taken counts as one of typing's refreshes did. */
-        if (engine_targets_from_editor(false)) partials++;
+        if (engine_targets_from_editor(false)) {
+            partials++;
+            changed_at = esp_timer_get_time();
+        }
     }
     const int64_t t = esp_timer_get_time();
-    engine_plan();
+    /* Greys held only for the editor's screen, not the bench's. */
+    const int64_t hold_us = (int64_t)ehold * 10000;
+    const int64_t held_for = !engine_screen && hold_us ? changed_at + hold_us - t : 0;
+    const bool hold = held_for > 0;
+    engine_plan(hold);
     eb.t_plan += esp_timer_get_time() - t;
     bool did = false;
     if (eb.scans == 0) eb.start = t;
-    ESP_RETURN_ON_ERROR(engine_scan(&did), TAG, "scan");
+    ESP_RETURN_ON_ERROR(engine_scan(&did, hold), TAG, "scan");
     if (did) {
         const int64_t now = esp_timer_get_time();
         if (eb.scans == 1) eb.first_end = now;
@@ -1292,7 +1335,7 @@ static esp_err_t engine_step(void)
         }
         return ESP_OK;
     }
-    if (eb.scans && efinal) {
+    if (zero_due && efinal) {
         /* The last scan's pixels to 0 V: no frames of drive, efinal of 0 V. */
         ESP_RETURN_ON_ERROR(write_lut(false, 0, gfr, efinal), TAG, "0 V LUT");
         lut_frames = 0xFF;
@@ -1300,6 +1343,17 @@ static esp_err_t engine_step(void)
         ESP_RETURN_ON_ERROR(update(analog_on ? 0x0C : 0xCC, BUSY_TIMEOUT_MS), TAG, "0 V");
         analog_on = true;
         eb.t_drive += esp_timer_get_time() - t0;
+    }
+    zero_due = false;
+    if (hold) {
+        bool waiting = false;
+        for (int y = 0; y < EPD_H && !waiting; y++) waiting = row_held[y] || row_max_g[y];
+        if (waiting) {
+            /* Greys wait: until the hold ends, or the next change. */
+            const int64_t left = changed_at + hold_us - esp_timer_get_time();
+            if (left > 0) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(left / 1000 + 1));
+            return ESP_OK;
+        }
     }
     if (eb.scans) {
         const int64_t now = esp_timer_get_time();
@@ -1650,6 +1704,10 @@ void port_display_command(int c, int arg)
     case 'W':
         ewhite = (uint8_t)arg;
         ESP_LOGI(TAG, "engine: %d frames more to white", ewhite);
+        return;
+    case 'H':
+        ehold = (uint8_t)arg;
+        ESP_LOGI(TAG, "engine: greys held %d ms after a change", ehold * 10);
         return;
     case 'Z':
         efinal = (uint8_t)(arg & 0x3F);

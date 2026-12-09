@@ -91,9 +91,11 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   `fonts` partition with `tools/device_fonts.py` (checked on the
   CrowPanel, the CoreS3-SE and the Tab5); the weights
   were chosen on the glass (Bold at 16, Regular above) and the CrowPanel
-  does without 32; still to come: the camera's measure of ghosts with
-  smoothed text, and typing just after a new screen on the e-paper, which
-  is slower while the grey edges settle.
+  does without 32; the ghosts with smoothed text are measured, and the
+  CrowPanel's engine plans only the rows that move and holds the greys
+  back while typing, which brought typing just after a new screen from
+  234 to about 170 ms; still to come: the fonts' licence notices
+  (step E11f).
 - **The project's own device** around the 5.79-inch e-paper panel:
   [The project's own device](Future-Own-Device.md).
 

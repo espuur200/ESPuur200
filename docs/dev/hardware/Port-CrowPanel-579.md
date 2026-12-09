@@ -476,5 +476,44 @@ two planes and the black-and-white view, and at 8 keys a second its
 cycle runs past the gap between keys. A screen all in grey (the stripes)
 plans for about 95 ms a scan, as every pixel of every row moves.
 
+With the smoothed fonts (step E11e) every glyph's edges are grey, and a
+new page (Ctrl+End in a note of English and Japanese, smoothed Bold 16)
+set the whole screen moving: keys typed in the next seconds reached the
+glass in 234 ms (median), as the engine planned every row before each
+scan (75 ms a scan, 2.3 s of the 4.7 s the page took to settle). Two
+changes since:
+
+- **Only the rows that move are planned.** A row is planned again when
+  new targets come for it, when a move in it has to turn back, or when it
+  holds greys that are now due; the page's planning came down to 27 ms a
+  scan (959 ms in 35 scans).
+- **Greys wait for a pause.** For 0.6 s after the editor's last change
+  (`0x1D 'E' 'H'` and the time in tens of milliseconds, `0` for none) no
+  pixel at rest starts a move to dark or light grey, and no grey batch
+  runs; black and white still go at once, so a key's glyph appears in its
+  black core and its grey edges fill in once typing pauses.
+
+| 8-frame scans, keys 8 a second | Key to glass, median | p90 | Worst |
+|---|---|---|---|
+| Just after a new page, before | 234 ms | | |
+| Just after a new page | 168-171 ms | 257 ms | 287 ms |
+| Settled screen, no hold | 125 ms | 153-161 ms | 409-591 ms |
+| Settled screen, 0.6 s hold | 125-127 ms | 154-156 ms | 190-699 ms |
+
+The first scan of a new page still ends about 280 ms after the key: the
+page's own moves to black and white come first. The settled figures are
+from the smoothed Bold 16 and from Shinonome 16, typed 6 s after the
+page, about 30 keys each; the worst cases are single keys, one of them
+in Shinonome with the hold (699 ms), and are not explained yet.
+
+Seen by eye on the board (2026-12-10, the owner), lines of English and
+Japanese typed at 8 keys a second in the smoothed Bold 16, with the hold
+and without: no difference between them. In both, the characters look
+bold as they are typed and slimmer after a pause, which the owner likes
+(pronounced while typing, finer at rest). The Japanese in Bold looks
+heavier on the left of each character than on the right; that is in the
+rendered glyphs (a stroke of about 1.5 dots drawn as a black column with
+a grey one on its right), not the panel ([ADR-0007](../decisions/ADR-0007-Smoothed-Fonts.md)).
+
 Still to do: E6's ghost runs and a retention run with the camera (the
 camera gave only black frames on 2026-12-09), and the owner's look.

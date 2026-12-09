@@ -167,11 +167,26 @@ font with `e200_font_by_px`, and today one font sets the whole screen.
   `CONFIG_ESP200_FONTS_CHECK_CRC` adds; `tools/device_fonts.py` checks
   what it writes.
 - Every edge of a smoothed glyph is grey, so on e-paper more grey moves
-  around the edit while typing; the CrowPanel's latency and ghosts are
-  measured again with smoothed text (step E11e). After a new screen
+  around the edit while typing. The erase ghost on the CrowPanel, measured
+  with the camera as E6's (a line of English and Japanese typed and erased
+  three times on a note's first row, its cells against the same row's
+  untyped cells; the figure just after the full refresh in brackets):
+  Shinonome 16 0.3 L* (0.2), the smoothed Bold 16 1.0-1.1 (0.3-0.4),
+  Regular 24 1.4 (0.6-0.7), within the 0.9-1.7 L* the scan engine left
+  with the bitmap fonts in step E10a (step E11e). After a new screen
   (a page, a scroll) the grey edges of the whole screen take some seconds
-  to settle, and keys typed meanwhile reach the glass in about 210-250 ms
-  rather than 120-135 (E11d).
+  to settle, and keys typed meanwhile reached the glass in about 210-250
+  ms rather than 120-135 (E11d). Most of that was the engine planning
+  every row before each scan; it now plans only the rows that changed or
+  still move, and holds back moves to a grey for 0.6 s after a change, so
+  keys typed just after a new page take about 170 ms and typing on a
+  settled screen stays at about 125 ms (medians; step E11e, [Port-CrowPanel-579](../hardware/Port-CrowPanel-579.md#in-the-product-step-e10e)).
+- The smoothed Bold 16's strokes are about 1.5 dots wide, and where a
+  glyph falls in its cell puts the whole dot on the left of a vertical
+  stroke and the grey on its right, so Japanese looks heavier on the left
+  of each character (the owner on the CrowPanel, 2026-12-10: "not too
+  bad"). Shifting the glyphs by part of a dot in `make_fonts.py` would
+  even the strokes and soften them; not tried.
 - Which file goes to which board is chosen with `make_fonts.py --sizes`
   (and `--weights`, which by default makes the chosen weight of each
   size); the CrowPanel's leaves out 32 dots (`--sizes 16,20,24,28`,
