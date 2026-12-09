@@ -89,7 +89,10 @@ is the backlight's PWM, kept in NVS (`e200`/`bright`). The screen dump
 works as on the other boards. The framebuffer's format is chosen as on the
 CoreS3-SE ([Port: CoreS3-SE](Port-CoreS3-SE.md)): `ESP200_FB_FORMAT` in
 `main/Kconfig.projbuild`, the colour build in `build-colour` with
-`sdkconfig.colour`.
+`sdkconfig.colour`. With `CONFIG_ESP200_LATENCY_TRACE` it logs an
+`[e200-lat]` line a key as the other boards do (`tools/font_bench.py`,
+`tools/ime_bench.py`); a whole screen's flush into the frame takes 42-47 ms
+(2026-12-09).
 
 A write to the internal flash freezes the cache that the scan-out reads the
 PSRAM frame through, and the glass flashes blue (ESP-IDF's underrun log

@@ -89,7 +89,7 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   `tools/make_fonts.py`), and so is the core's reading and drawing of
   them, Character Size's larger sizes and Setup's 16-dot font, and the
   `fonts` partition with `tools/device_fonts.py` (checked on the
-  CrowPanel and the CoreS3-SE; the Tab5 to be measured); still to come:
+  CrowPanel, the CoreS3-SE and the Tab5); still to come:
   Regular or Bold chosen on the glass, the size the CrowPanel does
   without, and typing just after a new screen on the e-paper, which is
   slower while the grey edges settle.

@@ -17,6 +17,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 
@@ -252,16 +253,41 @@ int e200_hal_brightness(int delta)
     return bright;
 }
 
+/* For the latency trace, as on the CoreS3-SE: the key waiting for its
+ * screen update. When several keys share a flush, the first one is timed. */
+static const char *trace_name;
+static int64_t trace_arrived;
+static int64_t last_flush_us; /* of the last flush, 0 when nothing was drawn */
+static int last_flush_rows;
+
 void port_trace_key(const char *name, int64_t arrived_us)
 {
-    (void)name;
-    (void)arrived_us;
+    if (trace_name) return;
+    trace_name = name;
+    trace_arrived = arrived_us;
+}
+
+static void flush(const e200_fb *fb, e200_rect dirty);
+
+void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
+{
+    last_flush_us = 0;
+    last_flush_rows = 0;
+    flush(fb, dirty);
+    if (trace_name) {
+        /* Straight to the console, like the screen dump, for
+         * tools/ime_bench.py and tools/font_bench.py. */
+        printf("[e200-lat] %s: %lld us to the end of the flush; flush %lld us, %d rows\n",
+               trace_name, (long long)(esp_timer_get_time() - trace_arrived),
+               (long long)last_flush_us, last_flush_rows);
+        trace_name = NULL;
+    }
 }
 
 /* Logical (x, y) is shown at native column 2y and row PANEL_H - 2 - 2x
  * (checked by eye, 2026-12-05), each as a 2x2 block. Walk x in the outer
  * loop so that the writes run along a native row. */
-void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
+static void flush(const e200_fb *fb, e200_rect dirty)
 {
     shown_fb = fb;
     if (!frame) return;
@@ -272,6 +298,7 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
     if (x1 > LOGICAL_W) x1 = LOGICAL_W;
     if (y1 > LOGICAL_H) y1 = LOGICAL_H;
     if (x1 <= x0 || y1 <= y0) return;
+    const int64_t t0 = esp_timer_get_time();
     if (!shade_px[E200_SHADE_W])
         for (int i = 0; i < 4; i++) shade_px[i] = to565(e200_shade_color(i));
     const bool colour = fb->format == E200_FB_FORMAT_RGB565;
@@ -295,6 +322,8 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
         }
     }
     commit_rows(PANEL_H - 2 * x1, PANEL_H - 2 * x0);
+    last_flush_us = esp_timer_get_time() - t0;
+    last_flush_rows = y1 - y0;
 }
 
 /* The screen dump, in the form tools/device_screenshot.py reads (as on the
