@@ -71,12 +71,22 @@ static int run_cells(const e200_font *font, const char *s, const char *eol)
     return e200_text_cells(font, buf);
 }
 
+/* A page's text: the fonts' notice for the page that shows it. */
+static const char *page_text(const e200_help_page *p)
+{
+    if (p->text == e200_help_fonts_notice) {
+        const char *n = e200_font_notice();
+        if (n) return n;
+    }
+    return p->text;
+}
+
 /* Lay out page `p` in `width` cells, calling fn for each piece (fn may be
  * NULL). Returns the rows it takes. */
 static int walk(const e200_help_page *p, const e200_font *font, int width, piece_fn fn, void *ctx)
 {
     if (width < 8) width = 8;
-    const char *t = p->text;
+    const char *t = page_text(p);
     int row = 0, links = 0;
     while (*t) {
         const char *eol = strchr(t, '\n');
@@ -150,7 +160,7 @@ static int walk(const e200_help_page *p, const e200_font *font, int width, piece
 /* The target of cross-reference k on the page, into out. */
 static bool link_target(const e200_help_page *p, int k, char *out, size_t cap)
 {
-    const char *s = p->text;
+    const char *s = page_text(p);
     for (int i = 0; (s = strchr(s, '{')) != NULL; i++, s++) {
         if (i != k) continue;
         const char *bar = strchr(s, '|'), *end = strchr(s, '}');
@@ -167,7 +177,7 @@ static bool link_target(const e200_help_page *p, int k, char *out, size_t cap)
 static int link_count(const e200_help_page *p)
 {
     int n = 0;
-    for (const char *s = p->text; (s = strchr(s, '{')) != NULL; s++) n++;
+    for (const char *s = page_text(p); (s = strchr(s, '{')) != NULL; s++) n++;
     return n;
 }
 

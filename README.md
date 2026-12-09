@@ -100,7 +100,8 @@ on a device, must come with those notices; see
 The smoothed fonts are rendered from Noto Sans Mono CJK JP, under the SIL
 Open Font License 1.1. The font is downloaded, not checked in; a
 `fonts.bin` made from it is a Modified Version under the same licence and
-goes with that licence and the font's copyright line; see
+carries that licence's text and the font's copyright line, which the
+device's Help shows (About, Fonts Licence); see
 [third_party/noto/README.md](third_party/noto/README.md).
 
 The Naga10 font in `third_party/naga10` (ESPuur200 uses Naga10, ナガ10を使用しました)

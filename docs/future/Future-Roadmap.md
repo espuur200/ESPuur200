@@ -81,21 +81,6 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   black text, the suggestion dark grey from 12 dots, the graph's lines at
   0 light grey (done, for the owner to judge)
   ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md#in-the-product-step-e10e)).
-- **Smoothed fonts** ([ADR-0007](../dev/decisions/ADR-0007-Smoothed-Fonts.md)):
-  Noto Sans Mono CJK JP rendered on the desktop into 2-bit cells at 16,
-  20, 24, 28 and 32 dots and kept in a flash partition of its own, the
-  sizes above 16 for the note's text, Shinonome still the default at 16.
-  The fonts' download and renderer are in (`tools/fetch_fonts.py`,
-  `tools/make_fonts.py`), and so is the core's reading and drawing of
-  them, Character Size's larger sizes and Setup's 16-dot font, and the
-  `fonts` partition with `tools/device_fonts.py` (checked on the
-  CrowPanel, the CoreS3-SE and the Tab5); the weights
-  were chosen on the glass (Bold at 16, Regular above) and the CrowPanel
-  does without 32; the ghosts with smoothed text are measured, and the
-  CrowPanel's engine plans only the rows that move and holds the greys
-  back while typing, which brought typing just after a new screen from
-  234 to about 170 ms; still to come: the fonts' licence notices
-  (step E11f).
 - **The project's own device** around the 5.79-inch e-paper panel:
   [The project's own device](Future-Own-Device.md).
 

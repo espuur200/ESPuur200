@@ -22,6 +22,18 @@
     "Ctrl+F10    The app used last\n"                                                      \
     "Ctrl+Alt++  The display brighter (Ctrl+Alt+- dimmer)\n"
 
+/* The smoothed fonts' licence (ADR-0007): About says where the text comes
+ * from, and the page shows the notice the fonts file carries, the licence
+ * in full, as the SIL Open Font License asks of every copy. */
+#define FONTS_ABOUT                                                                        \
+    "Text above 16 dots, and at 16 when Setup chooses the smoothed font, is drawn from "  \
+    "Noto Sans Mono CJK JP, under the SIL Open Font License: {Fonts licence|fonts}."
+#define FONTS_PAGE {"fonts", "Fonts Licence", e200_help_fonts_notice}
+
+const char e200_help_fonts_notice[] =
+    "No smoothed fonts are in use, or their file is older than this firmware and carries "
+    "no licence to show here: make it again with tools/make_fonts.py.";
+
 /* ---- Notes ------------------------------------------------------------------ */
 
 static const e200_help_page notes_pages[] = {
@@ -280,7 +292,9 @@ static const e200_help_page notes_pages[] = {
     {"about", "About Notes",
      "Notes is the editor of the ESPuur200, a pocket writing device after the HP 200LX. Its "
      "keys and menus follow the 200LX's Memo; its notes are Markdown files in a vault, with "
-     "links between them."},
+     "links between them."
+     "\n\n" FONTS_ABOUT},
+    FONTS_PAGE,
 };
 
 const e200_help_book e200_notes_help = {"Notes help", notes_pages,
@@ -602,7 +616,9 @@ static const e200_help_page calc_pages[] = {
     {"help", "How to Use Help", USING_HELP},
     {"about", "About Calc",
      "Calc is the ESPuur200's calculator, after the HP 200LX's Calculator in RPN mode, with "
-     "decimal numbers of 12 digits. The stack, registers and format are kept when it closes."},
+     "decimal numbers of 12 digits. The stack, registers and format are kept when it closes."
+     "\n\n" FONTS_ABOUT},
+    FONTS_PAGE,
 };
 
 const e200_help_book e200_calc_help = {"Calc help", calc_pages,
@@ -907,7 +923,9 @@ static const e200_help_page filer_pages[] = {
     {"help", "How to Use Help", USING_HELP},
     {"about", "About Filer",
      "Filer is the ESPuur200's file manager, after the HP 200LX's Filer and the Connectivity "
-     "Pack's. It works on the card, and on a server over SSH in one window."},
+     "Pack's. It works on the card, and on a server over SSH in one window."
+     "\n\n" FONTS_ABOUT},
+    FONTS_PAGE,
 };
 
 const e200_help_book e200_filer_help = {"Filer help", filer_pages,

@@ -53,6 +53,28 @@ class File(unittest.TestCase):
         self.assertEqual(mf.unpack_rows(raw, 4, 8)[:8], [0, 2, 2, 0, 2, 1, 1, 2])
         self.assertEqual(faces[2]["glyphs"][0x6F22][0], 2)
 
+    def test_notice_ends_in_zero(self):
+        _, _, _, _, _, off, length, _, _ = mf.HEADER.unpack_from(self.data)
+        self.assertEqual(self.data[off:off + length], b"A test.\n")
+        self.assertEqual(self.data[off + length], 0)
+
+    def test_notice_refused_with_brace_or_zero(self):
+        for bad in ("a {link|x}", "a\0b"):
+            with self.assertRaises(ValueError):
+                mf.write_file(self.faces, bad)
+
+    def test_licence_paragraphs_on_one_line(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write("Title line\n\n---\nA TITLE\n---\n\nHEADING\nFirst paragraph,\n"
+                    "  wrapped here.\n\n\n2) Second.\n")
+        try:
+            self.assertEqual(mf.licence_text(f.name),
+                             "Title line\n\n---\nA TITLE\n---\n\nHEADING\n"
+                             "First paragraph, wrapped here.\n\n2) Second.\n")
+        finally:
+            os.unlink(f.name)
+
     def test_sections_aligned(self):
         _, _, n, size, _, notice_off, _, faces_off, _ = mf.HEADER.unpack_from(self.data)
         self.assertEqual(size, len(self.data))

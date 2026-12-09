@@ -17,6 +17,11 @@ void e200_font_use(const e200_fonts *fonts)
     fonts_in_use = fonts && fonts->count > 0 ? fonts : NULL;
 }
 
+const char *e200_font_notice(void)
+{
+    return fonts_in_use && fonts_in_use->notice_z ? fonts_in_use->notice : NULL;
+}
+
 void e200_font_set_smooth16(bool on)
 {
     smooth16 = on;
@@ -281,6 +286,8 @@ int e200_fonts_load(e200_fonts *fonts, const void *blob, size_t len, unsigned fl
     f.count = (int)n;
     f.notice = (const char *)(b + noff);
     f.notice_len = nlen;
+    f.notice_z = (uint64_t)noff + nlen < len && b[noff + nlen] == 0 &&
+                 !memchr(f.notice, 0, nlen);
     f.state = calloc(1, sizeof *f.state);
     if (!f.state) return -1;
     f.state->inflater = malloc(e200_inflate_state_size());

@@ -200,6 +200,40 @@ static void test_load(void)
     e200_fonts_free(&f);
 }
 
+/* The notice Help shows: the file's, ended by the 0 byte after it, and
+ * none from a file without that byte (made before step E11f). */
+static void test_notice(void)
+{
+    e200_fonts f;
+    CHECK_EQ(e200_fonts_load(&f, file, file_len, 0, 0), 0);
+    CHECK(f.notice_z);
+    CHECK(strncmp(f.notice, "A test font", 11) == 0);
+    e200_font_use(NULL);
+    CHECK(e200_font_notice() == NULL);
+    e200_font_use(&f);
+    CHECK(e200_font_notice() == f.notice);
+    CHECK_EQ(strlen(e200_font_notice()), f.notice_len);
+    e200_font_use(NULL);
+    e200_fonts_free(&f);
+
+    uint8_t *b = malloc(file_len);
+    CHECK(b != NULL);
+    if (!b) return;
+    memcpy(b, file, file_len);
+    const uint32_t noff = (uint32_t)b[16] | (uint32_t)b[17] << 8 | (uint32_t)b[18] << 16 |
+                          (uint32_t)b[19] << 24;
+    const uint32_t nlen = (uint32_t)b[20] | (uint32_t)b[21] << 8 | (uint32_t)b[22] << 16 |
+                          (uint32_t)b[23] << 24;
+    b[noff + nlen] = '.';
+    CHECK_EQ(e200_fonts_load(&f, b, file_len, 0, 0), 0);
+    CHECK(!f.notice_z);
+    e200_font_use(&f);
+    CHECK(e200_font_notice() == NULL);
+    e200_font_use(NULL);
+    e200_fonts_free(&f);
+    free(b);
+}
+
 /* The sizes on offer: the bitmap fonts' up to 16 dots, the fonts file's
  * above, and its 16 when Setup asks for it. */
 static void test_sizes(void)
@@ -651,6 +685,7 @@ int main(void)
     read_file();
     if (!file) return check_report("test_font2");
     test_load();
+    test_notice();
     test_sizes();
     test_glyphs();
     test_cache();

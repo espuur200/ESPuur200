@@ -5,7 +5,8 @@ Written for people working on ESPuur200's code or hardware.
 - **Status:** accepted (2026-12-09), after the smoothed-glyph trial of
   step E10f ([ADR-0006](ADR-0006-Grey-in-the-Core.md), decision 4). The
   weights and the CrowPanel's sizes were chosen on the boards in step E11e
-  (2026-12-09).
+  (2026-12-09); built in step E11, the licence's notice last (E11f,
+  2026-12-10).
 
 ## Decision
 
@@ -141,10 +142,15 @@ font with `e200_font_by_px`, and today one font sets the whole screen.
   `idf.py flash`; nothing else in it moves, so settings and NVS are kept.
   The fonts are then copied with `tools/device_fonts.py`, separately from
   the firmware.
-- `fonts.bin` is a Modified Version of the fonts under the OFL: it carries
-  their copyright line and the licence's name in its notice, is not named
-  with a reserved name, and the licence text goes with the project's
-  notices (`third_party/noto`, Help).
+- `fonts.bin` is a Modified Version of the fonts under the OFL: it is not
+  named with a reserved name, and its notice carries their copyright line,
+  the Reserved Font Name and the licence's whole text, as the OFL asks of
+  every copy ("in the appropriate machine-readable metadata fields ... as
+  long as those fields can be easily viewed by the user"). Help shows it:
+  About in Notes, Calc and Filer leads to Fonts Licence, whose text is the
+  notice of the file in use (`e200_font_notice`), ended by a 0 byte the
+  file has after it since step E11f; an older file has none and the page
+  says to make it again.
 - The core gains a loader that checks the file before using it, `tinfl`,
   a cache of decoded glyphs in PSRAM, and a 2-bit blit; the tests use a
   small font made from text (`tests/data/font2`), as the dictionary's
@@ -195,4 +201,5 @@ font with `e200_font_by_px`, and today one font sets the whole screen.
   if drawing proves too slow (raw glyphs where the flash allows), if
   sizes under 16 dots are wanted smoothed, or if another font is wanted.
 
-The work is planned as step E11 in the [Roadmap](../../future/Future-Roadmap.md#boards).
+The work was step E11 (E11a to E11f); what is left of it is under "When
+to revisit" above.

@@ -55,7 +55,11 @@ python3 tools/device_fonts.py -p /dev/ttyUSB0 crowpanel-fonts.bin   # the CrowPa
 ```
 
 The tool checks the file and that it fits, writes it and restarts the
-board. Without it the board has the bitmap fonts only.
+board. Without it the board has the bitmap fonts only. The fonts are
+under the SIL Open Font License; Help's About in Notes, Calc and Filer
+leads to Fonts Licence, which shows the copyright and the licence's text
+from the file on the board (a file made before 2026-12-10 carries no text
+to show: make it again).
 
 ## Settings
 

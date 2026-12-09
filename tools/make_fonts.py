@@ -24,7 +24,9 @@ The file, all numbers little-endian (core/src/font.c reads it):
      8  u32 file size
     12  u32 CRC-32 of the bytes after the header
     16  u32 offset, u32 length of the notice (UTF-8: the fonts' copyright
-        line, their licence, and how the file was made)
+        line, how the file was made, a blank line and the licence's text;
+        a 0 byte follows it, not counted, so that the device can show it
+        as it lies in flash)
     24  u32 offset of the face records
     28  u32 0
   face record, 40 bytes each
@@ -286,8 +288,10 @@ def align(buf):
 def write_file(faces, notice):
     body = bytearray(b"\0" * HEADER.size)
     notice_b = notice.encode("utf-8")
+    if b"\0" in notice_b or b"{" in notice_b:
+        raise ValueError("a notice holds no 0 byte and no '{' (Help's cross-references)")
     notice_off = len(body)
-    body.extend(notice_b)
+    body.extend(notice_b + b"\0")
     align(body)
     faces_off = len(body)
     body.extend(b"\0" * (FACE.size * len(faces)))
@@ -364,6 +368,33 @@ def read_file(data):
 
 # ---- Commands ---------------------------------------------------------------
 
+def licence_text(path):
+    """The licence file's text with each paragraph on one line, for the
+    device's Help to wrap to its window; a line with no lower-case letter
+    (a heading, a rule of dashes) stays a line of its own. The words are
+    as the file has them."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    paras = []
+    for p in text.split("\n\n"):
+        lines, run = [], []
+        for l in (l.strip() for l in p.splitlines()):
+            if not l:
+                continue
+            if any(c.islower() for c in l):
+                run.append(l)
+                continue
+            if run:
+                lines.append(" ".join(run))
+                run = []
+            lines.append(l)
+        if run:
+            lines.append(" ".join(run))
+        if lines:
+            paras.append("\n".join(lines))
+    return "\n\n".join(paras) + "\n"
+
+
 def make_outline(args):
     try:
         import PIL
@@ -403,11 +434,12 @@ def make_outline(args):
     notice = (
         "Noto Sans Mono CJK JP, rendered into 2-bit cells. %s "
         "Licensed under the SIL Open Font License, Version 1.1 "
-        "(https://openfontlicense.org); this file is a Modified Version "
-        "under it.\nMade by tools/make_fonts.py from %s with Pillow %s, "
-        "FreeType %s; faces %s.\n"
+        "(https://openfontlicense.org), the noto-cjk project naming 'Source' a "
+        "Reserved Font Name; this file is a Modified Version under it.\nMade by tools/make_fonts.py from %s with Pillow %s, "
+        "FreeType %s; faces %s.\n\n%s"
         % (copyright_line, ", ".join(sources), PIL.__version__,
-           features.version("freetype2"), ", ".join("%s %d" % p for p in pairs)))
+           features.version("freetype2"), ", ".join("%s %d" % p for p in pairs),
+           licence_text(os.path.join(args.fonts, "LICENSE"))))
     return faces, notice
 
 
@@ -429,7 +461,10 @@ def check(path):
         notice, faces = read_file(data)
     except (ValueError, struct.error, zlib.error) as e:
         sys.exit("%s: %s" % (path, e))
-    print(notice.rstrip())
+    head, _, licence = notice.partition("\n\n")
+    print(head.rstrip())
+    if licence:
+        print("  and the licence's text, %d bytes" % len(licence.encode("utf-8")))
     for f in faces:
         n_half = sum(1 for g in f["glyphs"].values() if g[0] == 1)
         print("  %s %2dx%-2d %4d half %5d full, %.2f MB"

@@ -52,6 +52,10 @@ typedef struct {
     int nback;
 } e200_help;
 
+/* A page whose text is this one shows the notice of the smoothed fonts in
+ * use instead (e200_font_notice), and this text when there is none. */
+extern const char e200_help_fonts_notice[];
+
 /* Open the page with `id` (NULL or unknown: the index). */
 void e200_help_open(e200_help *h, const e200_help_book *book, const char *id);
 

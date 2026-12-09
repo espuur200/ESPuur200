@@ -74,6 +74,7 @@ typedef struct {
     e200_font face[E200_FONTS_MAX];
     const char *notice;        /* the fonts' copyright and licence, UTF-8, */
     size_t notice_len;         /* not NUL-terminated */
+    bool notice_z;             /* a 0 byte follows the notice (files from step E11f) */
     e200_fonts_state *state;   /* the inflater and the faces' caches */
 } e200_fonts;
 
@@ -119,6 +120,12 @@ bool e200_font_smooth16(void);
  * command 0x1D P B, step E11e). Off by default. */
 void e200_font_set_bold_first(bool on);
 bool e200_font_bold_first(void);
+
+/* The notice of the smoothed fonts in use (their copyright line, how the
+ * file was made and the licence's text), NUL-terminated, for Help; NULL
+ * with none in use or from a file made before step E11f, whose notice
+ * has no 0 byte after it. */
+const char *e200_font_notice(void);
 
 /* The smoothed face of a cell height in use, or NULL: at 16 dots and
  * below Bold before Regular, above them Regular before Bold (Bold first

@@ -29,5 +29,9 @@ tables say, under the SIL Open Font License, Version 1.1 (`LICENSE`, also
 at https://openfontlicense.org); the noto-cjk repository's own licence
 file adds the Reserved Font Name 'Source'. `build/fonts.bin` is a
 Modified Version under that licence: it is distributed under the same
-licence, carries the fonts' copyright line and the licence's name in its
-notice, and is not named with a reserved name.
+licence and is not named with a reserved name. Its notice carries the
+fonts' copyright line, the Reserved Font Name and the licence's whole text
+(this folder's `LICENSE`, each paragraph on one line, so that the device
+can wrap it), so every copy of the file has them; `make_fonts.py --check`
+prints the notice, and on the device Help's About (Notes, Calc, Filer)
+leads to Fonts Licence, which shows it.

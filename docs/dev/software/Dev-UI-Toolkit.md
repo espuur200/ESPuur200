@@ -344,7 +344,12 @@ does) goes on under its text when it wraps, so lists of keys keep their
 columns on 40 columns, and a run with no space in it, such as `(more)`
 around a reference, is never broken. Every app's Help menu has Index,
 How to Use Help, and in Notes and Calc Keys and About; a test checks that
-every cross-reference has its page.
+every cross-reference has its page. One page's text is not static: a page
+whose text is `e200_help_fonts_notice` (Fonts Licence, reached from About
+in Notes, Calc and Filer) shows the notice of the smoothed fonts in use,
+their copyright and the SIL Open Font License's text as the fonts file
+carries them (`e200_font_notice`, [ADR-0007](../decisions/ADR-0007-Smoothed-Fonts.md)),
+and that text itself when there is none to show.
 
 ## Menus in the other apps
 
