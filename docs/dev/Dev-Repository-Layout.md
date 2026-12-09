@@ -22,6 +22,8 @@ Written for people working on ESPuur200's code or hardware.
 | `tools/device_settings.py` | Copies settings files to the device over its USB console. |
 | `tools/storage_test.py` | Runs the device's storage bench checks and reads their results. |
 | `tools/device_dict.py` | Copies the conversion dictionary to the device's SD card over its USB console. |
+| `tools/device_fonts.py` | Copies the smoothed fonts to a board's `fonts` flash partition with esptool. |
+| `tools/font_bench.py` | Times a page's redraw in each font on a board (with the latency trace). |
 | `tools/ime_bench.py` | Measures conversion and key-to-screen times on the device. |
 | `tools/device_power.py` | Puts the device into short idle, deep standby or off, wakes it and times the start. |
 | `tools/ppk2.py` | Powers the board from a Power Profiler Kit II, logs its current and restarts it by a power cut. |

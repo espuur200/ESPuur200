@@ -147,6 +147,10 @@ void port_sd_mount_failed(void);
  * PORT_FLASH_ROOT, formatting it if it holds no file system yet. */
 #define PORT_FLASH_ROOT "/flash"
 esp_err_t port_storage_flash_mount(void);
+
+/* The smoothed fonts from the flash partition "fonts", if it holds a fonts
+ * file (fonts.c). Before the editor starts. */
+void port_fonts_start(void);
 bool port_storage_flash_ready(void);
 
 /* The conversion dictionary, on the card in a folder the vault does not

@@ -218,7 +218,7 @@ static void test_sizes(void)
     const e200_font *r16 = e200_fonts_face(&f, 16, 0), *r20 = e200_fonts_face(&f, 20, 0);
     CHECK(r16 && r20);
     CHECK_EQ(e200_font_sizes(px, E200_FONT_SIZES_MAX), 6);
-    CHECK(px[0] == 20 && px[1] == 16 && px[5] == 8);
+    CHECK(px[0] == 16 && px[4] == 8 && px[5] == 20);
     CHECK_EQ(e200_font_sizes(px, 2), 2);
     CHECK(e200_font_by_px(20) == r20);
     CHECK(e200_font_by_px(24) == NULL);

@@ -60,6 +60,7 @@ void app_main(void)
     port_power_init();
     port_storage_flash_mount();
     port_storage_sd_mount();
+    port_fonts_start();
     port_report_memory("storage");
     /* Wi-Fi joins in the background; completion starts once it is up. */
     if (port_net_start() == ESP_OK) {

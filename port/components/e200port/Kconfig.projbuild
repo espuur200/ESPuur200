@@ -9,6 +9,19 @@ config ESP200_NETWORK
         Wi-Fi through the ESP32-C6 (esp_hosted) is brought up; then
         no_net.c stands in and the status row shows no Wi-Fi.
 
+config ESP200_FONTS_CHECK_CRC
+    bool "Check the smoothed fonts' CRC at start-up"
+    default n
+    help
+        Step E11d. Read the whole fonts file in the "fonts" partition
+        once at start to check its CRC before using it, besides the
+        checks of its structure that are always made. Off by default: it
+        took 205 ms for a 2.8 MB file on the CrowPanel (against 7 ms
+        without), at every start and every wake from deep standby, while
+        a damaged glyph is only drawn as a missing character and
+        tools/device_fonts.py checks what it wrote. The time is in the
+        [e200-fonts] line of the log.
+
 config ESP200_BLE_KEYBOARD
     bool "Build the Bluetooth LE keyboard source"
     default y

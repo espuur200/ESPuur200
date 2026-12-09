@@ -87,9 +87,12 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   sizes above 16 for the note's text, Shinonome still the default at 16.
   The fonts' download and renderer are in (`tools/fetch_fonts.py`,
   `tools/make_fonts.py`), and so is the core's reading and drawing of
-  them, Character Size's larger sizes and Setup's 16-dot font (in the
-  simulator); still to come: the partition on the three boards, and
-  Regular or Bold chosen on the glass.
+  them, Character Size's larger sizes and Setup's 16-dot font, and the
+  `fonts` partition with `tools/device_fonts.py` (checked on the
+  CrowPanel; the CoreS3-SE and the Tab5 to be measured); still to come:
+  Regular or Bold chosen on the glass, the size the CrowPanel does
+  without, and typing just after a new screen on the e-paper, which is
+  slower while the grey edges settle.
 - **The project's own device** around the 5.79-inch e-paper panel:
   [The project's own device](Future-Own-Device.md).
 

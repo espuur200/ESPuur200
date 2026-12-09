@@ -52,6 +52,7 @@
 #include "sdkconfig.h"
 #include "soc/soc_caps.h"
 
+#include "e200/font.h"
 #include "e200/hal.h"
 #include "port.h"
 
@@ -377,6 +378,14 @@ void port_power_command(int c)
         break;
     case 'r':
         mic_check();
+        break;
+    case 'g':
+        /* The 16-dot font the other way, smoothed or bitmap, until the
+         * next start, without Setup writing the settings: for measuring
+         * the smoothed fonts (step E11d). Seen at the next key. */
+        e200_font_set_smooth16(!e200_font_smooth16());
+        ESP_LOGI(TAG, "16-dot font: %s until restart",
+                 e200_font_smooth16() ? "smoothed" : "bitmap");
         break;
     case 'f':
 #if CONFIG_ESP200_BLE_KEYBOARD

@@ -145,11 +145,21 @@ font with `e200_font_by_px`, and today one font sets the whole screen.
   a cache of decoded glyphs in PSRAM, and a 2-bit blit; the tests use a
   small font made from text (`tests/data/font2`), as the dictionary's
   tests use their own.
-- Drawing a glyph that is not in the cache costs an inflate. How much a
-  full screen costs is measured on the boards (step E11d).
+- Drawing a glyph that is not in the cache costs an inflate. On the
+  CrowPanel (step E11d) a page of Japanese text redraws in 11-22 ms at
+  every size, against 11 ms in Shinonome 16, and typing reaches the glass
+  as fast in the smoothed 16 as in Shinonome (122 ms median) and 12 ms
+  later at 24.
+- The board checks the file's structure at start (7 ms for 2.8 MB on the
+  CrowPanel) but not its CRC (205 ms there), which
+  `CONFIG_ESP200_FONTS_CHECK_CRC` adds; `tools/device_fonts.py` checks
+  what it writes.
 - Every edge of a smoothed glyph is grey, so on e-paper more grey moves
   around the edit while typing; the CrowPanel's latency and ghosts are
-  measured again with smoothed text (step E11e).
+  measured again with smoothed text (step E11e). After a new screen
+  (a page, a scroll) the grey edges of the whole screen take some seconds
+  to settle, and keys typed meanwhile reach the glass in about 210-250 ms
+  rather than 120-135 (E11d).
 - Which file goes to which board is chosen with `make_fonts.py --sizes`
   and `--weights`; the CrowPanel's leaves out one size.
 - When to revisit: if the own device has more flash than the CrowPanel,

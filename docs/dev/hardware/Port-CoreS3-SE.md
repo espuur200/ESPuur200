@@ -10,7 +10,9 @@ On the CoreS3-SE the configuration sets 16 MB flash, the 8 MB quad PSRAM
 added to the heap, the console on USB Serial/JTAG, a 1 kHz tick and a
 16 KB main-task stack. The partition table gives the app 4 MB and a 1 MB
 FAT partition named `settings` for the settings, learned conversions and
-the terminal's files; the rest of the flash is spare. FatFs has long names
+the terminal's files, then 8 MB named `fonts` for the smoothed fonts
+([Port layer](Dev-Port-Layer.md#storage)); the rest of the flash, about
+3 MB, is spare. FatFs has long names
 (up to 255 characters, buffer on the heap) and UTF-8 at its API, so note
 names can be Japanese.
 

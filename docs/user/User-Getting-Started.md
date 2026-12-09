@@ -43,6 +43,20 @@ back while the editor runs is picked up again by itself. The settings
 the board's flash, apart from the notes. Japanese input converts with the
 dictionary on the card ([Japanese input](User-Japanese-Input.md#the-dictionary)); without it, it gives kana only.
 
+The smoothed fonts (Character Size's 20 to 32 dot, and Setup's smoothed
+16-dot font) are copied into a flash partition of their own on the
+CoreS3-SE, the Tab5 and the CrowPanel, once the firmware is flashed, from
+a shell with ESP-IDF's environment:
+
+```sh
+python3 tools/device_fonts.py                        # build/fonts.bin, about 2 minutes
+python3 tools/make_fonts.py --sizes 16,20,24,32 --weights regular -o crowpanel-fonts.bin
+python3 tools/device_fonts.py -p /dev/ttyUSB0 crowpanel-fonts.bin   # the CrowPanel's 3008 KB
+```
+
+The tool checks the file and that it fits, writes it and restarts the
+board. Without it the board has the bitmap fonts only.
+
 ## Settings
 
 The settings are a `.env`-style file, `settings.env`: on a PC `~/.config/esp200/settings.env` (readable by you only, `chmod 600`), and on the board a file in its flash.

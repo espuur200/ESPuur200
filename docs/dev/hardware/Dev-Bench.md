@@ -52,6 +52,12 @@ under ESPuur200 in menuconfig, flash, close the monitor and run
 editor's font). It restarts the board, switches completion off and types a
 fixed set of sentences. It turns Japanese input on with Ctrl+\, so start
 it with Japanese input off (the session keeps the mode across restarts).
+`python3 tools/font_bench.py` (same build) times a page's redraw in each
+font: it sets Character Size through the menus, pages through the open
+note with PgDn and PgUp and reads each key's time; `--file-sizes` names
+the sizes above 16 in the board's fonts file, and `16s` is the smoothed
+16, switched for the run only by the bench command `0x1D P g` (Setup
+would write the settings). It types nothing and puts the size back to 16.
 `python3 tools/load_bench.py` types the same sentences without a restart,
 with completion off, then on (a few paid requests), then while Wi-Fi goes
 off and on again, and checks key, conversion and memory limits; open a

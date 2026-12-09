@@ -122,8 +122,10 @@ const e200_font *e200_font_smooth(int px);
  * note's text takes it (ADR-0007). */
 #define E200_FONT_BITMAP_MAX 16
 
-/* The sizes e200_font_by_px has a font for, largest first: at most max
- * of them into px. Returns how many. */
+/* The sizes e200_font_by_px has a font for: the bitmap sizes from 16 down
+ * to 8, then the smoothed ones above 16 from the smallest up, so that a
+ * bitmap size keeps its place in Character Size with or without the
+ * fonts file. At most max of them into px. Returns how many. */
 #define E200_FONT_SIZES_MAX 12
 int e200_font_sizes(int *px, int max);
 

@@ -6,7 +6,7 @@
 #
 # A keyboard source switched off in menuconfig is left out of the build.
 set(srcs main.c hal_audio.c hal_keys.c hal_system.c hal_tls.c
-         settings_upload.c dict_upload.c storage_flash.c storage_sd.c storage_test.c calc_bench.c opus_bench.c keyboard.c power.c)
+         settings_upload.c dict_upload.c fonts.c storage_flash.c storage_sd.c storage_test.c calc_bench.c opus_bench.c keyboard.c power.c)
 if(CONFIG_ESP200_NETWORK)
   list(APPEND srcs hal_net.c)
 else()
@@ -30,7 +30,7 @@ idf_component_register(
   INCLUDE_DIRS .
   # port.h's own includes: the keyboard's I2C bus and the core's types.
   REQUIRES e200core esp_driver_i2c esp_driver_sdmmc
-  PRIV_REQUIRES esp_timer heap freertos log esp_driver_usb_serial_jtag esp_driver_uart
+  PRIV_REQUIRES esp_timer esp_partition heap freertos log esp_driver_usb_serial_jtag esp_driver_uart
                 esp_driver_gpio fatfs wear_levelling esp_hw_support esp_pm
                 esp_driver_sdspi esp_driver_spi sdmmc
                 esp_wifi esp_netif esp_event nvs_flash mbedtls bt esp_hid

@@ -2801,8 +2801,8 @@ static const e200_dlg_control overwrite_controls[] = {
 static const e200_dlg_spec overwrite_spec = {"Save As", overwrite_controls, 4, B_NO, false};
 
 /* Memo's Character Size: a choice of the fonts, each with the columns and
- * rows it gives on this panel; the smoothed sizes above 16 dots when the
- * fonts file has them. The labels depend on the panel, so the dialog's
+ * rows it gives on this panel; after 16 to 8 dots, the smoothed sizes
+ * above 16 when the fonts file has them. The labels depend on the panel, so the dialog's
  * table is the app's. */
 static void open_size(e200_app *app)
 {

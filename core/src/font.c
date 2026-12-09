@@ -50,11 +50,11 @@ const e200_font *e200_font_by_px(int px)
 int e200_font_sizes(int *px, int max)
 {
     int n = 0;
-    /* The smoothed sizes above the bitmap fonts', largest first. */
-    for (int size = 255; size > E200_FONT_BITMAP_MAX && n < max; size--)
-        if (e200_font_smooth(size)) px[n++] = size;
     static const int bitmap[] = {16, 14, 12, 10, 8};
     for (size_t i = 0; i < sizeof bitmap / sizeof bitmap[0] && n < max; i++) px[n++] = bitmap[i];
+    /* Then the smoothed sizes above them, smallest first. */
+    for (int size = E200_FONT_BITMAP_MAX + 1; size < 256 && n < max; size++)
+        if (e200_font_smooth(size)) px[n++] = size;
     return n;
 }
 

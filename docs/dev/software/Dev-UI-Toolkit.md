@@ -283,9 +283,10 @@ Step 18d (built 2026-11-26 and checked on the CoreS3-SE, but for Save As
 and Insert, which would write or read notes on the owner's card), after
 Memo's View, Format and File menus:
 
-- **Character Size** is Memo's dialog: one choice for each font, the
-  smoothed fonts' sizes above 16 dot first when there are any
-  (`e200_font_sizes`), then 16 to 8 dot, each with the columns and rows
+- **Character Size** is Memo's dialog: one choice for each font, 16 to 8
+  dot and then the smoothed fonts' sizes above 16 from the smallest up
+  when there are any (`e200_font_sizes`; the bitmap sizes keep their
+  numbers either way, which `tools/ime_bench.py --font` counts on), each with the columns and rows
   it gives on this panel (`16 dot, 40 x 15` on the CoreS3-SE), the one in
   use chosen. The toolkit has radio buttons for it (`E200_DLG_RADIO`: a
   run of them next to each other is one choice). A dialog has up to 12

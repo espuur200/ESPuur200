@@ -1,8 +1,12 @@
-# 8 MB flash. The app gets 4 MB (the fonts are most of it); "settings" is a
-# small FAT partition for the settings file and learned conversions, kept
-# apart from the notes on the SD card. The rest, about 3 MB, is spare.
+# 8 MB flash. The app gets 4 MB (the bitmap fonts are most of it);
+# "settings" is a small FAT partition for the settings file and learned
+# conversions, kept apart from the notes on the SD card; "fonts" takes the
+# rest, 3008 KB, for the smoothed fonts (ADR-0007, tools/device_fonts.py:
+# not all five sizes fit), after the others so that nothing moved when it
+# came.
 # Name,    Type, SubType, Offset,   Size
 nvs,       data, nvs,     0x9000,   0x6000
 phy_init,  data, phy,     0xf000,   0x1000
 factory,   app,  factory, 0x10000,  4M
 settings,  data, fat,     0x410000, 1M
+fonts,     data, 0x40,    0x510000, 0x2F0000

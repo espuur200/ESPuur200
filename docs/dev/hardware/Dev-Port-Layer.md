@@ -45,6 +45,22 @@ never is). A board without a mounted partition reports no settings
 file. When no card is found at start-up, the editor still runs and saving
 fails; the mount is tried again each time the editor starts.
 
+The smoothed fonts (`port/components/e200port/fonts.c`, ADR-0007) are a
+fonts file in the data partition `fonts`, after `settings` on the
+CoreS3-SE (8 MB at 0x510000), the Tab5 (8 MB at 0x710000) and the
+CrowPanel (3008 KB at 0x510000), so that nothing moved when it came;
+`tools/device_fonts.py` writes it with esptool, at the offset the board's
+own partition table gives. At start `port_fonts_start` reads the header,
+maps only the file's length (`esp_partition_mmap`, about 0.1 ms) and
+hands it to the core, which checks its structure (7 ms for 2.8 MB on the
+CrowPanel); the decoded glyphs' caches and the inflater are allocated in
+PSRAM. The CRC is checked too only with `CONFIG_ESP200_FONTS_CHECK_CRC`,
+off by default: it took 205 ms for those 2.8 MB, at every start and every
+wake from deep standby, while a damaged glyph is only drawn as a missing
+character. The `[e200-fonts]` log line gives the size, the faces and the
+times; a board without the partition or a file in it has the bitmap fonts
+only. The Waveshare board has no `fonts` partition.
+
 The slot has no card-detect line, and ESP-IDF's disk driver never
 initialises a card again, so a card pulled out and put back would stay
 dead. The port registers its own FatFs disk driver for the card: the
