@@ -39,6 +39,7 @@ Written for people working on ESPuur200's code or hardware.
 | `third_party/libssh2/` | libssh2 at a pinned, unmerged revision with mbedTLS 4 support and three local fixes, for the device's terminal; its README says which and why. |
 | `port/components/libssh2/` | Builds it as an ESP-IDF component. |
 | `third_party/stb/` | stb's PNG writer and reader (public domain or MIT), for the simulator's screenshots and the render tests' golden images; the desktop build only. |
+| `third_party/miniz/` | miniz 3.1.2's inflater (MIT), which unpacks the smoothed fonts' glyphs on the desktop and the boards; `core/src/tinfl.c` builds it under names of its own. |
 | `third_party/opus/` | libopus 1.5.2 (BSD 3-clause), the encoder for long recordings, built in fixed point for both targets (`cmake/opus.cmake`); the parts of the release the build uses, unchanged. |
 | `third_party/naga10/` | Naga10 10-dot bitmap font, the complete upstream archive (its own terms; see the README's Licence). |
 | `docs/` | The documentation ([Home](../Home.md)). |

@@ -1,6 +1,8 @@
 # A test font for the smoothed-glyph code (tools/make_fonts.py --text):
-# three faces, levels . + * # (0-3). The 5x10 face has rows of 10 bits for
-# a half-width glyph, so its bytes carry padding.
+# three faces, levels . + * # (0-3). The first has seven glyphs, more
+# than a set of the glyph cache holds (tests/test_font2.c). The 5x10
+# face has rows of 10 bits for a half-width glyph, so its bytes carry
+# padding.
 
 face regular 4 8
 glyph U+0041
@@ -21,6 +23,42 @@ glyph U+0067
 .###
 ...#
 +##.
+glyph U+0042
+###.
+#..*
+#..#
+###.
+#..#
+#..*
+###.
+....
+glyph U+0043
+.##*
+#..+
+#...
+#...
+#...
+#..+
+.##*
+....
+glyph U+0044
+##*.
+#.+#
+#..#
+#..#
+#..#
+#.+#
+##*.
+....
+glyph U+65E5
+.######.
+.#....#.
+.#....#.
+.######.
+.#....#.
+.#....#.
+.######.
+........
 glyph U+3042
 ..#.....
 .######.

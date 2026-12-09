@@ -73,8 +73,9 @@ libssh2 on mbedTLS (`hal_ssh.c`; see [SSH on the device](Dev-Terminal-and-SSH.md
   left out along the diagonals, and a checkerboard).
 - An RGB565 format, full colour, sits beside it for the LCD boards
   (decision 6). A build compiles the formats it names (`E200_FB_GREY2`,
-  `E200_FB_RGB565`); the desktop compiles both, a device build only 2-bit
-  so far. A drawing call checks the format once, never for each pixel.
+  `E200_FB_RGB565`); the desktop compiles both, a device build the one its
+  Kconfig choice names (RGB565 an option on the CoreS3-SE and the Tab5).
+  A drawing call checks the format once, never for each pixel.
   The main loops take the format in use (`e200_fb_use_format`), which the
   simulator's `--colour` sets to RGB565.
 - The caller owns the memory; the framebuffer code does not allocate. The
@@ -167,6 +168,42 @@ U+FF5E for the wave dash) are added as aliases.
 
 Only the Basic Multilingual Plane is covered. A character the font lacks is
 drawn as a hollow box of the right width.
+
+### Smoothed fonts
+
+Noto Sans Mono CJK JP at 16 to 32 dots, rendered on the desktop into a
+fonts file ([ADR-0007](../decisions/ADR-0007-Smoothed-Fonts.md); the
+format is in `tools/make_fonts.py`). Each face of the file is an
+`e200_font` too, with Shinonome 16's code points and widths, so measuring
+text (`e200_font_cells`, `e200_text_cells`) works the same for both
+kinds; its glyphs are two bits a pixel (no ink to full ink) and deflated
+one by one.
+
+- `e200_fonts_load` takes the file where it lies (a board's mapped flash
+  partition, the simulator's memory) and checks it before any glyph is
+  read: the header, that every table lies inside the file, code points in
+  ascending order and the offsets in order, and the CRC when asked for (a
+  pass over the whole file: 36 ms for 7.7 MB on the desktop). A file it
+  refuses leaves only the bitmap fonts.
+- `e200_font_glyph2` unpacks a glyph with miniz's inflater
+  (`third_party/miniz`, `core/src/tinfl.c`) into the face's cache: sets of
+  four slots of a full-width glyph each, the least recently used giving
+  way, 64 KB a face by default, made when the face first draws. A glyph
+  that does not unpack is drawn as a missing character. The cache is not
+  locked, so glyphs are drawn from one thread, as the framebuffer is.
+- The grid draws a smoothed glyph through `e200_fb_blit2`, which puts each
+  level a third of the way between the pen's background and foreground,
+  in shades: black on white gives the four shades as they are, dimmed
+  text (dark grey) white, light, light and dark grey, inverse the four
+  reversed, and the selection (on light grey) light, dark, dark, black.
+  Both formats give the same shades; a colour other than the four is
+  blended in RGB565. A row is built 32 pixels at a time from a table of
+  two-pixel pieces and put into each plane as a word. Bold takes each
+  pixel's level as the larger of its own and its left neighbour's.
+
+On the desktop, unpacking a glyph takes about 5 µs, and a 640×360 screen of
+16-dot kanji draws in about 0.7 ms once its glyphs are cached, against
+0.17 ms in Shinonome 16.
 
 
 ### Attributes

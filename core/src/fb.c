@@ -455,6 +455,110 @@ void e200_fb_blit(e200_fb *fb, int x, int y, const uint8_t *src, int w, int h, i
     e200_fb_mark_dirty(fb, (e200_rect){(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h});
 }
 
+/* a + (b - a) * level / 3, rounded to the nearest. */
+static int third_way(int a, int b, int level)
+{
+    int d = (b - a) * level;
+    return a + (d >= 0 ? (d + 1) / 3 : -((1 - d) / 3));
+}
+
+static bool is_shade(e200_color c)
+{
+    return e200_shade_color(e200_color_shade(c)) == c;
+}
+
+e200_color e200_level_color(e200_color fg, e200_color bg, int level)
+{
+    level &= 3;
+    if (is_shade(fg) && is_shade(bg))
+        return e200_shade_color(third_way(e200_color_shade(bg), e200_color_shade(fg), level));
+    e200_color out = 0;
+    for (int sh = 0; sh <= 16; sh += 8) {
+        int a = (int)((bg >> sh) & 0xFFu), b = (int)((fg >> sh) & 0xFFu);
+        out |= (e200_color)third_way(a, b, level) << sh;
+    }
+    return out;
+}
+
+void e200_fb_blit2(e200_fb *fb, int x, int y, const uint8_t *src, int w, int h, int src_stride,
+                   e200_color fg, e200_color bg, unsigned flags)
+{
+    if (!src || w <= 0 || h <= 0) return;
+    bool bold = (flags & E200_BLIT_BOLD) != 0;
+#if E200_FB_GREY2
+    if (fb->format == E200_FB_FORMAT_GREY2) {
+        /* Each nibble of the source (two pixels) as two bits of each
+         * plane, so that a run of 32 pixels takes 16 lookups. */
+        uint8_t th[16], tl[16];
+        for (int nib = 0; nib < 16; nib++) {
+            int a = e200_color_shade(e200_level_color(fg, bg, nib >> 2));
+            int b = e200_color_shade(e200_level_color(fg, bg, nib & 3));
+            th[nib] = (uint8_t)((a >> 1) << 1 | b >> 1);
+            tl[nib] = (uint8_t)((a & 1) << 1 | (b & 1));
+        }
+        int sbytes = (w + 3) / 4;
+        for (int row = 0; row < h; row++) {
+            int py = y + row;
+            if (py < 0 || py >= fb->height) continue;
+            const uint8_t *s = src + (size_t)row * (size_t)src_stride;
+            uint8_t *hrow = fb->hi + (size_t)py * fb->stride, *lrow = fb->lo + (size_t)py * fb->stride;
+            int prev = 0; /* bold: the level left of the run */
+            for (int col = 0; col < w; col += 32) {
+                int n = w - col < 32 ? w - col : 32;
+                uint8_t run[8] = {0};
+                int from = col / 4, nb = (n + 3) / 4;
+                memcpy(run, s + from, (size_t)(nb < sbytes - from ? nb : sbytes - from));
+                if (bold)
+                    for (int i = 0; i < n; i++) {
+                        int sh = 6 - 2 * (i & 3), l = (run[i >> 2] >> sh) & 3;
+                        if (prev > l) run[i >> 2] = (uint8_t)((run[i >> 2] & ~(3 << sh)) | prev << sh);
+                        prev = l;
+                    }
+                uint32_t hv = 0, lv = 0;
+                for (int k = 0; k < 8; k++) {
+                    hv = hv << 4 | (uint32_t)th[run[k] >> 4] << 2 | th[run[k] & 15];
+                    lv = lv << 4 | (uint32_t)tl[run[k] >> 4] << 2 | tl[run[k] & 15];
+                }
+                int px = x + col, m = n;
+                if (px < 0) {
+                    if (px + m <= 0) continue;
+                    hv <<= -px;
+                    lv <<= -px;
+                    m += px;
+                    px = 0;
+                }
+                if (px + m > fb->width) m = fb->width - px;
+                if (m <= 0) continue;
+                put_bits(hrow, px, hv, m);
+                put_bits(lrow, px, lv, m);
+            }
+        }
+    }
+#endif
+#if E200_FB_RGB565
+    if (fb->format == E200_FB_FORMAT_RGB565) {
+        /* The columns inside the framebuffer. */
+        int c0 = x < 0 ? -x : 0, c1 = x + w > fb->width ? fb->width - x : w;
+        uint16_t c[4];
+        for (int l = 0; l < 4; l++) c[l] = to565(e200_level_color(fg, bg, l));
+        for (int row = 0; row < h; row++) {
+            int py = y + row;
+            if (py < 0 || py >= fb->height) continue;
+            const uint8_t *s = src + (size_t)row * (size_t)src_stride;
+            uint16_t *d = rgb_row(fb, py);
+            int prev = c0 > 0 ? (s[(c0 - 1) >> 2] >> (6 - 2 * ((c0 - 1) & 3))) & 3 : 0;
+            for (int col = c0; col < c1; col++) {
+                int l = (s[col >> 2] >> (6 - 2 * (col & 3))) & 3, on = l;
+                if (bold && prev > on) on = prev;
+                prev = l;
+                d[x + col] = c[on];
+            }
+        }
+    }
+#endif
+    e200_fb_mark_dirty(fb, (e200_rect){(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h});
+}
+
 /* ---- Views and copies -------------------------------------------------- */
 
 void e200_fb_mono_row(const e200_fb *fb, int y, uint8_t *out)

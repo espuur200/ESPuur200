@@ -446,7 +446,9 @@ static void test_small_font(void)
     static const uint16_t full_cp[] = {0x3042};
     static const uint8_t full_bits[16] = {0xFF, 0xFF, 0x80, 0x01, 0x80, 0x01, 0x80, 0x01,
                                           0x80, 0x01, 0x80, 0x01, 0xFF, 0xFF, 0x00, 0x00};
-    static const e200_font tiny = {8, 8, 1, 1, half_cp, half_bits, full_cp, full_bits};
+    static const e200_font tiny = {.cell_w = 8, .cell_h = 8, .n_half = 1, .n_full = 1,
+                                   .half_cp = half_cp, .half_bits = half_bits,
+                                   .full_cp = full_cp, .full_bits = full_bits};
 
     static uint8_t storage[E200_FB_BYTES(640, 200)];
     e200_fb fb;

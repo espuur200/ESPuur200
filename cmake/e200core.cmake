@@ -84,6 +84,7 @@ set(E200_CORE_FILES
   tab5kbd.c
   upload.c
   term.c
+  tinfl.c
   utf8.c
   vault.c)
 

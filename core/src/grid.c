@@ -119,7 +119,9 @@ static int put_one(const e200_grid *g, int col, int row, uint32_t cp, int limit,
     *full = false;
     if (cp < 0x20 || (cp >= 0x7F && cp < 0xA0)) return 0;
     int cells = 0, stride = 0;
-    const uint8_t *bits = e200_font_glyph(g->font, cp, &cells, &stride);
+    bool smooth = g->font->bpp == 2;
+    const uint8_t *bits = smooth ? e200_font_glyph2(g->font, cp, &cells, &stride)
+                                 : e200_font_glyph(g->font, cp, &cells, &stride);
     if (!bits) cells = e200_font_cells(g->font, cp);
     if (cells > limit) {
         /* A full-width character with one cell left: blank the cell. */
@@ -128,7 +130,9 @@ static int put_one(const e200_grid *g, int col, int row, uint32_t cp, int limit,
         return limit;
     }
     e200_rect cell = e200_grid_rect(g, col, row, cells, 1);
-    if (bits)
+    if (bits && smooth)
+        e200_fb_blit2(g->fb, cell.x, cell.y, bits, cell.w, cell.h, stride, p->fg, p->bg, p->blit);
+    else if (bits)
         e200_fb_blit(g->fb, cell.x, cell.y, bits, cell.w, cell.h, stride, p->fg, p->bg, p->blit);
     else
         draw_missing(g, cell, attrs);

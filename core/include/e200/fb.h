@@ -120,6 +120,20 @@ void e200_fb_vline(e200_fb *fb, int x, int y, int h, e200_color c);
 void e200_fb_blit(e200_fb *fb, int x, int y, const uint8_t *src, int w, int h, int src_stride,
                   e200_color fg, e200_color bg, unsigned flags);
 
+/* Draw a 2-bit source (a smoothed glyph: rows top to bottom, four pixels a
+ * byte, the leftmost in the high bits) at (x, y). Level 0 is bg and 3 is
+ * fg; levels 1 and 2 lie a third and two thirds of the way from bg to fg
+ * in shades (K on W gives W L D K, D on W gives W L L D, K on L gives
+ * L D D K), the same in both formats; other colours than the four shades
+ * are blended in RGB565. E200_BLIT_BOLD takes each pixel's level as the
+ * larger of its own and its left neighbour's. The whole w x h area is
+ * overwritten. */
+void e200_fb_blit2(e200_fb *fb, int x, int y, const uint8_t *src, int w, int h, int src_stride,
+                   e200_color fg, e200_color bg, unsigned flags);
+
+/* The colour e200_fb_blit2 gives a level (0-3) between bg and fg. */
+e200_color e200_level_color(e200_color fg, e200_color bg, int level);
+
 /* Row y as 1 bit a pixel (set for ink, most significant bit on the left,
  * (width + 7) / 8 bytes), for a board or a file that shows only black and
  * white: black is ink, white paper, dark grey ink but for every third

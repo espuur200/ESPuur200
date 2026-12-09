@@ -88,6 +88,8 @@ freely, changed or not; see the files in those directories.
 
 libssh2 in `third_party/libssh2` is under the BSD 3-clause licence; see
 its `COPYING`. A firmware binary contains it, so its notice goes with one.
+The same holds for miniz's inflater in `third_party/miniz`, under the MIT
+licence (its `LICENSE`).
 
 The conversion dictionary is built from the open-source dictionary of Mozc
 (BSD 3-clause; its data carries the IPAdic notices of NAIST and ICOT). It is

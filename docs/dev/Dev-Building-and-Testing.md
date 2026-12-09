@@ -87,6 +87,14 @@ kernels ThreadSanitizer otherwise sometimes stops at start-up with
 - `make_fonts` checks `tools/make_fonts.py` without Pillow: the 2-bit
   packing, the test font's file read back glyph for glyph, and broken
   files refused.
+- `font2` checks the core's side of the smoothed fonts with the test font
+  (`build/test_fonts.bin`): every glyph unpacked against its text source,
+  the glyph cache when it is too small for the face, files the loader
+  refuses (each of the header's and the faces' checks), broken glyph data
+  and thousands of randomly changed files drawn without a read outside
+  them, the 2-bit blit's shades, bold and clipping in both formats, and
+  the grid's attributes against reference images in `tests/golden`
+  (`font2_*.png`).
 - `chat` checks the conversation with Hermes: the request, the stream's
   events, the client against a stand-in Hub (tools, errors, timeouts,
   cancel), the conversation saved as a note and taken up again, and the
@@ -170,6 +178,7 @@ them before committing:
 
 ```sh
 E200_UPDATE_GOLDEN=1 ./build/test_render
+E200_UPDATE_GOLDEN=1 ./build/test_font2    # the smoothed fonts' images
 ```
 
 The images are PNG, 2 bits a pixel with the four shades as their palette,

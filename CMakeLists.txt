@@ -341,6 +341,16 @@ if(E200_BUILD_TESTS)
   add_dependencies(test_ime e200_test_dict)
   add_test(NAME ime COMMAND test_ime)
 
+  add_executable(test_font2 tests/test_font2.c)
+  target_link_libraries(test_font2 PRIVATE e200core e200png)
+  target_compile_options(test_font2 PRIVATE ${E200_WARNINGS})
+  target_compile_definitions(test_font2 PRIVATE
+    E200_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden"
+    E200_TEST_FONTS="${E200_TEST_FONTS}"
+    E200_TEST_FONTS_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/tests/data/font2/test.txt")
+  add_dependencies(test_font2 e200_test_fonts)
+  add_test(NAME font2 COMMAND test_font2)
+
   add_executable(test_render tests/test_render.c)
   target_link_libraries(test_render PRIVATE e200core e200png)
   target_compile_options(test_render PRIVATE ${E200_WARNINGS})
