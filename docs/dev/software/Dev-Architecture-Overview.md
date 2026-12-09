@@ -205,6 +205,23 @@ On the desktop, unpacking a glyph takes about 5 µs, and a 640×360 screen of
 16-dot kanji draws in about 0.7 ms once its glyphs are cached, against
 0.17 ms in Shinonome 16.
 
+Which font a size gets is `e200_font_by_px`'s answer, as before: the
+bitmap fonts at 8 to 14, at 16 Shinonome or the smoothed face when
+Setup's 16-dot font says so (`e200_font_set_smooth16`), and above 16 the
+smoothed face, from the fonts file the target loaded and handed to
+`e200_font_use` at start (the simulator's `use_fonts`). `e200_font_sizes`
+lists the sizes there are, for Character Size. Every app keeps the
+display's size (`default_font_px`, 16 or less), so only the editor meets
+the larger ones, and there only the note's text takes them
+([ADR-0007](../decisions/ADR-0007-Smoothed-Fonts.md), decision 2): the
+screen's grid, its layout, the bars, menus, dialogs and the candidates
+stay in the display's font, and the note's text is drawn in a second grid
+of its own font over the pixels its region has (`text_area_of` in
+`app_editor.c`), with the ruler and the right margin counted in that
+grid's columns. The candidates go on the screen grid's first row below
+the cursor's text row (or the last above it), found by pixels, and the
+text rows they cover part of are blanked under them.
+
 
 ### Attributes
 

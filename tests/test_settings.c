@@ -15,6 +15,7 @@
 #include "e200/datefmt.h"
 #include "e200/dec.h"
 #include "e200/lock.h"
+#include "e200/font.h"
 #include "e200/settings.h"
 #include "e200/setup_app.h"
 #include "e200/tzones.h"
@@ -457,6 +458,10 @@ static void test_new_settings(void)
     CHECK(e200_settings_set(&s, "E200_INK", "soft") && s.ink_soft);
     CHECK(e200_settings_set(&s, "E200_INK", "crisp") && !s.ink_soft);
     CHECK(!e200_settings_set(&s, "E200_INK", "fast"));
+    CHECK(!s.font_smooth);
+    CHECK(e200_settings_set(&s, "E200_FONT_SMOOTH", "on") && s.font_smooth);
+    CHECK(e200_settings_set(&s, "E200_FONT_SMOOTH", "off") && !s.font_smooth);
+    CHECK(!e200_settings_set(&s, "E200_FONT_SMOOTH", "yes"));
 }
 
 /* ---- The lock ------------------------------------------------------------------ */
@@ -671,14 +676,34 @@ static void test_setup_ink(void)
     CHECK(e200_profile_parse("320x240", &p));
     write_file(FILE_NAME, "# mine\n");
     static e200_setup_app a;
-    /* An LCD (or none given): no Display, and End stops at the tailnet. */
+    /* An LCD (or none given): Display has only the 16-dot font, which is
+     * where End stops; it is saved and used at once. */
     start(&a, &p);
     CHECK(!e200_setup_app_choose(&a, "E200_INK"));
     e200_setup_app_set_ink(&a, no_ink);
     CHECK(!e200_setup_app_choose(&a, "E200_INK"));
     press(&a, E200_KEY_END);
-    CHECK(e200_setup_app_choose(&a, "E200_TAILNET_NAME"));
+    draw(&a);
+    int end = a.sel;
+    CHECK(e200_setup_app_choose(&a, "E200_FONT_SMOOTH"));
+    CHECK_EQ(a.sel, end);
+    e200_font_set_smooth16(false);
+    press(&a, E200_KEY_ENTER); /* off to on */
+    CHECK(!e200_font_smooth16());
+    press(&a, E200_KEY_F10);
+    CHECK(file_is(FILE_NAME, "# mine\n"
+                             "E200_FONT_SMOOTH=on\n"));
+    CHECK(e200_font_smooth16());
     e200_setup_app_close(&a);
+    start(&a, &p);
+    CHECK(e200_setup_app_choose(&a, "E200_FONT_SMOOTH"));
+    press(&a, E200_KEY_ENTER); /* on to off */
+    press(&a, E200_KEY_F10);
+    CHECK(!e200_font_smooth16());
+    CHECK(file_is(FILE_NAME, "# mine\n"
+                             "E200_FONT_SMOOTH=off\n"));
+    e200_setup_app_close(&a);
+    write_file(FILE_NAME, "# mine\n");
     /* E-paper: listed last, crisp first; soft saved and used at once. */
     start(&a, &p);
     e200_setup_app_set_ink(&a, fake_ink);

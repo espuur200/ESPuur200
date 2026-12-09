@@ -26,7 +26,8 @@
 /* ---- The test font's source -------------------------------------------- */
 
 #define MAX_GLYPHS 16
-#define MAX_PX 16
+#define MAX_PX 20
+#define MAX_FACES 8
 
 typedef struct {
     uint32_t cp;
@@ -39,7 +40,7 @@ typedef struct {
     src_glyph g[MAX_GLYPHS];
 } src_face;
 
-static src_face src[4];
+static src_face src[MAX_FACES];
 static int src_faces;
 
 static void read_source(void)
@@ -54,7 +55,7 @@ static void read_source(void)
     while (fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         unsigned cp;
-        if (g && row < face->h) { /* a glyph's row, which may start with # */
+        if (g && row < face->h && row < MAX_PX) { /* a glyph's row, which may start with # */
             int n = (int)strlen(line);
             g->cells = n > face->w ? 2 : 1;
             for (int x = 0; x < n && x < 2 * MAX_PX; x++)
@@ -64,12 +65,16 @@ static void read_source(void)
         }
         if (line[0] == '#' || line[0] == 0) continue; /* comments outside glyphs */
         if (sscanf(line, "face %15s", weight) == 1) {
+            CHECK(src_faces < MAX_FACES);
+            if (src_faces >= MAX_FACES) break;
             face = &src[src_faces++];
             memset(face, 0, sizeof *face);
             sscanf(line, "face %15s %d %d", weight, &face->w, &face->h);
             face->weight = strcmp(weight, "bold") == 0;
             g = NULL;
         } else if (sscanf(line, "glyph U+%x", &cp) == 1 && face) {
+            CHECK(face->n < MAX_GLYPHS);
+            if (face->n >= MAX_GLYPHS) break;
             g = &face->g[face->n++];
             g->cp = cp;
             row = 0;
@@ -161,14 +166,14 @@ static void test_load(void)
 {
     e200_fonts f;
     CHECK_EQ(e200_fonts_load(&f, file, file_len, E200_FONTS_CHECK_CRC, 0), 0);
-    CHECK_EQ(f.count, 3);
+    CHECK_EQ(f.count, 5);
     CHECK(f.notice_len > 0 && f.notice != NULL);
 
     const e200_font *r8 = e200_fonts_face(&f, 8, 0), *b8 = e200_fonts_face(&f, 8, 1);
     const e200_font *r10 = e200_fonts_face(&f, 10, 0);
     CHECK(r8 && b8 && r10);
     CHECK(e200_fonts_face(&f, 10, 1) == NULL);
-    CHECK(e200_fonts_face(&f, 16, 0) == NULL);
+    CHECK(e200_fonts_face(&f, 16, 1) == NULL);
     CHECK(e200_fonts_face(NULL, 8, 0) == NULL);
     if (!r8 || !b8 || !r10) return;
     CHECK_EQ(r8->cell_w, 4);
@@ -192,6 +197,55 @@ static void test_load(void)
     CHECK(e200_font_glyph2(NULL, 'A', &cells, &stride) == NULL);
     e200_fonts_free(&f);
     CHECK_EQ(f.count, 0);
+    e200_fonts_free(&f);
+}
+
+/* The sizes on offer: the bitmap fonts' up to 16 dots, the fonts file's
+ * above, and its 16 when Setup asks for it. */
+static void test_sizes(void)
+{
+    e200_fonts f;
+    CHECK_EQ(e200_fonts_load(&f, file, file_len, 0, 0), 0);
+    int px[E200_FONT_SIZES_MAX];
+    e200_font_use(NULL);
+    e200_font_set_smooth16(false);
+    CHECK_EQ(e200_font_sizes(px, E200_FONT_SIZES_MAX), 5);
+    CHECK(px[0] == 16 && px[1] == 14 && px[2] == 12 && px[3] == 10 && px[4] == 8);
+    CHECK(e200_font_by_px(20) == NULL);
+    CHECK(e200_font_smooth(20) == NULL);
+
+    e200_font_use(&f);
+    const e200_font *r16 = e200_fonts_face(&f, 16, 0), *r20 = e200_fonts_face(&f, 20, 0);
+    CHECK(r16 && r20);
+    CHECK_EQ(e200_font_sizes(px, E200_FONT_SIZES_MAX), 6);
+    CHECK(px[0] == 20 && px[1] == 16 && px[5] == 8);
+    CHECK_EQ(e200_font_sizes(px, 2), 2);
+    CHECK(e200_font_by_px(20) == r20);
+    CHECK(e200_font_by_px(24) == NULL);
+    /* The file's smaller faces are not offered: the bitmap fonts are. */
+    CHECK(e200_font_by_px(8) == &e200_font_misaki8);
+    CHECK(e200_font_by_px(10) == &e200_font_naga10);
+    /* Regular before Bold, Bold when it is the only one. */
+    CHECK(e200_font_smooth(8) == e200_fonts_face(&f, 8, 0));
+    CHECK(e200_font_by_px(16) == &e200_font_shinonome16);
+    e200_font_set_smooth16(true);
+    CHECK(e200_font_smooth16());
+    CHECK(e200_font_by_px(16) == r16);
+    e200_font_set_smooth16(false);
+    CHECK(e200_font_by_px(16) == &e200_font_shinonome16);
+
+    e200_fonts only_bold = f;
+    only_bold.count = 0;
+    for (int i = 0; i < f.count; i++)
+        if (f.face[i].weight == 1) only_bold.face[only_bold.count++] = f.face[i];
+    e200_font_use(&only_bold);
+    CHECK(e200_font_smooth(8) == &only_bold.face[0]);
+    CHECK(e200_font_by_px(20) == NULL);
+    /* An empty file offers nothing. */
+    only_bold.count = 0;
+    e200_font_use(&only_bold);
+    CHECK_EQ(e200_font_sizes(px, E200_FONT_SIZES_MAX), 5);
+    e200_font_use(NULL);
     e200_fonts_free(&f);
 }
 
@@ -223,7 +277,7 @@ static void check_glyphs(const e200_fonts *f)
 
 static void test_glyphs(void)
 {
-    CHECK_EQ(src_faces, 3);
+    CHECK_EQ(src_faces, 5);
     CHECK(src[0].n > 4); /* more than a cache set holds */
     e200_fonts f;
     CHECK_EQ(e200_fonts_load(&f, file, file_len, 0, 0), 0);
@@ -587,6 +641,7 @@ int main(void)
     read_file();
     if (!file) return check_report("test_font2");
     test_load();
+    test_sizes();
     test_glyphs();
     test_cache();
     test_refused();

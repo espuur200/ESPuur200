@@ -283,11 +283,16 @@ Step 18d (built 2026-11-26 and checked on the CoreS3-SE, but for Save As
 and Insert, which would write or read notes on the owner's card), after
 Memo's View, Format and File menus:
 
-- **Character Size** is Memo's dialog: one choice for each font, 16 to 8
-  dot, each with the columns and rows it gives on this panel (`16 dot,
-  40 x 15` on the CoreS3-SE), the one in use chosen. The toolkit has radio
-  buttons for it (`E200_DLG_RADIO`: a run of them next to each other is
-  one choice).
+- **Character Size** is Memo's dialog: one choice for each font, the
+  smoothed fonts' sizes above 16 dot first when there are any
+  (`e200_font_sizes`), then 16 to 8 dot, each with the columns and rows
+  it gives on this panel (`16 dot, 40 x 15` on the CoreS3-SE), the one in
+  use chosen. The toolkit has radio buttons for it (`E200_DLG_RADIO`: a
+  run of them next to each other is one choice). A dialog has up to 12
+  controls, but keeps text for the first 8 only, so a text field must be
+  among them (a field past them ends the dialog): nine sizes and two
+  buttons fit without every dialog growing by the text of four more
+  fields.
 - **Ctrl Characters** draws a pilcrow at each line end, as Memo does. The
   fonts' own ¶ is two cells wide and the cell after a line's end is one,
   so it is drawn by hand into that cell (`draw_pilcrow`, flipping pixels
@@ -316,9 +321,9 @@ Memo's View, Format and File menus:
 - **The last notes** visited, two of them as in Memo, stand at the foot of
   the File menu as `1` and `2`, from the history of Back; they are not
   kept across a restart.
-- **Not kept:** Character Size, Ctrl Characters, Ruler and Status last
-  until the editor restarts, as the font size always did; the margin
-  comes back from the setting. New stays the new note's name rather than
+- **Not kept:** Ctrl Characters, Ruler and Status last until the editor
+  restarts; the margin comes back from the setting. Character Size is
+  kept in the session (since 2026-12-09, step E11c). New stays the new note's name rather than
   Memo's empty untitled memo, which a vault has no place for.
 
 ## Help pages

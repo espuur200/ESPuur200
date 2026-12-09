@@ -31,7 +31,7 @@ Notes (Fn+1, or N in Applications) is the editor, after the HP 200LX's Memo. Not
 | Tab | Accept the suggestion shown after the cursor (otherwise a tab) |
 | Ctrl+Right | Accept the next word of the suggestion |
 | Esc | Dismiss the suggestion. Any other key does too. |
-| View in the menus | Character Size (the font, 16 to 8 dot, with the columns and rows each gives), Ctrl Characters (a pilcrow at each line end), Ruler, Status (the status row on or off) |
+| View in the menus | Character Size (the font, 16 to 8 dot, with the columns and rows each gives; with the smoothed fonts also 20 to 32 dot, which only the note's text takes, the bars, menus, dialogs and Japanese input's candidates staying at the size of the other apps; kept across a restart), Ctrl Characters (a pilcrow at each line end), Ruler, Status (the status row on or off) |
 | Format, Margins in the menus | The right margin: lines wrap at that many cells (0, the default, is the window's width; `E200_WRAP_COLUMN` in the settings sets it at start) |
 | Shift+F9 | Insert another note's text at the cursor (the quick switcher picks it) |
 | Shift+F10 | Save As: the note under another name in the vault, then edited there; a name in use asks first |

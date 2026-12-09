@@ -1551,6 +1551,31 @@ static void test_dialog(void)
     e200_dialog_set_text(&d, 0, big);
     CHECK_EQ(strlen(e200_dialog_text(&d, 0)), E200_DLG_TEXT_MAX - 1);
 
+    /* More controls than fields have room for: a run of ten choices and
+     * two buttons; a field past the eighth control ends the dialog. */
+    static e200_dlg_control many[E200_DLG_MAX_CONTROLS + 1];
+    for (int i = 0; i < 10; i++) many[i] = (e200_dlg_control){E200_DLG_RADIO, "Size", E200_KEY_NONE, 0};
+    many[10] = (e200_dlg_control){E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL};
+    many[11] = (e200_dlg_control){E200_DLG_BUTTON, "&OK", E200_KEY_NONE, 3};
+    many[12] = (e200_dlg_control){E200_DLG_BUTTON, "&Lost", E200_KEY_NONE, 4};
+    static const e200_dlg_spec many_spec = {"Many", many, E200_DLG_MAX_CONTROLS + 1, 3, false};
+    static e200_dialog dm;
+    e200_dialog_open(&dm, &many_spec);
+    CHECK_EQ(dm.focus, 0);
+    dlg_press(&dm, E200_KEY_UP, 0, 0);
+    CHECK_EQ(dm.focus, 11); /* the thirteenth is past the most a dialog has */
+    CHECK_EQ(dlg_press(&dm, E200_KEY_CHAR, 'l', 0), 0);
+    dlg_press(&dm, E200_KEY_DOWN, 0, 0);
+    dlg_press(&dm, E200_KEY_DOWN, 0, 0);
+    dlg_press(&dm, E200_KEY_CHAR, ' ', 0);
+    CHECK(dm.checked[1] && !dm.checked[0]);
+    many[8] = (e200_dlg_control){E200_DLG_FIELD, "&Text", E200_KEY_NONE, 0};
+    e200_dialog_open(&dm, &many_spec);
+    dlg_press(&dm, E200_KEY_UP, 0, 0);
+    CHECK_EQ(dm.focus, 7);
+    e200_dialog_set_text(&dm, 8, "no room");
+    CHECK(strcmp(e200_dialog_text(&dm, 8), "") == 0);
+
     /* Drawn in the middle and at the foot of small and wide screens. */
     static uint8_t bits[E200_FB_BYTES(640, 200)];
     e200_fb fb;

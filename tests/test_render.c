@@ -35,6 +35,10 @@
 #error "E200_TEST_DICT must be defined by the build"
 #endif
 
+#ifndef E200_TEST_FONTS
+#error "E200_TEST_FONTS must be defined by the build"
+#endif
+
 #ifndef E200_GOLDEN_DIR
 #error "E200_GOLDEN_DIR must be defined by the build"
 #endif
@@ -115,13 +119,27 @@ static const char editor_text[] =
     "A very long word: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa end.\n";
 
+/* Above 16 dots only the note's text takes the size: the rest of the
+ * screen keeps the panel's 16 (ADR-0007), and the size is Character
+ * Size's, a face of the test font (main). */
+static void size_profile(e200_display_profile *profile, int font_px)
+{
+    profile->default_font_px = (uint8_t)(font_px > E200_FONT_BITMAP_MAX ? 16 : font_px);
+}
+
+static void set_size(e200_app *app, int font_px)
+{
+    if (font_px > E200_FONT_BITMAP_MAX) app->font_px = font_px;
+}
+
 static bool render_editor(e200_fb *fb, const e200_display_profile *p, int font_px, screen kind)
 {
     static e200_app app;
     e200_display_profile profile = *p;
-    profile.default_font_px = (uint8_t)font_px;
+    size_profile(&profile, font_px);
     /* The path is never written: the document comes from editor_text. */
     if (!e200_app_open(&app, &profile, ".", "render-fixture-not-on-disk.md")) return false;
+    set_size(&app, font_px);
     app.msg[0] = '\0';
     if (!e200_editor_insert(&app.ed, editor_text, sizeof editor_text - 1)) return false;
 
@@ -311,11 +329,12 @@ static bool render_ime(e200_fb *fb, const e200_display_profile *p, int font_px, 
     static e200_app app;
     static const char text[] = "# 日本語入力\n\nRomaji becomes kana, and Space converts: \n\nthe end\n";
     e200_display_profile profile = *p;
-    profile.default_font_px = (uint8_t)font_px;
+    size_profile(&profile, font_px);
     e200_dict *dict = e200_dict_open(E200_TEST_DICT);
     e200_kkc *kkc = e200_kkc_new(dict);
     if (!dict || !kkc) return false;
     if (!e200_app_open(&app, &profile, ".", "render-fixture-not-on-disk.md")) return false;
+    set_size(&app, font_px);
     app.msg[0] = '\0';
     if (!e200_editor_insert(&app.ed, text, sizeof text - 1)) return false;
     e200_app_set_japanese(&app, kkc);
@@ -989,14 +1008,32 @@ int main(void)
         {SCREEN_TERM, "640x360", 16, 0},   {SCREEN_CALC, "640x360", 16, 0},
         {SCREEN_CALC_MATH, "640x360", 16, 0}, {SCREEN_PLOT, "640x360", 16, 0},
         {SCREEN_CHAT, "640x360", 16, 1},
+        /* The note's text at 20 dots, the test font's face; the bars, the
+         * dialogs and the candidates at 16. */
+        {SCREEN_EDITOR, "320x240", 20, 0}, {SCREEN_VIEW, "640x200", 20, 0},
+        {SCREEN_SIZE, "320x240", 20, 0},   {SCREEN_IME, "320x240", 20, 0},
+        {SCREEN_IME, "640x360", 20, 0},    {SCREEN_FIND, "640x360", 20, 0},
     };
     static const char *const kind_names[] = {"demo", "editor", "files", "switcher", "ghost", "ime", "offer",
                                            "termsetup", "term", "termhosts", "help", "termend", "launcher",
                                            "termhelp", "calc", "calcregs", "calcerror",
                                            "calcinfo", "calcnote", "calctyping", "menu", "find", "replace", "exit", "view", "size", "calcmenu", "calcformat", "launchermenu", "filer", "filercopy", "filerview", "filertree", "filerresults", "filerbackup", "filerconnect", "calcmath", "calcmodes", "calcbus", "calctvm", "calcamort", "calciconv", "calcdate", "solvecat", "solvecalc", "solveedit", "solvesides", "plotconds", "plot", "plotroot", "cflow", "cflowplot", "statedit", "stats", "fcast", "sums", "statplot", "convselect", "conv", "convcur", "curedit", "convtemp", "customkeys", "startup", "custom", "chat", "chatnote", "chatquote"};
     int update = getenv("E200_UPDATE_GOLDEN") != NULL;
+    /* The test font's faces, for the sizes above 16 only, so that the
+     * other screens are the bitmap fonts' alone. */
+    static e200_fonts fonts;
+    void *font_file = NULL;
+    FILE *ff = fopen(E200_TEST_FONTS, "rb");
+    long font_len = -1;
+    if (ff && fseek(ff, 0, SEEK_END) == 0) font_len = ftell(ff);
+    if (ff && font_len > 0 && fseek(ff, 0, SEEK_SET) == 0 && (font_file = malloc((size_t)font_len)))
+        if (fread(font_file, 1, (size_t)font_len, ff) != (size_t)font_len) font_len = -1;
+    if (ff) fclose(ff);
+    CHECK(font_file && font_len > 0 &&
+          e200_fonts_load(&fonts, font_file, (size_t)font_len, E200_FONTS_CHECK_CRC, 0) == 0);
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        e200_font_use(cases[i].font_px > E200_FONT_BITMAP_MAX ? &fonts : NULL);
         char name[64], golden[512], out[128];
         snprintf(name, sizeof name, "%s_%s_%d",
                  kind_names[cases[i].kind], cases[i].display,
@@ -1046,5 +1083,8 @@ int main(void)
                     name, differ, golden, out);
         }
     }
+    e200_font_use(NULL);
+    e200_fonts_free(&fonts);
+    free(font_file);
     return check_report("test_render");
 }

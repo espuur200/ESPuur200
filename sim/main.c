@@ -50,6 +50,11 @@ static void usage(const char *argv0)
            "                       ~/.local/share/esp200/dict.bin, or else the one\n"
            "                       in the build folder)\n"
            "  --no-dict            no dictionary: Japanese input gives kana only\n"
+           "  --fonts FILE         smoothed fonts (default\n"
+           "                       ~/.local/share/esp200/fonts.bin, or else the one\n"
+           "                       in the build folder): sizes above 16 in\n"
+           "                       Character Size, and Setup's 16-dot font\n"
+           "  --no-fonts           the bitmap fonts only\n"
            "  --learn FILE         where chosen conversions are remembered (default\n"
            "                       ~/.local/share/esp200/learn.tsv; none with\n"
            "                       --screenshot)\n"
@@ -369,6 +374,7 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         e200_date_style style = E200_DF_ISO;
         e200_datefmt_parse_style(look.date_format, &style);
         e200_datefmt_set(style, look.clock_12h);
+        e200_font_set_smooth16(look.font_smooth);
         static e200_lock lock;
         e200_lock_init(&lock, &cfg->profile, &look, e200_hal_unix_time, 0);
         static char owner[2 * E200_OWNER_MAX + 4];
@@ -550,6 +556,47 @@ static const char *default_dict(void)
     return NULL;
 }
 
+/* The smoothed fonts when --fonts does not say: the data folder's, or
+ * else the ones this build made. NULL if there are neither. */
+static const char *default_fonts(void)
+{
+    static char path[1024];
+    if (data_file(path, sizeof path, "fonts.bin") && file_exists(path)) return path;
+#ifdef E200_SIM_FONTS
+    if (file_exists(E200_SIM_FONTS)) return E200_SIM_FONTS;
+#endif
+    return NULL;
+}
+
+/* Read a fonts file and offer its sizes (font.h). It stays loaded until
+ * the simulator exits. A file that cannot be read or is refused leaves
+ * the bitmap fonts, with a word on stderr. */
+static void use_fonts(const char *path)
+{
+    static e200_fonts fonts;
+    static void *blob;
+    if (!path) return;
+    FILE *f = fopen(path, "rb");
+    long len = -1;
+    if (f && fseek(f, 0, SEEK_END) == 0) len = ftell(f);
+    if (f && len > 0 && fseek(f, 0, SEEK_SET) == 0) {
+        blob = malloc((size_t)len); /* aligned for any type, as the loader needs */
+        if (blob && fread(blob, 1, (size_t)len, f) != (size_t)len) {
+            free(blob);
+            blob = NULL;
+        }
+    }
+    if (f) fclose(f);
+    if (!blob || e200_fonts_load(&fonts, blob, (size_t)len, E200_FONTS_CHECK_CRC, 0) != 0) {
+        fprintf(stderr, "warning: %s: %s; only the bitmap fonts\n", path,
+                blob ? "not a fonts file this build reads" : "cannot read it");
+        free(blob);
+        blob = NULL;
+        return;
+    }
+    e200_font_use(&fonts);
+}
+
 /* The file holds an API key, so say so if other users can read it. */
 static void check_settings_mode(const char *path)
 {
@@ -603,6 +650,7 @@ int main(int argc, char **argv)
     cfg.net = (e200_net_status){E200_WIFI_UP, -50, E200_TAILNET_NONE};
     cfg.ssh_config = default_ssh_config();
     cfg.dict = default_dict();
+    const char *fonts = default_fonts();
     bool learn_set = false, known_set = false, session_set = false;
     const char *display = "640x200";
     const char *shot = NULL;
@@ -631,7 +679,8 @@ int main(int argc, char **argv)
             display = v;
             i++;
         } else if (strcmp(a, "--font") == 0 && v) {
-            if (!parse_int(v, &font_px) || !e200_font_by_px(font_px)) {
+            if (!parse_int(v, &font_px) || font_px > E200_FONT_BITMAP_MAX ||
+                !e200_font_by_px(font_px)) {
                 fprintf(stderr, "--font must be 8, 10, 12, 14 or 16\n");
                 return 2;
             }
@@ -655,6 +704,11 @@ int main(int argc, char **argv)
             i++;
         } else if (strcmp(a, "--no-dict") == 0) {
             cfg.dict = NULL;
+        } else if (strcmp(a, "--fonts") == 0 && v) {
+            fonts = v;
+            i++;
+        } else if (strcmp(a, "--no-fonts") == 0) {
+            fonts = NULL;
         } else if (strcmp(a, "--learn") == 0 && v) {
             cfg.learn = v;
             learn_set = true;
@@ -728,6 +782,7 @@ int main(int argc, char **argv)
     }
 
     check_settings_mode(cfg.settings);
+    use_fonts(fonts);
 
     sim_set_net(&cfg.net);
     /* Without --screenshot the keys are pressed in the window's run. */

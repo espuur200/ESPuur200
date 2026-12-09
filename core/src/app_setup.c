@@ -54,6 +54,7 @@ static const char *const standby_names[] = {"5 min", "15 min", "30 min", "1 hour
 static const char *const lock_values[] = {"0", "1", "5", "15", "30", "60", NULL};
 static const char *const lock_names[] = {"At start only", "1 min", "5 min", "15 min", "30 min",
                                          "1 hour"};
+static const char *const smooth_names[] = {"Smoothed", "Bitmap"};
 static const char *const ink_values[] = {"crisp", "soft", NULL};
 static const char *const ink_names[] = {"Crisp", "Soft"};
 
@@ -92,12 +93,13 @@ static const item items[] = {
     {I_CHOICE, "Tailnet", "E200_TAILNET", switch_values, switch_names, NULL, NULL},
     {I_SECRET, "Auth key", "E200_TAILNET_AUTH_KEY", NULL, NULL, NULL, "key"},
     {I_TEXT, "Name", "E200_TAILNET_NAME", NULL, NULL, "esp200", "Letters, digits and -"},
-    /* Last, as it is listed only on an e-paper target (DISPLAY_ITEMS). */
     {I_HEAD, "Display", NULL, NULL, NULL, NULL, NULL},
+    {I_CHOICE, "16-dot font", "E200_FONT_SMOOTH", switch_values, smooth_names, NULL, NULL},
+    /* Last, as it is listed only on an e-paper target (EPAPER_ITEMS). */
     {I_CHOICE, "E-paper", "E200_INK", ink_values, ink_names, NULL, NULL},
 };
 #define N_ITEMS ((int)(sizeof items / sizeof items[0]))
-#define DISPLAY_ITEMS 2
+#define EPAPER_ITEMS 1
 
 /* The cells before a value: the label's column. */
 #define LABEL_COLS 12
@@ -140,13 +142,13 @@ void e200_setup_app_init(e200_setup_app *a, const e200_display_profile *profile,
     a->file = file;
     a->sel = 1;
     a->rows_shown = 1;
-    a->n_items = N_ITEMS - DISPLAY_ITEMS;
+    a->n_items = N_ITEMS - EPAPER_ITEMS;
 }
 
 void e200_setup_app_set_ink(e200_setup_app *a, int (*ink)(int style))
 {
     a->ink = ink;
-    a->n_items = ink && ink(-1) >= 0 ? N_ITEMS : N_ITEMS - DISPLAY_ITEMS;
+    a->n_items = ink && ink(-1) >= 0 ? N_ITEMS : N_ITEMS - EPAPER_ITEMS;
 }
 
 void e200_setup_app_set_restart(e200_setup_app *a, void (*restart)(void *ctx), void *ctx)
@@ -239,6 +241,7 @@ static bool load(e200_setup_app *a)
                 snprintf(sl->value, sizeof sl->value, "%d", s->standby_min);
             if (strcmp(k, "E200_LOCK_AFTER") == 0)
                 snprintf(sl->value, sizeof sl->value, "%d", s->lock_after_min);
+            if (strcmp(k, "E200_FONT_SMOOTH") == 0) copy(sl->value, s->font_smooth ? "on" : "off");
             if (strcmp(k, "E200_INK") == 0) copy(sl->value, s->ink_soft ? "soft" : "crisp");
             break;
         case I_TEXT:
@@ -328,7 +331,10 @@ static bool save(e200_setup_app *a)
         set_msg(a, "Could not save");
         return false;
     }
-    /* The e-paper style is used at once. */
+    /* The 16-dot font and the e-paper style are used at once. */
+    for (int k = 0; k < n; k++)
+        if (strcmp(ch[k].key, "E200_FONT_SMOOTH") == 0)
+            e200_font_set_smooth16(ch[k].value && strcmp(ch[k].value, "on") == 0);
     for (int k = 0; k < n; k++)
         if (a->ink && strcmp(ch[k].key, "E200_INK") == 0)
             a->ink(ch[k].value && strcmp(ch[k].value, "soft") == 0 ? E200_INK_SOFT

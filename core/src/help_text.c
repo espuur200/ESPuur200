@@ -207,7 +207,8 @@ static const e200_help_page notes_pages[] = {
      "Closing with changes asks: Yes (F3) saves, No (F6) leaves them, Cancel (F9) stays."},
     {"view", "View and Margins",
      "View in the menus:\n"
-     "Character Size  The font, 16 to 8 dot, with the columns and rows each gives\n"
+     "Character Size  The font, 16 to 8 dot, with the columns and rows each gives; with the "
+     "smoothed fonts also 20 to 32 dot, for the note's text only\n"
      "Ctrl Characters  A mark at each line end\n"
      "Ruler       A ruler over the text\n"
      "Status      The status row on or off\n"

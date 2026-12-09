@@ -30,7 +30,12 @@
 extern "C" {
 #endif
 
-#define E200_DLG_MAX_CONTROLS 8
+#define E200_DLG_MAX_CONTROLS 12
+/* Text fields keep their text in the dialog, so a field must be among
+ * the first E200_DLG_MAX_FIELDS controls; a dialog ends before one that
+ * is not. The controls after them can be anything else (Character Size's
+ * run of choices), which costs the dialog no more room. */
+#define E200_DLG_MAX_FIELDS 8
 #define E200_DLG_TEXT_MAX 128
 /* What e200_dialog_key gives for Esc, F9 and a Cancel button. */
 #define E200_DLG_CANCEL (-1)
@@ -61,13 +66,13 @@ typedef struct {
 typedef struct {
     const e200_dlg_spec *spec;
     int focus;
-    char text[E200_DLG_MAX_CONTROLS][E200_DLG_TEXT_MAX];
-    size_t len[E200_DLG_MAX_CONTROLS];
-    size_t cur[E200_DLG_MAX_CONTROLS];   /* the cursor in a field, in bytes */
-    bool whole[E200_DLG_MAX_CONTROLS];   /* the field's text is selected */
+    char text[E200_DLG_MAX_FIELDS][E200_DLG_TEXT_MAX];
+    size_t len[E200_DLG_MAX_FIELDS];
+    size_t cur[E200_DLG_MAX_FIELDS];   /* the cursor in a field, in bytes */
+    bool whole[E200_DLG_MAX_FIELDS];   /* the field's text is selected */
     bool checked[E200_DLG_MAX_CONTROLS];
     bool disabled[E200_DLG_MAX_CONTROLS];
-    bool secret[E200_DLG_MAX_CONTROLS]; /* a field shown as stars (a password) */
+    bool secret[E200_DLG_MAX_FIELDS]; /* a field shown as stars (a password) */
 } e200_dialog;
 
 /* Wipe the text of every field, for one that held a secret. */

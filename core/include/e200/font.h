@@ -4,6 +4,7 @@
 #ifndef E200_FONT_H
 #define E200_FONT_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -38,7 +39,10 @@ extern const e200_font e200_font_shinonome12;
 extern const e200_font e200_font_shinonome14;
 extern const e200_font e200_font_shinonome16;
 
-/* Built-in font with the given cell height (8, 10, 12, 14 or 16), or NULL. */
+/* The font of a size (its cell height): the bitmap fonts at 8, 10, 12, 14
+ * and 16 dots, the smoothed face at 16 when Setup chose it and the fonts
+ * file has one (e200_font_set_smooth16), and the smoothed faces above 16
+ * (e200_font_use). NULL for a size there is no font of. */
 const e200_font *e200_font_by_px(int px);
 
 /* The size F3 switches to after px: 16, 14, 12, 10, 8, then 16 again. Any other
@@ -97,6 +101,31 @@ const e200_font *e200_fonts_face(const e200_fonts *fonts, int px, int weight);
  * font: the cache is not locked, so one thread draws at a time, as with
  * the framebuffer. */
 const uint8_t *e200_font_glyph2(const e200_font *font, uint32_t cp, int *cells, int *stride);
+
+/* ---- The sizes offered ----------------------------------------------- */
+
+/* The smoothed faces for e200_font_by_px: a loaded fonts file, or NULL
+ * for the bitmap fonts only. Set at start, before anything draws; the
+ * file stays loaded while in use. */
+void e200_font_use(const e200_fonts *fonts);
+
+/* Setup's 16-dot font (E200_FONT_SMOOTH): the smoothed face rather than
+ * Shinonome, wherever text is 16 dots. Off by default. */
+void e200_font_set_smooth16(bool on);
+bool e200_font_smooth16(void);
+
+/* The smoothed face of a cell height in use, Regular before Bold, or
+ * NULL. */
+const e200_font *e200_font_smooth(int px);
+
+/* The largest bitmap size. Above it a size is smoothed, and only the
+ * note's text takes it (ADR-0007). */
+#define E200_FONT_BITMAP_MAX 16
+
+/* The sizes e200_font_by_px has a font for, largest first: at most max
+ * of them into px. Returns how many. */
+#define E200_FONT_SIZES_MAX 12
+int e200_font_sizes(int *px, int max);
 
 #ifdef __cplusplus
 }

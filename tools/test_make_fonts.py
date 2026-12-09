@@ -40,7 +40,7 @@ class File(unittest.TestCase):
         notice, faces = mf.read_file(self.data)
         self.assertEqual(notice, "A test.\n")
         self.assertEqual([(f["cell_w"], f["cell_h"], f["weight"]) for f in faces],
-                         [(4, 8, 0), (4, 8, 1), (5, 10, 0)])
+                         [(4, 8, 0), (4, 8, 1), (5, 10, 0), (8, 16, 0), (10, 20, 0)])
         for src, got in zip(self.faces, faces):
             want = dict(src["half"])
             want.update(src["full"])

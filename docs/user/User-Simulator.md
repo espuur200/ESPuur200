@@ -23,9 +23,20 @@ the screens look the same, as nothing uses colour yet.
 ./build/esp200-sim                              # edit untitled.md
 ./build/esp200-sim --demo                       # display demo instead of the editor
 ./build/esp200-sim --colour notes.md             # a full-colour framebuffer
+./build/esp200-sim --no-fonts notes.md           # the bitmap fonts only
 ./build/esp200-sim --list                       # list the built-in panels
 ./build/esp200-sim --help
 ```
+
+With the smoothed fonts made (`build/fonts.bin`, see [Building and
+testing](../dev/Dev-Building-and-Testing.md)), the simulator offers them
+as the device does: View, Character Size lists 20 to 32 dot for the
+note's text, and Setup's 16-dot font (`E200_FONT_SMOOTH` in the
+`--config` file) chooses the smoothed or the bitmap font at 16. It takes
+`fonts.bin` from `~/.local/share/esp200` if there is one there, or else
+the build's; `--fonts FILE` names another, and `--no-fonts` leaves the
+bitmap fonts only. `--font` sets the size of the whole screen and takes
+only the bitmap sizes, 8 to 16.
 
 To capture a screen without opening a window, use `--screenshot`. Add
 `--keys` to press keys first and capture the screen that results:

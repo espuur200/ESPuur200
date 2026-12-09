@@ -37,13 +37,14 @@ static uint32_t buf_hash(const e200_buf *b)
 }
 
 bool e200_session_write(const char *file, const char *note, size_t cursor, bool japanese,
-                        const e200_buf *text)
+                        int font_px, const e200_buf *text)
 {
     if (!file || !note || strchr(note, '\n') || strlen(note) >= E200_PATH_MAX) return false;
     FILE *f = e200_safe_begin(file);
     if (!f) return false;
     bool ok = fprintf(f, MAGIC "\nnote %s\ncursor %zu\ninput %s\n", note, cursor,
                       japanese ? "ja" : "en") > 0;
+    if (font_px > 0) ok = ok && fprintf(f, "size %d\n", font_px) > 0;
     if (!text) {
         ok = ok && fputs("text none\n", f) >= 0;
     } else {
@@ -102,6 +103,12 @@ e200_session_status e200_session_read(const char *file, e200_session *out)
     if (ok && strncmp(line, "input ", 6) == 0) { /* missing in older files */
         ok = strcmp(line + 6, "ja") == 0 || strcmp(line + 6, "en") == 0;
         out->japanese = strcmp(line + 6, "ja") == 0;
+        ok = ok && read_line(f, line, sizeof line);
+    }
+    if (ok && strncmp(line, "size ", 5) == 0) { /* missing in older files */
+        size_t px;
+        ok = parse_size(line + 5, &px, &end) && *end == '\0' && px > 0 && px <= 255;
+        out->font_px = (int)px;
         ok = ok && read_line(f, line, sizeof line);
     }
     ok = ok && strncmp(line, "text ", 5) == 0;

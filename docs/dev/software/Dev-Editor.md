@@ -99,15 +99,18 @@ The editor's session is kept in a file the target names
 `session.c` writes and reads it, and its format is at the top of
 `session.h`. It holds the open note (relative to the vault root), the
 cursor, whether Japanese input is on (since 2026-11-25; an older file
-reads as off) and, while the note has unsaved changes, the whole text as the
+reads as off), Character Size (since 2026-12-09; an older file leaves the
+size as the display's, and so does a size there is no font of, as when
+the fonts file has gone) and, while the note has unsaved changes, the whole text as the
 buffer holds it, with its length and an FNV-1a hash. It is replaced
 through `safefile.c`, so a write cut short leaves the previous one.
 
 The note itself changes only when the user saves; the session's text is a
 recovery copy beside it. The app decides when to write by a mark of the
 open note and its text (`e200_session_mark`: which note, the edit count,
-the undo depth, modified or not, and the input mode, so that switching
-Japanese input alone is written after the pause). `e200_app_tick` writes once the mark has
+the undo depth, modified or not, the input mode and Character Size, so
+that switching Japanese input or the size alone is written after the
+pause). `e200_app_tick` writes once the mark has
 stood still for 2 s and differs from what the file holds, or at the latest
 30 s after it first differed while typing goes on; moving the cursor alone
 writes nothing. Saving and changing notes change the mark, so the file

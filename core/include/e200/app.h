@@ -31,6 +31,8 @@ extern "C" {
 #define E200_APP_MSG_MAX 15
 #define E200_APP_HISTORY 32
 #define E200_APP_INPUT_MAX 128
+/* Character Size's choices: room in its dialog beside OK and Cancel. */
+#define E200_APP_SIZES_MAX (E200_DLG_MAX_CONTROLS - 2)
 /* Longest suggestion shown, in bytes. */
 #define E200_APP_GHOST_MAX 400
 
@@ -67,6 +69,7 @@ typedef struct {
     size_t undo;         /* undo records: changes with undo and redo */
     bool modified;
     bool japanese; /* Japanese input on */
+    int font_px;   /* Character Size */
 } e200_session_mark;
 
 typedef struct {
@@ -151,8 +154,10 @@ typedef struct {
     e200_menu_item file_menu[12];
     char recent_label[2][48];
     char recent_path[2][E200_PATH_MAX];
-    e200_dlg_control size_controls[8];
-    char size_label[5][32];
+    e200_dlg_control size_controls[E200_DLG_MAX_CONTROLS];
+    char size_label[E200_APP_SIZES_MAX][32];
+    int size_px[E200_APP_SIZES_MAX]; /* the sizes Character Size lists */
+    int n_sizes;
     e200_dlg_spec size_spec;
     char input[E200_APP_INPUT_MAX];
     size_t input_len;

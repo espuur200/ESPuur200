@@ -35,10 +35,23 @@ static void set_msg(e200_app *app, const char *text)
     app->msg[n] = '\0';
 }
 
-static const e200_font *app_font(const e200_app *app)
+/* The font of the interface: the bars, menus, dialogs and the candidates.
+ * Up to 16 dots it is the note's; above, only the note's text takes the
+ * size and the rest keeps the size the other apps have (ADR-0007). */
+static const e200_font *ui_font(const e200_app *app)
+{
+    const e200_font *f = app->font_px <= E200_FONT_BITMAP_MAX
+                             ? e200_font_by_px(app->font_px)
+                             : e200_font_by_px(app->profile.default_font_px);
+    return f ? f : &e200_font_shinonome16;
+}
+
+/* The font of the note's text: Character Size's, or the interface's when
+ * that size has gone (a fonts file without it). */
+static const e200_font *text_font(const e200_app *app)
 {
     const e200_font *f = e200_font_by_px(app->font_px);
-    return f ? f : &e200_font_shinonome16;
+    return f ? f : ui_font(app);
 }
 
 /* The layout, with the status row given to the text when View, Status is
@@ -96,24 +109,93 @@ static e200_region text_region(const e200_app *app, const e200_layout *l, int *r
     return r;
 }
 
-/* Work out the text window for the current panel and font. Returns false if
- * the screen is too small for the layout. */
-static bool app_view(const e200_app *app, e200_edit_view *v)
+/* The note's text: a grid in its font and the region of it the text
+ * takes, with the ruler's row in that grid or -1. In the interface's
+ * font the grid is the screen's; in a larger one it is a grid of its own
+ * over the pixels the text has (its side of the conversation pane). */
+typedef struct {
+    e200_grid g;
+    e200_region r;
+    int ruler;
+} text_area;
+
+static text_area text_area_of(const e200_app *app, const e200_grid *ui, const e200_layout *l)
 {
-    const e200_font *font = app_font(app);
-    /* The layout reads only the grid's size. */
+    text_area t;
+    t.g = *ui;
+    const e200_font *tf = text_font(app);
+    if (tf == ui->font) {
+        t.r = text_region(app, l, &t.ruler);
+        return t;
+    }
+    e200_region c = l->content;
+    if (chat_split(app, l)) c.cols = (uint16_t)((c.cols - 1) / 2);
+    e200_rect px = e200_grid_rect(ui, c.col, c.row, c.cols, c.rows);
+    t.g.font = tf;
+    t.g.origin_x = px.x;
+    t.g.origin_y = px.y;
+    t.g.cols = (uint16_t)(px.w / tf->cell_w);
+    t.g.rows = (uint16_t)(px.h / tf->cell_h);
+    t.r = (e200_region){0, 0, t.g.cols, t.g.rows};
+    t.ruler = -1;
+    if (app->ruler && t.r.rows > 3) {
+        t.ruler = 0;
+        t.r.row++;
+        t.r.rows--;
+    }
+    if (app->wrap_cols > 0 && app->wrap_cols < t.r.cols) t.r.cols = (uint16_t)app->wrap_cols;
+    return t;
+}
+
+/* The screen's grid as e200_grid_init makes it, for working out sizes
+ * without drawing. */
+static e200_grid sizing_grid(const e200_app *app)
+{
+    const e200_font *font = ui_font(app);
     e200_grid g = {0};
     g.font = font;
     g.cols = (uint16_t)(app->profile.width / font->cell_w);
     g.rows = (uint16_t)(app->profile.height / font->cell_h);
+    return g;
+}
+
+/* Work out the text window for the current panel and font. Returns false if
+ * the screen is too small for the layout. */
+static bool app_view(const e200_app *app, e200_edit_view *v)
+{
+    /* The layout reads only the grid's size. */
+    e200_grid g = sizing_grid(app);
     e200_layout l;
     bool ok = app_layout(app, &g, &l);
-    int ruler;
-    e200_region r = text_region(app, &l, &ruler);
-    v->font = font;
-    v->cols = ok ? r.cols : E200_GRID_MIN_COLS;
-    v->rows = ok ? r.rows : 1;
+    text_area t = text_area_of(app, &g, &l);
+    v->font = t.g.font;
+    v->cols = ok ? t.r.cols : E200_GRID_MIN_COLS;
+    v->rows = ok ? t.r.rows : 1;
     return ok;
+}
+
+/* Where the candidates of Japanese input go, in the interface's font: the
+ * columns under the note's text. */
+static void cand_span(const e200_grid *ui, const e200_layout *l, const text_area *t, int *col,
+                      int *cols)
+{
+    *col = l->content.col;
+    *cols = t->r.cols * t->g.font->cell_w / ui->font->cell_w;
+    if (*cols > l->content.cols) *cols = l->content.cols;
+    if (*cols < 1) *cols = 1;
+}
+
+/* The font and width the candidates are drawn with, for paging them. */
+static void cand_view(const e200_app *app, const e200_font **font, int *cols)
+{
+    e200_grid g = sizing_grid(app);
+    e200_layout l;
+    *font = g.font;
+    *cols = E200_GRID_MIN_COLS;
+    if (!app_layout(app, &g, &l)) return;
+    text_area t = text_area_of(app, &g, &l);
+    int col;
+    cand_span(&g, &l, &t, &col, cols);
 }
 
 /* Copy a UTF-8 string into a smaller buffer, cutting at a character
@@ -1254,14 +1336,14 @@ bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
 static e200_session_mark session_mark(const e200_app *app)
 {
     e200_session_mark m = {app->doc_serial, app->ed.edits, app->ed.undo.count, app->ed.modified,
-                           app->ime.on};
+                           app->ime.on, app->font_px};
     return m;
 }
 
 static bool mark_same(e200_session_mark a, e200_session_mark b)
 {
     return a.doc == b.doc && a.edits == b.edits && a.undo == b.undo && a.modified == b.modified &&
-           a.japanese == b.japanese;
+           a.japanese == b.japanese && a.font_px == b.font_px;
 }
 
 /* Write the session file, with the text when `with_text`. A note outside
@@ -1272,7 +1354,7 @@ static bool session_write(e200_app *app, bool with_text)
     e200_session_mark now = session_mark(app);
     const char *rel = e200_path_inside(app->root, app->path);
     if (rel && !e200_session_write(app->session_file, rel, app->ed.cursor, app->ime.on,
-                                   with_text ? &app->ed.buf : NULL))
+                                   app->font_px, with_text ? &app->ed.buf : NULL))
         return false;
     app->session_kept = now;
     app->session_failed = false;
@@ -1388,6 +1470,11 @@ static bool session_resume(e200_app *app, bool keep_note)
     /* The input mode comes back whichever note opens; it needs the
      * converter, which the caller sets before this. */
     bool mode_changed = false;
+    /* Character Size too, when there is still a font of that size. */
+    if (s.font_px && s.font_px != app->font_px && e200_font_by_px(s.font_px)) {
+        app->font_px = s.font_px;
+        mode_changed = true;
+    }
     if (app->ime.kkc && app->ime.on != s.japanese) {
         e200_ime_reset(&app->ime);
         app->ime.on = s.japanese;
@@ -1669,11 +1756,6 @@ enum {
     CMD_SELECT_ALL,
     CMD_PROMOTE,
     CMD_DEMOTE,
-    CMD_FONT_16,
-    CMD_FONT_14,
-    CMD_FONT_12,
-    CMD_FONT_10,
-    CMD_FONT_8,
     CMD_BOLD,
     CMD_UNDERLINE,
     CMD_INSERT,
@@ -1821,18 +1903,6 @@ static void build_file_menu(e200_app *app, e200_menu *file)
         app->file_menu[n++] = (e200_menu_item){app->recent_label[i], NULL, CMD_RECENT_1 + i};
     file->items = app->file_menu;
     file->count = n;
-}
-
-static int font_of(int cmd)
-{
-    switch (cmd) {
-    case CMD_FONT_16: return 16;
-    case CMD_FONT_14: return 14;
-    case CMD_FONT_12: return 12;
-    case CMD_FONT_10: return 10;
-    case CMD_FONT_8: return 8;
-    default: return 0;
-    }
 }
 
 static unsigned menu_flags(const void *ctx, int cmd)
@@ -2730,30 +2800,33 @@ static const e200_dlg_control overwrite_controls[] = {
 };
 static const e200_dlg_spec overwrite_spec = {"Save As", overwrite_controls, 4, B_NO, false};
 
-#define SIZES 5
-static const int size_px[SIZES] = {16, 14, 12, 10, 8};
-
 /* Memo's Character Size: a choice of the fonts, each with the columns and
- * rows it gives on this panel. The labels depend on the panel, so the
- * dialog's table is the app's. */
+ * rows it gives on this panel; the smoothed sizes above 16 dots when the
+ * fonts file has them. The labels depend on the panel, so the dialog's
+ * table is the app's. */
 static void open_size(e200_app *app)
 {
-    for (int i = 0; i < SIZES; i++) {
-        const e200_font *f = e200_font_by_px(size_px[i]);
+    int px[E200_FONT_SIZES_MAX];
+    int n = e200_font_sizes(px, E200_FONT_SIZES_MAX);
+    if (n > E200_APP_SIZES_MAX) n = E200_APP_SIZES_MAX;
+    app->n_sizes = n;
+    for (int i = 0; i < n; i++) {
+        const e200_font *f = e200_font_by_px(px[i]);
         int cols = f ? app->profile.width / f->cell_w : 0;
         int rows = f ? app->profile.height / f->cell_h : 0;
-        snprintf(app->size_label[i], sizeof app->size_label[i], "&%d  %2d dot, %d x %d", i + 1,
-                 size_px[i], cols, rows);
+        app->size_px[i] = px[i];
+        snprintf(app->size_label[i], sizeof app->size_label[i], "&%d  %2d dot, %d x %d",
+                 (i + 1) % 10, px[i], cols, rows);
         app->size_controls[i] = (e200_dlg_control){E200_DLG_RADIO, app->size_label[i],
                                                    E200_KEY_NONE, 0};
     }
-    app->size_controls[SIZES] =
+    app->size_controls[n] =
         (e200_dlg_control){E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL};
-    app->size_controls[SIZES + 1] = (e200_dlg_control){E200_DLG_BUTTON, "OK", E200_KEY_NONE, B_OK};
-    app->size_spec = (e200_dlg_spec){"Character Size", app->size_controls, SIZES + 2, B_OK, false};
+    app->size_controls[n + 1] = (e200_dlg_control){E200_DLG_BUTTON, "OK", E200_KEY_NONE, B_OK};
+    app->size_spec = (e200_dlg_spec){"Character Size", app->size_controls, n + 2, B_OK, false};
     open_dialog(app, &app->size_spec, DLG_SIZE);
-    for (int i = 0; i < SIZES; i++) {
-        app->dlg.checked[i] = size_px[i] == app->font_px;
+    for (int i = 0; i < n; i++) {
+        app->dlg.checked[i] = px[i] == app->font_px;
         if (app->dlg.checked[i]) app->dlg.focus = i;
     }
 }
@@ -2933,8 +3006,8 @@ static void handle_dialog(e200_app *app, const e200_key_event *ev)
     case DLG_SIZE:
         dialog_done(app);
         if (cmd == B_OK)
-            for (int i = 0; i < SIZES; i++)
-                if (app->dlg.checked[i]) app->font_px = size_px[i];
+            for (int i = 0; i < app->n_sizes; i++)
+                if (app->dlg.checked[i]) app->font_px = app->size_px[i];
         return;
     case DLG_MARGINS:
         dialog_done(app);
@@ -2987,11 +3060,6 @@ static void find_again(e200_app *app)
 static bool run_cmd(e200_app *app, int cmd)
 {
     e200_editor *ed = &app->ed;
-    int px = font_of(cmd);
-    if (px) {
-        app->font_px = px;
-        return true;
-    }
     switch (cmd) {
     case CMD_NEW:
         browser_open(app);
@@ -3523,10 +3591,11 @@ static bool handle_any_key(e200_app *app, const e200_key_event *ev)
     /* The input method sees a key before the app does. It may use it up,
      * hand back text to insert, or both. */
     if (typing && app->ime.kkc) {
-        e200_edit_view v;
-        app_view(app, &v);
+        const e200_font *cf;
+        int ccols;
+        cand_view(app, &cf, &ccols);
         bool was_on = app->ime.on;
-        bool used = e200_cand_key(&app->ime, ev, v.font, v.cols) || e200_ime_key(&app->ime, ev);
+        bool used = e200_cand_key(&app->ime, ev, cf, ccols) || e200_ime_key(&app->ime, ev);
         ime_deliver(app);
         if (used) {
             app->msg[0] = '\0';
@@ -3604,18 +3673,16 @@ static int cursor_row(const e200_editor *ed, const e200_edit_view *v)
 /* Memo's ruler: a dot a cell, a digit every ten (1 for 10, 2 for 20...),
  * a colon every five, and the right margin marked with ']' when the text
  * is narrower than the window. */
-static void draw_ruler(const e200_app *app, const e200_grid *g, const e200_layout *l, int row,
-                       int text_cols)
+static void draw_ruler(const e200_grid *g, int col, int cols, int row, int text_cols)
 {
-    (void)app;
     char line[E200_RULER_MAX + 1];
-    int n = l->content.cols < E200_RULER_MAX ? l->content.cols : E200_RULER_MAX;
+    int n = cols < E200_RULER_MAX ? cols : E200_RULER_MAX;
     for (int c = 1; c <= n; c++)
         line[c - 1] = (char)(c % 10 == 0 ? '0' + (c / 10) % 10 : c % 5 == 0 ? ':' : '.');
     if (text_cols < n) line[text_cols] = ']';
     line[n] = '\0';
-    e200_grid_put(g, l->content.col, row, line, n, E200_ATTR_NORMAL);
-    e200_rect r = e200_grid_rect(g, l->content.col, row, n, 1);
+    e200_grid_put(g, col, row, line, n, E200_ATTR_NORMAL);
+    e200_rect r = e200_grid_rect(g, col, row, n, 1);
     e200_fb_hline(g->fb, r.x, r.y + r.h - 1, r.w, E200_BLACK);
 }
 
@@ -3652,9 +3719,9 @@ static void copy_title(const e200_app *app, const e200_grid *g, const char *info
 
 static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *l)
 {
-    int ruler;
-    const e200_region text = text_region(app, l, &ruler);
-    e200_edit_view v = {g->font, text.cols, text.rows};
+    const text_area ta = text_area_of(app, g, l);
+    const e200_region text = ta.r;
+    e200_edit_view v = {ta.g.font, text.cols, text.rows};
     e200_editor *ed = &app->ed;
     ed->show_ends = app->show_ends;
     /* The conversation: beside the note, or in its place on a narrow
@@ -3694,21 +3761,49 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
     /* The frame was cleared by e200_app_render, so the content needs no fill. */
     if (!pane_only) {
         ed->rows = &app->rows;
-        e200_editor_draw(ed, g, text);
+        e200_editor_draw(ed, &ta.g, text);
         ed->rows = NULL;
-        if (ruler >= 0) draw_ruler(app, g, l, ruler, text.cols);
+        if (ta.ruler >= 0) {
+            /* Across the content, or the text's own grid. */
+            bool own = ta.g.font != g->font;
+            draw_ruler(&ta.g, own ? 0 : l->content.col, own ? ta.g.cols : l->content.cols,
+                       ta.ruler, text.cols);
+        }
     }
     if (ghost) e200_buf_delete(&ed->buf, ed->cursor, app->ghost_len);
     ed->ghost_len = 0;
 
     if (composing) {
         /* The candidates go on the row below the cursor, or above it at
-         * the bottom of the window. */
-        int row = cursor_row(ed, &v);
-        row = row + 1 < v.rows ? row + 1 : row - 1;
-        if (row >= 0) {
-            e200_cand_draw(&app->ime, g, text.col, text.row + row, v.cols);
-            draw_offer(app, g, text.col, text.row + row, v.cols);
+         * the bottom of the window: rows of the interface's grid, which
+         * in a larger font for the text are found by their pixels. */
+        int crow = cursor_row(ed, &v);
+        if (crow >= 0) {
+            int th = ta.g.font->cell_h, uh = g->font->cell_h;
+            int top = ta.g.origin_y + (text.row + crow) * th - g->origin_y;
+            int end = ta.g.origin_y + (text.row + text.rows) * th - g->origin_y;
+            int below = (top + th + uh - 1) / uh;
+            int row = (below + 1) * uh <= end ? below : top / uh - 1;
+            int ccol, ccols;
+            cand_span(g, l, &ta, &ccol, &ccols);
+            if (row >= l->content.row) {
+                if (ta.g.font != g->font) {
+                    /* The rows of text it covers part of are blanked
+                     * whole under it, so that no glyph shows cut. */
+                    e200_rect cr = e200_grid_rect(g, ccol, row, ccols, 1);
+                    int y0 = ta.g.origin_y + text.row * th;
+                    int a = (cr.y - y0) / th, b = (cr.y + cr.h - 1 - y0) / th;
+                    if (a < 0) a = 0;
+                    if (b > text.rows - 1) b = text.rows - 1;
+                    if (cr.y >= y0 && a <= b)
+                        e200_fb_fill_rect(g->fb,
+                                          (e200_rect){cr.x, (int16_t)(y0 + a * th), cr.w,
+                                                      (int16_t)((b - a + 1) * th)},
+                                          E200_WHITE);
+                }
+                e200_cand_draw(&app->ime, g, ccol, row, ccols);
+                draw_offer(app, g, ccol, row, ccols);
+            }
         }
         e200_buf_delete(&ed->buf, cursor, pre_len);
         ed->cursor = cursor;
@@ -3741,7 +3836,7 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
     } else {
         size_t line;
         int col;
-        e200_editor_position(&app->ed, g->font, &line, &col);
+        e200_editor_position(&app->ed, ta.g.font, &line, &col);
         /* Memo's REPLACE while typing replaces; insert, the usual, shows
          * nothing. */
         if (l->status.rows > 0)
@@ -3980,7 +4075,7 @@ static void render_results(e200_app *app, const e200_grid *g, const e200_layout 
 
 void e200_app_render(e200_app *app, e200_fb *fb)
 {
-    const e200_font *font = app_font(app);
+    const e200_font *font = ui_font(app);
     e200_fb_clear(fb);
 
     e200_grid g;

@@ -735,14 +735,14 @@ static void test_session_file(void)
     CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_NONE);
     CHECK_EQ(e200_session_read(NULL, &s), E200_SESSION_NONE);
 
-    CHECK(e200_session_write(SESSION, "sub/a.md", 7, false, NULL));
+    CHECK(e200_session_write(SESSION, "sub/a.md", 7, false, 0, NULL));
     CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
     CHECK(strcmp(s.note, "sub/a.md") == 0);
     CHECK_EQ(s.cursor, 7);
     CHECK(!s.japanese);
     CHECK(s.text == NULL);
     e200_session_free(&s);
-    CHECK(e200_session_write(SESSION, "sub/a.md", 7, true, NULL));
+    CHECK(e200_session_write(SESSION, "sub/a.md", 7, true, 0, NULL));
     CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
     CHECK(s.japanese);
     e200_session_free(&s);
@@ -753,20 +753,34 @@ static void test_session_file(void)
     e200_session_free(&s);
     put(SESSION, "esp200-session 1\nnote a.md\ncursor 2\ninput jp\ntext none\n");
     CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_BAD);
+    /* Character Size: kept when given, 0 from a file without it. */
+    CHECK(e200_session_write(SESSION, "a.md", 1, false, 24, NULL));
+    CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
+    CHECK_EQ(s.font_px, 24);
+    CHECK(!s.japanese && s.cursor == 1 && !s.text);
+    e200_session_free(&s);
+    put(SESSION, "esp200-session 1\nnote a.md\ncursor 2\ninput ja\ntext none\n");
+    CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
+    CHECK_EQ(s.font_px, 0);
+    e200_session_free(&s);
+    put(SESSION, "esp200-session 1\nnote a.md\ncursor 2\ninput en\nsize 0\ntext none\n");
+    CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_BAD);
+    put(SESSION, "esp200-session 1\nnote a.md\ncursor 2\ninput en\nsize 16x\ntext none\n");
+    CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_BAD);
 
     /* Text with a malformed byte and no line end round-trips as it is. */
     e200_buf b;
     e200_buf_init(&b);
     const char text[] = "line\n\xff\xe6\x97\xa5 end";
     CHECK(e200_buf_insert(&b, 0, text, sizeof text - 1));
-    CHECK(e200_session_write(SESSION, "\xe6\x97\xa5.md", 3, true, &b));
+    CHECK(e200_session_write(SESSION, "\xe6\x97\xa5.md", 3, true, 0, &b));
     CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
     CHECK(s.text && s.len == sizeof text - 1 && memcmp(s.text, text, s.len) == 0);
     CHECK(s.japanese);
     e200_session_free(&s);
     /* Empty unsaved text is still text. */
     e200_buf_delete(&b, 0, e200_buf_len(&b));
-    CHECK(e200_session_write(SESSION, "a.md", 0, false, &b));
+    CHECK(e200_session_write(SESSION, "a.md", 0, false, 0, &b));
     CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
     CHECK(s.text != NULL && s.len == 0);
     e200_session_free(&s);
@@ -781,7 +795,7 @@ static void test_session_file(void)
     CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_BAD);
     put(SESSION, "esp200-session 1\nnote a.md\ncursor x\ntext none\n");
     CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_BAD);
-    CHECK(!e200_session_write(SESSION, "bad\nname.md", 0, false, NULL));
+    CHECK(!e200_session_write(SESSION, "bad\nname.md", 0, false, 0, NULL));
     remove(SESSION);
 }
 
@@ -853,6 +867,22 @@ static void test_app_session(void)
     remove(SESSION);
     e200_app_tick(&app, t + 100000, false);
     CHECK_EQ(e200_path_stat(SESSION), E200_PATH_MISSING);
+
+    /* Character Size is kept too, and comes back at the next start. */
+    t += 200000;
+    app.font_px = 12;
+    e200_app_tick(&app, t, false);
+    e200_app_tick(&app, t + E200_APP_SESSION_PAUSE_MS, false);
+    {
+        e200_session s;
+        CHECK_EQ(e200_session_read(SESSION, &s), E200_SESSION_OK);
+        CHECK_EQ(s.font_px, 12);
+        e200_session_free(&s);
+    }
+    e200_app_close(&app);
+    open_with_session(V "/Home.md", true);
+    CHECK_EQ(app.font_px, 12);
+    CHECK(note_text_is(unsaved));
 
     /* Saving leaves a session without text, after the pause. */
     press(E200_KEY_CHAR, 's', E200_MOD_CTRL);
@@ -933,6 +963,13 @@ static void test_app_session(void)
     CHECK(strcmp(app.msg, "Backup failed") == 0);
     app.msg[0] = '\0';
     CHECK(!e200_app_tick(&app, t + E200_APP_SESSION_PAUSE_MS + E200_APP_SESSION_RETRY_MS, false));
+    CHECK(app.msg[0] == '\0');
+    e200_app_close(&app);
+
+    /* A size there is no font of (a fonts file taken away) is left. */
+    CHECK(e200_session_write(SESSION, "Home.md", 0, false, 24, NULL));
+    open_with_session(V "/Home.md", true);
+    CHECK_EQ(app.font_px, 16);
     CHECK(app.msg[0] == '\0');
     e200_app_close(&app);
     remove(SESSION);

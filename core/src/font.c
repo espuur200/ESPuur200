@@ -6,6 +6,32 @@
 
 #include "inflate.h"
 
+/* The smoothed faces in use and Setup's 16-dot choice. Set at start and
+ * by Setup, read as each screen is drawn, all on the thread that draws. */
+static const e200_fonts *fonts_in_use;
+static bool smooth16;
+
+void e200_font_use(const e200_fonts *fonts)
+{
+    fonts_in_use = fonts && fonts->count > 0 ? fonts : NULL;
+}
+
+void e200_font_set_smooth16(bool on)
+{
+    smooth16 = on;
+}
+
+bool e200_font_smooth16(void)
+{
+    return smooth16;
+}
+
+const e200_font *e200_font_smooth(int px)
+{
+    const e200_font *f = e200_fonts_face(fonts_in_use, px, 0);
+    return f ? f : e200_fonts_face(fonts_in_use, px, 1);
+}
+
 const e200_font *e200_font_by_px(int px)
 {
     switch (px) {
@@ -13,9 +39,23 @@ const e200_font *e200_font_by_px(int px)
     case 10: return &e200_font_naga10;
     case 12: return &e200_font_shinonome12;
     case 14: return &e200_font_shinonome14;
-    case 16: return &e200_font_shinonome16;
-    default: return NULL;
+    case 16: {
+        const e200_font *f = smooth16 ? e200_font_smooth(16) : NULL;
+        return f ? f : &e200_font_shinonome16;
     }
+    default: return px > E200_FONT_BITMAP_MAX ? e200_font_smooth(px) : NULL;
+    }
+}
+
+int e200_font_sizes(int *px, int max)
+{
+    int n = 0;
+    /* The smoothed sizes above the bitmap fonts', largest first. */
+    for (int size = 255; size > E200_FONT_BITMAP_MAX && n < max; size--)
+        if (e200_font_smooth(size)) px[n++] = size;
+    static const int bitmap[] = {16, 14, 12, 10, 8};
+    for (size_t i = 0; i < sizeof bitmap / sizeof bitmap[0] && n < max; i++) px[n++] = bitmap[i];
+    return n;
 }
 
 int e200_font_next_px(int px)

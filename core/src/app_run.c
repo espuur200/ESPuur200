@@ -7,6 +7,7 @@
 #include <time.h>
 
 #include "e200/app.h"
+#include "e200/font.h"
 #include "e200/calc_app.h"
 #include "e200/capture_app.h"
 #include "e200/datefmt.h"
@@ -162,6 +163,7 @@ int e200_app_run(const char *path)
     e200_datefmt_set(style, settings.clock_12h);
     e200_hal_power_timeouts(settings.screen_off_s, settings.standby_min);
     e200_hal_ink_style(settings.ink_soft ? E200_INK_SOFT : E200_INK_CRISP);
+    e200_font_set_smooth16(settings.font_smooth);
     e200_lock_init(&lock, profile, &settings, e200_hal_unix_time, e200_hal_millis());
     make_owner_line(&settings);
     e200_complete *ai = settings.complete ? e200_complete_new(&settings) : NULL;

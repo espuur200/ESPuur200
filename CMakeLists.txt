@@ -162,7 +162,8 @@ if(E200_BUILD_SIM)
     add_executable(esp200-sim sim/main.c sim/sim_hal.c)
     target_link_libraries(esp200-sim PRIVATE e200core e200png SDL2::SDL2)
     target_compile_options(esp200-sim PRIVATE ${E200_WARNINGS})
-    target_compile_definitions(esp200-sim PRIVATE E200_SIM_DICT="${E200_DICT}")
+    target_compile_definitions(esp200-sim PRIVATE E200_SIM_DICT="${E200_DICT}"
+                               E200_SIM_FONTS="${E200_FONTS}")
     set(E200_HAVE_SIM ON)
 
     # TLS for the completion requests. Without it the simulator still runs,
@@ -356,8 +357,9 @@ if(E200_BUILD_TESTS)
   target_compile_options(test_render PRIVATE ${E200_WARNINGS})
   target_compile_definitions(test_render PRIVATE
     E200_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden"
-    E200_TEST_DICT="${E200_TEST_DICT}")
-  add_dependencies(test_render e200_test_dict)
+    E200_TEST_DICT="${E200_TEST_DICT}"
+    E200_TEST_FONTS="${E200_TEST_FONTS}")
+  add_dependencies(test_render e200_test_dict e200_test_fonts)
   add_test(NAME render COMMAND test_render)
 
   if(E200_HAVE_SIM)

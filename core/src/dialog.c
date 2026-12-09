@@ -16,7 +16,11 @@ static const e200_dlg_control *ctl(const e200_dialog *d, int i)
 static int count(const e200_dialog *d)
 {
     int n = d->spec->count;
-    return n > E200_DLG_MAX_CONTROLS ? E200_DLG_MAX_CONTROLS : n;
+    if (n > E200_DLG_MAX_CONTROLS) n = E200_DLG_MAX_CONTROLS;
+    /* A field past the ones with room for their text ends the dialog. */
+    for (int i = E200_DLG_MAX_FIELDS; i < n; i++)
+        if (d->spec->controls[i].kind == E200_DLG_FIELD) return i;
+    return n;
 }
 
 static bool can_focus(const e200_dialog *d, int i)
@@ -45,7 +49,7 @@ void e200_dialog_wipe(e200_dialog *d)
 
 void e200_dialog_set_text(e200_dialog *d, int i, const char *utf8)
 {
-    if (i < 0 || i >= count(d)) return;
+    if (i < 0 || i >= count(d) || i >= E200_DLG_MAX_FIELDS) return;
     size_t n = strlen(utf8);
     if (n >= E200_DLG_TEXT_MAX) {
         n = E200_DLG_TEXT_MAX - 1;
@@ -59,7 +63,7 @@ void e200_dialog_set_text(e200_dialog *d, int i, const char *utf8)
 
 const char *e200_dialog_text(const e200_dialog *d, int i)
 {
-    return i >= 0 && i < count(d) ? d->text[i] : "";
+    return i >= 0 && i < count(d) && i < E200_DLG_MAX_FIELDS ? d->text[i] : "";
 }
 
 bool e200_dialog_typing(const e200_dialog *d)
