@@ -231,7 +231,7 @@ few tests, so changing what a pixel holds stays inside those.
   controllers' temperature sensor, may be needed. It is measured before
   it is built.
 - When to revisit: if the smoothed fonts are taken up after their trial
-  (the fonts' generator and licences then change), if the e-paper engine
+  (they were, in [ADR-0007](ADR-0007-Smoothed-Fonts.md)), if the e-paper engine
   shows its work too visibly while typing, if a feature wants a colour
   that cannot be read as a shade, or if the Waveshare board is developed again and needs its
   greys (its image would need 48 KB more internal RAM).

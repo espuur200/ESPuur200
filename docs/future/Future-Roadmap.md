@@ -79,10 +79,16 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   still to be measured with the camera for ghost and retention, and looked
   at); the greys put to use: the editor's selection light grey behind
   black text, the suggestion dark grey from 12 dots, the graph's lines at
-  0 light grey (done, for the owner to judge). Still to come: smoothed
-  glyphs tried, a monospaced outline font rendered into 2-bit cells beside
-  Shinonome
+  0 light grey (done, for the owner to judge)
   ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md#in-the-product-step-e10e)).
+- **Smoothed fonts** ([ADR-0007](../dev/decisions/ADR-0007-Smoothed-Fonts.md)):
+  Noto Sans Mono CJK JP rendered on the desktop into 2-bit cells at 16,
+  20, 24, 28 and 32 dots and kept in a flash partition of its own, the
+  sizes above 16 for the note's text, Shinonome still the default at 16.
+  The fonts' download and renderer are in (`tools/fetch_fonts.py`,
+  `tools/make_fonts.py`); still to come: the core drawing them, the
+  choice of font and size in the editor and Setup, the partition on the
+  three boards, and Regular or Bold chosen on the glass.
 - **The project's own device** around the 5.79-inch e-paper panel:
   [The project's own device](Future-Own-Device.md).
 

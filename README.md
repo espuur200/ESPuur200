@@ -95,6 +95,12 @@ downloaded, not checked in. A `dict.bin` passed on to others, by itself or
 on a device, must come with those notices; see
 [third_party/mozc/README.md](third_party/mozc/README.md).
 
+The smoothed fonts are rendered from Noto Sans Mono CJK JP, under the SIL
+Open Font License 1.1. The font is downloaded, not checked in; a
+`fonts.bin` made from it is a Modified Version under the same licence and
+goes with that licence and the font's copyright line; see
+[third_party/noto/README.md](third_party/noto/README.md).
+
 The Naga10 font in `third_party/naga10` (ESPuur200 uses Naga10, ナガ10を使用しました)
 is under its own terms, which are not the MIT terms: non-commercial use is
 unrestricted, commercial use requires consulting its author first, and it may

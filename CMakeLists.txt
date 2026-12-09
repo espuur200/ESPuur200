@@ -68,6 +68,57 @@ else()
                   "only. To get them: python3 tools/fetch_mozc.py")
 endif()
 
+# ---- Smoothed fonts -------------------------------------------------------------
+
+# The outline fonts are not checked in: tools/fetch_fonts.py downloads them,
+# and tools/make_fonts.py renders them with Pillow into fonts.bin, which
+# tools/device_fonts.py copies to a board. Without them, or without Pillow,
+# everything still builds, with the bitmap fonts only.
+set(E200_FONTS_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto CACHE PATH
+    "Folder with Noto Sans Mono CJK JP (tools/fetch_fonts.py)")
+set(E200_FONTS ${CMAKE_CURRENT_BINARY_DIR}/fonts.bin)
+set(E200_FONT_OUTLINES ${E200_FONTS_SOURCE}/NotoSansMonoCJKjp-Regular.otf
+                       ${E200_FONTS_SOURCE}/NotoSansMonoCJKjp-Bold.otf)
+# The Python found above may lack Pillow where another has it: try it, then
+# python3 on the PATH.
+find_program(E200_PATH_PYTHON3 NAMES python3)
+set(E200_FONTS_PYTHON "")
+foreach(py ${Python3_EXECUTABLE} ${E200_PATH_PYTHON3})
+  if(NOT E200_FONTS_PYTHON)
+    execute_process(COMMAND ${py} -c "import PIL"
+                    RESULT_VARIABLE no_pillow OUTPUT_QUIET ERROR_QUIET)
+    if(no_pillow EQUAL 0)
+      set(E200_FONTS_PYTHON ${py})
+    endif()
+  endif()
+endforeach()
+set(E200_HAVE_OUTLINES ON)
+foreach(f ${E200_FONT_OUTLINES})
+  if(NOT EXISTS ${f})
+    set(E200_HAVE_OUTLINES OFF)
+  endif()
+endforeach()
+if(E200_HAVE_OUTLINES AND E200_FONTS_PYTHON)
+  set(shnm ${CMAKE_CURRENT_SOURCE_DIR}/third_party/shinonome/bdf)
+  add_custom_command(
+    OUTPUT ${E200_FONTS}
+    COMMAND ${E200_FONTS_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/make_fonts.py
+            --fonts ${E200_FONTS_SOURCE} --output ${E200_FONTS}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/make_fonts.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/bdf2c.py ${E200_FONT_OUTLINES}
+            ${shnm}/shnm8x16a.bdf ${shnm}/shnm8x16r.bdf ${shnm}/shnmk16.bdf
+    COMMENT "Rendering the smoothed fonts"
+    VERBATIM)
+  add_custom_target(e200fonts ALL DEPENDS ${E200_FONTS})
+elseif(NOT E200_HAVE_OUTLINES)
+  message(WARNING "The outline fonts are not in ${E200_FONTS_SOURCE}, so no "
+                  "smoothed fonts are made and only the bitmap fonts are offered. "
+                  "To get them: python3 tools/fetch_fonts.py")
+else()
+  message(WARNING "Python has no Pillow, so no smoothed fonts are made and only "
+                  "the bitmap fonts are offered (pip install pillow)")
+endif()
+
 # ---- libopus ------------------------------------------------------------------
 
 # Fixed point, as on the device (cmake/opus.cmake); its own warnings only.
@@ -242,6 +293,23 @@ if(E200_BUILD_TESTS)
     COMMENT "Building the test dictionary"
     VERBATIM)
   add_custom_target(e200_test_dict DEPENDS ${E200_TEST_DICT})
+
+  # A small smoothed font for the tests, from text (no Pillow needed).
+  set(E200_TEST_FONTS ${CMAKE_CURRENT_BINARY_DIR}/test_fonts.bin)
+  add_custom_command(
+    OUTPUT ${E200_TEST_FONTS}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/make_fonts.py
+            --text ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/font2/test.txt
+            --output ${E200_TEST_FONTS}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/make_fonts.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/font2/test.txt
+    COMMENT "Building the test font"
+    VERBATIM)
+  add_custom_target(e200_test_fonts DEPENDS ${E200_TEST_FONTS})
+
+  # The fonts tool itself, with Python's own unittest (no Pillow needed).
+  add_test(NAME make_fonts COMMAND ${Python3_EXECUTABLE} -m unittest test_make_fonts
+           WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tools)
 
   add_executable(test_complete tests/test_complete.c)
   target_link_libraries(test_complete PRIVATE e200core)

@@ -16,6 +16,8 @@ Written for people working on ESPuur200's code or hardware.
 | `tools/bdf2c.py` | Converts BDF fonts to C sources at build time. |
 | `tools/fetch_mozc.py` | Downloads the dictionary sources into `third_party/mozc`. |
 | `tools/mkdict.py` | Builds the conversion dictionary (`build/dict.bin`) from them. |
+| `tools/fetch_fonts.py` | Downloads Noto Sans Mono CJK JP into `third_party/noto`. |
+| `tools/make_fonts.py` | Renders it into the smoothed fonts file (`build/fonts.bin`), makes the tests' font from text, and checks or previews a fonts file. |
 | `tools/device_screenshot.py` | Captures the device's screen over its USB console, after pressing keys from a script. |
 | `tools/device_settings.py` | Copies settings files to the device over its USB console. |
 | `tools/storage_test.py` | Runs the device's storage bench checks and reads their results. |
@@ -33,6 +35,7 @@ Written for people working on ESPuur200's code or hardware.
 | `third_party/shinonome/` | Shinonome bitmap fonts (public domain). |
 | `third_party/misaki/` | Misaki 8-dot bitmap font (free to use, change and distribute). |
 | `third_party/mozc/` | Where the Mozc open-source dictionary is downloaded to. Only its README is checked in. |
+| `third_party/noto/` | Where Noto Sans Mono CJK JP (SIL Open Font License 1.1) is downloaded to, for the smoothed fonts. Only its README is checked in. |
 | `third_party/libssh2/` | libssh2 at a pinned, unmerged revision with mbedTLS 4 support and three local fixes, for the device's terminal; its README says which and why. |
 | `port/components/libssh2/` | Builds it as an ESP-IDF component. |
 | `third_party/stb/` | stb's PNG writer and reader (public domain or MIT), for the simulator's screenshots and the render tests' golden images; the desktop build only. |

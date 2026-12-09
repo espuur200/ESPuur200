@@ -17,6 +17,9 @@ CLAUDE.local.md
 # Dictionary sources for Japanese input, downloaded by tools/fetch_mozc.py
 third_party/mozc/*
 !third_party/mozc/README.md
+# The outline fonts for the smoothed glyphs, downloaded by tools/fetch_fonts.py
+third_party/noto/*
+!third_party/noto/README.md
 # ESP-IDF build output and generated configuration for the device ports
 /port/*/build/
 /port/*/build-*/

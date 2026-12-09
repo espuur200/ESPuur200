@@ -22,6 +22,21 @@ cmake -S . -B build && cmake --build build -j   # now also makes build/dict.bin 
 
 Without them everything still builds, and Japanese input gives kana only.
 
+The smoothed fonts (16 dots and up, [ADR-0007](decisions/ADR-0007-Smoothed-Fonts.md))
+are rendered from Noto Sans Mono CJK JP, also downloaded once (about 28 MB),
+by a tool that needs Pillow:
+
+```sh
+sudo apt install python3-pil    # or pip install pillow
+python3 tools/fetch_fonts.py    # into third_party/noto
+cmake -S . -B build && cmake --build build -j   # now also makes build/fonts.bin (7.7 MB)
+python3 tools/make_fonts.py --check build/fonts.bin   # what it holds
+```
+
+Without them, or without Pillow, everything still builds, with the bitmap
+fonts only. The CMake build uses the first Python it finds that has
+Pillow: its own, then `python3` on the PATH.
+
 SDL2 is only needed for the simulator. Without it the core and its tests
 still build. OpenSSL is only needed for text completion: without it the
 simulator is built with no https and cannot reach OpenRouter. libssh2 is
@@ -69,6 +84,9 @@ kernels ThreadSanitizer otherwise sometimes stops at start-up with
   (the record keys, bookmarks, the capture, recovery, the upload order).
 - `hub` runs the Hub's own tests (`server/hub/test_hub.py`) against a Hub it
   starts on this machine; `hermes_read` the read-only Hermes tools'.
+- `make_fonts` checks `tools/make_fonts.py` without Pillow: the 2-bit
+  packing, the test font's file read back glyph for glyph, and broken
+  files refused.
 - `chat` checks the conversation with Hermes: the request, the stream's
   events, the client against a stand-in Hub (tools, errors, timeouts,
   cancel), the conversation saved as a note and taken up again, and the
