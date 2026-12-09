@@ -115,7 +115,11 @@ stood still for 2 s and differs from what the file holds, or at the latest
 30 s after it first differed while typing goes on; moving the cursor alone
 writes nothing. Saving and changing notes change the mark, so the file
 then follows without text. Quitting writes it at once, without text, also
-when the changes are thrown away. `e200_app_checkpoint` writes it now, with
+when the changes are thrown away; those are thrown away from the buffer
+too (the note read again), as the closed editor stays on the host and is
+checkpointed with the other apps before deep standby, which brought the
+text given up back as `Recovered` at the next start until 2026-12-10.
+`e200_app_checkpoint` writes it now, with
 the cursor, before the power goes (deep standby, step 13j); it fails, with
 `Backup failed`, also when there is no session file and the note has
 unsaved changes. The run loop asks the hardware layer after every wait

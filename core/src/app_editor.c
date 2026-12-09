@@ -1647,6 +1647,17 @@ bool e200_app_open_file(e200_app *app, const char *path)
     return true;
 }
 
+/* The changes given up: the note read again as it is on storage, at the
+ * same place. */
+static void read_again(e200_app *app)
+{
+    app->ed.modified = false;
+    size_t cursor = app->ed.cursor;
+    char path[E200_PATH_MAX];
+    strcpy(path, app->path);
+    load_document(app, path, true, cursor);
+}
+
 void e200_app_reopen(e200_app *app)
 {
     ai_reset(app);
@@ -1657,14 +1668,7 @@ void e200_app_reopen(e200_app *app)
     e200_ns_stop(&app->found);
     app->mode = E200_APP_EDIT;
     app->msg[0] = '\0';
-    if (!app->ed.modified) return;
-    /* Closed without saving: the changes were given up, so the note is read
-     * again as it is on storage, at the same place. */
-    app->ed.modified = false;
-    size_t cursor = app->ed.cursor;
-    char path[E200_PATH_MAX];
-    strcpy(path, app->path);
-    load_document(app, path, true, cursor);
+    if (app->ed.modified) read_again(app); /* closed without saving */
 }
 
 /* ---- Keys --------------------------------------------------------------- */
@@ -1702,7 +1706,11 @@ static bool handle_confirm_quit(e200_app *app, const e200_key_event *ev)
         app->mode = E200_APP_EDIT; /* stay, with "Save failed" showing */
         return true;
     case EXIT_NO:
-        /* The changes are thrown away, so is their recovery copy. */
+        /* The changes are thrown away, so is their recovery copy; the text
+         * is read again now, or the checkpoint before deep standby would
+         * keep the closed editor's text as unsaved and bring it back at
+         * the next start. */
+        read_again(app);
         session_write(app, false);
         return false;
     case E200_DLG_CANCEL:

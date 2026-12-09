@@ -922,6 +922,16 @@ static void test_app_session(void)
     CHECK(!press(E200_KEY_CHAR, 'n', 0));
     CHECK(!session_has_text());
     CHECK(file_is(V "/Zeta.md", "z\n"));
+    /* The closed editor stays on the host, which checkpoints it before
+     * deep standby: the text given up must not come back as unsaved (seen
+     * on the CrowPanel, 2026-12-10). */
+    CHECK(!app.ed.modified);
+    CHECK(note_text_is("z\n"));
+    CHECK(e200_app_checkpoint(&app));
+    CHECK(!session_has_text());
+    e200_app_reopen(&app);
+    CHECK(at_note(V "/Zeta.md"));
+    CHECK(note_text_is("z\n"));
     e200_app_close(&app);
 
     /* Unsaved text of a note never saved comes back too. */
