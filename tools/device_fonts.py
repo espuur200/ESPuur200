@@ -8,16 +8,16 @@ The board must run firmware whose partition table has "fonts" (from step
 E11d on: the CoreS3-SE, the Tab5 and the CrowPanel); `idf.py flash` puts
 that table on it, leaving the other partitions where they were. The file is
 checked first (header, size, CRC) and against the partition's size: the
-whole build/fonts.bin is about 7.7 MB, which fits the CoreS3-SE's and the
+whole build/fonts.bin is about 3.8 MB, which fits the CoreS3-SE's and the
 Tab5's 8 MB, while the CrowPanel's 3008 KB takes a smaller file made with
-`make_fonts.py --sizes ... --weights ...`.
+`make_fonts.py --sizes 16,20,24,28` (no 32).
 
 The board is reset into its bootloader through the serial port's RTS and
 DTR, as `idf.py flash` does, the file is written at the partition's offset
 (only the sectors it needs are erased, and esptool checks what it wrote),
 and the board restarts with it, as after any reset: the session brings
-back unsaved text it had kept. Writing 7.7 MB takes about 35 seconds over the
-CoreS3-SE's USB.
+back unsaved text it had kept. Writing the 3.8 MB file takes about 20 seconds
+over the CoreS3-SE's or the Tab5's USB.
 
 Run it from a shell with ESP-IDF's environment (`. ~/esp/esp-idf/export.sh`),
 which has esptool and parttool. Close idf.py monitor first. Not through

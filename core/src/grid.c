@@ -101,6 +101,9 @@ static pen pen_for(const e200_grid *g, unsigned *attrs)
     if ((*attrs & E200_ATTR_DIM) && g->font->cell_h >= 12) p.fg = inverse ? E200_LIGHT : E200_DARK;
     /* Bold inks each pixel's right neighbour, which fills in the glyphs of a
      * font with cells under 6 pixels wide: there bold text is underlined. */
+    /* The bench's weight comparison (e200_font_set_bold_first): a bitmap
+     * font, which has no Bold face, is drawn bold all through. */
+    if (e200_font_bold_first() && g->font->bpp != 2) *attrs |= E200_ATTR_BOLD;
     if (*attrs & E200_ATTR_BOLD) {
         if (g->font->cell_w >= 6)
             p.blit |= E200_BLIT_BOLD;

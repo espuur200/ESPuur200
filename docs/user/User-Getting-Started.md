@@ -49,8 +49,8 @@ CoreS3-SE, the Tab5 and the CrowPanel, once the firmware is flashed, from
 a shell with ESP-IDF's environment:
 
 ```sh
-python3 tools/device_fonts.py                        # build/fonts.bin, about 35 seconds
-python3 tools/make_fonts.py --sizes 16,20,24,32 --weights regular -o crowpanel-fonts.bin
+python3 tools/device_fonts.py                        # build/fonts.bin, about 25 seconds
+python3 tools/make_fonts.py --sizes 16,20,24,28 -o crowpanel-fonts.bin
 python3 tools/device_fonts.py -p /dev/ttyUSB0 crowpanel-fonts.bin   # the CrowPanel's 3008 KB
 ```
 
@@ -140,7 +140,7 @@ ESP-IDF's bundle of root certificates.
 | `E200_HUB_KEY` | The device's key for the Hub (`esp200_hub.py add-key`) | none |
 | `E200_DEVICE` | The device's name in what it captures | `E200_TAILNET_NAME` |
 | `E200_KEYBOARD` | Device only: the layout of a keyboard (I2C or Bluetooth), `us` or `jis` | `us` |
-| `E200_FONT_SMOOTH` | `on` for the smoothed 16-dot font (Noto Sans Mono CJK JP) wherever text is 16 dots, when the device or the simulator has the smoothed fonts; `off` for the bitmap Shinonome | `off` |
+| `E200_FONT_SMOOTH` | `on` for the smoothed 16-dot font (Noto Sans Mono CJK JP Bold) wherever text is 16 dots, when the device or the simulator has the smoothed fonts; `off` for the bitmap Shinonome | `off` |
 | `E200_INK` | Device only (e-paper): how typing reaches the glass, `crisp` (each character black at once) or `soft` (it appears a little sooner and darkens a moment later) | `crisp` |
 | `E200_KEYBOARD_SOURCE` | Device only: the keyboards to start, `any` (every source in the build), `i2c`, `ble` or `none` (the serial console works with each) | the build's, normally `any` |
 | `E200_TAILNET` | Device only (the CoreS3-SE): join the tailnet (`on` or `off`; see below) | `off` |
@@ -209,7 +209,7 @@ file, comments and blank lines are kept as they are.
 | Completion | On or off (`E200_COMPLETE`), the OpenRouter API key, the model |
 | Hub | Its URL and key |
 | Tailnet | On or off, its auth key, the device's name |
-| Display | 16-dot font, Smoothed or Bitmap (`E200_FONT_SMOOTH`): the smoothed Noto Sans Mono CJK JP or the bitmap Shinonome wherever text is 16 dots, when the device has the smoothed fonts; on e-paper boards also E-paper, Crisp or Soft (`E200_INK`); both used at once when saved |
+| Display | 16-dot font, Smoothed or Bitmap (`E200_FONT_SMOOTH`): the smoothed Noto Sans Mono CJK JP Bold or the bitmap Shinonome wherever text is 16 dots, when the device has the smoothed fonts; on e-paper boards also E-paper, Crisp or Soft (`E200_INK`); both used at once when saved |
 
 The date and time formats are how the launcher's clock, Filer's file times
 (with a two-digit year), Calc's dates (see [Calculator](User-Calculator.md)) and the lock show dates and

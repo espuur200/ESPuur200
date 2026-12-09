@@ -10,6 +10,7 @@
  * by Setup, read as each screen is drawn, all on the thread that draws. */
 static const e200_fonts *fonts_in_use;
 static bool smooth16;
+static bool bold_first;
 
 void e200_font_use(const e200_fonts *fonts)
 {
@@ -26,10 +27,23 @@ bool e200_font_smooth16(void)
     return smooth16;
 }
 
+void e200_font_set_bold_first(bool on)
+{
+    bold_first = on;
+}
+
+bool e200_font_bold_first(void)
+{
+    return bold_first;
+}
+
 const e200_font *e200_font_smooth(int px)
 {
-    const e200_font *f = e200_fonts_face(fonts_in_use, px, 0);
-    return f ? f : e200_fonts_face(fonts_in_use, px, 1);
+    /* Bold at 16 and below, Regular above (ADR-0007): the owner's choice on
+     * the glass, step E11e. */
+    const int first = bold_first || px <= E200_FONT_BITMAP_MAX ? 1 : 0;
+    const e200_font *f = e200_fonts_face(fonts_in_use, px, first);
+    return f ? f : e200_fonts_face(fonts_in_use, px, 1 - first);
 }
 
 const e200_font *e200_font_by_px(int px)

@@ -387,6 +387,14 @@ void port_power_command(int c)
         ESP_LOGI(TAG, "16-dot font: %s until restart",
                  e200_font_smooth16() ? "smoothed" : "bitmap");
         break;
+    case 'B':
+        /* Bold before Regular where the fonts file has both, until the
+         * next start: for choosing the weight (step E11e). Seen at the
+         * next key. */
+        e200_font_set_bold_first(!e200_font_bold_first());
+        ESP_LOGI(TAG, "smoothed fonts: %s first until restart",
+                 e200_font_bold_first() ? "Bold" : "Regular");
+        break;
     case 'f':
 #if CONFIG_ESP200_BLE_KEYBOARD
         port_ble_keyboard_forget();

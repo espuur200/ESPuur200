@@ -3,9 +3,9 @@
 Written for people working on ESPuur200's code or hardware.
 
 - **Status:** accepted (2026-12-09), after the smoothed-glyph trial of
-  step E10f ([ADR-0006](ADR-0006-Grey-in-the-Core.md), decision 4). Left
-  open, to be chosen on the boards: Regular or Bold, and which size the
-  CrowPanel does without.
+  step E10f ([ADR-0006](ADR-0006-Grey-in-the-Core.md), decision 4). The
+  weights and the CrowPanel's sizes were chosen on the boards in step E11e
+  (2026-12-09).
 
 ## Decision
 
@@ -18,9 +18,13 @@ are, and Shinonome stays the default at 16 dots.
    sizes of 16, 20, 24, 28 and 32 dots. Under 16 only the bitmap fonts
    are offered: at 12 dots Shinonome read clearer than any smoothed
    rendering in the trial. At 16 both are offered, Shinonome by default,
-   and Setup chooses. Regular and Bold are both made until the choice
-   between them is made on the boards; then only one is kept, unless
-   Bold is wanted for bold text and the flash allows it.
+   and Setup chooses. At 16 the smoothed face is Bold: on the CrowPanel
+   and the Tab5 the owner found Regular too light there, Bold a little
+   heavy but the quicker to read at a glance, and Shinonome the best
+   looking but thin, so Shinonome and the Bold stay side by side in Setup
+   for a while. Above 16 it is Regular, which reads well at 24. Bold text
+   (`**bold**`) is the glyph inked one pixel wider, as in the bitmap fonts,
+   so the file holds one weight a size (3.8 MB rather than 7.7).
 2. **Above 16 dots, only the note's text.** The bars, menus, dialogs and
    the candidate window keep the size of the rest of the interface, so
    that a note can be read large on a small screen without the screen's
@@ -169,7 +173,9 @@ font with `e200_font_by_px`, and today one font sets the whole screen.
   to settle, and keys typed meanwhile reach the glass in about 210-250 ms
   rather than 120-135 (E11d).
 - Which file goes to which board is chosen with `make_fonts.py --sizes`
-  and `--weights`; the CrowPanel's leaves out one size.
+  (and `--weights`, which by default makes the chosen weight of each
+  size); the CrowPanel's leaves out 32 dots (`--sizes 16,20,24,28`,
+  2.77 MB).
 - When to revisit: if the own device has more flash than the CrowPanel,
   if drawing proves too slow (raw glyphs where the flash allows), if
   sizes under 16 dots are wanted smoothed, or if another font is wanted.

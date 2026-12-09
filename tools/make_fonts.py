@@ -6,8 +6,9 @@ third_party/noto) into fixed cells, two bits a pixel, for each size and
 weight asked for. The code points and their widths (one cell or two) are
 Shinonome 16's, so that text takes the same cells in either font.
 
-  make_fonts.py -o build/fonts.bin                   all sizes, both weights
-  make_fonts.py --sizes 16,24 --weights regular -o FILE
+  make_fonts.py -o build/fonts.bin                   all sizes, the chosen weights
+  make_fonts.py --sizes 16,20,24,28 -o FILE          the CrowPanel's (no 32)
+  make_fonts.py --sizes 16,24 --weights regular,bold -o FILE   both weights
   make_fonts.py --text tests/data/font2/test.txt -o FILE   a test font
   make_fonts.py --check FILE                         read a file back
   make_fonts.py --preview FILE --size 24 OUT.png "text"   text drawn from it
@@ -59,6 +60,14 @@ HEADER = struct.Struct("<4sHHIIIIII")
 FACE = struct.Struct("<BBBBB3xIIIIIIII")
 WEIGHTS = {"regular": 0, "bold": 1}
 SIZES = (16, 20, 24, 28, 32)
+# The weight each size is made in unless --weights names others: Bold at
+# 16, where the owner found it the easier to read of the two at a glance,
+# and Regular above it (ADR-0007, step E11e).
+CHOSEN_BOLD = (16,)
+
+
+def chosen_weight(size):
+    return "bold" if size in CHOSEN_BOLD else "regular"
 CODING_DEFLATE = 1
 
 # The glyph's placement in its cell, as in the trial the owner judged
@@ -362,20 +371,24 @@ def make_outline(args):
     except ImportError:
         sys.exit("make_fonts.py: the outline fonts need Pillow (pip install pillow)")
     sizes = [int(s) for s in args.sizes.split(",")]
-    weights = args.weights.split(",")
     for s in sizes:
         if s % 2 or not 8 <= s <= 64:
             sys.exit("a size must be even, 8 to 64: %d" % s)
+    if args.weights == "chosen":
+        pairs = [(chosen_weight(s), s) for s in sizes]
+    else:
+        pairs = [(w, s) for w in args.weights.split(",") for s in sizes]
+    weights = list(dict.fromkeys(w for w, _ in pairs))
     for w in weights:
         if w not in WEIGHTS:
-            sys.exit("a weight is regular or bold: %s" % w)
+            sys.exit("a weight is regular, bold or chosen: %s" % w)
     paths = {w: os.path.join(args.fonts, "NotoSansMonoCJKjp-%s.otf" % w.capitalize())
              for w in weights}
     for p in paths.values():
         if not os.path.exists(p):
             sys.exit("%s is missing: python3 tools/fetch_fonts.py" % p)
     half, full = shinonome_glyphs(args.shinonome)
-    jobs = [(w, s, paths[w], half, full) for w in weights for s in sizes]
+    jobs = [(w, s, paths[w], half, full) for w, s in pairs]
     if args.jobs == 1:
         faces = [render_face(j) for j in jobs]
     else:
@@ -392,9 +405,9 @@ def make_outline(args):
         "Licensed under the SIL Open Font License, Version 1.1 "
         "(https://openfontlicense.org); this file is a Modified Version "
         "under it.\nMade by tools/make_fonts.py from %s with Pillow %s, "
-        "FreeType %s; sizes %s.\n"
+        "FreeType %s; faces %s.\n"
         % (copyright_line, ", ".join(sources), PIL.__version__,
-           features.version("freetype2"), ",".join(map(str, sizes))))
+           features.version("freetype2"), ", ".join("%s %d" % p for p in pairs)))
     return faces, notice
 
 
@@ -458,7 +471,9 @@ def main():
     ap.add_argument("-o", "--output", help="the fonts file to write")
     ap.add_argument("--sizes", default=",".join(map(str, SIZES)),
                     help="cell heights, comma-separated (default %(default)s)")
-    ap.add_argument("--weights", default="regular,bold", help="default %(default)s")
+    ap.add_argument("--weights", default="chosen",
+                    help="regular, bold or both for every size, or chosen: Bold at 16 and "
+                         "Regular above (default %(default)s)")
     ap.add_argument("--fonts", default=os.path.join(ROOT, "third_party", "noto"),
                     help="folder with the outline fonts (tools/fetch_fonts.py)")
     ap.add_argument("--shinonome", default=os.path.join(ROOT, "third_party", "shinonome", "bdf"),

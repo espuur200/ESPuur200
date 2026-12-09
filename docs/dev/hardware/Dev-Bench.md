@@ -58,6 +58,9 @@ note with PgDn and PgUp and reads each key's time; `--file-sizes` names
 the sizes above 16 in the board's fonts file, and `16s` is the smoothed
 16, switched for the run only by the bench command `0x1D P g` (Setup
 would write the settings). It types nothing and puts the size back to 16.
+`0x1D P B` puts the smoothed fonts' Bold before Regular at every size and
+draws the bitmap fonts bold, also for the run only, to compare the weights
+(a file made with `--weights regular,bold` has both).
 `python3 tools/load_bench.py` types the same sentences without a restart,
 with completion off, then on (a few paid requests), then while Wi-Fi goes
 off and on again, and checks key, conversion and memory limits; open a

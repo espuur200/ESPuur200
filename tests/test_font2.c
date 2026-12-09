@@ -225,8 +225,18 @@ static void test_sizes(void)
     /* The file's smaller faces are not offered: the bitmap fonts are. */
     CHECK(e200_font_by_px(8) == &e200_font_misaki8);
     CHECK(e200_font_by_px(10) == &e200_font_naga10);
-    /* Regular before Bold, Bold when it is the only one. */
-    CHECK(e200_font_smooth(8) == e200_fonts_face(&f, 8, 0));
+    /* Bold first at 16 and below, Regular where there is no Bold; above
+     * 16 Regular first. */
+    CHECK(e200_font_smooth(8) == e200_fonts_face(&f, 8, 1));
+    CHECK(e200_font_smooth(16) == r16);
+    CHECK(e200_font_by_px(20) == r20);
+    /* Bold first everywhere (the bench's weight comparison), Regular where
+     * there is no Bold. */
+    e200_font_set_bold_first(true);
+    CHECK(e200_font_bold_first());
+    CHECK(e200_font_smooth(8) == e200_fonts_face(&f, 8, 1));
+    CHECK(e200_font_by_px(20) == r20);
+    e200_font_set_bold_first(false);
     CHECK(e200_font_by_px(16) == &e200_font_shinonome16);
     e200_font_set_smooth16(true);
     CHECK(e200_font_smooth16());

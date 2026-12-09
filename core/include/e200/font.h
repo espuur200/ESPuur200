@@ -114,8 +114,15 @@ void e200_font_use(const e200_fonts *fonts);
 void e200_font_set_smooth16(bool on);
 bool e200_font_smooth16(void);
 
-/* The smoothed face of a cell height in use, Regular before Bold, or
- * NULL. */
+/* Bold before Regular where the file has both, and the bitmap fonts drawn
+ * bold all through, for comparing the weights on a board (the bench
+ * command 0x1D P B, step E11e). Off by default. */
+void e200_font_set_bold_first(bool on);
+bool e200_font_bold_first(void);
+
+/* The smoothed face of a cell height in use, or NULL: at 16 dots and
+ * below Bold before Regular, above them Regular before Bold (Bold first
+ * at every size with e200_font_set_bold_first). */
 const e200_font *e200_font_smooth(int px);
 
 /* The largest bitmap size. Above it a size is smoothed, and only the
