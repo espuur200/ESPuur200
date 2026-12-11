@@ -206,6 +206,8 @@ int e200_app_run(const char *path)
     if (e200_hal_can_restart()) e200_setup_app_set_restart(&setup_app, restart, &host);
     e200_setup_app_set_clock(&setup_app, e200_hal_unix_time, e200_hal_set_time);
     e200_setup_app_set_ink(&setup_app, e200_hal_ink_style);
+    e200_setup_app_set_ble(&setup_app, e200_hal_ble_kbd_state, e200_hal_ble_kbd_forget,
+                           e200_hal_ble_kbd_pair);
     e200_host_add(&host, &e200_setup_host_app, &setup_app);
     e200_launcher_init(&launcher, &host, profile, e200_launcher_device_status);
     e200_launcher_set_owner(&launcher, owner_line);

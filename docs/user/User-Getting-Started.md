@@ -187,7 +187,9 @@ paired with none); the board pairs with it without a passkey, keeps the
 bond, and from then on connects whenever the keyboard wakes and
 advertises (within about 1.5 s; to save power the board looks for it
 less often after its first two minutes, except just after it went away). The log says `ble-kbd: keyboard "NAME" ... connected`. To pair
-another keyboard, restart the board and put that one in pairing mode. Keys
+another keyboard, choose Bluetooth in Setup (below), then Pair new, and
+put the new keyboard in pairing mode within two minutes (or restart the
+board and do so). Keys
 repeat after 500 ms, 30 times a second; Caps Lock works (its light does
 not). The layout is US unless the settings say `E200_KEYBOARD=jis`; on a
 JIS keyboard Hankaku/Zenkaku and Katakana/Hiragana switch Japanese input
@@ -206,7 +208,7 @@ file, comments and blank lines are kept as they are.
 |---|---|
 | Wi-Fi | Up to four networks, the first preferred: a name and a password each (`E200_WIFI_SSID`, `E200_WIFI_PASSWORD`, `_2` to `_4`) |
 | Clock | Date, time (sets the clock at once); Date format (`E200_DATE_FORMAT`: `YYYY-MM-DD`, `YYYY/MM/DD`, `DD/MM/YYYY`, `MM/DD/YYYY`, `DD.MM.YYYY`, `DD-MMM-YYYY`); Time format (`E200_TIME_FORMAT`: `24h` or `12h`); Time zone (`E200_TZ`: a place from a list, or a POSIX rule) |
-| Keyboard | Layout, US or JIS (`E200_KEYBOARD`); Source (`E200_KEYBOARD_SOURCE`) |
+| Keyboard | Layout, US or JIS (`E200_KEYBOARD`); Source (`E200_KEYBOARD_SOURCE`); Bluetooth (not in the file: the keyboard paired, Forget and Pair new, used at once) |
 | Power | Screen off after 30 s to 10 min, or never (`E200_SCREEN_OFF`, seconds, 60 by default); Standby after 5 min to an hour, or never (`E200_STANDBY`, minutes, 15 by default) |
 | Lock | Password (`E200_PASSWORD`); Lock after 1 min to an hour without a key, or only at start (`E200_LOCK_AFTER`, minutes, 0 by default) |
 | Owner | Name, Contact, Note (`E200_OWNER_NAME`, `_CONTACT`, `_NOTE`): the owner's card |
@@ -236,6 +238,21 @@ kept; a zone name such as `Europe/Paris` is not one, as the device has no
 zone database. Without a zone the device runs in UTC and the simulator in
 the desktop's zone. The rules are today's, so a past date in Calc or a
 file's time from before a country changed its rules is shown with today's.
+
+Bluetooth, listed while the device looks for a Bluetooth keyboard
+(Source Any or BLE, on a board built with Bluetooth), shows the keyboard
+paired: its name when it is connected, `Away:` before it when it is not,
+`None paired`, or `Pairing...`. Enter opens a box with what it is and two
+buttons, both used at once, without saving:
+
+- **Pair new** lets the keyboard in use go and, for two minutes, takes a
+  new keyboard put in pairing mode; it then replaces the one paired. If
+  none comes, the one paired connects again after the two minutes. To pair
+  the same keyboard again, Forget it first.
+- **Forget** (asked first) forgets the keyboard and drops it. The device
+  then pairs with none until Pair new or the next start; clear the pairing
+  on the keyboard too, or it may pair again in the first two minutes after
+  a start.
 
 Keys and passwords in Setup, and the lock, are described in [Lock and security](User-Lock-and-Security.md).
 

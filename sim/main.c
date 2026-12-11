@@ -95,6 +95,8 @@ static void usage(const char *argv0)
            "                       mono 16-bit WAV in real time, then silence\n"
            "  E200_SIM_FLUSH_LOG=1 (environment) log each flush that changes pixels,\n"
            "                       with its rows: what an e-paper panel refreshes\n"
+           "  E200_SIM_BLE=NAME    (environment) a pretend Bluetooth keyboard, paired\n"
+           "                       and connected, for Setup's Bluetooth row\n"
            "  --net WIFI[:DBM][,TAILNET]\n"
            "                       what the status row shows of the network\n"
            "                       (default up:-50): WIFI is up, connecting,\n"
@@ -420,6 +422,8 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         static e200_setup_app setup_app;
         e200_setup_app_init(&setup_app, &cfg->profile, cfg->settings);
         e200_setup_app_set_clock(&setup_app, e200_hal_unix_time, e200_hal_set_time);
+        e200_setup_app_set_ble(&setup_app, e200_hal_ble_kbd_state, e200_hal_ble_kbd_forget,
+                               e200_hal_ble_kbd_pair);
         e200_host_add(&host, &e200_setup_host_app, &setup_app);
         static e200_launcher launcher;
         e200_launcher_init(&launcher, &host, &cfg->profile, e200_launcher_device_status);

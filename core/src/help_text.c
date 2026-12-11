@@ -712,8 +712,8 @@ static const e200_help_page setup_pages[] = {
      "A * marks a change not saved yet. Settings are read when the device starts, so a "
      "change is used after a restart.\n"
      "\n"
-     "{Keys and passwords|secret}. {Wi-Fi|wifi}. {The clock|clock}. {Power|power}. "
-     "{The lock|lock}.\n" SHARED_KEYS "\n"
+     "{Keys and passwords|secret}. {Wi-Fi|wifi}. {The clock|clock}. {The keyboard|keyboard}. "
+     "{Power|power}. {The lock|lock}.\n" SHARED_KEYS "\n"
      "{How to use help|help}."},
     {"secret", "Keys and Passwords",
      "The lock's password, the API key, the Hub's key, the tailnet's auth key and the Wi-Fi "
@@ -744,6 +744,22 @@ static const e200_help_page setup_pages[] = {
      "Date format and Time format are how the launcher, Filer, Calc and the lock show and "
      "take dates and times, after a restart. Calc's dates follow the order: DD.MMYYYY with "
      "the day first, MM.DDYYYY with the month first, as in HP Calc. Files keep ISO dates.\n"
+     "\n"
+     "{Back to the index|index}."},
+    {"keyboard", "The Keyboard",
+     "Layout: US or JIS. Source: which keyboards the device looks for, after a restart; the "
+     "serial console's keys work with each.\n"
+     "\n"
+     "Bluetooth, while the device looks for a Bluetooth keyboard: the one paired, by name, "
+     "with Away: before it while it is not connected. Enter opens its box; both buttons act "
+     "at once, without saving.\n"
+     "\n"
+     "Pair new: within two minutes, put the new keyboard in pairing mode. The keyboard in use "
+     "is let go meanwhile; the new one replaces it. If none comes, it connects again.\n"
+     "\n"
+     "Forget: the keyboard is forgotten and let go, and none is paired until Pair new or the "
+     "next start. Clear the pairing on the keyboard too, or it may pair again in the first "
+     "two minutes after a start.\n"
      "\n"
      "{Back to the index|index}."},
     {"power", "Power",

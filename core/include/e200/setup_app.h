@@ -19,6 +19,9 @@
  * for later. Closing it (F6 in the launcher, or the program closing) asks
  * about changes not saved.
  *
+ * The Bluetooth keyboard's row is not in the file either: it shows the
+ * keyboard paired, and its box forgets it or pairs a new one at once.
+ *
  * The settings are read by the target at its start, so what is saved is
  * used after a restart. Like the other apps it needs no hardware layer:
  * the file and the restart come from the owner. */
@@ -29,6 +32,7 @@
 #include <stdint.h>
 
 #include "e200/dialog.h"
+#include "e200/hal.h"
 #include "e200/help.h"
 #include "e200/host.h"
 #include "e200/menu.h"
@@ -64,11 +68,19 @@ typedef struct {
     char clock_text[40];       /* the clock's row as last drawn */
     bool clock_known;
     int64_t shown_minute;
+    /* The Bluetooth keyboard (e200_hal_ble_kbd_*); NULL state: none. */
+    bool (*ble_state)(e200_ble_kbd_state *st);
+    void (*ble_forget)(void);
+    void (*ble_pair)(void);
+    e200_ble_kbd_state ble; /* as last read */
+    bool ble_on;            /* the target has one running: the row is listed */
+    char ble_text[48];      /* its row as last drawn */
+    e200_ble_kbd_state ble_boxed; /* what its open box shows */
 
     e200_setup_slot *slots; /* NULL until read */
     bool loaded;               /* the file was read (it may not exist) */
     int sel;                   /* the row chosen, an item of the list */
-    int top;                   /* the first row shown */
+    int top;                   /* the first row shown, counted in rows listed */
     int rows_shown;            /* rows of the list at the last draw */
     char msg[E200_SETUP_APP_MSG_MAX];
 
@@ -105,6 +117,11 @@ void e200_setup_app_set_clock(e200_setup_app *a, int64_t (*now)(void), bool (*se
 /* The target's e-paper style (e200_hal_ink_style): Setup lists Display
  * only when it returns 0 or more for -1, and sets a style saved at once. */
 void e200_setup_app_set_ink(e200_setup_app *a, int (*ink)(int style));
+
+/* The Bluetooth keyboard (e200_hal_ble_kbd_state, _forget, _pair): Setup
+ * lists its row while `state` returns true. */
+void e200_setup_app_set_ble(e200_setup_app *a, bool (*state)(e200_ble_kbd_state *st),
+                            void (*forget)(void), void (*pair)(void));
 
 /* Choose the row of a name in the file ("E200_TZ") or of a label shown
  * ("Network 2", "Date, time"). False if there is none. */

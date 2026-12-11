@@ -13,8 +13,18 @@
  *
  * Pairing with a keyboard not yet bonded is allowed while none is bonded,
  * and for PAIR_WINDOW_MS after start-up, so that a neighbour's keyboard
- * left in pairing mode is not taken at any other time. To pair another
- * keyboard, restart the board and put the keyboard in pairing mode.
+ * left in pairing mode is not taken at any other time. Setup's Bluetooth
+ * row (e200_hal_ble_kbd_*, hal.h) also opens such a window (Pair new),
+ * in which the keyboards bonded are passed over, so that the one in use
+ * does not come straight back; the first new keyboard opened in it
+ * replaces the bonds, and when the window ends with none the bonded ones
+ * are taken again. Its Forget clears the bonds and then allows no pairing
+ * until Pair new or the next start: a forgotten keyboard still holds its
+ * half of the bond, and ZMK's advertising to reconnect looks like its
+ * pairing mode.
+ *
+ * The keyboard's name, which the bonds do not keep, is kept in NVS for
+ * Setup to show while the keyboard is away.
  *
  * The keyboard's address is not logged in full; its name is. */
 #include <string.h>
@@ -35,6 +45,7 @@
 #include "host/util/util.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
+#include "nvs.h"
 #include "nvs_flash.h"
 
 #include "e200/hal.h"
@@ -67,9 +78,36 @@ static ble_addr_t found;
 static volatile bool have_found;
 static bool warned_report;
 
+/* Started: Setup's row is listed. */
+static volatile bool running;
+/* The link up now (CONNECT to DISCONNECT), and the bonded identity of the
+ * keyboard on it once encrypted: written by NimBLE's host task, read by
+ * Setup's calls on the editor's. */
+static volatile uint16_t link_handle = BLE_HS_CONN_HANDLE_NONE;
+static ble_addr_t link_id;
+static volatile bool have_link_id;
+/* Setup's Pair new: open until pair_until_ms. After Forget: no pairing. */
+static volatile bool pair_new, pair_hold;
+static volatile uint32_t pair_until_ms;
+/* The keyboard being opened was bonded already (the keyboard task). */
+static volatile bool opening_known;
+/* Bonds, counted on NimBLE's tasks for Setup to read (refresh_bonds). */
+static volatile int bonds;
+/* The keyboard opened (its reports read), its name, and the name kept in
+ * NVS for the one bonded last; under names_lock. */
+static portMUX_TYPE names_lock = portMUX_INITIALIZER_UNLOCKED;
+static bool open_now;
+static char open_name[40], kept_name[40];
+
+#define NVS_SPACE "e200kbd"
+#define NVS_NAME  "name"
+
+static void refresh_bonds(void);
+
 static void on_sync(void)
 {
     ble_hs_util_ensure_addr(0);
+    refresh_bonds();
     xSemaphoreGive(synced);
 }
 
@@ -95,8 +133,26 @@ static int bond_count(void)
     return ble_store_util_bonded_peers(peers, &n, MAX_BONDS) == 0 ? n : 0;
 }
 
+/* Count the bonds again, where they may have changed, for Setup. */
+static void refresh_bonds(void)
+{
+    bonds = bond_count();
+}
+
+/* Setup's pairing window is open; when it has run out, it is closed. */
+static bool pair_new_open(void)
+{
+    if (!pair_new) return false;
+    if ((int32_t)(pair_until_ms - (uint32_t)e200_hal_millis()) > 0) return true;
+    pair_new = false;
+    ESP_LOGI(TAG, "no new keyboard paired; taking the bonded ones again");
+    return false;
+}
+
 static bool pairing_allowed(void)
 {
+    if (pair_new_open()) return true;
+    if (pair_hold) return false;
     return e200_hal_millis() < PAIR_WINDOW_MS || bond_count() == 0;
 }
 
@@ -108,7 +164,7 @@ static bool wanted(const struct ble_gap_disc_desc *d)
     if (d->event_type != BLE_HCI_ADV_RPT_EVTYPE_ADV_IND &&
         d->event_type != BLE_HCI_ADV_RPT_EVTYPE_DIR_IND)
         return false;
-    if (bonded(&d->addr)) return true;
+    if (bonded(&d->addr)) return !pair_new_open(); /* Pair new: a new one only */
     if (d->event_type == BLE_HCI_ADV_RPT_EVTYPE_DIR_IND) return false;
 
     struct ble_hs_adv_fields f;
@@ -120,7 +176,7 @@ static bool wanted(const struct ble_gap_disc_desc *d)
     if (!hid || !(f.flags & (BLE_HS_ADV_F_DISC_LTD | BLE_HS_ADV_F_DISC_GEN))) return false;
     if (!pairing_allowed()) {
         static bool told;
-        if (!told) ESP_LOGI(TAG, "a keyboard is in pairing mode; restart to pair it");
+        if (!told) ESP_LOGI(TAG, "a keyboard is in pairing mode; Setup's Pair new takes it");
         told = true;
         return false;
     }
@@ -254,6 +310,8 @@ static int link_event(struct ble_gap_event *ev, void *arg)
     switch (ev->type) {
     case BLE_GAP_EVENT_CONNECT:
         if (ev->connect.status != 0) break;
+        link_handle = ev->connect.conn_handle;
+        have_link_id = false;
         connect_us = esp_timer_get_time();
         if (ble_gap_security_initiate(ev->connect.conn_handle) != 0) {
             ESP_LOGW(TAG, "encryption did not start; reading the keyboard anyway");
@@ -283,12 +341,22 @@ static int link_event(struct ble_gap_event *ev, void *arg)
         }
         ESP_LOGI(TAG, "encrypted %lld ms after connecting",
                  (long long)((esp_timer_get_time() - connect_us) / 1000));
+        {
+            struct ble_gap_conn_desc d;
+            if (ble_gap_conn_find(ev->enc_change.conn_handle, &d) == 0) {
+                link_id = d.peer_id_addr;
+                have_link_id = true;
+            }
+        }
         log_params("link", ev->enc_change.conn_handle);
+        refresh_bonds(); /* a new keyboard is bonded by now */
         holding = false;
         hidh_cb(&held, hidh_arg);
         break; /* and the HID host sees the change too */
 
     case BLE_GAP_EVENT_DISCONNECT:
+        link_handle = BLE_HS_CONN_HANDLE_NONE;
+        have_link_id = false;
         if (holding) return fail_connect(ev->disconnect.reason);
         break;
 
@@ -343,6 +411,49 @@ int __wrap_ble_gap_connect(uint8_t own_addr_type, const ble_addr_t *peer_addr,
                                   params ? params : &conn_params, link_event, NULL);
 }
 
+/* Copy a name, cut on a character's boundary. */
+static void copy_name(char *dst, size_t cap, const char *src)
+{
+    size_t n = strlen(src);
+    if (n >= cap) {
+        n = cap - 1;
+        while (n > 0 && ((unsigned char)src[n] & 0xC0) == 0x80) n--;
+    }
+    memcpy(dst, src, n);
+    dst[n] = '\0';
+}
+
+/* Keep the name of the keyboard bonded last, when it changed (a write to
+ * flash, so only then); "" takes it out. */
+static void keep_name(const char *name)
+{
+    portENTER_CRITICAL(&names_lock);
+    bool same = strcmp(kept_name, name) == 0;
+    if (!same) copy_name(kept_name, sizeof kept_name, name);
+    portEXIT_CRITICAL(&names_lock);
+    if (same) return;
+    nvs_handle_t h;
+    if (nvs_open(NVS_SPACE, NVS_READWRITE, &h) != ESP_OK) return;
+    if (name[0])
+        nvs_set_str(h, NVS_NAME, name);
+    else
+        nvs_erase_key(h, NVS_NAME);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+/* Forget every bond but the keyboard on the link (Pair new done). */
+static void forget_others(const ble_addr_t *keep)
+{
+    ble_addr_t peers[MAX_BONDS];
+    int n = 0;
+    if (ble_store_util_bonded_peers(peers, &n, MAX_BONDS) != 0) return;
+    int gone = 0;
+    for (int i = 0; i < n; i++)
+        if (ble_addr_cmp(&peers[i], keep) != 0 && ble_store_util_delete_peer(&peers[i]) == 0) gone++;
+    ESP_LOGI(TAG, "new keyboard paired; %d other bond(s) forgotten", gone);
+}
+
 static void hidh_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
@@ -356,6 +467,23 @@ static void hidh_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             ESP_LOGI(TAG, "keyboard \"%s\" (..:%02x:%02x) connected", name ? name : "",
                      a ? a[1] : 0, a ? a[0] : 0);
             connected = true;
+            portENTER_CRITICAL(&names_lock);
+            open_now = true;
+            copy_name(open_name, sizeof open_name, name ? name : "");
+            portEXIT_CRITICAL(&names_lock);
+            if (pair_new_open() && opening_known) {
+                /* A bonded keyboard found just before Pair new: let it go
+                 * again, so that the window stays for a new one. */
+                ESP_LOGI(TAG, "a bonded keyboard during Pair new; letting it go");
+                uint16_t h = link_handle;
+                if (h != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
+            } else if (pair_new && have_link_id) {
+                ble_addr_t keep = link_id;
+                forget_others(&keep);
+                pair_new = false;
+            }
+            refresh_bonds();
+            if (name && name[0]) keep_name(name);
             port_report_memory("keyboard");
         }
         break;
@@ -370,7 +498,15 @@ static void hidh_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     case ESP_HIDH_CLOSE_EVENT:
         ESP_LOGI(TAG, "keyboard gone (reason %d)", p->close.reason);
         port_keys_post_release();
-        fast_until_ms = (uint32_t)e200_hal_millis() + FAST_AFTER_LOSS_MS;
+        portENTER_CRITICAL(&names_lock);
+        open_now = false;
+        open_name[0] = '\0';
+        portEXIT_CRITICAL(&names_lock);
+        {
+            /* Fast for a while, or longer while Pair new's window is. */
+            uint32_t until = (uint32_t)e200_hal_millis() + FAST_AFTER_LOSS_MS;
+            if ((int32_t)(until - fast_until_ms) > 0) fast_until_ms = until;
+        }
         connected = false;
         xSemaphoreGive(wake);
         break;
@@ -382,7 +518,68 @@ static void hidh_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 void port_ble_keyboard_forget(void)
 {
     int rc = ble_store_clear();
+    bonds = 0;
+    keep_name("");
     ESP_LOGI(TAG, "bonds forgotten (%d); %d left", rc, bond_count());
+}
+
+/* ---- Setup's Bluetooth row (hal.h) ------------------------------------------ */
+
+bool e200_hal_ble_kbd_state(e200_ble_kbd_state *st)
+{
+    memset(st, 0, sizeof *st);
+    if (!running) return false;
+    st->paired = bonds;
+    portENTER_CRITICAL(&names_lock);
+    st->connected = open_now;
+    if (open_now)
+        memcpy(st->name, open_name, sizeof st->name);
+    else if (st->paired > 0)
+        memcpy(st->name, kept_name, sizeof st->name);
+    portEXIT_CRITICAL(&names_lock);
+    if (pair_new_open()) {
+        int32_t left = (int32_t)(pair_until_ms - (uint32_t)e200_hal_millis());
+        st->pairing_s = (int)((left + 999) / 1000);
+    }
+    return true;
+}
+
+/* Let the keyboard on the link go (its close event scans again), or else
+ * start the scan afresh at the pace now wanted. */
+static void scan_again(void)
+{
+    uint16_t h = link_handle;
+    if (h != BLE_HS_CONN_HANDLE_NONE) {
+        ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
+        return;
+    }
+    if (ble_gap_disc_active()) ble_gap_disc_cancel(); /* no DISC_COMPLETE follows */
+    xSemaphoreGive(wake);
+}
+
+void e200_hal_ble_kbd_forget(void)
+{
+    if (!running) return;
+    pair_new = false;
+    pair_hold = true;
+    int rc = ble_store_clear();
+    bonds = 0;
+    keep_name("");
+    ESP_LOGI(TAG, "Setup: bonds forgotten (%d); no pairing until Pair new", rc);
+    uint16_t h = link_handle;
+    if (h != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
+}
+
+void e200_hal_ble_kbd_pair(void)
+{
+    if (!running) return;
+    uint32_t until = (uint32_t)e200_hal_millis() + PAIR_WINDOW_MS;
+    pair_until_ms = until;
+    fast_until_ms = until;
+    pair_hold = false;
+    pair_new = true;
+    ESP_LOGI(TAG, "Setup: pairing a new keyboard for %d s", PAIR_WINDOW_MS / 1000);
+    scan_again();
 }
 
 static void host_task(void *arg)
@@ -410,6 +607,7 @@ static void keyboard_task(void *arg)
         }
         ble_addr_t addr = found;
         bool known = bonded(&addr);
+        opening_known = known;
         ESP_LOGI(TAG, "%s keyboard (..:%02x:%02x); connecting", known ? "bonded" : "new",
                  addr.val[1], addr.val[0]);
         /* Set before the open: its open event comes on the HID host's own
@@ -442,6 +640,12 @@ esp_err_t port_ble_keyboard_start(void)
         err = nvs_flash_init();
     }
     ESP_RETURN_ON_ERROR(err, TAG, "NVS");
+    nvs_handle_t h;
+    if (nvs_open(NVS_SPACE, NVS_READONLY, &h) == ESP_OK) {
+        size_t len = sizeof kept_name;
+        if (nvs_get_str(h, NVS_NAME, kept_name, &len) != ESP_OK) kept_name[0] = '\0';
+        nvs_close(h);
+    }
 
     synced = xSemaphoreCreateBinary();
     wake = xSemaphoreCreateBinary();
@@ -476,5 +680,6 @@ esp_err_t port_ble_keyboard_start(void)
     if (xTaskCreateWithCaps(keyboard_task, "ble kbd", 4096, NULL, 2, NULL, MALLOC_CAP_SPIRAM) !=
         pdPASS)
         return ESP_ERR_NO_MEM;
+    running = true;
     return ESP_OK;
 }

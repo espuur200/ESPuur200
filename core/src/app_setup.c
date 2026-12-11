@@ -24,7 +24,8 @@ typedef enum {
     I_CHOICE, /* one of a few values, stepped through */
     I_TEXT,   /* a line of text */
     I_SECRET, /* a key: never shown, only replaced or cleared */
-    I_CLOCK   /* the clock itself, set at once: not in the file */
+    I_CLOCK,  /* the clock itself, set at once: not in the file */
+    I_BLE     /* the Bluetooth keyboard, acted on at once: not in the file */
 } item_kind;
 
 typedef struct {
@@ -72,6 +73,8 @@ static const item items[] = {
     {I_HEAD, "Keyboard", NULL, NULL, NULL, NULL, NULL},
     {I_CHOICE, "Layout", "E200_KEYBOARD", kbd_values, kbd_names, NULL, NULL},
     {I_CHOICE, "Source", "E200_KEYBOARD_SOURCE", src_values, src_names, NULL, NULL},
+    /* Listed only while the target has a Bluetooth keyboard running. */
+    {I_BLE, "Bluetooth", NULL, NULL, NULL, NULL, NULL},
     {I_HEAD, "Power", NULL, NULL, NULL, NULL, NULL},
     {I_CHOICE, "Screen off", "E200_SCREEN_OFF", off_values, off_names, NULL, NULL},
     {I_CHOICE, "Standby", "E200_STANDBY", standby_values, standby_names, NULL, NULL},
@@ -115,9 +118,9 @@ struct e200_setup_slot {
 };
 
 /* The boxes. */
-enum { D_NONE, D_TEXT, D_SECRET, D_WIFI, D_QUIT, D_RESTART, D_CLOCK };
+enum { D_NONE, D_TEXT, D_SECRET, D_WIFI, D_QUIT, D_RESTART, D_CLOCK, D_BLE, D_BLE_FORGET };
 /* What their buttons give. */
-enum { B_OK = 1, B_CLEAR, B_YES, B_NO, B_RESTART };
+enum { B_OK = 1, B_CLEAR, B_YES, B_NO, B_RESTART, B_PAIR };
 
 /* Menu commands. */
 enum { SC_EDIT = 1, SC_SAVE, SC_REVERT, SC_LEAVE, SC_HELP, SC_HELP_HELP };
@@ -161,6 +164,47 @@ void e200_setup_app_set_clock(e200_setup_app *a, int64_t (*now)(void), bool (*se
 {
     a->now = now;
     a->set_time = set;
+}
+
+/* ---- The Bluetooth keyboard ------------------------------------------------- */
+
+/* Read its state: the row is listed while the target has one running. */
+static void ble_read(e200_setup_app *a)
+{
+    a->ble_on = a->ble_state && a->ble_state(&a->ble);
+    if (!a->ble_on) memset(&a->ble, 0, sizeof a->ble);
+}
+
+void e200_setup_app_set_ble(e200_setup_app *a, bool (*state)(e200_ble_kbd_state *st),
+                            void (*forget)(void), void (*pair)(void))
+{
+    a->ble_state = state;
+    a->ble_forget = forget;
+    a->ble_pair = pair;
+    ble_read(a);
+}
+
+static const char *ble_name(const e200_setup_app *a)
+{
+    return a->ble.name[0] ? a->ble.name : "A keyboard";
+}
+
+/* What its row shows, and whether that is dimmed (nothing typing). */
+static bool ble_row(const e200_setup_app *a, char *out, size_t cap)
+{
+    const e200_ble_kbd_state *s = &a->ble;
+    if (s->pairing_s > 0) {
+        snprintf(out, cap, "Pairing...");
+        return false;
+    }
+    if (s->paired <= 0) {
+        snprintf(out, cap, "None paired");
+        return true;
+    }
+    char more[16] = "";
+    if (s->paired > 1) snprintf(more, sizeof more, " +%d", s->paired - 1);
+    snprintf(out, cap, "%s%s%s", s->connected ? "" : "Away: ", ble_name(a), more);
+    return !s->connected;
 }
 
 bool e200_setup_app_changed(const e200_setup_app *a)
@@ -222,7 +266,8 @@ static bool load(e200_setup_app *a)
         const char *k = it->key;
         switch (it->kind) {
         case I_HEAD:
-        case I_CLOCK: break;
+        case I_CLOCK:
+        case I_BLE: break;
         case I_WIFI:
             copy(sl->value, s->wifi[net].ssid);
             sl->set = s->wifi[net].password[0] != '\0';
@@ -351,10 +396,17 @@ static bool save(e200_setup_app *a)
 
 /* ---- Moving ----------------------------------------------------------------- */
 
+/* Listed: in the list for this target. */
+static bool listed(const e200_setup_app *a, int i)
+{
+    return i >= 0 && i < a->n_items && (items[i].kind != I_BLE || a->ble_on);
+}
+
 bool e200_setup_app_choose(e200_setup_app *a, const char *name)
 {
+    ble_read(a);
     for (int i = 0; i < a->n_items; i++)
-        if (items[i].kind != I_HEAD &&
+        if (items[i].kind != I_HEAD && listed(a, i) &&
             ((items[i].key && items[i].key[0] && strcmp(items[i].key, name) == 0) ||
              strcmp(items[i].label, name) == 0)) {
             a->sel = i;
@@ -365,7 +417,7 @@ bool e200_setup_app_choose(e200_setup_app *a, const char *name)
 
 static bool choosable(const e200_setup_app *a, int i)
 {
-    return i >= 0 && i < a->n_items && items[i].kind != I_HEAD;
+    return listed(a, i) && items[i].kind != I_HEAD;
 }
 
 /* Move the choice by `step` rows (or to an end), past the headings. */
@@ -439,6 +491,72 @@ static void text_box(e200_setup_app *a, int i)
     e200_dialog_set_text(&a->dlg, 0, a->slots[i].value);
 }
 
+/* The Bluetooth keyboard's box: what it is, Forget and Pair new. */
+static void ble_box(e200_setup_app *a)
+{
+    ble_read(a);
+    const e200_ble_kbd_state *s = &a->ble;
+    box_begin(a, "Bluetooth keyboard", D_BLE, a->sel, B_PAIR);
+    if (s->pairing_s > 0)
+        snprintf(a->dlg_line[0], sizeof a->dlg_line[0], "Pairing: %d:%02d left.",
+                 s->pairing_s / 60, s->pairing_s % 60);
+    else if (s->paired <= 0)
+        snprintf(a->dlg_line[0], sizeof a->dlg_line[0], "No keyboard is paired.");
+    else
+        snprintf(a->dlg_line[0], sizeof a->dlg_line[0], "%.40s, %s.", ble_name(a),
+                 s->connected ? "connected" : "not connected");
+    box_add(a, E200_DLG_TEXT, a->dlg_line[0], E200_KEY_NONE, 0);
+    if (s->paired > 1) {
+        snprintf(a->dlg_line[1], sizeof a->dlg_line[1], "%d keyboards are paired.", s->paired);
+        box_add(a, E200_DLG_TEXT, a->dlg_line[1], E200_KEY_NONE, 0);
+    }
+    box_add(a, E200_DLG_TEXT, "Pair new: within 2 minutes, put", E200_KEY_NONE, 0);
+    box_add(a, E200_DLG_TEXT, "the new keyboard in pairing mode.", E200_KEY_NONE, 0);
+    if (s->connected)
+        box_add(a, E200_DLG_TEXT, "This one is let go meanwhile.", E200_KEY_NONE, 0);
+    box_add(a, E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL);
+    int forget = box_add(a, E200_DLG_BUTTON, "&Forget", E200_KEY_NONE, B_CLEAR);
+    box_add(a, E200_DLG_BUTTON, "&Pair new", E200_KEY_NONE, B_PAIR);
+    box_open(a);
+    if (s->paired <= 0 || !a->ble_forget) a->dlg.disabled[forget] = true;
+    a->ble_boxed = *s;
+}
+
+static bool ble_same(const e200_ble_kbd_state *x, const e200_ble_kbd_state *y)
+{
+    return x->paired == y->paired && x->connected == y->connected &&
+           x->pairing_s == y->pairing_s && strcmp(x->name, y->name) == 0;
+}
+
+/* The box open while the keyboard comes or goes, or the pairing time runs
+ * down: built again from the new state, the focus on the same button
+ * (Cancel if that one is now disabled). */
+static void ble_box_again(e200_setup_app *a)
+{
+    int cmd = a->dlg.focus >= 0 && a->dlg.focus < a->dlg_spec.count
+                  ? a->dlg_controls[a->dlg.focus].cmd : E200_DLG_CANCEL;
+    ble_box(a);
+    for (int i = 0; i < a->dlg_spec.count; i++)
+        if (a->dlg_controls[i].cmd == cmd && !a->dlg.disabled[i]) a->dlg.focus = i;
+}
+
+/* Forget asks first: the keyboard may be the one typing. */
+static void ble_forget_box(e200_setup_app *a)
+{
+    box_begin(a, "Forget", D_BLE_FORGET, a->sel, B_YES);
+    if (a->ble.paired > 1)
+        snprintf(a->dlg_line[0], sizeof a->dlg_line[0], "Forget the %d keyboards?", a->ble.paired);
+    else
+        snprintf(a->dlg_line[0], sizeof a->dlg_line[0], "Forget %.40s?",
+                 a->ble.name[0] ? a->ble.name : "the keyboard");
+    box_add(a, E200_DLG_TEXT, a->dlg_line[0], E200_KEY_NONE, 0);
+    box_add(a, E200_DLG_TEXT, "Clear it on the keyboard too,", E200_KEY_NONE, 0);
+    box_add(a, E200_DLG_TEXT, "or it may pair again at a start.", E200_KEY_NONE, 0);
+    box_add(a, E200_DLG_BUTTON, "Cancel", E200_KEY_NONE, E200_DLG_CANCEL);
+    box_add(a, E200_DLG_BUTTON, "&Forget", E200_KEY_NONE, B_YES);
+    box_open(a);
+}
+
 static void edit(e200_setup_app *a, int step)
 {
     if (!a->slots || !choosable(a, a->sel)) return;
@@ -447,6 +565,7 @@ static void edit(e200_setup_app *a, int step)
     a->msg[0] = '\0';
     switch (it->kind) {
     case I_HEAD: break;
+    case I_BLE: ble_box(a); break;
     case I_CLOCK: {
         if (!a->set_time) {
             set_msg(a, "This clock cannot be set");
@@ -590,6 +709,26 @@ static e200_host_result answer(e200_setup_app *a, int cmd)
     }
     if (cmd == E200_DLG_CANCEL) {
         box_close(a);
+        return E200_HOST_STAY;
+    }
+    if (kind == D_BLE) {
+        box_close(a);
+        if (cmd == B_PAIR && a->ble_pair) {
+            a->ble_pair();
+            ble_read(a);
+            set_msg(a, "Pairing: 2 min");
+        } else if (cmd == B_CLEAR) {
+            ble_forget_box(a);
+        }
+        return E200_HOST_STAY;
+    }
+    if (kind == D_BLE_FORGET) {
+        box_close(a);
+        if (cmd == B_YES && a->ble_forget) {
+            a->ble_forget();
+            ble_read(a);
+            set_msg(a, "Forgotten");
+        }
         return E200_HOST_STAY;
     }
     if (kind == D_CLOCK) {
@@ -861,6 +1000,7 @@ static e200_host_result key(void *self, const e200_key_event *ev)
         return cmd ? run_cmd(a, cmd) : E200_HOST_STAY;
     }
     load(a);
+    ble_read(a);
     bool plain = !(ev->mods & (E200_MOD_CTRL | E200_MOD_ALT));
     int page = a->rows_shown > 1 ? a->rows_shown - 1 : 1;
     if (ev->key != E200_KEY_NONE) a->msg[0] = '\0';
@@ -931,6 +1071,7 @@ static const char *shown_value(const e200_setup_app *a, int i)
         return it->dflt ? it->dflt : "Not set";
     case I_SECRET: return sl->set ? "Set (hidden)" : "Not set";
     case I_CLOCK: return a->clock_text;
+    case I_BLE: return a->ble_text;
     }
     return "";
 }
@@ -974,6 +1115,10 @@ static void render(void *self, e200_fb *fb)
     else
         snprintf(a->clock_text, sizeof a->clock_text, "Not known");
     a->shown_minute = now / 60;
+    /* The Bluetooth keyboard's row, as it is now. */
+    ble_read(a);
+    bool ble_dim = ble_row(a, a->ble_text, sizeof a->ble_text);
+    if (a->slots && !choosable(a, a->sel)) move(a, -1);
 
     const char *info = a->msg;
     if (!info[0] && e200_setup_app_changed(a)) info = "Not saved";
@@ -987,15 +1132,22 @@ static void render(void *self, e200_fb *fb)
         /* Keep the choice in sight, with its heading when it is the first
          * of its part. */
         a->rows_shown = rows;
-        if (a->sel < a->top) a->top = a->sel;
-        if (a->sel - 1 >= 0 && items[a->sel - 1].kind == I_HEAD && a->sel - 1 < a->top)
-            a->top = a->sel - 1;
-        if (a->sel >= a->top + rows) a->top = a->sel - rows + 1;
+        /* The rows listed, and where the choice is among them; top counts
+         * rows listed. */
+        int vis[N_ITEMS], nv = 0, at = 0;
+        for (int i = 0; i < a->n_items; i++)
+            if (listed(a, i)) {
+                if (i == a->sel) at = nv;
+                vis[nv++] = i;
+            }
+        if (at < a->top) a->top = at;
+        if (at - 1 >= 0 && items[vis[at - 1]].kind == I_HEAD && at - 1 < a->top) a->top = at - 1;
+        if (at >= a->top + rows) a->top = at - rows + 1;
         if (a->top < 0) a->top = 0;
         int label_cols = LABEL_COLS;
         if (label_cols > g.cols / 3) label_cols = g.cols / 3;
-        for (int r = 0; r < rows && a->top + r < a->n_items; r++) {
-            int i = a->top + r;
+        for (int r = 0; r < rows && a->top + r < nv; r++) {
+            int i = vis[a->top + r];
             int row = top + r;
             const item *it = &items[i];
             if (it->kind == I_HEAD) {
@@ -1010,7 +1162,8 @@ static void render(void *self, e200_fb *fb)
             e200_grid_put(&g, 3, row, it->label, label_cols - 1, attrs);
             bool plain_value = (it->kind == I_TEXT && sl->value[0]) ||
                                (it->kind == I_WIFI && sl->value[0]) || it->kind == I_CHOICE ||
-                               (it->kind == I_CLOCK && a->clock_known);
+                               (it->kind == I_CLOCK && a->clock_known) ||
+                               (it->kind == I_BLE && !ble_dim);
             e200_grid_put(&g, 3 + label_cols, row, shown_value(a, i), g.cols - 4 - label_cols,
                           plain_value ? attrs : attrs | E200_ATTR_DIM);
         }
@@ -1032,13 +1185,28 @@ static void render(void *self, e200_fb *fb)
 
 /* ---- On the host ------------------------------------------------------------ */
 
-/* Drawn again when the clock's minute moves on. */
+/* Drawn again when the clock's minute moves on, or the Bluetooth
+ * keyboard's row changes (paired, connected, gone), or what its open box
+ * shows (the pairing time left, too). */
 static bool tick(void *self, uint64_t now_ms, bool online)
 {
     e200_setup_app *a = self;
     (void)now_ms;
     (void)online;
-    return a->now && a->slots && a->now() / 60 != a->shown_minute;
+    if (!a->slots) return false;
+    bool again = a->now && a->now() / 60 != a->shown_minute;
+    if (a->ble_state) {
+        bool was_on = a->ble_on;
+        ble_read(a);
+        char row[sizeof a->ble_text];
+        ble_row(a, row, sizeof row);
+        if (was_on != a->ble_on || strcmp(row, a->ble_text) != 0) again = true;
+        if (a->dlg_kind == D_BLE && !ble_same(&a->ble, &a->ble_boxed)) {
+            ble_box_again(a);
+            again = true;
+        }
+    }
+    return again;
 }
 
 static bool wants_tick(const void *self)

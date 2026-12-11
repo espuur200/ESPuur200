@@ -85,6 +85,27 @@ two minutes after start-up, so that a neighbour's keyboard in pairing mode
 is not taken later. It then opens the device through the HID host, which
 connects, starts security and reads the report maps.
 
+Setup's Bluetooth row (`e200_hal_ble_kbd_state`, `_forget` and `_pair` in
+`hal.h`, built in `ble_keyboard.c`, stubs in `keyboard.c` for a build
+without BLE) shows the keyboard and acts on it at once, outside the
+settings file. Its name, which NimBLE's bonds do not keep, is written to
+NVS (namespace `e200kbd`) when a keyboard with a new name opens, so that
+the row can name it while it is away; a bond made before names were kept
+shows as "A keyboard" until it next connects. **Pair new** opens a
+two-minute pairing window with the fast scan, drops the link to the
+keyboard in use, and passes over the bonded keyboards meanwhile: a ZMK
+keyboard advertising to reconnect sets the same flags as in pairing mode,
+so the old keyboard would otherwise come straight back. The first new
+keyboard opened in the window replaces every other bond; if none comes,
+the window ends and the bonded keyboards are taken again. **Forget**
+clears every bond and drops the link, then allows no pairing until Pair
+new or the next start: the forgotten keyboard still holds its half of the
+bond, and without the hold its reconnecting would be taken as pairing at
+once (no bond means pairing allowed). At the next start the first two
+minutes allow pairing again, so a keyboard not cleared on its own side may
+pair again then. The bench command `0x1D P f` still clears the bonds
+without the hold.
+
 Two faults in ESP-IDF v6.1's HID host on NimBLE (`nimble_hidh.c`) kept
 every key from arriving; both were found with the scripted keyboard below.
 A misplaced brace from the commit "Address review comments for hidd / hidh

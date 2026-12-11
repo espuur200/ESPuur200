@@ -731,6 +731,151 @@ static void test_setup_ink(void)
     remove(FILE_NAME);
 }
 
+/* ---- The Bluetooth keyboard ----------------------------------------------------- */
+
+static e200_ble_kbd_state fake_ble;
+static bool fake_ble_on;
+static int ble_forgets, ble_pairs;
+static bool fake_ble_state(e200_ble_kbd_state *st)
+{
+    *st = fake_ble;
+    return fake_ble_on;
+}
+static void fake_ble_forget(void)
+{
+    ble_forgets++;
+    fake_ble.paired = 0;
+    fake_ble.connected = false;
+    fake_ble.name[0] = '\0';
+}
+static void fake_ble_pair(void)
+{
+    ble_pairs++;
+    fake_ble.connected = false;
+    fake_ble.pairing_s = 120;
+}
+
+static e200_host_result alt(e200_setup_app *a, char c)
+{
+    e200_key_event ev = {E200_KEY_CHAR, (uint32_t)c, E200_MOD_ALT};
+    return e200_setup_host_app.key(a, &ev);
+}
+
+static void test_setup_ble(void)
+{
+    e200_display_profile p;
+    CHECK(e200_profile_parse("320x240", &p));
+    write_file(FILE_NAME, "# mine\n");
+    static e200_setup_app a;
+
+    /* No hooks, or none running: the row is not listed; Down from Source
+     * goes on to Power. */
+    start(&a, &p);
+    CHECK(!e200_setup_app_choose(&a, "Bluetooth"));
+    fake_ble_on = false;
+    e200_setup_app_set_ble(&a, fake_ble_state, fake_ble_forget, fake_ble_pair);
+    CHECK(!e200_setup_app_choose(&a, "Bluetooth"));
+    CHECK(e200_setup_app_choose(&a, "E200_KEYBOARD_SOURCE"));
+    press(&a, E200_KEY_DOWN);
+    CHECK(e200_setup_app_choose(&a, "E200_SCREEN_OFF"));
+    int screen_off = a.sel;
+    CHECK(e200_setup_app_choose(&a, "E200_KEYBOARD_SOURCE"));
+    press(&a, E200_KEY_DOWN);
+    CHECK_EQ(a.sel, screen_off);
+    e200_setup_app_close(&a);
+
+    /* Running, one keyboard connected: listed after Source. */
+    memset(&fake_ble, 0, sizeof fake_ble);
+    fake_ble_on = true;
+    fake_ble.paired = 1;
+    fake_ble.connected = true;
+    snprintf(fake_ble.name, sizeof fake_ble.name, "ZMK Keyboard");
+    start(&a, &p);
+    e200_setup_app_set_ble(&a, fake_ble_state, fake_ble_forget, fake_ble_pair);
+    CHECK(e200_setup_app_choose(&a, "E200_KEYBOARD_SOURCE"));
+    press(&a, E200_KEY_DOWN);
+    CHECK(e200_setup_app_choose(&a, "Bluetooth"));
+    int ble_row = a.sel;
+    CHECK(e200_setup_app_choose(&a, "E200_KEYBOARD_SOURCE"));
+    press(&a, E200_KEY_DOWN);
+    CHECK_EQ(a.sel, ble_row);
+    draw(&a);
+    CHECK_STR(a.ble_text, "ZMK Keyboard");
+    /* Its changes go to the target, never to the file. */
+    CHECK(!e200_setup_host_app.tick(&a, 0, true));
+    fake_ble.connected = false;
+    CHECK(e200_setup_host_app.tick(&a, 0, true));
+    draw(&a);
+    CHECK_STR(a.ble_text, "Away: ZMK Keyboard");
+    CHECK(!e200_setup_host_app.tick(&a, 0, true));
+    fake_ble.paired = 2;
+    fake_ble.connected = true;
+    draw(&a);
+    CHECK_STR(a.ble_text, "ZMK Keyboard +1");
+    fake_ble.paired = 1;
+    fake_ble.name[0] = '\0'; /* paired before names were kept */
+    draw(&a);
+    CHECK_STR(a.ble_text, "A keyboard");
+    snprintf(fake_ble.name, sizeof fake_ble.name, "ZMK Keyboard");
+
+    /* Enter: the box. Pair new pairs at once. */
+    press(&a, E200_KEY_ENTER);
+    CHECK_STR(a.dlg_title, "Bluetooth keyboard");
+    CHECK_STR(a.dlg_line[0], "ZMK Keyboard, connected.");
+    alt(&a, 'p');
+    CHECK_EQ(ble_pairs, 1);
+    CHECK_STR(a.msg, "Pairing: 2 min");
+    draw(&a);
+    CHECK_STR(a.ble_text, "Pairing...");
+    press(&a, E200_KEY_ENTER);
+    CHECK_STR(a.dlg_line[0], "Pairing: 2:00 left.");
+    /* The open box follows the time left and the keyboard coming, the
+     * focus staying on its button. */
+    press(&a, E200_KEY_TAB);
+    int focus = a.dlg_controls[a.dlg.focus].cmd;
+    CHECK(focus != E200_DLG_CANCEL);
+    CHECK(!e200_setup_host_app.tick(&a, 0, true));
+    fake_ble.pairing_s = 119;
+    CHECK(e200_setup_host_app.tick(&a, 0, true));
+    CHECK_STR(a.dlg_line[0], "Pairing: 1:59 left.");
+    CHECK_EQ(a.dlg_controls[a.dlg.focus].cmd, focus);
+    fake_ble.pairing_s = 0;
+    fake_ble.connected = true;
+    CHECK(e200_setup_host_app.tick(&a, 0, true));
+    CHECK_STR(a.dlg_line[0], "ZMK Keyboard, connected.");
+    CHECK_STR(a.dlg_title, "Bluetooth keyboard");
+    CHECK_EQ(a.dlg_controls[a.dlg.focus].cmd, focus);
+    press(&a, E200_KEY_ESC);
+    CHECK(a.dlg_title[0] && !e200_setup_host_app.asking(&a));
+
+    /* Forget asks first; Cancel keeps it. */
+    press(&a, E200_KEY_ENTER);
+    alt(&a, 'f');
+    CHECK_STR(a.dlg_title, "Forget");
+    CHECK_STR(a.dlg_line[0], "Forget ZMK Keyboard?");
+    press(&a, E200_KEY_ESC);
+    CHECK_EQ(ble_forgets, 0);
+    press(&a, E200_KEY_ENTER);
+    alt(&a, 'f');
+    alt(&a, 'f');
+    CHECK_EQ(ble_forgets, 1);
+    CHECK_STR(a.msg, "Forgotten");
+    draw(&a);
+    CHECK_STR(a.ble_text, "None paired");
+    /* With none paired, Forget is not offered. */
+    press(&a, E200_KEY_ENTER);
+    CHECK_STR(a.dlg_line[0], "No keyboard is paired.");
+    alt(&a, 'f');
+    CHECK_EQ(ble_forgets, 1);
+    CHECK_STR(a.dlg_title, "Bluetooth keyboard");
+    press(&a, E200_KEY_ESC);
+
+    CHECK(!e200_setup_app_changed(&a));
+    CHECK(file_is(FILE_NAME, "# mine\n"));
+    e200_setup_app_close(&a);
+    remove(FILE_NAME);
+}
+
 /* ---- Time zones ------------------------------------------------------------------ */
 
 static void use_tz(const char *rule)
@@ -862,6 +1007,7 @@ int main(void)
     test_lock();
     test_setup_rows();
     test_setup_ink();
+    test_setup_ble();
     test_zones();
     return check_report("test_settings");
 }

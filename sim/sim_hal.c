@@ -576,6 +576,49 @@ int e200_hal_ink_style(int style)
     return -1; /* the window is no e-paper */
 }
 
+/* E200_SIM_BLE=NAME: a Bluetooth keyboard of that name, paired and
+ * connected, for Setup's Bluetooth row. Pair opens the window that no
+ * keyboard comes into (the one there is let go meanwhile and back after
+ * it), Forget forgets it. Without it the simulator has no Bluetooth
+ * keyboard, and Setup leaves the row out. */
+static struct {
+    int read; /* 0 not yet, 1 none, 2 there */
+    char name[40];
+    bool paired;
+    uint64_t pair_until;
+} sim_ble;
+
+bool e200_hal_ble_kbd_state(e200_ble_kbd_state *st)
+{
+    memset(st, 0, sizeof *st);
+    if (!sim_ble.read) {
+        const char *name = getenv("E200_SIM_BLE");
+        sim_ble.read = name ? 2 : 1;
+        if (name) {
+            snprintf(sim_ble.name, sizeof sim_ble.name, "%s", name);
+            sim_ble.paired = true;
+        }
+    }
+    if (sim_ble.read != 2) return false;
+    uint64_t now = e200_hal_millis();
+    if (sim_ble.pair_until > now) st->pairing_s = (int)((sim_ble.pair_until - now + 999) / 1000);
+    st->paired = sim_ble.paired ? 1 : 0;
+    st->connected = sim_ble.paired && !st->pairing_s;
+    if (sim_ble.paired) snprintf(st->name, sizeof st->name, "%s", sim_ble.name);
+    return true;
+}
+
+void e200_hal_ble_kbd_forget(void)
+{
+    sim_ble.paired = false;
+    sim_ble.pair_until = 0;
+}
+
+void e200_hal_ble_kbd_pair(void)
+{
+    if (sim_ble.read == 2) sim_ble.pair_until = e200_hal_millis() + 2 * 60 * 1000;
+}
+
 int e200_hal_battery(bool *charging)
 {
     *charging = false;

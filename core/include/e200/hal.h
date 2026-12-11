@@ -50,6 +50,30 @@ int e200_hal_brightness(int delta);
 #define E200_INK_SOFT  1
 int e200_hal_ink_style(int style);
 
+/* ---- Bluetooth keyboard (Setup's Bluetooth row) ------------------------ */
+
+typedef struct {
+    int paired;     /* keyboards paired with the device (one, as a rule) */
+    bool connected; /* one of them is connected and typing now */
+    /* The keyboard connected, or else the one paired last; "" when its
+     * name is not known (paired before the device kept names). */
+    char name[40];
+    int pairing_s;  /* seconds left to pair a new keyboard (Pair), 0 for none */
+} e200_ble_kbd_state;
+
+/* The Bluetooth LE keyboard's state. False when the target has none
+ * running (left out of the build, or out of E200_KEYBOARD_SOURCE): Setup
+ * then leaves its row out. */
+bool e200_hal_ble_kbd_state(e200_ble_kbd_state *st);
+/* Forget every keyboard paired, dropping the one connected. No keyboard
+ * is paired again until Pair, or until the first two minutes after the
+ * next start: a keyboard keeps its half of the pairing and may ask. */
+void e200_hal_ble_kbd_forget(void);
+/* For two minutes, take a new keyboard in pairing mode, letting the one
+ * connected go and passing over those paired. Once a new one is paired
+ * the others are forgotten; if none is, the paired ones come back. */
+void e200_hal_ble_kbd_pair(void);
+
 /* ---- Keyboard --------------------------------------------------------- */
 
 typedef enum {

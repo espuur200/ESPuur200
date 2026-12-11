@@ -88,3 +88,16 @@ void port_keyboard_start(void)
     if (wanted(source, "ble")) started("ble", port_ble_keyboard_start());
 #endif
 }
+
+#if !CONFIG_ESP200_BLE_KEYBOARD
+/* No Bluetooth keyboard in this build: Setup leaves its row out. */
+bool e200_hal_ble_kbd_state(e200_ble_kbd_state *st)
+{
+    memset(st, 0, sizeof *st);
+    return false;
+}
+
+void e200_hal_ble_kbd_forget(void) {}
+
+void e200_hal_ble_kbd_pair(void) {}
+#endif
