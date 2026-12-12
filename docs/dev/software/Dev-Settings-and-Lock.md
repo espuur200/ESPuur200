@@ -23,11 +23,15 @@ number punctuation, memory and battery have nothing to set on this device.
   Completion (`E200_COMPLETE`, `OPENROUTER_API_KEY`, `E200_MODEL`); Hub
   (`E200_HUB_URL`, `E200_HUB_KEY`); Tailnet (`E200_TAILNET`,
   `E200_TAILNET_AUTH_KEY`, `E200_TAILNET_NAME`); and last Display: the
-  16-dot font (`E200_FONT_SMOOTH`, applied with `e200_font_set_smooth16`)
-  and, only on a target whose `e200_hal_ink_style(-1)` is 0 or more (the
-  e-paper boards), E-paper (`E200_INK`), which `e200_setup_app_set_ink`
-  hands Setup. Setup applies both at once when saved, besides the run
-  loop applying them at start. A choice steps through
+  16-dot font (`E200_FONT_SMOOTH`, applied with `e200_font_set_smooth16`),
+  Rotation (`E200_ROTATION`), only on a target whose
+  `e200_hal_display_rotation(-1)` is 0 or more (handed to Setup by
+  `e200_setup_app_set_rotation`), and, only on a target whose
+  `e200_hal_ink_style(-1)` is 0 or more (the e-paper boards), E-paper
+  (`E200_INK`), which `e200_setup_app_set_ink` hands Setup. Setup applies
+  them at once when saved, besides the run loop applying them at start;
+  Setup's next draw clears the whole framebuffer, which is the full flush
+  a driver needs to put the screen up turned. A choice steps through
   its values (Enter, Space, Left and Right): the power and lock times are
   a few fixed values (30 s to 10 min, 5 min to an hour, 1 min to an hour,
   and Never or At start only); a value in the file that is not one of
@@ -208,6 +212,7 @@ described in the section given:
 | `E200_STANDBY` | minutes, 0 (never) to 1440 (`15`) | device | Power states |
 | `E200_FONT_SMOOTH` | `on`/`off` (`off`) | both | `e200_font_set_smooth16`, [Architecture overview](Dev-Architecture-Overview.md#smoothed-fonts) |
 | `E200_INK` | `crisp` or `soft` (`crisp`) | device (e-paper) | `e200_hal_ink_style`, [Port: CrowPanel 5.79](../hardware/Port-CrowPanel-579.md) |
+| `E200_ROTATION` | `0` or `180` (`0`) | both | `e200_hal_display_rotation`; each board's display page |
 | `E200_PASSWORD` | printable ASCII, up to 63 (none: no lock) | both | Lock |
 | `E200_LOCK_AFTER` | minutes, 0 (only at start) to 1440 (`0`) | both | Lock |
 | `E200_OWNER_NAME`, `_CONTACT`, `_NOTE` | up to 63 bytes each (none) | both | Lock, [Owner's card](#owners-card) |

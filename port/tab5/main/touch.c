@@ -7,8 +7,10 @@
  *     (Home and End when long).
  * Positions are mapped from the portrait panel to the 640x360 editor screen
  * the way hal_display.c draws it (logical x = (1278 - native row) / 2, y =
- * native column / 2). A tap on text does not place the cursor yet: that needs
- * a pointer event in the core. */
+ * native column / 2; turned 180 degrees, x and y count from the other
+ * ends, so that a tap still lands on what is drawn under it). A tap on
+ * text does not place the cursor yet: that needs a pointer event in the
+ * core. */
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -42,6 +44,10 @@ static esp_lcd_touch_handle_t tp;
 static void to_logical(uint16_t nx, uint16_t ny, int *x, int *y)
 {
     int lx = (PANEL_H - 2 - (int)ny) / 2, ly = (int)nx / 2;
+    if (tab5_display_rotation() == 180) {
+        lx = LOGICAL_W - 1 - lx;
+        ly = LOGICAL_H - 1 - ly;
+    }
     *x = lx < 0 ? 0 : lx >= LOGICAL_W ? LOGICAL_W - 1 : lx;
     *y = ly < 0 ? 0 : ly >= LOGICAL_H ? LOGICAL_H - 1 : ly;
 }

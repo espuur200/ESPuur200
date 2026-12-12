@@ -23,4 +23,17 @@ screen (another app) comes up with a full refresh, which flashes the panel
 for about two seconds; so does the screen going off after a good deal of
 typing, which clears what the changes left.
 
+When it sleeps, the glass keeps the last screen, with a crescent moon at
+the right of the top row: the moon alone after a minute without a key
+(`E200_SCREEN_OFF`), when any key brings it back at once; the moon with a
+"z" after 15 minutes (`E200_STANDBY`), in deep standby. From deep standby
+the MENU button starts
+it again, as does the reset button, with the note and the cursor where they
+were. Its keyboard's interrupt line, which would let a key do the same, is
+not wired yet. It goes to deep standby with the USB cable in too (the
+board cannot tell a computer from a charger there); `E200_STANDBY=0` keeps
+it from that, so the screen-off idle is as far as it goes. In deep standby
+the console is silent until the board is woken or reset (the tools that
+reset it, such as `device_screenshot.py --reset`, do).
+
 The rest (settings, the dictionary) is as in [Getting started](../User-Getting-Started.md). How its e-paper is driven is in [Port: CrowPanel 5.79](../../dev/hardware/Port-CrowPanel-579.md).

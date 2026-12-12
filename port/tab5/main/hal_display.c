@@ -53,6 +53,7 @@ static const e200_fb *shown_fb; /* the framebuffer the editor draws in, for the 
  * ADR-0006. A build in colour (CONFIG_ESP200_FB_RGB565) writes the
  * framebuffer's own RGB565 pixels instead. */
 static uint16_t shade_px[4];
+static int rotation; /* 0 or 180 (e200_hal_display_rotation) */
 
 static uint16_t to565(e200_color c)
 {
@@ -285,8 +286,9 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
 }
 
 /* Logical (x, y) is shown at native column 2y and row PANEL_H - 2 - 2x
- * (checked by eye, 2026-12-05), each as a 2x2 block. Walk x in the outer
- * loop so that the writes run along a native row. */
+ * (checked by eye, 2026-12-05), each as a 2x2 block; turned 180 degrees,
+ * (x, y) is shown where (LOGICAL_W - 1 - x, LOGICAL_H - 1 - y) would be.
+ * Walk x in the outer loop so that the writes run along a native row. */
 static void flush(const e200_fb *fb, e200_rect dirty)
 {
     shown_fb = fb;
@@ -302,8 +304,10 @@ static void flush(const e200_fb *fb, e200_rect dirty)
     if (!shade_px[E200_SHADE_W])
         for (int i = 0; i < 4; i++) shade_px[i] = to565(e200_shade_color(i));
     const bool colour = fb->format == E200_FB_FORMAT_RGB565;
+    const bool turned = rotation == 180;
     for (int x = x0; x < x1; x++) {
-        uint16_t *top = frame + (size_t)(PANEL_H - 2 - 2 * x) * PANEL_W;
+        const int tx = turned ? LOGICAL_W - 1 - x : x;
+        uint16_t *top = frame + (size_t)(PANEL_H - 2 - 2 * tx) * PANEL_W;
         const size_t col = (size_t)(x >> 3);
         const unsigned shift = 7u - (unsigned)(x & 7);
         for (int y = y0; y < y1; y++) {
@@ -314,16 +318,34 @@ static void flush(const e200_fb *fb, e200_rect dirty)
                 const size_t at = (size_t)y * fb->stride + col;
                 c = shade_px[((fb->hi[at] >> shift) & 1u) << 1 | ((fb->lo[at] >> shift) & 1u)];
             }
-            uint16_t *p = top + 2 * y;
+            uint16_t *p = top + 2 * (turned ? LOGICAL_H - 1 - y : y);
             p[0] = c;
             p[1] = c;
             p[PANEL_W] = c;
             p[PANEL_W + 1] = c;
         }
     }
-    commit_rows(PANEL_H - 2 * x1, PANEL_H - 2 * x0);
+    if (turned)
+        commit_rows(2 * x0, 2 * x1);
+    else
+        commit_rows(PANEL_H - 2 * x1, PANEL_H - 2 * x0);
     last_flush_us = esp_timer_get_time() - t0;
     last_flush_rows = y1 - y0;
+}
+
+/* The next flush of the whole framebuffer draws all of it turned. */
+int e200_hal_display_rotation(int degrees)
+{
+    if ((degrees == 0 || degrees == 180) && degrees != rotation) {
+        rotation = degrees;
+        ESP_LOGI(TAG, "rotation %d", rotation);
+    }
+    return rotation;
+}
+
+int tab5_display_rotation(void)
+{
+    return rotation;
 }
 
 /* The screen dump, in the form tools/device_screenshot.py reads (as on the

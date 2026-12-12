@@ -163,6 +163,7 @@ int e200_app_run(const char *path)
     e200_datefmt_set(style, settings.clock_12h);
     e200_hal_power_timeouts(settings.screen_off_s, settings.standby_min);
     e200_hal_ink_style(settings.ink_soft ? E200_INK_SOFT : E200_INK_CRISP);
+    e200_hal_display_rotation(settings.rotation);
     e200_font_set_smooth16(settings.font_smooth);
     e200_lock_init(&lock, profile, &settings, e200_hal_unix_time, e200_hal_millis());
     make_owner_line(&settings);
@@ -206,6 +207,7 @@ int e200_app_run(const char *path)
     if (e200_hal_can_restart()) e200_setup_app_set_restart(&setup_app, restart, &host);
     e200_setup_app_set_clock(&setup_app, e200_hal_unix_time, e200_hal_set_time);
     e200_setup_app_set_ink(&setup_app, e200_hal_ink_style);
+    e200_setup_app_set_rotation(&setup_app, e200_hal_display_rotation);
     e200_setup_app_set_ble(&setup_app, e200_hal_ble_kbd_state, e200_hal_ble_kbd_forget,
                            e200_hal_ble_kbd_pair);
     e200_host_add(&host, &e200_setup_host_app, &setup_app);
@@ -249,7 +251,12 @@ int e200_app_run(const char *path)
     e200_net_status net;
     e200_hal_net_status(&net);
     e200_indicator_update(&net, e200_hal_millis());
+    e200_ble_kbd_state kbd;
+    e200_indicator_keyboard(e200_hal_ble_kbd_state(&kbd) && kbd.connected);
     draw(&fb);
+    /* A panel that keeps its picture while the device sleeps (e-paper)
+     * shows the sleep in the status row (indicator.h); others go dark. */
+    const bool keeps_picture = (profile->flags & E200_DISPLAY_SLOW_REFRESH) != 0;
 
     for (;;) {
         /* Wake often only while a suggestion is due or arriving. */
@@ -279,11 +286,23 @@ int e200_app_run(const char *path)
         /* The status row's network icons (indicator.h). */
         e200_hal_net_status(&net);
         if (e200_indicator_update(&net, e200_hal_millis())) redraw = true;
-        /* Deep standby: the session first, with the cursor where it is.
-         * When the target stays on (the write failed), the editor goes on
-         * and says why. */
+        if (e200_indicator_keyboard(e200_hal_ble_kbd_state(&kbd) && kbd.connected)) redraw = true;
+        /* Short idle's icon: drawn now, and the target puts the panel to
+         * sleep at the next wait, so the glass keeps it. */
+        if (keeps_picture &&
+            e200_indicator_power(e200_hal_power_idle() ? E200_POWER_IDLE : E200_POWER_AWAKE))
+            redraw = true;
+        /* Deep standby: the session first, with the cursor where it is;
+         * then, on a panel that keeps its picture, the standby icon, which
+         * the target puts on the glass before its supplies go off. When
+         * the target stays on (the write failed), the editor goes on and
+         * says why. */
         if (e200_hal_power_down_due()) {
-            e200_hal_power_down(e200_host_checkpoint(&host));
+            const bool saved = e200_host_checkpoint(&host);
+            if (saved && keeps_picture && e200_indicator_power(E200_POWER_STANDBY)) draw(&fb);
+            e200_hal_power_down(saved);
+            if (keeps_picture)
+                e200_indicator_power(e200_hal_power_idle() ? E200_POWER_IDLE : E200_POWER_AWAKE);
             redraw = true;
         }
         if (redraw) draw(&fb);

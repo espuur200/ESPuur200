@@ -164,6 +164,9 @@ CONFIG_ML_NET_STACKS_IN_PSRAM=y
 # The I2C keyboard's interrupt line on the GPIO header (G14; SDA G17, SCL
 # G18 in board.c): an RTC GPIO, so a key wakes deep standby.
 CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO=14
+# The Menu button (G2, 4.7 kOhm pull-up, low while pressed) wakes the board
+# from deep standby too.
+CONFIG_ESP200_WAKE_BUTTON_GPIO=2
 # The CH340 gives no sign of a host, so one is taken to be there: no light
 # sleep while the board runs (power.c). E8 measures without it.
 CONFIG_ESP200_CONSOLE_KEEPS_AWAKE=y

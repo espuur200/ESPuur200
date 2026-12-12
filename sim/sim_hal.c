@@ -16,6 +16,7 @@ static sim_config cfg;
 static SDL_Window *window;
 static SDL_Renderer *renderer;
 static SDL_Texture *texture;
+static int rotation; /* the window's picture turned, in degrees: 0 or 180 */
 
 static e200_key_event queue[QUEUE_LEN];
 static int q_head, q_count;
@@ -39,7 +40,11 @@ static bool pop(e200_key_event *ev)
 static void present(void)
 {
     SDL_RenderClear(renderer);
-    SDL_RenderCopy(renderer, texture, NULL, NULL);
+    if (rotation == 180)
+        SDL_RenderCopyEx(renderer, texture, NULL, NULL, 0.0, NULL,
+                         (SDL_RendererFlip)(SDL_FLIP_HORIZONTAL | SDL_FLIP_VERTICAL));
+    else
+        SDL_RenderCopy(renderer, texture, NULL, NULL);
     SDL_RenderPresent(renderer);
 }
 
@@ -570,10 +575,27 @@ int e200_hal_brightness(int delta)
     return -1; /* the desktop's screen is the desktop's to set */
 }
 
+/* The simulator never idles. */
+bool e200_hal_power_idle(void)
+{
+    return false;
+}
+
 int e200_hal_ink_style(int style)
 {
     (void)style;
     return -1; /* the window is no e-paper */
+}
+
+/* The window turns as a board's panel would; --screenshot saves the
+ * framebuffer as the core drew it, as a board's screen dump does. */
+int e200_hal_display_rotation(int degrees)
+{
+    if (degrees == 0 || degrees == 180) {
+        rotation = degrees;
+        if (renderer) present();
+    }
+    return rotation;
 }
 
 /* E200_SIM_BLE=NAME: a Bluetooth keyboard of that name, paired and

@@ -1,5 +1,13 @@
-/* The network icons at the right end of the status row: Wi-Fi as a fan of
- * three arcs, and the tailnet as a padlock when it is in use.
+/* The icons at the right end of the status row: the power state when the
+ * device sleeps, the Bluetooth rune while a Bluetooth keyboard is
+ * connected, Wi-Fi as a fan of three arcs, and the tailnet as a padlock
+ * when it is in use.
+ *
+ * The power state (e200_indicator_power) is for a panel that keeps its
+ * picture while the device sleeps (e-paper): a crescent moon in short
+ * idle, when any key brings the device back at once, and the moon with a
+ * "z" in deep standby, when a key or the wake button starts it afresh.
+ * Awake, there is no such icon.
  *
  * Wi-Fi: up shows one to three solid arcs for the signal and the rest
  * dotted; joining fills the arcs in turn; off on purpose (short idle) is
@@ -28,6 +36,21 @@ extern "C" {
  * different from before, so that the screen is drawn again. NULL clears
  * the icons. */
 bool e200_indicator_update(const e200_net_status *net, uint64_t now_ms);
+
+typedef enum {
+    E200_POWER_AWAKE,   /* no icon */
+    E200_POWER_IDLE,    /* short idle: the screen "off" */
+    E200_POWER_STANDBY  /* deep standby (or the device off) */
+} e200_power_icon;
+
+/* Show the power state. Returns true when the icons look different from
+ * before. e200_indicator_update(NULL) clears it too. */
+bool e200_indicator_power(e200_power_icon state);
+
+/* Show the Bluetooth rune (true: a Bluetooth keyboard is connected) or
+ * not. Returns true when the icons look different from before.
+ * e200_indicator_update(NULL) clears it too. */
+bool e200_indicator_keyboard(bool connected);
 
 /* Cells the icons take in a row, 0 when there are none. */
 int e200_indicator_cells(void);

@@ -92,7 +92,10 @@ CoreS3-SE ([Port: CoreS3-SE](Port-CoreS3-SE.md)): `ESP200_FB_FORMAT` in
 `sdkconfig.colour`. With `CONFIG_ESP200_LATENCY_TRACE` it logs an
 `[e200-lat]` line a key as the other boards do (`tools/font_bench.py`,
 `tools/ime_bench.py`); a whole screen's flush into the frame takes 42-47 ms
-(2026-12-09).
+(2026-12-09). Turned 180 degrees (`E200_ROTATION`,
+`e200_hal_display_rotation`), each pixel (x, y) is drawn where (639 - x,
+359 - y) would be, at the same cost; the screen dump stays the right way
+up.
 
 A write to the internal flash freezes the cache that the scan-out reads the
 PSRAM frame through, and the glass flashes blue (ESP-IDF's underrun log
@@ -160,7 +163,8 @@ Dictation and memos work as on the CoreS3-SE.
 720×1280), every 20 ms with the screen on and every 150 ms with it off, and
 turns touches into keys through `port_keys_post_text`. Positions go from
 the portrait panel to the 640×360 screen as `hal_display.c` draws it
-(`to_logical`). A finger lands lower than the row it aims at, so the zones
+(`to_logical`), turned with the picture when it is turned 180 degrees, so
+that a tap still lands on what is drawn under it. A finger lands lower than the row it aims at, so the zones
 are generous.
 
 - A tap on the bottom row is F1-F10, by 64-pixel slot.

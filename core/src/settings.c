@@ -204,6 +204,12 @@ bool e200_settings_set(e200_settings *s, const char *key, const char *value)
         else return false;
         return true;
     }
+    if (strcmp(key, "E200_ROTATION") == 0) {
+        if (strcmp(value, "0") == 0) s->rotation = 0;
+        else if (strcmp(value, "180") == 0) s->rotation = 180;
+        else return false;
+        return true;
+    }
     if (strcmp(key, "E200_STANDBY") == 0) return set_int(&s->standby_min, value, 0, 1440);
     if (strcmp(key, "E200_LOCK_AFTER") == 0) return set_int(&s->lock_after_min, value, 0, 1440);
     if (strcmp(key, "E200_PASSWORD") == 0) {

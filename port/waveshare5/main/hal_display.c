@@ -196,6 +196,14 @@ int e200_hal_ink_style(int style)
     return -1;
 }
 
+/* Not developed further (CLAUDE.md): the picture is not turned, and Setup
+ * does not offer it. */
+int e200_hal_display_rotation(int degrees)
+{
+    (void)degrees;
+    return -1;
+}
+
 int e200_hal_brightness(int delta)
 {
     (void)delta;

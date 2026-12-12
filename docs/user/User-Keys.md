@@ -34,10 +34,15 @@ right, and F5-F8 with F10 under them. An empty box is a key that does
 nothing there.
 
 The status row at the top shows the network at its right end, in every app
-(the terminal keeps it while a session runs):
+(the terminal keeps it while a session runs), a Bluetooth keyboard while
+one is connected, and on an e-paper device, which keeps its picture while
+it sleeps, whether it is asleep:
 
 | Icon | Meaning |
 |---|---|
+| Bluetooth rune | A Bluetooth keyboard is connected; it goes when the keyboard drops (Setup's Keyboard, Bluetooth, says more) |
+| Crescent moon | E-paper only: the screen is "off" (short idle, after `E200_SCREEN_OFF`). Any key brings it back at once, and the key is kept |
+| Crescent moon with a "z" | E-paper only: deep standby (after `E200_STANDBY`). A key on the keyboard, or the CrowPanel's Menu button, starts it again, with the note and the cursor where they were; the waking key may be lost |
 | Wi-Fi fan, 1 to 3 solid arcs | Up; the solid arcs are the signal (about -70 and -60 dBm between them) |
 | Arcs filling in turn | Joining |
 | All dotted | Off on purpose: Wi-Fi is off in short idle, and comes back with a key |

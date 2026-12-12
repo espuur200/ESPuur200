@@ -317,13 +317,30 @@ connected BLE keyboard was not tried. A completion arrives as one
 refresh. `top` over SSH redraws about twice a second, a 111 ms refresh
 each.
 
-Deep standby leaves the last image on the glass: `port_rails_off` first
-waits for the display task to have the controllers asleep (a refresh or
-the full refresh of short idle may take up to 2.3 s), takes the panel's
-lines low and holds them, then cuts the panel's ground switch. Waking is a
-new start, which shows the screen after a full refresh (about 3.8 s from
-the reset). Only the reset wakes it until the buttons or the keyboard's
-line are wired (E4).
+Deep standby leaves the last image on the glass, with the status row's
+standby icon (a crescent moon with a "z", drawn by the run loop once the
+session is written): `port_rails_off` first waits, up to 8 s, for the
+display task to have put that screen on the glass and the controllers
+asleep (the engine moves what changed, without short idle's full refresh;
+with the engine off, a refresh or the full refresh of short idle may take
+up to 2.3 s), takes the panel's lines low and holds them, then cuts the
+panel's ground switch. Short idle's crescent moon goes up the same way:
+`power.c` puts the panel to sleep one key wait after short idle begins, and
+the engine finishes moving before the controllers sleep. Waking is a new
+start, which shows the screen after a full refresh (about 3.8 s from the
+reset). The Menu button (G2, with its 4.7 kOhm pull-up, low while pressed;
+`CONFIG_ESP200_WAKE_BUTTON_GPIO=2`) wakes it, as does the reset; the
+keyboard's line (G14) would too once it is wired (E4). The buttons do
+nothing else yet.
+
+Measured 2026-12-12 with a Power Profiler Kit II at 5000 mV on the USB-C
+socket (no battery, no data link; keys from the ZMK keyboard over BLE,
+Wi-Fi joined, one-second means): the editor idle with the screen on 55 mA,
+typing at about 5 keys a second 74 mA, short idle 51 mA while Wi-Fi is up
+and 37.6 mA once it is dropped (5 minutes later), deep standby 0.99 mA.
+Short idle saves little here because the chip never light-sleeps
+(`CONFIG_ESP200_CONSOLE_KEEPS_AWAKE`, for the CH340 console) and the
+e-paper draws nothing while it holds a picture.
 
 On e-paper a screen that changes with no key pressed costs a visible
 refresh each time. The simulator's flush log (`E200_SIM_FLUSH_LOG=1`)
@@ -451,6 +468,13 @@ analog supply goes off 3 s after the last scan.
 The largest scan is Setup's Display, E-paper (`E200_INK`, through
 `e200_hal_ink_style`): Crisp, 8 frames, the default, or Soft, 4. Setup
 lists it only on a board that has the choice.
+
+Turned 180 degrees (`E200_ROTATION`, `e200_hal_display_rotation`), the
+flush copies the framebuffer's row y into `wanted` row 271 - y with its
+bytes and bits reversed; the engine, the bench screens and the cleaning
+pass work on the panel's own rows as before. A change asks for a new
+screen, so the turned picture comes with a full refresh. The screen dump
+turns `wanted` back, so it stays the right way up.
 
 The bench commands still work: a bench screen (`'E' 'T'`) is put up by a
 full refresh and holds the glass, nothing moving, until `'0'` brings the

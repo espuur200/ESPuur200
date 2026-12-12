@@ -58,6 +58,8 @@ static const char *const lock_names[] = {"At start only", "1 min", "5 min", "15 
 static const char *const smooth_names[] = {"Smoothed", "Bitmap"};
 static const char *const ink_values[] = {"crisp", "soft", NULL};
 static const char *const ink_names[] = {"Crisp", "Soft"};
+static const char *const rotation_values[] = {"0", "180", NULL};
+static const char *const rotation_names[] = {"Normal", "Upside down"};
 
 static const item items[] = {
     {I_HEAD, "Wi-Fi", NULL, NULL, NULL, NULL, NULL},
@@ -98,6 +100,8 @@ static const item items[] = {
     {I_TEXT, "Name", "E200_TAILNET_NAME", NULL, NULL, "esp200", "Letters, digits and -"},
     {I_HEAD, "Display", NULL, NULL, NULL, NULL, NULL},
     {I_CHOICE, "16-dot font", "E200_FONT_SMOOTH", switch_values, smooth_names, NULL, NULL},
+    /* Listed only on a target that can turn its picture. */
+    {I_CHOICE, "Rotation", "E200_ROTATION", rotation_values, rotation_names, NULL, NULL},
     /* Last, as it is listed only on an e-paper target (EPAPER_ITEMS). */
     {I_CHOICE, "E-paper", "E200_INK", ink_values, ink_names, NULL, NULL},
 };
@@ -152,6 +156,11 @@ void e200_setup_app_set_ink(e200_setup_app *a, int (*ink)(int style))
 {
     a->ink = ink;
     a->n_items = ink && ink(-1) >= 0 ? N_ITEMS : N_ITEMS - EPAPER_ITEMS;
+}
+
+void e200_setup_app_set_rotation(e200_setup_app *a, int (*rotation)(int degrees))
+{
+    a->rotation = rotation;
 }
 
 void e200_setup_app_set_restart(e200_setup_app *a, void (*restart)(void *ctx), void *ctx)
@@ -288,6 +297,8 @@ static bool load(e200_setup_app *a)
                 snprintf(sl->value, sizeof sl->value, "%d", s->lock_after_min);
             if (strcmp(k, "E200_FONT_SMOOTH") == 0) copy(sl->value, s->font_smooth ? "on" : "off");
             if (strcmp(k, "E200_INK") == 0) copy(sl->value, s->ink_soft ? "soft" : "crisp");
+            if (strcmp(k, "E200_ROTATION") == 0)
+                copy(sl->value, s->rotation == 180 ? "180" : "0");
             break;
         case I_TEXT:
             if (strcmp(k, "E200_MODEL") == 0) copy(sl->value, s->model);
@@ -376,7 +387,9 @@ static bool save(e200_setup_app *a)
         set_msg(a, "Could not save");
         return false;
     }
-    /* The 16-dot font and the e-paper style are used at once. */
+    /* The 16-dot font, the e-paper style and the rotation are used at
+     * once; the next draw clears the whole screen, which puts it all up
+     * turned. */
     for (int k = 0; k < n; k++)
         if (strcmp(ch[k].key, "E200_FONT_SMOOTH") == 0)
             e200_font_set_smooth16(ch[k].value && strcmp(ch[k].value, "on") == 0);
@@ -384,6 +397,9 @@ static bool save(e200_setup_app *a)
         if (a->ink && strcmp(ch[k].key, "E200_INK") == 0)
             a->ink(ch[k].value && strcmp(ch[k].value, "soft") == 0 ? E200_INK_SOFT
                                                                     : E200_INK_CRISP);
+    for (int k = 0; k < n; k++)
+        if (a->rotation && strcmp(ch[k].key, "E200_ROTATION") == 0)
+            a->rotation(ch[k].value && strcmp(ch[k].value, "180") == 0 ? 180 : 0);
     /* Saved: the keys typed are no longer needed, and the file is what the
      * list shows. */
     for (int i = 0; i < N_ITEMS; i++) {
@@ -399,7 +415,11 @@ static bool save(e200_setup_app *a)
 /* Listed: in the list for this target. */
 static bool listed(const e200_setup_app *a, int i)
 {
-    return i >= 0 && i < a->n_items && (items[i].kind != I_BLE || a->ble_on);
+    if (i < 0 || i >= a->n_items) return false;
+    if (items[i].kind == I_BLE) return a->ble_on;
+    if (items[i].key && strcmp(items[i].key, "E200_ROTATION") == 0)
+        return a->rotation && a->rotation(-1) >= 0;
+    return true;
 }
 
 bool e200_setup_app_choose(e200_setup_app *a, const char *name)

@@ -462,6 +462,12 @@ static void test_new_settings(void)
     CHECK(e200_settings_set(&s, "E200_FONT_SMOOTH", "on") && s.font_smooth);
     CHECK(e200_settings_set(&s, "E200_FONT_SMOOTH", "off") && !s.font_smooth);
     CHECK(!e200_settings_set(&s, "E200_FONT_SMOOTH", "yes"));
+    CHECK_EQ(s.rotation, 0);
+    CHECK(e200_settings_set(&s, "E200_ROTATION", "180") && s.rotation == 180);
+    CHECK(e200_settings_set(&s, "E200_ROTATION", "0") && s.rotation == 0);
+    CHECK(!e200_settings_set(&s, "E200_ROTATION", "90"));
+    CHECK(!e200_settings_set(&s, "E200_ROTATION", "upside"));
+    CHECK_EQ(s.rotation, 0);
 }
 
 /* ---- The lock ------------------------------------------------------------------ */
@@ -727,6 +733,64 @@ static void test_setup_ink(void)
     CHECK(file_is(FILE_NAME, "# mine\n"
                              "E200_INK=crisp\n"));
     CHECK_EQ(ink_now, E200_INK_CRISP);
+    e200_setup_app_close(&a);
+    remove(FILE_NAME);
+}
+
+/* The rotation: listed only where the target can turn, used at once when
+ * saved. */
+static int rotation_now, rotation_sets;
+static int fake_rotation(int degrees)
+{
+    if (degrees == 0 || degrees == 180) {
+        rotation_now = degrees;
+        rotation_sets++;
+    }
+    return rotation_now;
+}
+static int no_rotation(int degrees)
+{
+    (void)degrees;
+    return -1;
+}
+
+static void test_setup_rotation(void)
+{
+    e200_display_profile p;
+    CHECK(e200_profile_parse("320x240", &p));
+    write_file(FILE_NAME, "# mine\n");
+    static e200_setup_app a;
+    start(&a, &p);
+    CHECK(!e200_setup_app_choose(&a, "E200_ROTATION"));
+    e200_setup_app_set_rotation(&a, no_rotation);
+    CHECK(!e200_setup_app_choose(&a, "E200_ROTATION"));
+    e200_setup_app_close(&a);
+    /* Listed after the 16-dot font; upside down saved and used at once. */
+    start(&a, &p);
+    e200_setup_app_set_rotation(&a, fake_rotation);
+    CHECK(e200_setup_app_choose(&a, "E200_FONT_SMOOTH"));
+    press(&a, E200_KEY_DOWN);
+    int below = a.sel;
+    CHECK(e200_setup_app_choose(&a, "E200_ROTATION"));
+    CHECK_EQ(a.sel, below);
+    draw(&a);
+    press(&a, E200_KEY_ENTER); /* normal to upside down */
+    CHECK_EQ(rotation_sets, 0);
+    press(&a, E200_KEY_F10);
+    CHECK(file_is(FILE_NAME, "# mine\n"
+                             "E200_ROTATION=180\n"));
+    CHECK_EQ(rotation_sets, 1);
+    CHECK_EQ(rotation_now, 180);
+    e200_setup_app_close(&a);
+    /* Read back as upside down, and turned back. */
+    start(&a, &p);
+    e200_setup_app_set_rotation(&a, fake_rotation);
+    CHECK(e200_setup_app_choose(&a, "E200_ROTATION"));
+    press(&a, E200_KEY_ENTER);
+    press(&a, E200_KEY_F10);
+    CHECK(file_is(FILE_NAME, "# mine\n"
+                             "E200_ROTATION=0\n"));
+    CHECK_EQ(rotation_now, 0);
     e200_setup_app_close(&a);
     remove(FILE_NAME);
 }
@@ -1007,6 +1071,7 @@ int main(void)
     test_lock();
     test_setup_rows();
     test_setup_ink();
+    test_setup_rotation();
     test_setup_ble();
     test_zones();
     return check_report("test_settings");

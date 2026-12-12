@@ -4,15 +4,18 @@
  *                 the next one; while it waits, 80 MHz and automatic light
  *                 sleep (frequency scaling, CONFIG_PM_ENABLE)
  *   short idle    IDLE_MS without a key (E200_SCREEN_OFF): backlight off and the panel
- *                 asleep, waits stretched to IDLE_WAIT_MS; Wi-Fi dropped
+ *                 asleep (at the next key wait, so that the run loop has
+ *                 drawn the status row's sleep icon first: an e-paper
+ *                 panel keeps it), waits stretched to IDLE_WAIT_MS; Wi-Fi dropped
  *                 after WIFI_OFF_MS, unless an SSH session is open
  *                 (port_power_net_hold). Any key brings the screen back
  *                 and is kept
  *   deep standby  STANDBY_MS without a key (E200_STANDBY): the session written (the run
  *                 loop's e200_app_checkpoint), the board's supplies off
  *                 (port_rails_off) and deep sleep until the I2C keyboard's
- *                 interrupt line goes low (EXT1); the next start is a full
- *                 one
+ *                 interrupt line or the wake button
+ *                 (CONFIG_ESP200_WAKE_BUTTON_GPIO) goes low (EXT1); the
+ *                 next start is a full one
  *   power key     a short press: the session written, then the board off
  *                 (port_pmic_off); the power key starts it again. A board
  *                 that cannot switch itself off goes to deep standby
@@ -82,15 +85,22 @@ static const char *TAG = "power";
 #else
 #define WAKE_GPIO -1
 #endif
+#define WAKE_BUTTON CONFIG_ESP200_WAKE_BUTTON_GPIO
 /* Deep sleep wakes only on an RTC pin (the ESP32-P4's are G0-G15; the Tab5
  * Keyboard's interrupt is G50). Without one the board could only be started
  * again by the reset button, so it never goes to deep standby on a timer
  * (the settings' E200_STANDBY too) and the screen-off idle is all it has. */
 #if WAKE_GPIO >= 0 && WAKE_GPIO < SOC_RTCIO_PIN_COUNT
-#define DEEP_STANDBY 1
+#define WAKE_LINE 1
 #else
-#define DEEP_STANDBY 0
+#define WAKE_LINE 0
 #endif
+#if WAKE_BUTTON >= 0 && WAKE_BUTTON < SOC_RTCIO_PIN_COUNT
+#define WAKE_KEY 1
+#else
+#define WAKE_KEY 0
+#endif
+#define DEEP_STANDBY (WAKE_LINE || WAKE_KEY)
 
 enum { DOWN_NONE, DOWN_STANDBY, DOWN_OFF };
 
@@ -104,6 +114,7 @@ static uint64_t last_key_ms;
 static uint64_t next_key_poll;
 static uint64_t down_retry_at;
 static _Atomic bool idle; /* also read by the BLE keyboard's task */
+static bool panel_asleep; /* port_display_sleep(true) sent for short idle */
 static bool wifi_off;
 static int down;
 static _Atomic int net_holds; /* open SSH sessions (port_power_net_hold) */
@@ -124,6 +135,11 @@ static const char *wake_cause(void)
 {
     static char other[24];
     uint32_t causes = esp_sleep_get_wakeup_causes();
+#if WAKE_KEY
+    if ((causes & (1u << ESP_SLEEP_WAKEUP_EXT1)) &&
+        (esp_sleep_get_ext1_wakeup_status() & (1ULL << WAKE_BUTTON)))
+        return "wake button";
+#endif
     if (causes & (1u << ESP_SLEEP_WAKEUP_EXT1)) return "keyboard line";
     if (causes & ~(1u << ESP_SLEEP_WAKEUP_UNDEFINED)) {
         snprintf(other, sizeof other, "0x%lx", (unsigned long)causes);
@@ -186,7 +202,8 @@ void port_power_busy(bool on)
 static void wake(void)
 {
     if (idle) {
-        port_display_sleep(false);
+        if (panel_asleep) port_display_sleep(false);
+        panel_asleep = false;
         idle = false;
         ESP_LOGI(TAG, "short idle over");
     }
@@ -207,10 +224,16 @@ bool port_power_idle(void)
     return idle;
 }
 
+bool e200_hal_power_idle(void)
+{
+    return idle;
+}
+
+/* The panel goes to sleep at the next poll, after the run loop has drawn
+ * the screen with the sleep icon. */
 static void enter_idle(void)
 {
     if (idle) return;
-    port_display_sleep(true);
     idle = true;
     ESP_LOGI(TAG, "short idle");
 }
@@ -252,6 +275,10 @@ int port_power_poll(int wait_ms)
             ESP_LOGI(TAG, "power key");
             down = DOWN_OFF;
         }
+    }
+    if (idle && !panel_asleep) {
+        port_display_sleep(true);
+        panel_asleep = true;
     }
     uint64_t quiet = now - last_key_ms;
     if (quiet >= idle_ms) enter_idle();
@@ -422,12 +449,22 @@ static void deep_sleep(void)
      * lets go, so the start's first lines are not sent on it. */
     gpio_hold_en(CONFIG_ESP_CONSOLE_UART_TX_GPIO);
 #endif
-#if WAKE_GPIO >= 0
-    /* The line idles high on the keyboard's pull-up or, without one, on
-     * the chip's own, which needs the RTC peripherals powered. */
-    esp_sleep_enable_ext1_wakeup_io(1ULL << WAKE_GPIO, ESP_EXT1_WAKEUP_ANY_LOW);
+#if DEEP_STANDBY
+    /* The lines idle high on the keyboard's or the button's pull-up or,
+     * without one, on the chip's own, which needs the RTC peripherals
+     * powered. Either going low wakes the board. */
+    uint64_t mask = 0;
+#if WAKE_LINE
+    mask |= 1ULL << WAKE_GPIO;
     rtc_gpio_pullup_en(WAKE_GPIO);
     rtc_gpio_pulldown_dis(WAKE_GPIO);
+#endif
+#if WAKE_KEY
+    mask |= 1ULL << WAKE_BUTTON;
+    rtc_gpio_pullup_en(WAKE_BUTTON);
+    rtc_gpio_pulldown_dis(WAKE_BUTTON);
+#endif
+    esp_sleep_enable_ext1_wakeup_io(mask, ESP_EXT1_WAKEUP_ANY_LOW);
     esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
 #else
     ESP_LOGW(TAG, "no keyboard line in this build: only the reset button wakes the board");

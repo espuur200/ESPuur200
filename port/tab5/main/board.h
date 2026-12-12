@@ -35,6 +35,9 @@ esp_err_t tab5_board_init(void);
 /* touch.c: the touch panel as keys (taps on the function-key row and the
  * title row, swipes as paging); started once the display is up. */
 esp_err_t tab5_touch_start(void);
+/* hal_display.c: the picture's rotation now, 0 or 180 degrees, which
+ * touch.c follows. */
+int tab5_display_rotation(void);
 
 /* survey.c: the power survey (a wake from its deep sleep is handled first thing). */
 void tab5_survey_early(void);

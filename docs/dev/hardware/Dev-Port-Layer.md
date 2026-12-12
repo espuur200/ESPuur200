@@ -248,7 +248,12 @@ How it is built (`port/components/e200port/power.c`, step 13j):
   0, so the sketch picks the port from the pin number: the first version
   wrote D8 and D9 on port 0, and the board's RESET and G0 never moved
   while the XIAO answered `ok`.
-- Short idle: `port_display_sleep` turns the backlight (DLDO1) off and
+- Short idle: `power.c` marks it at one key wait and calls
+  `port_display_sleep(true)` at the next, so that the run loop draws the
+  screen in between: on a panel that keeps its picture
+  (`E200_DISPLAY_SLOW_REFRESH`) that screen has the status row's crescent
+  moon (`e200_hal_power_idle`, `e200_indicator_power`). On the CoreS3-SE
+  `port_display_sleep` turns the backlight (DLDO1) off and
   sends DISPOFF and SLPIN; the panel keeps its memory, and flushes go on.
   Waking sends SLPOUT (at least 120 ms after SLPIN), waits 5 ms, DISPON,
   backlight. In short idle the app's 250 ms waits are stretched to 1 s.
@@ -259,7 +264,15 @@ How it is built (`port/components/e200port/power.c`, step 13j):
 - Deep standby: every wake source is cleared first (automatic light sleep
   leaves a timer armed, which woke the board after a few seconds), then
   EXT1 on G8 low with the chip's pull-up, every AXP2101 LDO off and
-  `esp_deep_sleep_start`. The start after it is an ordinary one, which
+  `esp_deep_sleep_start`. A board with a button that should wake it too
+  sets `CONFIG_ESP200_WAKE_BUTTON_GPIO` (an RTC GPIO, low while pressed):
+  EXT1 then wakes on either line going low, and the wake cause in the log
+  says which (`wake button` or `keyboard line`); the CrowPanel's Menu
+  button, G2, is one. A board with either line goes to deep standby on
+  its timer; with neither, only the screen-off idle. Before
+  `e200_hal_power_down`, once the session is written, the run loop draws
+  the status row's standby icon on a panel that keeps its picture, and the
+  board's `port_rails_off` waits for the panel to show it. The start after it is an ordinary one, which
   finds the session; `CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP` skips
   the image check on that start (0.4 s) and the PSRAM test is off
   (`CONFIG_SPIRAM_MEMTEST=n`, 0.9 s of every start). The I2C keyboard's

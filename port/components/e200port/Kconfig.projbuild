@@ -65,6 +65,17 @@ config ESP200_I2C_KEYBOARD_INT_GPIO
         CoreS3-SE's Port B input pin (PB_IN); another board's
         sdkconfig.defaults sets its own. With -1 the board polls.
 
+config ESP200_WAKE_BUTTON_GPIO
+    int "GPIO of a button that wakes the board from deep standby (-1: none)"
+    default -1
+    range -1 54
+    help
+        A button that pulls this line low while pressed (with a pull-up of
+        its own or the chip's) and wakes the board from deep standby, with
+        the keyboard's interrupt line. It must be an RTC GPIO (G0-G21 on the
+        ESP32-S3). The CrowPanel's Menu button (G2) is one; a board with
+        such a button and no keyboard line goes to deep standby too.
+
 config ESP200_CONSOLE_KEEPS_AWAKE
     bool "Take a console host to be there always (no light sleep)"
     default n

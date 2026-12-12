@@ -61,6 +61,9 @@ typedef struct {
     /* An e-paper panel's style (e200_hal_ink_style), set at once when
      * saved; NULL, or a target without the choice, leaves Display out. */
     int (*ink)(int style);
+    /* The panel's rotation (e200_hal_display_rotation), set at once when
+     * saved; NULL, or a target that cannot turn, leaves Rotation out. */
+    int (*rotation)(int degrees);
     int n_items;               /* the items listed: Display last, when offered */
     /* The clock: the time now, and how to set it; NULL for none. */
     int64_t (*now)(void);
@@ -117,6 +120,11 @@ void e200_setup_app_set_clock(e200_setup_app *a, int64_t (*now)(void), bool (*se
 /* The target's e-paper style (e200_hal_ink_style): Setup lists Display
  * only when it returns 0 or more for -1, and sets a style saved at once. */
 void e200_setup_app_set_ink(e200_setup_app *a, int (*ink)(int style));
+
+/* The target's rotation (e200_hal_display_rotation): Setup lists Rotation
+ * only when it returns 0 or more for -1, and turns the panel to a rotation
+ * saved at once. */
+void e200_setup_app_set_rotation(e200_setup_app *a, int (*rotation)(int degrees));
 
 /* The Bluetooth keyboard (e200_hal_ble_kbd_state, _forget, _pair): Setup
  * lists its row while `state` returns true. */

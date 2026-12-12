@@ -62,9 +62,11 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
 - **Tab5**: the power button writing the session, a real power-off, wake
   from deep sleep, battery life, SSH and Filer on the board, and the
   cursor placed by a tap ([Port: Tab5](../dev/hardware/Port-Tab5.md#power)).
-- **CrowPanel 5.79**: its buttons and the keyboard's line wired, so that
-  something other than the reset wakes it from deep standby, and a
-  connected BLE keyboard tried under load
+- **CrowPanel 5.79**: the keyboard's line wired, so that a key wakes it
+  from deep standby (the Menu button does now), its other buttons read, a
+  build without `CONFIG_ESP200_CONSOLE_KEEPS_AWAKE` for light sleep in
+  short idle when no console is attached, and a connected BLE keyboard
+  tried under load
   ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md)).
 - **Grey in the product** ([ADR-0006](../dev/decisions/ADR-0006-Grey-in-the-Core.md)):
   the core draws four shades into a 2-bit framebuffer, with colours in its

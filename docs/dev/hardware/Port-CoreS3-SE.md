@@ -84,6 +84,13 @@ idf.py -C port/cores3 -B port/cores3/build-colour -D SDKCONFIG=build-colour/sdkc
 The ESP-IDF component `e200core` then compiles the core for that one
 format (`E200_FB_GREY2` or `E200_FB_RGB565`).
 
+Turned 180 degrees (`E200_ROTATION`, `e200_hal_display_rotation`), the
+panel's MADCTL gets MY and MX besides BGR (0xC8 for 0x08): the controller
+then reverses its own row and column addressing, so windows are still sent
+in the framebuffer's coordinates and the flush costs the same. A change
+sends MADCTL at once and marks the copy of what the panel shows unknown, so
+the next flush sends every row; the screen dump stays the right way up.
+
 ## Power measurements
 
 Measured on the bench (2026-11-18, USB connected, so no light sleep; I2C

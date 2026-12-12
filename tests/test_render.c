@@ -741,24 +741,37 @@ static void render_calc(e200_fb *fb, const e200_display_profile *p, int font_px,
 #define CF_KEYS "{1@9 80000LE5000E4500E5500E4000E115000E 10.5@8"
 #define ST_KEYS "}@4 2E1400E1E920E3E1100E5E2265E5E2890E4E2200E"
 
-/* The network states the icons are drawn in, by number; 0 is none. */
+/* The network states the icons are drawn in, by number; 0 is none. 6 and
+ * 7 add the power state's icon, short idle and deep standby; 8 and 9 a
+ * Bluetooth keyboard connected. */
 static const struct {
     e200_net_status net;
     uint64_t now_ms; /* picks the step of joining's animation */
+    e200_power_icon power;
+    bool keyboard;
 } nets[] = {
-    {{E200_WIFI_NONE, 0, E200_TAILNET_NONE}, 0},
-    {{E200_WIFI_UP, -62, E200_TAILNET_UP}, 0},
-    {{E200_WIFI_LOST, 0, E200_TAILNET_JOINING}, 0},
-    {{E200_WIFI_OFF, 0, E200_TAILNET_NONE}, 0},
-    {{E200_WIFI_CONNECTING, 0, E200_TAILNET_FAILED}, 400},
-    {{E200_WIFI_UP, -50, E200_TAILNET_NONE}, 0},
+    {{E200_WIFI_NONE, 0, E200_TAILNET_NONE}, 0, E200_POWER_AWAKE, false},
+    {{E200_WIFI_UP, -62, E200_TAILNET_UP}, 0, E200_POWER_AWAKE, false},
+    {{E200_WIFI_LOST, 0, E200_TAILNET_JOINING}, 0, E200_POWER_AWAKE, false},
+    {{E200_WIFI_OFF, 0, E200_TAILNET_NONE}, 0, E200_POWER_AWAKE, false},
+    {{E200_WIFI_CONNECTING, 0, E200_TAILNET_FAILED}, 400, E200_POWER_AWAKE, false},
+    {{E200_WIFI_UP, -50, E200_TAILNET_NONE}, 0, E200_POWER_AWAKE, false},
+    {{E200_WIFI_UP, -62, E200_TAILNET_NONE}, 0, E200_POWER_IDLE, false},
+    {{E200_WIFI_OFF, 0, E200_TAILNET_NONE}, 0, E200_POWER_STANDBY, false},
+    {{E200_WIFI_UP, -62, E200_TAILNET_UP}, 0, E200_POWER_AWAKE, true},
+    {{E200_WIFI_UP, -62, E200_TAILNET_NONE}, 0, E200_POWER_IDLE, true},
 };
 
 static bool render(screen kind, const char *display, int font_px, int net, e200_fb_format format,
                    e200_fb *out)
 {
     e200_indicator_update(NULL, 0);
-    if (net > 0) e200_indicator_update(&nets[net].net, nets[net].now_ms);
+    e200_indicator_power(E200_POWER_AWAKE);
+    if (net > 0) {
+        e200_indicator_update(&nets[net].net, nets[net].now_ms);
+        e200_indicator_power(nets[net].power);
+        e200_indicator_keyboard(nets[net].keyboard);
+    }
     e200_display_profile p;
     e200_fb fb;
     if (!e200_profile_parse(display, &p)) return 0;
@@ -876,6 +889,7 @@ static bool render(screen kind, const char *display, int font_px, int net, e200_
         return 0;
 
     e200_indicator_update(NULL, 0);
+    e200_indicator_power(E200_POWER_AWAKE);
     *out = fb;
     return true;
 }
@@ -959,6 +973,10 @@ int main(void)
         {SCREEN_EDITOR, "640x200", 8, 3},  {SCREEN_EDITOR, "640x480", 12, 4},
         {SCREEN_TERM, "640x200", 16, 5},   {SCREEN_EDITOR, "640x200", 10, 1},
         {SCREEN_EDITOR, "800x480", 14, 2}, {SCREEN_HELP, "640x200", 16, 5},
+        {SCREEN_EDITOR, "792x272", 16, 6}, {SCREEN_EDITOR, "792x272", 16, 7},
+        {SCREEN_EDITOR, "640x480", 12, 7}, {SCREEN_EDITOR, "640x480", 12, 6},
+        {SCREEN_EDITOR, "792x272", 16, 8}, {SCREEN_EDITOR, "792x272", 16, 9},
+        {SCREEN_EDITOR, "640x480", 12, 8}, {SCREEN_EDITOR, "640x480", 8, 8},
         {SCREEN_TERM_HELP, "320x240", 16, 1}, {SCREEN_TERM_HELP, "640x200", 16, 0},
         {SCREEN_CALC, "320x240", 16, 1},   {SCREEN_CALC, "640x200", 16, 0},
         {SCREEN_CALC, "400x300", 16, 0},   {SCREEN_CALC, "640x200", 8, 0},

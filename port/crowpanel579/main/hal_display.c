@@ -30,8 +30,13 @@
  * driven from the difference against their "old" RAM (0x26/0xA6, display
  * mode 2), and afterwards the same rows are written to the old RAM.
  *
+ * Turned 180 degrees (e200_hal_display_rotation), the flush puts the
+ * framebuffer's row y into `wanted` row EPD_H - 1 - y, its bytes and bits
+ * in reverse order; everything after it (the engine, the bench screens)
+ * works on the panel's own rows as before.
+ *
  * The screen dump (port_display_dump) gives `wanted`, what the editor
- * drew, 2 bits a pixel. */
+ * drew, 2 bits a pixel, turned back when the panel is turned. */
 #include <stdio.h>
 #include <string.h>
 
@@ -119,6 +124,7 @@ static bool new_screen;     /* asked for; the next flush passes it on (editor's 
 static bool sleep_asked;    /* the panel to sleep when idle */
 static volatile bool asleep;
 static uint8_t rev8[256];
+static int rotation; /* 0 or 180 (e200_hal_display_rotation); editor's task */
 
 /* For the latency trace (CONFIG_ESP200_LATENCY_TRACE): the keys that went
  * to the app since the last flush (the editor's task: `typed`), then the
@@ -670,6 +676,7 @@ static int grey_random_shade(int seed, int cell)
 static volatile int grey_cmd; /* a grey screen asked for, done by the display task */
 static bool grey_on;
 static volatile bool off_asked; /* deep standby: grey mode ends */
+static volatile bool off_done;  /* the glass has the last screen, the controllers asleep */
 static bool need_init = true;
 
 /* The cells of the transition grid: rows are the shade a cell comes from
@@ -1371,7 +1378,7 @@ static esp_err_t engine_step(void)
     /* Nothing moving: the analog supply off after a while, the controllers
      * to sleep when asked; first, after many changes, a full refresh, whose
      * greys the engine then moves before the controllers sleep. */
-    if (to_sleep && !asleep && partials >= FULL_AT_IDLE && !screen) {
+    if (to_sleep && !asleep && partials >= FULL_AT_IDLE && !screen && !off_asked) {
         ESP_RETURN_ON_ERROR(engine_enter(false), TAG, "full");
         ESP_LOGI(TAG, "full refresh in short idle");
         return ESP_OK;
@@ -1382,6 +1389,7 @@ static esp_err_t engine_step(void)
         CMD(0x10, 0x01);
         asleep = true;
         ESP_LOGI(TAG, "panel asleep");
+        if (off_asked) return ESP_OK; /* the display task says it is done */
     }
     if (!ulTaskNotifyTake(pdTRUE, analog_on ? pdMS_TO_TICKS(ANALOG_OFF_MS) : portMAX_DELAY) &&
         analog_on) {
@@ -1419,16 +1427,21 @@ static void display_task(void *arg)
         }
         if (engine_on) {
             if (off_asked) {
-                /* Deep standby: the glass keeps what it shows, moves and
-                 * all; the board starts afresh, with a full refresh. */
-                if (!asleep) {
-                    if (analog_on) update(UPD_OFF, 1000);
-                    analog_on = false;
-                    CMD(0x10, 0x01);
-                    asleep = true;
-                    ESP_LOGI(TAG, "deep standby: panel asleep");
+                /* Deep standby: what the editor drew last (the status
+                 * row's standby icon) goes on the glass first, without
+                 * short idle's full refresh; then the controllers sleep
+                 * and the glass keeps it. The board starts afresh, with a
+                 * full refresh. */
+                xSemaphoreTake(lock, portMAX_DELAY);
+                const bool more = wanted_new;
+                xSemaphoreGive(lock);
+                if (asleep && !more) {
+                    if (!off_done) ESP_LOGI(TAG, "deep standby: panel asleep");
+                    off_done = true;
+                    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+                    continue;
                 }
-                ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+                if (engine_step() != ESP_OK) goto failed;
                 continue;
             }
             if (engine_step() != ESP_OK) goto failed;
@@ -1788,8 +1801,10 @@ void port_display_command(int c, int arg)
 }
 
 /* Before the panel's supply is cut (board.c, port_rails_off): wait until
- * the display task has the controllers asleep, which a refresh or the full
- * refresh of short idle may delay by up to 2.3 s, then take the lines to
+ * the display task has put the last screen on the glass and the
+ * controllers asleep (the engine's moves, a second or two; with the
+ * engine off, a refresh or the full refresh of short idle, up to 2.3 s),
+ * then take the lines to
  * the panel low and hold them so through deep sleep: its ground is
  * switched, so a line left high would feed it. */
 esp_err_t board_display_off(int timeout_ms)
@@ -1798,7 +1813,8 @@ esp_err_t board_display_off(int timeout_ms)
     off_asked = true;
     port_display_sleep(true);
     int64_t end = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
-    while (!asleep && esp_timer_get_time() < end) vTaskDelay(pdMS_TO_TICKS(10));
+    while (!(engine_on ? off_done : asleep) && esp_timer_get_time() < end)
+        vTaskDelay(pdMS_TO_TICKS(10));
     if (!asleep) ESP_LOGW(TAG, "the panel did not go to sleep in %d ms", timeout_ms);
     const int pins[] = {PIN_SCK, PIN_MOSI, PIN_CS, PIN_DC, PIN_RST};
     for (size_t i = 0; i < sizeof pins / sizeof pins[0]; i++) {
@@ -1824,6 +1840,18 @@ int e200_hal_ink_style(int style)
     else if (style == E200_INK_SOFT) emax = EMAX_SOFT;
     if (style >= 0) ESP_LOGI(TAG, "engine: at most %d frames a scan", emax);
     return emax <= EMAX_SOFT ? E200_INK_SOFT : E200_INK_CRISP;
+}
+
+/* The next flush differs from `wanted` in every row that is not the same
+ * both ways up, and comes as a new screen, so a full refresh puts it up. */
+int e200_hal_display_rotation(int degrees)
+{
+    if ((degrees == 0 || degrees == 180) && degrees != rotation) {
+        rotation = degrees;
+        new_screen = true;
+        ESP_LOGI(TAG, "rotation %d", rotation);
+    }
+    return rotation;
 }
 
 /* The first key waiting for a flush, for the [e200-lat] line the other
@@ -1883,11 +1911,25 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty)
             hi[nbytes - 1] &= keep;
             lo[nbytes - 1] &= keep;
         }
-        if (memcmp(hi, wanted_hi[y], nbytes) == 0 && memcmp(lo, wanted_lo[y], nbytes) == 0)
+        int ty = y;
+        if (rotation == 180) {
+            /* The whole panel row reversed: its last pixel first. */
+            uint8_t rhi[EPD_STRIDE], rlo[EPD_STRIDE];
+            for (size_t i = nbytes; i < EPD_STRIDE; i++) hi[i] = lo[i] = 0;
+            for (int i = 0; i < EPD_STRIDE; i++) {
+                rhi[i] = rev8[hi[EPD_STRIDE - 1 - i]];
+                rlo[i] = rev8[lo[EPD_STRIDE - 1 - i]];
+            }
+            memcpy(hi, rhi, EPD_STRIDE);
+            memcpy(lo, rlo, EPD_STRIDE);
+            ty = EPD_H - 1 - y;
+        }
+        const size_t cmp = rotation == 180 ? EPD_STRIDE : nbytes;
+        if (memcmp(hi, wanted_hi[ty], cmp) == 0 && memcmp(lo, wanted_lo[ty], cmp) == 0)
             continue;
-        memcpy(wanted_hi[y], hi, nbytes);
-        memcpy(wanted_lo[y], lo, nbytes);
-        wanted_rows[y] = true;
+        memcpy(wanted_hi[ty], hi, cmp);
+        memcpy(wanted_lo[ty], lo, cmp);
+        wanted_rows[ty] = true;
         rows++;
     }
     drawn_any = true;
@@ -1933,12 +1975,14 @@ void port_display_dump(void)
     static const char hex[] = "0123456789abcdef";
     static char line[2 * DUMP_BYTES + 2];
     uint32_t sum = 2166136261u;
+    const bool turned = rotation == 180;
     printf("\n[e200-screen %d %d 2]\n", EPD_W, EPD_H);
-    for (int y = 0; y < EPD_H; y++) {
+    for (int row = 0; row < EPD_H; row++) {
+        const int y = turned ? EPD_H - 1 - row : row;
         for (int i = 0; i < DUMP_BYTES; i++) {
             uint8_t b = 0;
             for (int k = 0; k < 4; k++) {
-                const int x = 4 * i + k;
+                const int x = turned ? EPD_W - 1 - (4 * i + k) : 4 * i + k;
                 const unsigned bit = 7u - (unsigned)(x & 7);
                 const unsigned sh = ((wanted_hi[y][x >> 3] >> bit) & 1u) << 1 |
                                     ((wanted_lo[y][x >> 3] >> bit) & 1u);

@@ -422,6 +422,8 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         static e200_setup_app setup_app;
         e200_setup_app_init(&setup_app, &cfg->profile, cfg->settings);
         e200_setup_app_set_clock(&setup_app, e200_hal_unix_time, e200_hal_set_time);
+        /* Listed as in the window; the image saved is never turned. */
+        e200_setup_app_set_rotation(&setup_app, e200_hal_display_rotation);
         e200_setup_app_set_ble(&setup_app, e200_hal_ble_kbd_state, e200_hal_ble_kbd_forget,
                                e200_hal_ble_kbd_pair);
         e200_host_add(&host, &e200_setup_host_app, &setup_app);
@@ -466,6 +468,8 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         if (done < keys->count)
             fprintf(stderr, "note: the editor quit at key %zu of %zu\n", done + 1, keys->count);
         e200_indicator_update(&cfg->net, 0);
+        e200_ble_kbd_state kbd;
+        e200_indicator_keyboard(e200_hal_ble_kbd_state(&kbd) && kbd.connected);
         if (e200_lock_locked(&lock))
             e200_lock_render(&lock, &fb, clock_ms());
         else

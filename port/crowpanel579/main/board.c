@@ -144,7 +144,7 @@ bool port_power_key_pressed(void)
  * are asleep and its lines low (board_display_off). */
 esp_err_t port_rails_off(void)
 {
-    board_display_off(4000);
+    board_display_off(8000);
     gpio_set_level(PANEL_PWR, 0);
     gpio_set_level(SD_PWR, 0);
     gpio_set_level(LED, 0);

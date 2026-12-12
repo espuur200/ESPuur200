@@ -50,6 +50,17 @@ int e200_hal_brightness(int delta);
 #define E200_INK_SOFT  1
 int e200_hal_ink_style(int style);
 
+/* Turn the picture on the panel by `degrees` (E200_ROTATION, Setup's
+ * Display): 0, as the board is built, or 180, upside down, for a board
+ * held or mounted the other way up. The framebuffer and the screen dump
+ * stay as the core draws them; only the panel (and a touch panel's
+ * positions) turn. Below 0 only reads it. A turn the target cannot do is
+ * left as it was. Returns the turn now, or -1 when the target cannot turn
+ * at all, which Setup then does not offer. After a change the driver no
+ * longer trusts what it last sent, and the next flush of the whole
+ * framebuffer puts all of it up turned. */
+int e200_hal_display_rotation(int degrees);
+
 /* ---- Bluetooth keyboard (Setup's Bluetooth row) ------------------------ */
 
 typedef struct {
@@ -204,6 +215,13 @@ bool e200_hal_power_down_due(void);
  * asks again later. On the device it does not return when it powers down:
  * the next start is a full one, which brings the session back. */
 void e200_hal_power_down(bool saved);
+
+/* True while the target is in short idle: the screen "off" after
+ * E200_SCREEN_OFF, until the next key. On a panel that keeps its picture
+ * (E200_DISPLAY_SLOW_REFRESH) the run loop shows it in the status row; the
+ * target puts the panel to sleep at the next wait for a key, after that
+ * screen has been drawn. A target without the state returns false. */
+bool e200_hal_power_idle(void);
 
 /* The settings' power timeouts (settings.h): the screen dark after
  * `screen_off_s` seconds without a key, deep standby after `standby_min`

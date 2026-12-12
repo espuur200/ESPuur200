@@ -63,6 +63,17 @@ static const char *TAG = "display";
 #define PAPER 0xFFFFu
 
 #define MADCTL_BGR 0x08u
+/* Row and column address order reversed: the picture turned 180 degrees,
+ * with windows still given in the framebuffer's coordinates. */
+#define MADCTL_MY  0x80u
+#define MADCTL_MX  0x40u
+
+static int rotation; /* 0 or 180 (e200_hal_display_rotation) */
+
+static uint8_t madctl_value(void)
+{
+    return (uint8_t)(MADCTL_BGR | (rotation == 180 ? MADCTL_MY | MADCTL_MX : 0u));
+}
 
 /* Brightness levels 1..BRIGHT_MAX, one per step of the AXP2101's DLDO1
  * that port_backlight uses (about 2.5 V to 3.3 V). Level 7 is what the
@@ -180,7 +191,7 @@ esp_err_t port_display_init(void)
     vTaskDelay(pdMS_TO_TICKS(120));
 
     const uint8_t colmod = 0x55; /* 16 bits per pixel on the interface */
-    const uint8_t madctl = MADCTL_BGR; /* landscape, origin top left */
+    const uint8_t madctl = madctl_value(); /* landscape, origin top left (or turned) */
     ESP_RETURN_ON_ERROR(cmd(LCD_CMD_COLMOD, &colmod, 1), TAG, "COLMOD");
     ESP_RETURN_ON_ERROR(cmd(LCD_CMD_MADCTL, &madctl, 1), TAG, "MADCTL");
     /* The panel shows colours inverted unless this is on. */
@@ -513,6 +524,25 @@ static void flush(const e200_fb *fb, e200_rect dirty)
         port_report_memory("first flush");
         first = false;
     }
+}
+
+/* MADCTL turns the panel's addressing, not what it holds: the shown copy no
+ * longer matches the glass, so every row goes again at the next flush. */
+int e200_hal_display_rotation(int degrees)
+{
+    if ((degrees == 0 || degrees == 180) && degrees != rotation) {
+        rotation = degrees;
+        if (io) {
+            const uint8_t madctl = madctl_value();
+            if (cmd(LCD_CMD_MADCTL, &madctl, 1) != ESP_OK) ESP_LOGW(TAG, "MADCTL not sent");
+            if (shown) {
+                memset(shown, 0xA5, (size_t)shown_h * shown_row);
+                shown_unknown = true;
+            }
+        }
+        ESP_LOGI(TAG, "rotation %d", rotation);
+    }
+    return rotation;
 }
 
 /* The screen dump, in a form tools/device_screenshot.py reads:

@@ -8,8 +8,12 @@
 
 #define WIFI_CELLS 3
 #define LOCK_CELLS 2
+#define POWER_CELLS 2 /* the same in both states, so nothing moves between them */
+#define BT_CELLS 2
 
 static struct {
+    e200_power_icon power;
+    bool keyboard; /* a Bluetooth keyboard connected */
     bool set;
     e200_net_status net;
     int bars;  /* 1-3 while up, else 0 */
@@ -45,20 +49,41 @@ bool e200_indicator_update(const e200_net_status *net, uint64_t now_ms)
     return changed;
 }
 
-/* The icons shown, left to right. */
-static int icons(bool *wifi, bool *lock)
+bool e200_indicator_power(e200_power_icon state)
 {
-    *wifi = cur.set && cur.net.wifi != E200_WIFI_NONE;
-    *lock = cur.set && cur.net.tailnet != E200_TAILNET_NONE;
-    return (*wifi ? 1 : 0) + (*lock ? 1 : 0);
+    bool changed = cur.power != state;
+    cur.power = state;
+    return changed;
+}
+
+bool e200_indicator_keyboard(bool connected)
+{
+    bool changed = cur.keyboard != connected;
+    cur.keyboard = connected;
+    return changed;
+}
+
+/* The icons shown, left to right. */
+typedef struct {
+    bool power, bt, wifi, lock;
+} shown_icons;
+
+static int icons(shown_icons *s)
+{
+    s->power = cur.power != E200_POWER_AWAKE;
+    s->bt = cur.keyboard;
+    s->wifi = cur.set && cur.net.wifi != E200_WIFI_NONE;
+    s->lock = cur.set && cur.net.tailnet != E200_TAILNET_NONE;
+    return (s->power ? 1 : 0) + (s->bt ? 1 : 0) + (s->wifi ? 1 : 0) + (s->lock ? 1 : 0);
 }
 
 int e200_indicator_cells(void)
 {
-    bool wifi, lock;
-    int n = icons(&wifi, &lock);
+    shown_icons s;
+    int n = icons(&s);
     if (n == 0) return 0;
-    return (wifi ? WIFI_CELLS : 0) + (lock ? LOCK_CELLS : 0) + (n - 1); /* one blank between */
+    return (s.power ? POWER_CELLS : 0) + (s.bt ? BT_CELLS : 0) + (s.wifi ? WIFI_CELLS : 0) +
+           (s.lock ? LOCK_CELLS : 0) + (n - 1); /* one blank between */
 }
 
 /* ---- Drawing ------------------------------------------------------------- */
@@ -174,14 +199,109 @@ static void draw_lock(const pen *p, bool solid)
     }
 }
 
+/* A crescent moon in a square of p->s pixels at (x, y): the disc of the
+ * square's inscribed circle less a disc moved up and to the right. */
+static void draw_moon(const pen *p, int x, int y)
+{
+    /* In doubled coordinates, so that pixel centres (2i + 1) and the
+     * square's centre (s) are whole numbers. */
+    int s = p->s;
+    int r = s - 1;                                 /* the disc's radius */
+    int bx = s + (r * 9) / 16, by = s - (r * 6) / 16; /* the bite's centre */
+    int br = (r * 13) / 16;                        /* and radius */
+    for (int j = 0; j < s; j++)
+        for (int i = 0; i < s; i++) {
+            int dx = 2 * i + 1 - s, dy = 2 * j + 1 - s;
+            int ex = 2 * i + 1 - bx, ey = 2 * j + 1 - by;
+            if (dx * dx + dy * dy <= r * r && ex * ex + ey * ey > br * br)
+                dot(p, x + i, y + j, p->fg);
+        }
+}
+
+/* A "z" in a box of w by h pixels at (x, y). */
+static void draw_z(const pen *p, int x, int y, int w, int h)
+{
+    for (int i = 0; i < w; i++) {
+        dot(p, x + i, y, p->fg);
+        dot(p, x + i, y + h - 1, p->fg);
+    }
+    for (int j = 1; j < h - 1; j++) {
+        int i = (w - 1) - ((j * (w - 1) + (h - 1) / 2) / (h - 1));
+        dot(p, x + i, y + j, p->fg);
+    }
+}
+
+/* The moon, and in deep standby a "z" in its bite, at the top right. */
+static void draw_power(const pen *p, e200_power_icon state)
+{
+    int moon = p->s - (p->s >= 12 ? 2 : 1);
+    if (moon > p->w) moon = p->w;
+    int mx = p->x + (p->w - moon) / 2, my = p->y + (p->s - moon) / 2;
+    pen m = *p;
+    m.s = moon;
+    draw_moon(&m, mx, my);
+    if (state == E200_POWER_STANDBY) {
+        int z = moon >= 10 ? (moon * 3 + 4) / 8 : 3;
+        draw_z(p, mx + moon - z, my, z, z);
+    }
+}
+
+/* A line of single pixels from (x0, y0) to (x1, y1). */
+static void line(const pen *p, int x0, int y0, int x1, int y1)
+{
+    int dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y1 - y0 : y0 - y1;
+    int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    int err = dx - dy;
+    for (;;) {
+        dot(p, x0, y0, p->fg);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 > -dy) err -= dy, x0 += sx;
+        if (e2 < dx) err += dx, y0 += sy;
+    }
+}
+
+/* The Bluetooth rune: a stem with two arrowheads on its right, crossing
+ * to the left at a quarter and three quarters of its height. */
+static void draw_bt(const pen *p)
+{
+    int top = p->y + (p->s >= 12 ? 1 : 0), bottom = p->y + p->s - (p->s >= 12 ? 2 : 1);
+    int h = bottom - top;
+    int a = h / 4 > 1 ? h / 4 : 1;
+    int q1 = top + a, q3 = bottom - a;
+    /* Two pixels wide from 14 dots up, as heavy as the fan's solid arcs. */
+    int t = p->s >= 14 ? 2 : 1;
+    for (int k = 0; k < t; k++) {
+        int cx = p->x + p->w / 2 - 1 + k - (t - 1);
+        line(p, cx, top, cx, bottom);
+        line(p, cx, top, cx + a, q1);
+        line(p, cx + a, q1, cx - a, q3);
+        line(p, cx, bottom, cx + a, q3);
+        line(p, cx + a, q3, cx - a, q1);
+    }
+}
+
 void e200_indicator_draw(const e200_grid *g, int col, int row, unsigned attrs)
 {
-    bool wifi, lock;
-    if (!g || !g->fb || icons(&wifi, &lock) == 0) return;
+    shown_icons s;
+    if (!g || !g->fb || icons(&s) == 0) return;
+    const bool power = s.power, wifi = s.wifi, lock = s.lock;
     bool inverse = (attrs & E200_ATTR_INVERSE) != 0;
     pen p = {g->fb, 0, 0, 0, 0, inverse ? E200_WHITE : E200_BLACK,
              inverse ? E200_BLACK : E200_WHITE};
     e200_grid_fill(g, col, row, e200_indicator_cells(), 1, attrs);
+    if (power) {
+        e200_rect r = e200_grid_rect(g, col, row, POWER_CELLS, 1);
+        p.x = r.x, p.y = r.y, p.w = r.w, p.s = r.h;
+        draw_power(&p, cur.power);
+        col += POWER_CELLS + 1;
+    }
+    if (s.bt) {
+        e200_rect r = e200_grid_rect(g, col, row, BT_CELLS, 1);
+        p.x = r.x, p.y = r.y, p.w = r.w, p.s = r.h;
+        draw_bt(&p);
+        col += BT_CELLS + 1;
+    }
     if (wifi) {
         e200_rect r = e200_grid_rect(g, col, row, WIFI_CELLS, 1);
         p.x = r.x, p.y = r.y, p.w = r.w, p.s = r.h;
