@@ -92,7 +92,11 @@ blocks, pins, flex and bill of materials are in
 keyboard board's schematic (KiCad 10, four sheets) is made by a Python
 script that also checks KiCad's netlist against the circuit it describes
 and against the bill of materials
-([`hardware/keyboard_pcb`](../../../hardware/keyboard_pcb/README.md)).
+([`hardware/keyboard_pcb`](../../../hardware/keyboard_pcb/README.md)); the
+display board's is made the same way
+([`hardware/display_pcb`](../../../hardware/display_pcb/README.md)), with
+the code both share in
+[`hardware/kicad_gen`](../../../hardware/kicad_gen/README.md).
 
 **Tools and suppliers (decided 2026-11-23).**
 

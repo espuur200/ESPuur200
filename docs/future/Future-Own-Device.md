@@ -52,7 +52,10 @@ the 3.3 V supply. The display board in the lid has the ESP32-S3, the
 them with the I2C link and its interrupt line, 3.3 V, a serial bridge (the
 ESP32-S3's console, EN and IO0, so it is flashed through the keyboard's
 USB-C) and ground. The blocks, pins, flex and bill of materials are in
-[`hardware/own_device`](../../hardware/own_device/README.md). The
+[`hardware/own_device`](../../hardware/own_device/README.md), and the
+boards' schematics in
+[`hardware/keyboard_pcb`](../../hardware/keyboard_pcb/README.md) and
+[`hardware/display_pcb`](../../hardware/display_pcb/README.md). The
 paragraph below is how the question stood before.
 
 
