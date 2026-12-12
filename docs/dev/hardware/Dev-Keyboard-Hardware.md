@@ -88,7 +88,11 @@ slide switch, the battery with a fuel gauge, and USB-C. It is one of two
 boards, and a flex joins it to the display board with the ESP32-S3 and the
 5.79-inch e-paper panel. No test board comes first. The two boards'
 blocks, pins, flex and bill of materials are in
-[`hardware/own_device`](../../../hardware/own_device/README.md).
+[`hardware/own_device`](../../../hardware/own_device/README.md). The
+keyboard board's schematic (KiCad 10, four sheets) is made by a Python
+script that also checks KiCad's netlist against the circuit it describes
+and against the bill of materials
+([`hardware/keyboard_pcb`](../../../hardware/keyboard_pcb/README.md)).
 
 **Tools and suppliers (decided 2026-11-23).**
 

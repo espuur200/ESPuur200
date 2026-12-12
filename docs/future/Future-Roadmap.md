@@ -47,7 +47,8 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   deciding), a longer report queue, then the key matrix and keymap once
   the key layout is settled ([Keyboard firmware](../dev/hardware/Dev-Keyboard-Firmware.md)).
 - **The own device's boards**: the keyboard board and the display board,
-  parts chosen (2026-12-12), schematics and layout next; then the keypad's
+  parts chosen and the keyboard board's schematic drawn (2026-12-12); the
+  display board's schematic, the missing footprints and both layouts next; then the keypad's
   stroke, printing and fixing ([Keyboard hardware](../dev/hardware/Dev-Keyboard-Hardware.md),
   [`hardware/own_device`](../../hardware/own_device/README.md),
   [`hardware/keyboard_pcb`](../../hardware/keyboard_pcb/README.md)).
