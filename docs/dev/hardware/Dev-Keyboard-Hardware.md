@@ -2,7 +2,7 @@
 
 Written for people working on ESPuur200's code or hardware.
 
-The folders in `hardware/` hold the designs, each with a README: [the keyboard board](../../../hardware/keyboard_pcb/README.md), [the HP 200LX's keypad](../../../hardware/keyboard_pcb/hp200lx_keypad.md), [cases](../../../hardware/case/README.md) and [the joining plate](../../../hardware/plate/README.md).
+The folders in `hardware/` hold the designs, each with a README: [the own device's two boards and their parts](../../../hardware/own_device/README.md), [the keyboard board's switch grid](../../../hardware/keyboard_pcb/README.md), [the HP 200LX's keypad](../../../hardware/keyboard_pcb/hp200lx_keypad.md), [cases](../../../hardware/case/README.md) and [the joining plate](../../../hardware/plate/README.md).
 
 The owner built two HP 200LX-style keyboards in 2024, neither finished
 (first prototypes only). They are not designs to copy; they show what the
@@ -76,6 +76,19 @@ out over BLE without errors. The owner's presses all reached the expected
 positions, the Fn layer included, and the ON key's hold took the keyboard
 off USB and a press brought it back (seen in the log; with the first LED
 driver nothing on the board showed it).
+
+**The keyboard board's parts (decided 2026-12-12).** The owner settled
+the open choices below. The switch is the SKRWAME030, on the 14 × 6 grid
+of `hardware/keyboard_pcb`, with the candidate layout's 83 keys as they
+are: Caps and Enter 1u, left Shift two 1u keys, three 1u keys around Space
+(mouse buttons or Space). The controller is the Raytac MDBT50Q-P1MV2, with
+a 32.768 kHz crystal outside it. There is no TrackPoint and no encoder.
+The board has backlight and indicator LEDs, the Off / I2C / Wireless
+slide switch, the battery with a fuel gauge, and USB-C. It is one of two
+boards, and a flex joins it to the display board with the ESP32-S3 and the
+5.79-inch e-paper panel. No test board comes first. The two boards'
+blocks, pins, flex and bill of materials are in
+[`hardware/own_device`](../../../hardware/own_device/README.md).
 
 **Tools and suppliers (decided 2026-11-23).**
 
@@ -163,7 +176,7 @@ twice.
 - Debounce. The datasheet leaves bounce to the firmware per model; ZMK's
   debounce settings may need a look once real switches are on a board.
 
-Next step: a small test board, for example one row at 10.6 mm pitch with
+Planned as the next step, then dropped on 2026-12-12 in favour of the full boards: a small test board, for example one row at 10.6 mm pitch with
 AME030 (and ANE030 if it can be had) beside EVQQ2B03W, with one or two
 keycap designs printed in build123d, pressed side by side with the owner's
 200LX. `hardware/keyboard_pcb` already has the 83 switches on the 5×5
@@ -182,8 +195,8 @@ the SKRW). Stroke, printing and fixing are open; see the folder's README.
 The 200LX's keypad, layer by layer, with the teardown it comes from:
 `hardware/keyboard_pcb/hp200lx_keypad.md`.
 
-**Controller module under consideration (2026-11-24): Raytac
-MDBT50Q-1MV2.** An nRF52840 module (10.5 × 15.5 × 2.05 mm, 61 SMD pads,
+**Controller module considered on 2026-11-24 (Raytac MDBT50Q-1MV2; the
+-P1MV2, PCB antenna, chosen on 2026-12-12).** An nRF52840 module (10.5 × 15.5 × 2.05 mm, 61 SMD pads,
 chip antenna, 48 GPIOs, USB, NFC, certified in the main markets
 including Japan) to replace the XIAO on the keyboard's own board. Its pins
 are enough for a direct matrix with no expander:

@@ -45,6 +45,17 @@ image in PSRAM saves 48 KB but glitches the screen at every flash write.
 
 ## Two boards or one
 
+**Two (decided 2026-12-12).** The keyboard board in the base has the
+nRF52840, the keys, the battery and its charger and fuel gauge, USB-C and
+the 3.3 V supply. The display board in the lid has the ESP32-S3, the
+5.79-inch panel, the microSD card and a microphone. A 16-way flex joins
+them with the I2C link and its interrupt line, 3.3 V, a serial bridge (the
+ESP32-S3's console, EN and IO0, so it is flashed through the keyboard's
+USB-C) and ground. The blocks, pins, flex and bill of materials are in
+[`hardware/own_device`](../../hardware/own_device/README.md). The
+paragraph below is how the question stood before.
+
+
 [`hardware/board_split.md`](../../hardware/board_split.md) worked out the
 split for a clamshell with a 5-inch parallel RGB panel: the ESP32-S3
 behind the panel in the lid, the keyboard's nRF52840, the battery and
