@@ -3,9 +3,10 @@
 `tools/zmk.py setup` applies every `*.patch` here, in name order, with
 `git am` over the ZMK commit pinned in `../config/west.yml`. Make them
 with `git format-patch` in `keyboard/zmk` after committing a change there.
-The plan has two (docs/dev/hardware/Dev-Keyboard-Firmware.md, "Keyboard firmware"): a third
-output beside USB and BLE that hands each keyboard report to a hook, and a
-hook that keeps BLE from advertising.
+There are three (docs/dev/hardware/Dev-Keyboard-Firmware.md, "Keyboard firmware"): a third
+output beside USB and BLE that hands each keyboard report to a hook, a
+hook that keeps BLE from advertising, and a fresh start of advertising
+while no host is connected.
 
 - `0001-endpoints-external-output.patch` (K2): `CONFIG_ZMK_ENDPOINT_EXTERNAL`.
   While the module's `zmk_endpoint_external_active()` returns true,
@@ -20,3 +21,13 @@ hook that keeps BLE from advertising.
   not advertise, so no host connects. Bluetooth stays enabled: Zephyr's
   `bt/` settings handlers must run after `bt_enable()`, and ZMK loads
   every setting at start-up (skipping `bt_enable()` halted the chip).
+- `0003-ble-adv-refresh.patch`: `CONFIG_ZMK_BLE_ADV_REFRESH` (seconds,
+  10 by default, 0 for never). While the active profile has no host
+  connected, `ble.c` stops advertising and decides afresh every so many
+  seconds, as it does after a disconnection. On the nRF52840, interrupts
+  held off for 200 us or more just as ZMK starts advertising leave
+  Zephyr's controller silent while the host believes it is advertising,
+  and a disconnection that never completes leaves ZMK believing a host is
+  still there; either way no host could connect again until a restart.
+  It also adds `zmk_ble_adv_restart()`, which the module's `bt adv`
+  command calls.

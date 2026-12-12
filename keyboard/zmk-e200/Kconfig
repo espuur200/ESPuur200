@@ -48,14 +48,19 @@ config E200_BENCH_NO_USB_HID
 config E200_BENCH_FATAL_TO_UF2
     bool "A fatal error restarts into the UF2 bootloader"
     default y
+    imply BT_CTLR_ASSERT_HANDLER
+    imply THREAD_NAME
     help
       Instead of halting, so that the bench XIAO can always be flashed
       again from the command line. Not for a keyboard in use, where a
-      restart into the firmware is better.
+      restart into the firmware is better. The error is kept over the
+      restart for the command port's "crash" (with the file and line of
+      an assertion in Zephyr's Bluetooth controller, through its assert
+      handler, and the thread's name).
 
 config E200_BENCH_VERSION
     int
-    default 5
+    default 6
     help
       Sent in the answer to "st"; raised when the commands change.
 

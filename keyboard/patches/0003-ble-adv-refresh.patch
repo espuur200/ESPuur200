@@ -1,0 +1,127 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: esp200 <esp200@invalid>
+Date: Sat, 12 Dec 2026 00:00:00 +0000
+Subject: [PATCH] fix(ble): start advertising afresh while no host is connected
+
+Zephyr's controller can stop sending advertisements that its host
+still counts as running: bt_le_adv_start() returns 0 and no host finds
+the keyboard until it restarts. Seen on an nRF52840 when interrupts
+were held off for 200 us or more just as advertising started after a
+disconnection; held off longer, a disconnection once never completed,
+so that ZMK, never told, did not advertise at all.
+
+With CONFIG_ZMK_BLE_ADV_REFRESH (10 s by default), while the active
+profile has no host connected, ZMK stops advertising and starts it
+again every that many seconds, as update_advertising() decides, which
+brings both back. zmk_ble_adv_restart() does the same at once, for a
+module's use.
+---
+ app/Kconfig           | 13 +++++++++++++
+ app/include/zmk/ble.h |  6 ++++++
+ app/src/ble.c         | 38 ++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 57 insertions(+)
+
+diff --git a/app/Kconfig b/app/Kconfig
+index 8c6393c..2072435 100644
+--- a/app/Kconfig
++++ b/app/Kconfig
+@@ -81,6 +81,19 @@ config ZMK_BLE_HOLD_OFF
+       settings (bonds, the GATT hash) only after bt_enable(), and ZMK
+       loads all settings at start-up.
+ 
++config ZMK_BLE_ADV_REFRESH
++    int "Seconds between fresh starts of advertising while no host is connected"
++    depends on ZMK_BLE
++    default 10
++    help
++      Zephyr's controller can stop sending advertisements that its host
++      still counts as running, after which no host finds the keyboard
++      until it restarts (seen on an nRF52840 when interrupts were held
++      off for 200 us or more just as advertising started). While the
++      active profile has no host connected, ZMK stops advertising and
++      starts it again every this many seconds, as it would decide afresh,
++      which brings such a controller back. 0 never does.
++
+ menu "HID"
+ 
+ choice ZMK_HID_REPORT_TYPE
+diff --git a/app/include/zmk/ble.h b/app/include/zmk/ble.h
+index 48ee0ab..a058784 100644
+--- a/app/include/zmk/ble.h
++++ b/app/include/zmk/ble.h
+@@ -44,6 +44,12 @@ int zmk_ble_unpair_all(void);
+ 
+ int zmk_ble_set_device_name(char *name);
+ 
++/**
++ * Stops advertising, if it runs, and starts it again as update_advertising() decides. From the
++ * system work queue.
++ */
++int zmk_ble_adv_restart(void);
++
+ #if IS_ENABLED(CONFIG_ZMK_BLE_HOLD_OFF)
+ /**
+  * Defined by the module that decides it: while it returns true, ZMK does not advertise.
+diff --git a/app/src/ble.c b/app/src/ble.c
+index 74dc27a..1d90f8b 100644
+--- a/app/src/ble.c
++++ b/app/src/ble.c
+@@ -166,6 +166,11 @@ bool zmk_ble_profile_is_connected(uint8_t index) {
+     }                                                                                              \
+     advertising_status = ZMK_ADV_DIR;
+ 
++#if CONFIG_ZMK_BLE_ADV_REFRESH > 0
++static void adv_refresh(struct k_work *work);
++static K_WORK_DELAYABLE_DEFINE(adv_refresh_work, adv_refresh);
++#endif
++
+ #define CHECKED_OPEN_ADV()                                                                         \
+     err = bt_le_adv_start(ZMK_ADV_CONN_NAME, zmk_ble_ad, ARRAY_SIZE(zmk_ble_ad), NULL, 0);         \
+     if (err) {                                                                                     \
+@@ -180,6 +185,11 @@ int update_advertising(void) {
+     struct bt_conn *conn;
+     enum advertising_type desired_adv = ZMK_ADV_NONE;
+ 
++#if CONFIG_ZMK_BLE_ADV_REFRESH > 0
++    /* The first call starts the refresh, which then keeps itself going. */
++    k_work_schedule(&adv_refresh_work, K_SECONDS(CONFIG_ZMK_BLE_ADV_REFRESH));
++#endif
++
+     if (zmk_ble_active_profile_is_open()) {
+         desired_adv = ZMK_ADV_CONN;
+     } else if (!zmk_ble_active_profile_is_connected()) {
+@@ -228,6 +238,34 @@ int update_advertising(void) {
+ 
+ static void update_advertising_callback(struct k_work *work) { update_advertising(); }
+ 
++int zmk_ble_adv_restart(void) {
++    if (advertising_status != ZMK_ADV_NONE) {
++        int err = bt_le_adv_stop();
++        advertising_status = ZMK_ADV_NONE;
++        if (err) {
++            LOG_ERR("Failed to stop advertising (err %d)", err);
++        }
++    }
++    return update_advertising();
++}
++
++#if CONFIG_ZMK_BLE_ADV_REFRESH > 0
++/* Zephyr's controller can stop sending advertisements that its host still counts as running:
++ * bt_le_adv_start() returned 0 and no host found the keyboard again until it restarted. Seen on
++ * an nRF52840 when interrupts were held off for 200 us or more just as advertising started after
++ * a disconnection; held off longer, a disconnection once never completed, so that ZMK, never
++ * told, did not advertise at all. While the active profile has no host connected, advertising
++ * is started afresh every CONFIG_ZMK_BLE_ADV_REFRESH seconds, as update_advertising() decides,
++ * which brings both back. */
++static void adv_refresh(struct k_work *work) {
++    if (!zmk_ble_active_profile_is_connected()) {
++        LOG_DBG("advertising afresh (was %d)", advertising_status);
++        zmk_ble_adv_restart();
++    }
++    k_work_schedule(&adv_refresh_work, K_SECONDS(CONFIG_ZMK_BLE_ADV_REFRESH));
++}
++#endif
++
+ K_WORK_DEFINE(update_advertising_work, update_advertising_callback);
+ 
+ static void clear_profile_bond(uint8_t profile) {

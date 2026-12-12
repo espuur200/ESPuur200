@@ -32,6 +32,7 @@
 #include "esp_check.h"
 #include "esp_heap_caps.h"
 #include "esp_hidh.h"
+#include "esp_private/esp_hidh_private.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -73,6 +74,8 @@ void ble_store_config_init(void);
 
 static SemaphoreHandle_t synced, wake;
 static volatile bool connected;
+/* A device the HID host opened after its link had gone (hidh_event). */
+static esp_hidh_dev_t *volatile stale_dev;
 /* What the scan found, for the task to open. */
 static ble_addr_t found;
 static volatile bool have_found;
@@ -279,6 +282,7 @@ int __wrap_ble_gap_connect(uint8_t own_addr_type, const ble_addr_t *peer_addr,
  * __wrap_ble_gap_connect has set them. */
 static ble_gap_event_fn *hidh_cb;
 static void *hidh_arg;
+static bool awaiting;               /* connecting, no connect event yet */
 static bool holding;                /* the connect event is held */
 static struct ble_gap_event held;   /* the connect event */
 static int64_t connect_us;
@@ -298,10 +302,15 @@ static void log_params(const char *what, uint16_t conn)
 static int fail_connect(int status)
 {
     holding = false;
+    awaiting = false;
     struct ble_gap_event ev = {.type = BLE_GAP_EVENT_CONNECT};
     ev.connect.status = status ? status : BLE_HS_ENOTCONN;
     ev.connect.conn_handle = BLE_HS_CONN_HANDLE_NONE;
-    return hidh_cb(&ev, hidh_arg);
+    ble_gap_event_fn *cb = hidh_cb;
+    /* The HID host frees its device on this: nothing more goes to it from
+     * this connection (a connect event after the cancel below, say). */
+    hidh_cb = NULL;
+    return cb != NULL ? cb(&ev, hidh_arg) : 0;
 }
 
 static int link_event(struct ble_gap_event *ev, void *arg)
@@ -309,6 +318,7 @@ static int link_event(struct ble_gap_event *ev, void *arg)
     (void)arg;
     switch (ev->type) {
     case BLE_GAP_EVENT_CONNECT:
+        awaiting = false;
         if (ev->connect.status != 0) break;
         link_handle = ev->connect.conn_handle;
         have_link_id = false;
@@ -357,6 +367,18 @@ static int link_event(struct ble_gap_event *ev, void *arg)
     case BLE_GAP_EVENT_DISCONNECT:
         link_handle = BLE_HS_CONN_HANDLE_NONE;
         have_link_id = false;
+        if (awaiting) {
+            /* The link failed before NimBLE told of it: it holds the
+             * connect event back until it has read the keyboard's version
+             * and features, sends only this disconnect if the link goes
+             * meanwhile (0x3E, seen when ZMK's controller was held up),
+             * and starts connecting again by itself. The HID host, which
+             * knows no link yet, would wait for good: the connect fails,
+             * and the keyboard task scans afresh. */
+            ESP_LOGI(TAG, "link lost before it was up (reason %d)", ev->disconnect.reason);
+            ble_gap_conn_cancel();
+            return fail_connect(ev->disconnect.reason);
+        }
         if (holding) return fail_connect(ev->disconnect.reason);
         break;
 
@@ -377,7 +399,7 @@ static int link_event(struct ble_gap_event *ev, void *arg)
     default:
         break;
     }
-    return hidh_cb(ev, hidh_arg);
+    return hidh_cb != NULL ? hidh_cb(ev, hidh_arg) : 0;
 }
 
 /* The link's timing from the start, where the HID host leaves NimBLE's
@@ -407,6 +429,7 @@ int __wrap_ble_gap_connect(uint8_t own_addr_type, const ble_addr_t *peer_addr,
     hidh_cb = cb;
     hidh_arg = cb_arg;
     holding = false;
+    awaiting = true;
     return __real_ble_gap_connect(own_addr_type, peer_addr, duration_ms,
                                   params ? params : &conn_params, link_event, NULL);
 }
@@ -461,7 +484,23 @@ static void hidh_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     esp_hidh_event_data_t *p = data;
     switch ((esp_hidh_event_t)id) {
     case ESP_HIDH_OPEN_EVENT:
-        if (p->open.status == ESP_OK) {
+        if (p->open.status == ESP_OK && link_handle == BLE_HS_CONN_HANDLE_NONE) {
+            /* The link went while the HID host read the keyboard's services
+             * (seen when ZMK's controller was held up): ESP-IDF's HID host
+             * then still reports the open and never a close, so the board
+             * would wait for this keyboard for good, and keeps the device,
+             * whose address it then refuses to open again ("Already
+             * Connected"). The keyboard is gone; the keyboard task frees
+             * the device before its next open (not here: had the link gone
+             * just after the services were read, a close follows and frees
+             * it). */
+            ESP_LOGI(TAG, "keyboard gone during the open");
+            stale_dev = p->open.dev;
+            uint32_t until = (uint32_t)e200_hal_millis() + FAST_AFTER_LOSS_MS;
+            if ((int32_t)(until - fast_until_ms) > 0) fast_until_ms = until;
+            connected = false;
+            xSemaphoreGive(wake);
+        } else if (p->open.status == ESP_OK) {
             const uint8_t *a = esp_hidh_dev_bda_get(p->open.dev);
             const char *name = esp_hidh_dev_name_get(p->open.dev);
             ESP_LOGI(TAG, "keyboard \"%s\" (..:%02x:%02x) connected", name ? name : "",
@@ -604,6 +643,11 @@ static void keyboard_task(void *arg)
             /* A scan lasts 30 s; the timeout covers one that did not start. */
             xSemaphoreTake(wake, pdMS_TO_TICKS(31000));
             if (!have_found) continue; /* the scan ended; start another */
+        }
+        esp_hidh_dev_t *stale = stale_dev;
+        if (stale != NULL) {
+            stale_dev = NULL;
+            if (esp_hidh_dev_exists(stale)) esp_hidh_dev_free_inner(stale);
         }
         ble_addr_t addr = found;
         bool known = bonded(&addr);

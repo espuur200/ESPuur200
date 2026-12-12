@@ -31,6 +31,13 @@
  *   bt clear        forget the active BLE profile's bond
  *   bt sel N        make BLE profile N the active one
  *   bt drop         disconnect the active profile's host (it reconnects)
+ *   bt conns        the connection objects held (state, role, address)
+ *   bt adv          advertising stopped and started afresh
+ *   crash           the last fatal error, kept over the restart: "ok crash
+ *                   none", or reason, PC, LR, uptime (ms), thread and, for
+ *                   an assertion in the Bluetooth controller, file:line
+ *   hog MS US [GAP] for MS ms, interrupts held off US microseconds in every
+ *                   GAP (1000): a test of how ZMK's Bluetooth takes it
  *   i2c st          the I2C link's registers and traffic counts
  *   i2c log         its latest transactions (W10=03 a write, R70 a read, P a probe)
  *   i2c wait        how long reports waited until the main chip read them
@@ -92,6 +99,7 @@
 #include <zmk/matrix.h>
 #if IS_ENABLED(CONFIG_ZMK_BLE)
 #include <zmk/ble.h>
+#include <zephyr/bluetooth/conn.h>
 #endif
 #if IS_ENABLED(CONFIG_E200_MODE_SWITCH)
 #include <e200/mode.h>
@@ -241,18 +249,25 @@ void e200_bench_from_board(const uint8_t *data, size_t n) {
     if (!bridge) {
         return; /* dropped, as the sketch does */
     }
+    /* Copied in runs up to each 0x1E, which is sent twice (the board's,
+     * not the start of a line). The lock holds off every interrupt, the
+     * radio's included: a full 256 bytes put one at a time held it 750 us,
+     * a run 30 us, and Zephyr's Bluetooth controller held off for 200 us
+     * just as it starts advertising goes silent or asserts ("hog"). */
     k_spinlock_key_t key = k_spin_lock(&tx_lock);
-    for (size_t i = 0; i < n; i++) {
-        /* 0x1E is sent twice: the board's, not the start of a line. */
-        uint32_t need = data[i] == FROM_PORT ? 2 : 1;
-        if (ring_buf_space_get(&tx_ring) < need) {
+    size_t i = 0;
+    while (i < n) {
+        const uint8_t *esc = memchr(&data[i], FROM_PORT, n - i);
+        size_t run = esc != NULL ? (size_t)(esc - &data[i]) + 1 : n - i;
+        if (ring_buf_space_get(&tx_ring) < run + (esc != NULL ? 1 : 0)) {
             n_dropped += (uint32_t)(n - i);
             break;
         }
-        ring_buf_put(&tx_ring, &data[i], 1);
-        if (need == 2) {
-            ring_buf_put(&tx_ring, &data[i], 1);
+        ring_buf_put(&tx_ring, &data[i], (uint32_t)run);
+        if (esc != NULL) {
+            ring_buf_put(&tx_ring, esc, 1);
         }
+        i += run;
     }
     k_spin_unlock(&tx_lock, key);
     uart_irq_tx_enable(uart);
@@ -296,6 +311,29 @@ static void restart(bool to_bootloader) {
 }
 
 #if IS_ENABLED(CONFIG_E200_BENCH_FATAL_TO_UF2)
+/* What the last fatal error was, kept over the restart in RAM that start-up
+ * does not clear, for the "crash" command. */
+#define CRASH_MAGIC 0x0E200C4A
+struct crash_rec {
+    uint32_t magic;
+    uint32_t reason, pc, lr, up_ms, line;
+    char thread[16];
+    char file[40];
+};
+static __noinit struct crash_rec crash_now;
+static struct crash_rec crash_last;
+
+#if IS_ENABLED(CONFIG_BT_CTLR_ASSERT_HANDLER)
+/* An assertion in Zephyr's Bluetooth controller: where, then the fatal error. */
+void bt_ctlr_assert_handle(char *file, uint32_t line) {
+    const char *base = strrchr(file, '/');
+    strncpy(crash_now.file, base != NULL ? base + 1 : file, sizeof(crash_now.file) - 1);
+    crash_now.file[sizeof(crash_now.file) - 1] = '\0';
+    crash_now.line = line;
+    k_panic();
+}
+#endif
+
 /*
  * Zephyr's default halts the chip on a fatal error, which on the bench
  * leaves the XIAO deaf on USB until someone double-presses its reset
@@ -303,7 +341,17 @@ static void restart(bool to_bootloader) {
  * can be copied over without hands (tools/zmk.py flash finds the drive).
  */
 void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf) {
-    ARG_UNUSED(esf);
+    crash_now.reason = reason;
+    crash_now.pc = esf != NULL ? esf->basic.pc : 0;
+    crash_now.lr = esf != NULL ? esf->basic.lr : 0;
+    crash_now.up_ms = k_uptime_get_32();
+    const char *name = k_thread_name_get(k_current_get());
+    if (name != NULL && name[0] != '\0') {
+        snprintf(crash_now.thread, sizeof(crash_now.thread), "%s", name);
+    } else {
+        snprintf(crash_now.thread, sizeof(crash_now.thread), "%p", (void *)k_current_get());
+    }
+    crash_now.magic = CRASH_MAGIC;
     LOG_PANIC();
     LOG_ERR("fatal error %u: restarting into the UF2 bootloader", reason);
     (void)bootmode_set(BOOT_MODE_TYPE_BOOTLOADER);
@@ -371,11 +419,51 @@ static void cmd_out(const char *arg) {
     }
 }
 
+#if IS_ENABLED(CONFIG_ZMK_BLE)
+struct conns_line {
+    char text[160];
+    size_t at;
+};
+
+static void conns_one(struct bt_conn *conn, void *data) {
+    struct conns_line *l = data;
+    struct bt_conn_info info;
+    if (bt_conn_get_info(conn, &info) != 0 || l->at >= sizeof(l->text)) {
+        return;
+    }
+    const bt_addr_le_t *a = bt_conn_get_dst(conn);
+    int n = snprintf(l->text + l->at, sizeof(l->text) - l->at, " %d/%d/..:%02x:%02x",
+                     (int)info.state, (int)info.role, a->a.val[1], a->a.val[0]);
+    if (n > 0) {
+        l->at += (size_t)n;
+    }
+}
+#endif
+
 static void cmd_bt(const char *what, const char *arg) {
 #if IS_ENABLED(CONFIG_ZMK_BLE)
+    if (strcmp(what, "conns") == 0) {
+        /* state (0 disconnected, 1 connecting, 2 connected, 3 disconnecting)
+         * and role (1 peripheral) of each, the advertiser's spare included */
+        struct conns_line l = {.at = 0};
+        bt_conn_foreach(BT_CONN_TYPE_LE, conns_one, &l);
+        say("ok conns%s", l.at ? l.text : " none");
+        return;
+    }
     if (strcmp(what, "clear") == 0) {
         zmk_ble_clear_bonds();
         say("ok");
+        return;
+    }
+    if (strcmp(what, "adv") == 0) {
+        /* Advertising stopped and started afresh, as ZMK does every
+         * CONFIG_ZMK_BLE_ADV_REFRESH seconds while no host is connected. */
+        int err = zmk_ble_adv_restart();
+        if (err < 0) {
+            say("err bt adv %d", err);
+        } else {
+            say("ok");
+        }
         return;
     }
     if (strcmp(what, "drop") == 0) {
@@ -600,6 +688,27 @@ static void cmd_st(void) {
         n_dropped, rx_errors, rx_reasons);
 }
 
+/* "hog": interrupts held off for hog_us every hog_gap microseconds, for
+ * hog_ms, on a thread of its own so that the work queues run meanwhile. */
+static volatile uint32_t hog_ms, hog_us, hog_gap;
+static K_SEM_DEFINE(hog_sem, 0, 1);
+static void hog_thread(void *a, void *b, void *c) {
+    ARG_UNUSED(a);
+    ARG_UNUSED(b);
+    ARG_UNUSED(c);
+    while (true) {
+        k_sem_take(&hog_sem, K_FOREVER);
+        int64_t end = k_uptime_get() + hog_ms;
+        while (k_uptime_get() < end) {
+            unsigned int key = irq_lock();
+            k_busy_wait(hog_us);
+            irq_unlock(key);
+            k_usleep((int32_t)hog_gap);
+        }
+    }
+}
+K_THREAD_DEFINE(e200_hog, 768, hog_thread, NULL, NULL, NULL, 10, 0, 0);
+
 static void run_line(char *line) {
     char *save = NULL;
     char *cmd = strtok_r(line, " ", &save);
@@ -622,6 +731,29 @@ static void run_line(char *line) {
     } else if (strcmp(cmd, "mode") == 0) {
         cmd_mode(a);
 #endif
+#if IS_ENABLED(CONFIG_E200_BENCH_FATAL_TO_UF2)
+    } else if (strcmp(cmd, "crash") == 0) {
+        if (crash_last.magic != CRASH_MAGIC) {
+            say("ok crash none");
+        } else {
+            say("ok crash reason=%u pc=0x%08x lr=0x%08x up=%u thread=%s at=%s:%u",
+                crash_last.reason, crash_last.pc, crash_last.lr, crash_last.up_ms,
+                crash_last.thread, crash_last.file[0] ? crash_last.file : "-",
+                crash_last.line);
+        }
+#endif
+    } else if (strcmp(cmd, "hog") == 0) {
+        char *g = strtok_r(NULL, " ", &save);
+        long ms = number(a), us = number(b), gap = g != NULL ? number(g) : 1000;
+        if (ms < 0 || ms > 60000 || us < 0 || us > 10000 || gap < 0 || gap > 1000000) {
+            say("err hog MS US [GAP]");
+        } else {
+            hog_ms = (uint32_t)ms;
+            hog_us = (uint32_t)us;
+            hog_gap = (uint32_t)gap;
+            k_sem_give(&hog_sem);
+            say("ok");
+        }
     } else if (strcmp(cmd, "reset") == 0) {
         say("ok");
         restart(false);
@@ -658,6 +790,12 @@ static void run_lines(struct k_work *work) {
 }
 
 static int bench_init(void) {
+#if IS_ENABLED(CONFIG_E200_BENCH_FATAL_TO_UF2)
+    if (crash_now.magic == CRASH_MAGIC) {
+        crash_last = crash_now;
+    }
+    memset(&crash_now, 0, sizeof(crash_now));
+#endif
     if (!device_is_ready(uart)) {
         LOG_ERR("command port not ready");
         return -ENODEV;

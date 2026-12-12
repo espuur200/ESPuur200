@@ -15,10 +15,11 @@ apart from patches kept in this repository and applied by a script, so no
 public fork is needed. Under `keyboard/` (to move to a repository of its own
 when the keyboard stands alone):
 
-- `keyboard/patches/`: two small patches. ZMK's outputs are a fixed list in
+- `keyboard/patches/`: three small patches. ZMK's outputs are a fixed list in
   `endpoints.c` (USB and BLE), which a module cannot extend, so the first
   adds a third output that hands each keyboard report to a hook. The second
-  adds a hook that keeps BLE from advertising.
+  adds a hook that keeps BLE from advertising. The third starts advertising
+  afresh every 10 s while no host is connected (2026-12-12, below).
 - `keyboard/zmk-e200/`: a Zephyr module with the I2C output, the mode
   switch and a test key injector.
 - `keyboard/config/`: the board overlay (XIAO nRF52840 first) and the
@@ -397,6 +398,54 @@ bench build: 108,987 B free after the first flush, 68,128 B at the lowest
 during a TLS handshake, largest block 32,768 B at idle; lower than 13h's
 figures (138,339 B), not looked into.
 
+**What 2026-12-12 found (ZMK not advertising again).** After the board
+dropped the link (a restart, Setup's Pair new), ZMK sometimes never
+advertised again: `st` said no host was connected, BlueZ and the board
+saw nothing on the air, and only a restart of the XIAO brought it back.
+The command port gained `bt conns` (Zephyr's connection objects, as
+`state/role/..:xx:xx`), `bt adv` (advertising stopped and decided afresh,
+`zmk_ble_adv_restart()`), `crash` (the last fatal error, kept over the
+restart into UF2 in a `__noinit` record: reason, PC, LR, uptime, thread,
+and the file and line of a controller assertion through
+`bt_ctlr_assert_handle`) and `hog MS US [GAP]` (a thread that holds
+interrupts off US microseconds at a time, GAP apart, for MS
+milliseconds); the bench version is 6. What they showed:
+
+- The silent state is a spare connection object (`1/0/..:ff:ff`) held for
+  advertising while the controller sends nothing. `hog` reproduces it:
+  interrupts held off 200 us or more just as ZMK starts advertising after
+  a disconnection gave it 4 times in 4 (at 200 and 400 us), 100 us never
+  (5 runs). Longer holds also trip the controller's assertions
+  (`lll_adv.c:1180`, the radio not ready; `lll_conn.c:489`), which restart
+  ZMK into UF2: these are the test's, not seen without `hog` since.
+- The bridge did it on the bench. `e200_bench_from_board` put the board's
+  bytes into the USB queue one at a time under a spin lock, which masks
+  the radio's interrupt too: 748 us for a 256-byte buffer, measured with
+  the cycle counter. It now copies runs up to each 0x1E (30 us), and 80
+  restarts of the board with screen dumps going through the bridge had
+  ZMK back every time. This probably also explains K6's board that did
+  not find ZMK after a flash through the bridge (open points).
+- ZMK's own recovery was missing: `bt adv` brought the silent state back
+  at once, so the third patch does the same every 10 s while the active
+  profile has no host (`CONFIG_ZMK_BLE_ADV_REFRESH`); with `hog` at 400 us
+  the board was back 10-11 s after each of 5 drops.
+- The command port itself went silent after some hours in the logging
+  build. Zephyr's legacy USB stack has 4 transfer slots
+  (`CONFIG_USB_MAX_NUM_TRANSFERS`); each CDC ACM port holds one to
+  receive and one while sending, and `cdc_acm.c` drops a send that finds
+  none, leaving that port silent until a restart. The shields' `.conf`
+  now ask for 8 (the command port and the console need 4, the logging
+  snippet's port 2 more).
+- The board's side had two faults of its own, fixed in `ble_keyboard.c`
+  ([Dev-Keyboard-Sources](Dev-Keyboard-Sources.md)): a link lost during
+  the HID host's open, and one lost before NimBLE reported it up. With
+  ZMK restarted at set points of the board's connect (0 to 1.5 s after
+  it began), the board was back 3-6 s later every time.
+
+One crash of ZMK's controller is not explained: at the board's
+reconnect after a flash through the bridge, with the new copy, before
+`crash` existed. Watch for it with `crash`.
+
 **Open points:**
 
 - ~~Whether Zephyr's nRF TWIS target driver (buffer mode only) hands over
@@ -410,7 +459,9 @@ figures (138,339 B), not looked into.
   on the bonded address and nothing was connected to it; a restart of ZMK
   and the board connected at once. Holding the board in its ROM loader for
   3 minutes and restarting it did not do it again (found 2.5 s after the
-  start). Not explained; watch for it.
+  start). Not explained; watch for it. Probably the bridge's copy holding
+  interrupts off while the board's log poured through it (2026-12-12,
+  above); not seen since that was fixed.
 - ~~Keys faster than the board handles them (K5). The board takes about
   60 keys a second, as the editor draws and flushes after each key.~~ The
   editor now takes every key already waiting before it draws: about 200

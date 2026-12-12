@@ -133,7 +133,20 @@ to open it a second time. A close event during the call counts too: the
 first fix set the flag after the call returned, which undid a close that
 came while the host was still subscribing to the reports, and the board
 never looked for the keyboard again (found with the ZMK keyboard, K6,
-2026-11-19). The HID host connects with NimBLE's default timing, which the
+2026-11-19). Two more such races were found with ZMK restarted at set points of
+the board's connect (2026-12-12). When the link drops while the host is
+still reading the services, the host still reports the open as a success
+and never closes the device, so the next open of the same address failed
+with "Already Connected": the task now sees the open succeed with no link,
+counts the keyboard gone and frees the host's device before the next open
+(`esp_hidh_dev_free_inner`, from ESP-IDF's private header, as the public
+free does nothing). And NimBLE reports a link the board opened only once
+it has read the peer's version and features; one lost before that
+(0x3E) gives only a disconnect event, NimBLE tries the connection again
+by itself, and the host, never told, waited for good ("CLOSE received for
+unknown device"). The wrapper now notes when a connection is awaited,
+and a disconnect before its connect event cancels NimBLE's retry and
+reaches the host as a failed connection. The HID host connects with NimBLE's default timing, which the
 controller makes a 50 ms interval; the wrapper gives it a 15 ms interval,
 peripheral latency 30 and a 4 s supervision timeout instead (what ZMK and
 Zephyr's HID defaults ask for), since ZMK's own request was seen to land 2
