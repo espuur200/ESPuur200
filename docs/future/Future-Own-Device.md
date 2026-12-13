@@ -48,10 +48,11 @@ image in PSRAM saves 48 KB but glitches the screen at every flash write.
 **Two (decided 2026-12-12).** The keyboard board in the base has the
 nRF52840, the keys, the battery and its charger and fuel gauge, USB-C and
 the 3.3 V supply. The display board in the lid has the ESP32-S3, the
-5.79-inch panel, the microSD card and a microphone. A 16-way flex joins
-them with the I2C link and its interrupt line, 3.3 V, a serial bridge (the
-ESP32-S3's console, EN and IO0, so it is flashed through the keyboard's
-USB-C) and ground. The blocks, pins, flex and bill of materials are in
+5.79-inch panel, the microSD card and a microphone. A 10-wire harness
+through the hinge joins them with the I2C link and its interrupt line,
+3.3 V, a serial bridge (the ESP32-S3's console, EN and IO0, so it is
+flashed through the keyboard's USB-C) and ground. The blocks, pins,
+harness, case and bill of materials are in
 [`hardware/own_device`](../../hardware/own_device/README.md), and the
 boards' schematics in
 [`hardware/keyboard_pcb`](../../hardware/keyboard_pcb/README.md) and

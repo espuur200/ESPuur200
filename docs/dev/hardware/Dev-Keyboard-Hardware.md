@@ -85,9 +85,9 @@ are: Caps and Enter 1u, left Shift two 1u keys, three 1u keys around Space
 a 32.768 kHz crystal outside it. There is no TrackPoint and no encoder.
 The board has backlight and indicator LEDs, the Off / I2C / Wireless
 slide switch, the battery with a fuel gauge, and USB-C. It is one of two
-boards, and a flex joins it to the display board with the ESP32-S3 and the
-5.79-inch e-paper panel. No test board comes first. The two boards'
-blocks, pins, flex and bill of materials are in
+boards, and a wire harness through the hinge joins it to the display board
+with the ESP32-S3 and the 5.79-inch e-paper panel. No test board comes
+first. The two boards' blocks, pins, harness and bill of materials are in
 [`hardware/own_device`](../../../hardware/own_device/README.md). The
 keyboard board's schematic (KiCad 10, four sheets) is made by a Python
 script that also checks KiCad's netlist against the circuit it describes
