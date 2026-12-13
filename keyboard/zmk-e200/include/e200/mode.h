@@ -25,3 +25,9 @@ enum e200_mode e200_mode_switch(void);
 void e200_mode_force(enum e200_mode mode);
 
 const char *e200_mode_name(enum e200_mode mode);
+
+/* Whether the display board has its supply: false only in Wireless mode on a
+ * board whose mode switch node has display-power-gpios. Nothing may drive
+ * the lines to the display board (the bridge's TX, its EN and IO0 low is
+ * harmless) while it has none, or it is fed through its pins. */
+bool e200_display_powered(void);

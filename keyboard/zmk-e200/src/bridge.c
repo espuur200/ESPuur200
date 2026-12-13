@@ -18,6 +18,9 @@
  * (esptool) neither happens.
  *
  * RESET and G0 are open drain, let go except while restarting the board.
+ * While the board has no supply (Wireless mode on the own device, whose
+ * keyboard turns the display board off: src/mode.c), bytes for it are
+ * dropped rather than sent, so that D6 never feeds it.
  *
  * Step K4 of the keyboard plan.
  */
@@ -38,6 +41,9 @@
 #include <soc_nrf_common.h>
 
 #include <e200/bridge.h>
+#if IS_ENABLED(CONFIG_E200_MODE_SWITCH)
+#include <e200/mode.h>
+#endif
 
 LOG_MODULE_REGISTER(e200_bridge, CONFIG_ZMK_LOG_LEVEL);
 
@@ -92,7 +98,21 @@ static nrf_uarte_baudrate_t baud_reg(uint32_t b) {
     }
 }
 
+/* Whether the board at the other end has its supply (src/mode.c): bytes for
+ * a board without it are dropped, as sending them would feed it through its
+ * RX pin. */
+static bool board_powered(void) {
+#if IS_ENABLED(CONFIG_E200_MODE_SWITCH)
+    return e200_display_powered();
+#else
+    return true;
+#endif
+}
+
 size_t e200_bridge_put(const uint8_t *data, size_t n) {
+    if (!board_powered()) {
+        return n;
+    }
     k_spinlock_key_t key = k_spin_lock(&to_board_lock);
     uint32_t put = ring_buf_put(&to_board, data, (uint32_t)n);
     k_spin_unlock(&to_board_lock, key);

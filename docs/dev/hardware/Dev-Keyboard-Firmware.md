@@ -33,11 +33,26 @@ when the keyboard stands alone):
 | I2C | The I2C target at 0x6D with the interrupt line. BLE never advertises, so no host connects and the radio does not transmit (it is enabled, as Zephyr's settings need; K3). USB still enumerates when a cable is in, but reports go to I2C only |
 | Wireless | Stock ZMK: USB when a cable is in, otherwise BLE with its profiles, the ESPuur200's BLE source being one of them |
 
-The I2C and Wireless positions are read at start-up on a GPIO with a
-pull-up, and moving between them restarts the chip (well under a second),
-so the mode never changes within a run. Meanwhile the ESP32-S3
+The I2C and Wireless positions are read at start-up on a GPIO, and moving
+between them restarts the chip (well under a second), so the mode never
+changes within a run. Meanwhile the ESP32-S3
 sees the keyboard gone, lets go of every key and finds it again within its
-once-a-second probe, as it already does.
+once-a-second probe, as it already does. On the bench XIAO the pin has a
+pull-up and the switch grounds it for Wireless; the own device's keyboard
+board drives it both ways (high through 100 kΩ, low), so its node has no
+pull and the switch draws no current in either position
+([`hardware/own_device`](../../../hardware/own_device/README.md)).
+
+**The display board in Wireless mode.** On the own device the keys go to
+another computer in Wireless mode, so the keyboard turns the display board
+off: with `display-power-gpios` on the mode switch node (the display
+supply's load switch), `src/mode.c` drives it on in I2C mode and off in
+Wireless, as it reads the switch. The board's pull-up keeps the display
+board on until then, so it is on for the moment the chip takes to start
+and then loses its supply as it would at Off. While it is off, the bench
+bridge drops what is sent to it rather than feed it through its RX pin
+(`e200_display_powered()`); its RESET and G0 are open drain and harmless.
+The bench shields have no such pin, and nothing changes for them.
 
 **The I2C output** uses Zephyr's I2C target API on TWIS and serves the
 frame in [Keyboard plan](Dev-Keyboard-Sources.md#keyboard-plan-a-keyboard-controller-on-i2c-decided-the-i2c-source-built) above as it stands: 0x00 and 0x01 interrupt enable
@@ -471,10 +486,9 @@ reconnect after a flash through the bridge, with the new copy, before
   for 30 lines) and a save come near it. A longer queue on the keyboard
   (1 KB per 128 reports; the count register goes to 255) is the remaining
   answer, not done.
-- The mode pin's pull-up draws about 0.25 mA while the switch holds it to
-  ground. The final switch should drive the pin both ways (a second
-  contact to the supply), so that no pull is needed, or the low position
-  should be the one used less.
+- ~~The mode pin's pull-up draws about 0.25 mA while the switch holds it to
+  ground.~~ The own device's keyboard board drives the pin both ways
+  (2026-12-13, above); the bench XIAO keeps its pull-up.
 - Sleep in I2C mode. A wake from ZMK's system off restarts the chip and
   loses the key that woke it, which is also the key meant to wake the
   ESP32-S3 through the line. Idle with interrupt-driven scanning may be low

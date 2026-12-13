@@ -24,8 +24,6 @@ page it concerns, and the question leaves this page.
 - **Sleep in I2C mode** for the keyboard: a wake from ZMK's system off
   loses the key that woke it, so interrupt-driven scanning may be the
   answer; to be measured first ([Keyboard firmware](../dev/hardware/Dev-Keyboard-Firmware.md)).
-- **The keyboard's mode switch** should drive its pin both ways, so that
-  no pull-up draws current in one position (same page).
 - **Splitting the own device into two boards**: which panel, whose keys,
   how the main chip is flashed, and what a reflective display changes
   ([`hardware/board_split.md`](../../hardware/board_split.md)).
@@ -42,7 +40,9 @@ page it concerns, and the question leaves this page.
   were restarted; not explained ([Keyboard firmware](../dev/hardware/Dev-Keyboard-Firmware.md)).
 - **A recording stamped 18 s early** once, perhaps the clock in light sleep
   running on the internal RC oscillator; not reproduced
-  ([Capture and audio](../dev/software/Dev-Capture-and-Audio.md)).
+  ([Capture and audio](../dev/software/Dev-Capture-and-Audio.md)). The own
+  device gives the ESP32-S3 its clock chip's 32.768 kHz instead
+  ([`hardware/own_device`](../../hardware/own_device/README.md)).
 - **A power cut during a write** leaves the card's clusters taken until a
   PC's disk check ([Filer, known limits](../dev/software/Dev-Filer.md#known-limits)).
 - **Vendored code with local changes**: libssh2 from an unmerged pull

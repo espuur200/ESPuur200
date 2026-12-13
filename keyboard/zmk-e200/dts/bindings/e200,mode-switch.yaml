@@ -12,4 +12,16 @@ properties:
     required: true
     description: |
       The pin, with GPIO_ACTIVE_HIGH or GPIO_ACTIVE_LOW for which level
-      means I2C, and a pull when the switch leaves it open in one position.
+      means I2C, and a pull only when the switch leaves it open in one
+      position (the bench XIAO's D10). The own device's keyboard board
+      drives it both ways (high through 100 k in I2C, low in Wireless), so
+      its node has no pull: a pull-up against the low position would draw
+      about 0.25 mA all the time in Wireless.
+  display-power-gpios:
+    type: phandle-array
+    description: |
+      The enable of the display board's supply (the own device's TPS22917,
+      active high, pulled up on the board so that the display board is on
+      while this chip is in reset). Driven on in I2C mode and off in
+      Wireless, where the keys go to another computer and the display
+      board has nothing to do. Optional.
