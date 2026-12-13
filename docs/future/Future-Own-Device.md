@@ -46,8 +46,9 @@ image in PSRAM saves 48 KB but glitches the screen at every flash write.
 ## Two boards or one
 
 **Two (decided 2026-12-12).** The keyboard board in the base has the
-nRF52840, the keys, the battery and its charger and fuel gauge, USB-C and
-the 3.3 V supply. The display board in the lid has the ESP32-S3, the
+nRF52840, the keys, the battery and its charger and fuel gauge, USB-C,
+the 3.3 V supply and a thumbwheel at the front edge (a rotary encoder
+whose dial pushes in, added 2026-12-13). The display board in the lid has the ESP32-S3, the
 5.79-inch panel, the microSD card, two microphones, a small speaker with
 its amplifier, the clock, and the memo button, recording switch and
 recording LED (added 2026-12-13). A 10-wire harness
