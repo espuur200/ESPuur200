@@ -203,6 +203,29 @@ the SKRW). Stroke, printing and fixing are open; see the folder's README.
 The 200LX's keypad, layer by layer, with the teardown it comes from:
 `hardware/keyboard_pcb/hp200lx_keypad.md`.
 
+**The 200LX's pitch and gaps (decided 2026-12-13).** Measured on a 200LX's
+key moulding, the 200LX's keys are about 10.5 mm apart across and 10.0 mm
+front to back, with key tops about 7.0 × 4.4-4.8 mm and 3.5 mm between
+them across (`hardware/keyboard_pcb/hp200lx_keypad.md`, "Size measured on
+a 200LX"). The owner moved the grid from the 5×5 prototype's 10.6 × 10.1
+mm to 10.5 × 10.0 and the key tops to 7.0 mm across, for the 200LX's
+3.5 mm gap, which keeps a finger off the next key when touch typing. In
+the same change Enter became 1.5 keys wide, filling the home row's half
+gap at the right; Caps stays 1u, so the half gap after it stays as a mark
+for the left hand, and Space stays three 1u keys. The decision of
+2026-12-12 above is otherwise unchanged.
+
+**The key's shape after the 200LX's (2026-12-13).** From photographs of
+the 200LX's key moulding from below: its stem touches the key top's rear
+face, and two pillars at the rear corners stop the key just past the
+click. The keypad does the same, so its key tops sit 0.5 mm further
+towards the user over the switches. The key tops stay solid rather than
+moulded cups, which a print's top surface would not take as well. The
+board's parts moved out from under the moving parts: each key's LED and
+resistor into the opening between its strips, where the backlight shines
+up, and its diode under the frame's bar beside the key top, in a pocket
+in the frame's underside (`hardware/keyboard_pcb/README.md`, "Keypad").
+
 **Controller module considered on 2026-11-24 (Raytac MDBT50Q-1MV2; the
 -P1MV2, PCB antenna, chosen on 2026-12-12).** An nRF52840 module (10.5 × 15.5 × 2.05 mm, 61 SMD pads,
 chip antenna, 48 GPIOs, USB, NFC, certified in the main markets
