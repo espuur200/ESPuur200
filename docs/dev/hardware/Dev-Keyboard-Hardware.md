@@ -226,6 +226,16 @@ resistor into the opening between its strips, where the backlight shines
 up, and its diode under the frame's bar beside the key top, in a pocket
 in the frame's underside (`hardware/keyboard_pcb/README.md`, "Keypad").
 
+**Cover sheet and legends (2026-12-14).** A clear PET sheet (OHP film,
+0.10 mm) lies on the keypad's frame under the top case's deck, with a
+hole round each key top, and carries the labels round the keys on a black
+ground as the 200LX does: Shift's characters and the Fn layer's names
+behind the keys, HP Calc's functions in front of the Z row, panels behind
+the F-key groups. It is laid on the keypad and printed with the key tops
+in one UV inkjet job, so the ink registers to the keys. The legends come
+from the keymap (`hardware/keyboard_pcb/legends.py`, and its README,
+"Cover sheet and legends").
+
 **Controller module considered on 2026-11-24 (Raytac MDBT50Q-1MV2; the
 -P1MV2, PCB antenna, chosen on 2026-12-12).** An nRF52840 module (10.5 × 15.5 × 2.05 mm, 61 SMD pads,
 chip antenna, 48 GPIOs, USB, NFC, certified in the main markets
