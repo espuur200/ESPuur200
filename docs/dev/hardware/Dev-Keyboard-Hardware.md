@@ -236,6 +236,24 @@ in one UV inkjet job, so the ink registers to the keys. The legends come
 from the keymap (`hardware/keyboard_pcb/legends.py`, and its README,
 "Cover sheet and legends").
 
+**Key tops out of the case (2026-12-14).** The owner asked for the top
+case's opening to stand as far from the key tops as they stand from each
+other (3.5 mm across, 5.3 mm front to back), and for the key tops to stand
+out of the case's face. The deck is 0.8 mm over the sheet, and the key
+tops' front edges are level with it, at the owner's choice: 0.9 to 1.4 mm
+above the frame, 0.1 mm lower than the 200LX's, so the rear stands 0.5 mm
+out; the lid's bezel has a rim that rests on the base, its face 0.5 mm
+over the key tops. The six M2.5 screws go into heat-set inserts (M2.5 × 3)
+in the top case's towers, which go down through notches in the board,
+their feet just over the bottom case's bosses: the screws clamp the board,
+the keypad's frame and the sheet between the bosses and the deck, and the
+board also rests on a ledge under its edges and on ten posts between the
+parts on its back, so that key presses do not bend it. The
+board's rear runs 3.3 mm further back, under the hinge tube, so that the
+rear towers stand behind the wider opening; round the front ones the deck
+reaches into the opening, 3.0 mm from the key tops, which the owner
+accepted there (`hardware/own_device/README.md`, "Case").
+
 **Controller module considered on 2026-11-24 (Raytac MDBT50Q-1MV2; the
 -P1MV2, PCB antenna, chosen on 2026-12-12).** An nRF52840 module (10.5 × 15.5 × 2.05 mm, 61 SMD pads,
 chip antenna, 48 GPIOs, USB, NFC, certified in the main markets
