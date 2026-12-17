@@ -106,5 +106,5 @@ M5Stack's Tab5 Keyboard has fewer keys than a PC keyboard; it gives the others w
 | Sym + Backspace | Insert |
 | Ctrl, Alt | themselves (Ctrl+\\ also switches Japanese input) |
 
-Its LEDs are left as they are: the Aa light does not show Shift or Caps
-Lock.
+Its two lights are turned off whenever the device finds the keyboard, so
+they show nothing, not even Shift or Caps Lock.

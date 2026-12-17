@@ -271,15 +271,19 @@ from the protocol sheet (V1.0) and the firmware source:
 | 0x00 | R/W | Interrupt enable: bit 0 normal mode, bit 1 HID mode, bit 2 character mode (default 0x07) |
 | 0x01 | R/W | Interrupt status, the same bits; writing 0 clears it and lets the line go high |
 | 0x02 | R/W | Events queued in the current mode, 0-32; one less after each event read; writing 0 empties the queue |
-| 0x03 | R/W | LED brightness, 0-100 |
+| 0x03 | R/W | LED brightness, 0-100 (default 20) |
 | 0x10 | R/W | Mode: 0 normal, 1 HID, 2 character; changing it empties the queue |
-| 0x11 | R/W | LED mode |
+| 0x11 | R/W | LED mode: 0 the firmware's status lights (default), 1 the colours from 0x60 |
 | 0x20 | R | Normal-mode event, 1 byte: bit 7 pressed, bits 6-4 row (0-4), bits 3-0 column (0-13); 0xFF when the queue is empty |
 | 0x30 | R | HID-mode event, 2 bytes: modifier, key code; 0xFF 0xFF when empty |
 | 0x40, 0x50 | R | Character mode: length, then modifier and up to 9 characters |
-| 0x60 | R/W | LED colours |
+| 0x60 | R/W | LED colours, 7 bytes: B, G, R of the first LED, a pad byte, B, G, R of the second |
 | 0xFE | R | Firmware version |
 | 0xFF | R/W | I2C address |
+
+Every setting but the address goes back to its default at power-up.
+`i2c_keyboard.c` turns the two LEDs off each time it finds the keyboard
+(LED mode 1, the colours 0, the brightness 0).
 
 The interrupt line is high at rest, goes low when an event is queued and
 stays low until the status register is cleared; it goes low again if

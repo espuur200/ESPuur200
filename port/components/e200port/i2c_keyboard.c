@@ -82,7 +82,10 @@ static const char *TAG = "i2c-kbd";
 #define REG_INT_ENABLE 0x00
 #define REG_INT_STATUS 0x01
 #define REG_COUNT      0x02
+#define REG_BRIGHTNESS 0x03
 #define REG_MODE       0x10
+#define REG_LED_MODE   0x11
+#define REG_LED_COLOURS 0x60
 #define REG_KEY_EVENT  0x20
 #define REG_REPORT     0x70
 #define REG_VERSION    0xFE
@@ -90,6 +93,7 @@ static const char *TAG = "i2c-kbd";
 #define MODE_REPORTS   3
 #define INT_KEYS       0x01
 #define INT_REPORTS    0x08
+#define LED_CUSTOM     1 /* the colours from 0x60-0x66, not the firmware's status lights */
 
 static i2c_master_bus_handle_t bus;
 static i2c_master_dev_handle_t dev;
@@ -142,6 +146,19 @@ static esp_err_t reg_read(uint8_t reg, uint8_t *out, size_t len)
     return i2c_master_transmit_receive(dev, &reg, 1, out, len, TIMEOUT_MS);
 }
 
+/* The Tab5 Keyboard's two RGB LEDs off: by default its firmware lights them
+ * as status lights (blue, sometimes green), even while the board sleeps.
+ * It forgets this at each power-up, so it is sent each time the keyboard
+ * is found. Not needed for typing, so a failure is only logged. */
+static void leds_off(void)
+{
+    const uint8_t colours[8] = {REG_LED_COLOURS, 0, 0, 0, 0, 0, 0, 0}; /* B G R, a pad, B G R */
+    esp_err_t err = reg_write(REG_LED_MODE, LED_CUSTOM);
+    if (err == ESP_OK) err = i2c_master_transmit(dev, colours, sizeof colours, TIMEOUT_MS);
+    if (err == ESP_OK) err = reg_write(REG_BRIGHTNESS, 0);
+    if (err != ESP_OK) ESP_LOGW(TAG, "LEDs not turned off: %s", esp_err_to_name(err));
+}
+
 /* Something answers at the address: put it in the report mode, or a Tab5
  * Keyboard in its normal mode. */
 static bool start_keyboard(void)
@@ -164,6 +181,7 @@ static bool start_keyboard(void)
         }
         tab5 = true;
         e200_tab5kbd_init(&tab5_state);
+        leds_off();
     }
     /* Keys pressed before now are dropped (setting the mode emptied the
      * queue only if it changed). */
