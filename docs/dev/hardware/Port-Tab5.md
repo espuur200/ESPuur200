@@ -42,7 +42,12 @@ Panel bring-up follows Espressif's `m5stack_tab5` board support package
   from a script can leave it in download mode; a watchdog reset
   (`esptool --after watchdog-reset`) gets it out.
 - The power button goes to a small coprocessor (PMS150G-U06), not to a
-  GPIO: a single click turns the board on, a double click off.
+  GPIO: a single click turns the board on, a double click off. With the
+  USB cable in, a single click while it is on restarts the P4 with the
+  screen dark, and a touch then restarts it again with the screen on (seen
+  2026-12-17: the console drops and the log starts afresh each time); the
+  firmware sees neither. Without the cable it behaves otherwise, not yet
+  looked into.
 - Grove Port A is G53/G54 with 5 V from EXT5V_EN; the M-Bus carries G31/G32
   (the internal bus), G5/G18/G19 (SPI) and G37/G38 (UART0). RS-485
   (G20/G21/G34), the camera (MCLK G36) and the speaker are not used.
@@ -192,8 +197,9 @@ are generous.
 Deep standby is on in `power.c` only when the keyboard's line is an RTC pin,
 so on the Tab5 the standby timer, `E200_STANDBY` and `0x1D P s` do nothing
 (the last logs a warning). What remains is the short idle: after
-`E200_SCREEN_OFF` the backlight and the panel go off, Wi-Fi after 5
-minutes, and a key brings the screen back.
+`E200_SCREEN_OFF`, or at once by Sym+Del (the screen-off key), the
+backlight and the panel go off, Wi-Fi after 5 minutes, and a key brings
+the screen back.
 
 Light sleep is on (`CONFIG_PM_ENABLE`) with the CPU fixed at 360 MHz (on the
 P4 `min_freq_mhz` is the maximum: no scaling). ESP-IDF's DSI driver holds a

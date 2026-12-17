@@ -333,7 +333,8 @@ usage it had when pressed, Ctrl and Alt as modifiers, Aa as Shift while
 held, a tap of Aa alone as Shift for the next key and a second tap as Caps
 Lock (sent as a press and release of the Caps Lock usage), and Sym as a
 layer with the second symbols printed on the keys, F1-F12 on the top row,
-Page Up and Down, Home and End on the arrows, Insert on Del and the
+Page Up and Down, Home and End on the arrows, the screen-off key (usage
+0x66, Keyboard Power) on Del, Insert on Backspace and the
 launcher (F20) on `&`. Keys whose
 printed symbol is shifted (`+`, the row of `! @ #`, `_`, and Sym's `? < >`)
 carry Shift in the report while held. The usages are US ones. Checked

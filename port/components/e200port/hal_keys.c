@@ -141,14 +141,19 @@ static input rx; /* the console bytes being read */
 static size_t rx_pos;
 static int64_t key_time; /* when the key being made arrived */
 
-/* A key is ready to go to the app. */
+/* A key is ready to go to the app. The screen-off key is taken here: it
+ * turns the screen off (or leaves it off) and is not a key for the app,
+ * so the wait ends with none, and the run loop's next wait puts the panel
+ * to sleep. */
 static bool key_out(const e200_key_event *ev)
 {
+    if (ev->key == E200_KEY_SCREEN_OFF) {
+        port_power_screen_off();
+        return false;
+    }
     port_power_key();
 #if CONFIG_ESP200_LATENCY_TRACE
     port_trace_key(e200_key_name(ev->key), key_time);
-#else
-    (void)ev;
 #endif
     return true;
 }

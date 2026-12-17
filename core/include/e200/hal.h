@@ -147,6 +147,11 @@ typedef enum {
     E200_KEY_REC_ON,
     E200_KEY_REC_OFF,
     E200_KEY_KANA, /* switches Japanese input on and off */
+    /* The screen off now, as after E200_SCREEN_OFF without a key (short
+     * idle); the next key brings it back. HID usage 0x66 (Keyboard Power),
+     * Sym+Del on the Tab5 Keyboard. A board's key reader takes it and the
+     * apps never see it (port/components/e200port/hal_keys.c). */
+    E200_KEY_SCREEN_OFF,
     /* A touch: `ch` holds x in its low 16 bits and y in its high 16, in
      * framebuffer pixels. The host turns one on the top rows into Menu when
      * no menu bar is showing; the bar takes the rest (menu.h). */

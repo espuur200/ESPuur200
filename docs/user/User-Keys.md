@@ -102,7 +102,8 @@ M5Stack's Tab5 Keyboard has fewer keys than a PC keyboard; it gives the others w
 | Sym held | the key's second symbol: `? / < > { } \| : " = , ~` |
 | Sym + 1 … 0, -, + | F1 … F10, F11, F12 |
 | Sym + ↑ ↓ ← → | Page Up, Page Down, Home, End |
-| Sym + Del | Insert |
+| Sym + Del | The screen off now, as after Setup's Screen off; the next key brings it back and is kept |
+| Sym + Backspace | Insert |
 | Ctrl, Alt | themselves (Ctrl+\\ also switches Japanese input) |
 
 Its LEDs are left as they are: the Aa light does not show Shift or Caps

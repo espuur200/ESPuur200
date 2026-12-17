@@ -62,13 +62,16 @@ as on the other boards ([Keyboards](../User-Getting-Started.md#keyboards)).
 ## Power
 
 After a minute without a key (Setup's Screen off) the screen goes dark, and
-after 5 minutes Wi-Fi goes off. A key on the keyboard, Tab5 or Bluetooth,
+after 5 minutes Wi-Fi goes off. Sym+Del on the Tab5 Keyboard turns the
+screen off at once, without the wait. A key on the keyboard, Tab5 or Bluetooth,
 brings the screen back in about a second; a touch does not. There is no
 deep standby on this board, so Setup's Standby does nothing.
 
 The power button turns the board on with a single click and off with a
 double click. Turning it off this way does not write the session: save
-first. After pulling the power or the battery, wait 5 seconds before
+first. With the USB cable in, a single click while the board is on
+restarts it with the screen dark, and a touch then restarts it again with
+the screen on; use Sym+Del to turn the screen off instead. After pulling the power or the battery, wait 5 seconds before
 turning it on again, or the motion sensor may not start.
 
 With the screen off and Wi-Fi off the board draws about 80 mA; with the

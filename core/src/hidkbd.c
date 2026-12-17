@@ -49,6 +49,7 @@
 #define U_KP_DOT      0x63
 #define U_NON_US_BSL  0x64
 #define U_APPLICATION 0x65
+#define U_POWER       0x66 /* the screen off now */
 #define U_INTL1       0x87 /* JIS: \ _ (ro) */
 #define U_INTL2       0x88 /* JIS: Katakana/Hiragana */
 #define U_INTL3       0x89 /* JIS: yen | */
@@ -99,6 +100,7 @@ static e200_key special(uint8_t u)
     if (u == U_F22) return E200_KEY_MEMO;
     if (u == U_F23) return E200_KEY_REC_ON;
     if (u == U_F24) return E200_KEY_REC_OFF;
+    if (u == U_POWER) return E200_KEY_SCREEN_OFF;
     switch (u) {
     case U_ENTER:
     case U_KP_ENTER: return E200_KEY_ENTER;

@@ -91,6 +91,9 @@ esp_err_t port_power_init(void);
 void port_power_busy(bool busy);
 /* A key went to the app: leave short idle (the screen back on). */
 void port_power_key(void);
+/* The screen-off key (E200_KEY_SCREEN_OFF): short idle now, the idle
+ * timers counting from now (Wi-Fi off after five minutes). Main task only. */
+void port_power_screen_off(void);
 /* In short idle (the screen off): any task may ask. */
 bool port_power_idle(void);
 /* Called on each key wait: the idle timers and the power key. Returns the

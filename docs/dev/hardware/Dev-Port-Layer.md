@@ -158,7 +158,7 @@ the final device):
 |---|---|---|---|
 | Offline writing | typing, Wi-Fi off | CPU scaled 80-240 MHz with automatic light sleep between keys, backlight on | the I2C keyboard's interrupt (G8), timers |
 | Connected writing | typing, Wi-Fi joined | as offline, with Wi-Fi modem sleep and the connection kept | as offline, and Wi-Fi |
-| Short idle | 60 s without a key (`E200_SCREEN_OFF`, 0 for never) | backlight off, panel asleep, light sleep; Wi-Fi in modem sleep, dropped after 5 minutes | any key; RAM is kept, nothing to restore |
+| Short idle | 60 s without a key (`E200_SCREEN_OFF`, 0 for never), or at once by the screen-off key (`E200_KEY_SCREEN_OFF`, HID usage 0x66: Sym+Del on the Tab5 Keyboard), which `hal_keys.c` takes before the apps | backlight off, panel asleep, light sleep; Wi-Fi in modem sleep, dropped after 5 minutes | any key; RAM is kept, nothing to restore |
 | Deep standby | 15 minutes without a key (`E200_STANDBY`, 0 for never) | the session written (`e200_app_checkpoint`), the touch controller hibernated, every AXP2101 LDO off, deep sleep | the I2C keyboard's G8 (EXT1) or the reset button, then a full start |
 | Off | a short press of the power button | the session written, then the AXP2101 off | the power button, then a full start |
 

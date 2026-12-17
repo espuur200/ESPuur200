@@ -199,6 +199,8 @@ void port_power_busy(bool on)
 #endif
 }
 
+static void enter_idle(void);
+
 static void wake(void)
 {
     if (idle) {
@@ -217,6 +219,12 @@ void port_power_key(void)
 {
     last_key_ms = e200_hal_millis();
     wake();
+}
+
+void port_power_screen_off(void)
+{
+    last_key_ms = e200_hal_millis();
+    enter_idle();
 }
 
 bool port_power_idle(void)
