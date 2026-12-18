@@ -44,6 +44,7 @@ const char *e200_key_name(e200_key key)
     case E200_KEY_REC_OFF: return "RecOff";
     case E200_KEY_KANA: return "Kana";
     case E200_KEY_SCREEN_OFF: return "ScreenOff";
+    case E200_KEY_STANDBY: return "Standby";
     case E200_KEY_POINTER: return "Pointer";
     case E200_KEY_QUIT: return "Quit";
     }

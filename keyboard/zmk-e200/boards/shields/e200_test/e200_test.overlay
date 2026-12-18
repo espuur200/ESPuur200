@@ -6,8 +6,10 @@
  * D3 are keys on direct GPIOs, each a pin shorted to ground, positions 0-2,
  * and D10 is the mode switch: open (pulled up) for I2C, to ground for
  * Wireless, so the bench XIAO with nothing on D10 runs in I2C mode.
- * Positions 3-90 have no pin and are pressed only through the command
- * port ("kbd press POS"); see the keymap.
+ * Positions 3-92 have no pin and are pressed only through the command
+ * port ("kbd press POS"); see the keymap. Position 92 is the LXM5x5's ON
+ * key (src/behavior_standby.c): the standby key, then soft off, from which
+ * a key on D0, D1 or D3 (or the reset button) wakes the XIAO.
  */
 #include <dt-bindings/zmk/matrix_transform.h>
 
@@ -27,6 +29,18 @@
             ;
     };
 
+    behaviors {
+        e200_standby: e200_standby {
+            compatible = "e200,behavior-standby";
+            #binding-cells = <0>;
+        };
+    };
+
+    soft_off_wakers {
+        compatible = "zmk,soft-off-wakeup-sources";
+        wakeup-sources = <&kscan0>;
+    };
+
     e200_mode: e200_mode {
         compatible = "e200,mode-switch";
         gpios = <&xiao_d 10 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
@@ -34,7 +48,7 @@
 
     transform0: keymap_transform {
         compatible = "zmk,matrix-transform";
-        columns = <92>;
+        columns = <93>;
         rows = <1>;
         map = <
             RC(0,0) RC(0,1) RC(0,2) RC(0,3) RC(0,4) RC(0,5)
@@ -52,7 +66,7 @@
             RC(0,72) RC(0,73) RC(0,74) RC(0,75) RC(0,76) RC(0,77)
             RC(0,78) RC(0,79) RC(0,80) RC(0,81) RC(0,82) RC(0,83)
             RC(0,84) RC(0,85) RC(0,86) RC(0,87) RC(0,88) RC(0,89)
-            RC(0,90) RC(0,91)
+            RC(0,90) RC(0,91) RC(0,92)
         >;
     };
 };

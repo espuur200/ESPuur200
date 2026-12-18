@@ -152,6 +152,14 @@ typedef enum {
      * Sym+Del on the Tab5 Keyboard. A board's key reader takes it and the
      * apps never see it (port/components/e200port/hal_keys.c). */
     E200_KEY_SCREEN_OFF,
+    /* Deep standby now, as after E200_STANDBY without a key; where the
+     * board has no deep standby (the Tab5), the screen off instead. HID
+     * usage 0xA5, which the HID tables leave reserved, so that other
+     * computers ignore it: the ESPuur200 keyboards' ON key sends it before
+     * the keyboard turns itself off (keyboard/zmk-e200,
+     * e200,behavior-standby). Taken by a board's key reader as the
+     * screen-off key is. */
+    E200_KEY_STANDBY,
     /* A touch: `ch` holds x in its low 16 bits and y in its high 16, in
      * framebuffer pixels. The host turns one on the top rows into Menu when
      * no menu bar is showing; the bar takes the rest (menu.h). */

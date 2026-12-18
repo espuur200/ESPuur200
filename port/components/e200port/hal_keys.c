@@ -141,14 +141,19 @@ static input rx; /* the console bytes being read */
 static size_t rx_pos;
 static int64_t key_time; /* when the key being made arrived */
 
-/* A key is ready to go to the app. The screen-off key is taken here: it
- * turns the screen off (or leaves it off) and is not a key for the app,
- * so the wait ends with none, and the run loop's next wait puts the panel
- * to sleep. */
+/* A key is ready to go to the app. The screen-off and standby keys are
+ * taken here: the first turns the screen off (or leaves it off), the
+ * second asks for deep standby, and neither is a key for the app, so the
+ * wait ends with none; the run loop's next wait puts the panel to sleep
+ * or the board into standby. */
 static bool key_out(const e200_key_event *ev)
 {
     if (ev->key == E200_KEY_SCREEN_OFF) {
         port_power_screen_off();
+        return false;
+    }
+    if (ev->key == E200_KEY_STANDBY) {
+        port_power_standby();
         return false;
     }
     port_power_key();

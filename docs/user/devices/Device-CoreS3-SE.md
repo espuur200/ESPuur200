@@ -57,7 +57,9 @@ the cursor and any unsaved text) and goes into deep standby, from which a
 key on the I2C keyboard (its interrupt line) or the reset button starts it
 again, with everything back. A short press of the power button writes the
 session and switches the board off; the power button starts it again. A
-BLE keyboard cannot wake the board from deep standby or off. On this board
+BLE keyboard cannot wake the board from deep standby or off. The ON key
+of an ESPuur200 keyboard sends the board into deep standby at once; over
+Bluetooth only the reset button starts it again. On this board
 the power button cannot wake the chip from deep standby, only switch it on
 from off. If the session cannot be written, the board stays on and shows
 "Backup failed". Holding the power button for 4 seconds still cuts the

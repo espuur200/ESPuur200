@@ -123,6 +123,18 @@ config E200_PCA9685_INDICATORS
       the Fn and Shift LEDs following the keyboard, the chip asleep while
       they are all dark.
 
+config E200_BEHAVIOR_STANDBY
+    bool "The ON key: the ESPuur200 to deep standby, then the keyboard off"
+    default y
+    depends on DT_HAS_E200_BEHAVIOR_STANDBY_ENABLED
+    depends on ZMK_PM_SOFT_OFF
+    help
+      src/behavior_standby.c, for an e200,behavior-standby node: a press
+      sends the ESPuur200's standby key (usage 0xA5, reserved in the HID
+      tables), the release turns the keyboard off with ZMK's soft off once
+      the key is out (read by the main chip on the I2C link, or half a
+      second later over BLE or USB).
+
 config E200_MODE_SWITCH
     bool "ESPuur200 mode switch: I2C or Wireless at start-up"
     default y

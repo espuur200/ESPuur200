@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: esp200 <esp200@invalid>
+Date: Fri, 18 Dec 2026 21:26:27 +0900
+Subject: [PATCH] drivers: i2c: twis: pass the device when suspending
+
+shim_nrf_twis_pm_action_cb called shim_nrf_twis_disable() without its
+argument, so the driver did not build with CONFIG_PM_DEVICE (which ZMK's
+soft off selects).
+---
+ drivers/i2c/i2c_nrfx_twis.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/i2c/i2c_nrfx_twis.c b/drivers/i2c/i2c_nrfx_twis.c
+index 9e2b0759..fd7ad742 100644
+--- a/drivers/i2c/i2c_nrfx_twis.c
++++ b/drivers/i2c/i2c_nrfx_twis.c
+@@ -199,7 +199,7 @@ static int shim_nrf_twis_pm_action_cb(const struct device *dev,
+ 
+ #if CONFIG_PM_DEVICE
+ 	case PM_DEVICE_ACTION_SUSPEND:
+-		shim_nrf_twis_disable();
++		shim_nrf_twis_disable(dev);
+ 		break;
+ #endif
+ 
+-- 
+2.43.0
+

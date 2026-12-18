@@ -29,6 +29,11 @@
  * In the Wireless mode (src/mode.c) the target is never registered, so the
  * main chip finds no keyboard on I2C, and the line is left alone.
  *
+ * At each start in the I2C mode the line is pulled low for 20 ms, which
+ * wakes the main chip from deep standby: the keyboard turned on (by its ON
+ * key from soft off, by its switch or a reset) turns the ESPuur200 on too.
+ * A main chip that is awake reads nothing and carries on.
+ *
  * Steps K1 (the registers), K2 (the output) and K3 (the modes) of the
  * keyboard plan.
  */
@@ -68,6 +73,9 @@ LOG_MODULE_REGISTER(e200_link, CONFIG_ZMK_LOG_LEVEL);
 #define QUEUE_LEN 32
 #define REPORT_LEN 8
 #define LOG_LEN 16
+/* The main chip reads the count at least every second while it runs
+ * (i2c_keyboard.c, IDLE_MS); a longer silence means it is asleep. */
+#define LISTENING_MS 2500
 
 static const struct device *const bus = DEVICE_DT_GET(DT_PHANDLE(LINK, i2c));
 static const struct gpio_dt_spec line = GPIO_DT_SPEC_GET(LINK, int_gpios);
@@ -84,6 +92,8 @@ static bool waking;
 static bool gone; /* not answering for a while ("gone SECS") */
 static bool line_low;
 static bool output_on; /* set by link_init() from the mode */
+static bool read_once;
+static uint32_t last_read_ms;
 static uint8_t last[REPORT_LEN];
 
 static uint32_t n_probes, n_reads, n_writes, n_replaced, n_queued, n_unread;
@@ -181,6 +191,8 @@ static int read_requested(struct i2c_target_config *cfg, uint8_t **ptr, uint32_t
     ARG_UNUSED(cfg);
     k_spinlock_key_t key = k_spin_lock(&lock);
     n_reads++;
+    read_once = true;
+    last_read_ms = k_uptime_get_32();
     note('R', reg, 0);
     *len = 1;
     switch (reg) {
@@ -374,6 +386,30 @@ void e200_link_wake(void) {
     k_spin_unlock(&lock, key);
 }
 
+bool e200_link_listening(void) {
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    bool on = output_on && !gone && mode == MODE_REPORTS && read_once &&
+              k_uptime_get_32() - last_read_ms < LISTENING_MS;
+    k_spin_unlock(&lock, key);
+    return on;
+}
+
+uint8_t e200_link_queued(void) {
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    uint8_t n = mode == MODE_REPORTS ? count : 0;
+    k_spin_unlock(&lock, key);
+    return n;
+}
+
+void e200_link_off(void) {
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    gone = true;
+    count = 0;
+    int_status = 0;
+    update_line();
+    k_spin_unlock(&lock, key);
+}
+
 void e200_link_status(char *buf, size_t len) {
     k_spinlock_key_t key = k_spin_lock(&lock);
     snprintf(buf, len,
@@ -445,6 +481,14 @@ static void prefer_ble(struct k_work *work) {
 static K_WORK_DELAYABLE_DEFINE(prefer_ble_work, prefer_ble);
 #endif
 
+static void wake_at_start(struct k_work *work) {
+    ARG_UNUSED(work);
+    e200_link_wake();
+    LOG_INF("line pulsed: the main chip woken if it was in deep standby");
+}
+
+static K_WORK_DEFINE(wake_work, wake_at_start);
+
 static int link_init(void) {
     output_on = wired();
     if (!output_on) {
@@ -464,8 +508,10 @@ static int link_init(void) {
     }
     if (err < 0) {
         LOG_ERR("I2C target: %d", err);
+        return err;
     }
-    return err;
+    k_work_submit(&wake_work);
+    return 0;
 }
 
 SYS_INIT(link_init, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);

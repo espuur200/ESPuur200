@@ -6,4 +6,8 @@ config ZMK_KEYBOARD_NAME
 config E200_BENCH
     default y
 
+# Position 92, the LXM5x5's ON key, turns the XIAO off (src/behavior_standby.c).
+config ZMK_PM_SOFT_OFF
+    default y
+
 endif

@@ -33,8 +33,21 @@ int e200_link_gone(uint32_t ms, void (*back)(void));
 void e200_link_mode_changed(uint8_t mode);
 
 /* Pull the interrupt line low for 20 ms whatever the status, which wakes
- * the main chip from deep standby. */
+ * the main chip from deep standby. Done once at each start in the I2C
+ * mode. */
 void e200_link_wake(void);
+
+/* Whether the main chip is reading the keyboard: the report mode set and a
+ * read within the last 2.5 s (it reads at least every second while it
+ * runs, and not at all in deep standby). */
+bool e200_link_listening(void);
+
+/* Reports waiting for the main chip (0 outside the report mode). */
+uint8_t e200_link_queued(void);
+
+/* Before the keyboard turns itself off: the queue emptied, the line let go
+ * and kept so, as the nRF keeps its pins as they are in System OFF. */
+void e200_link_off(void);
 
 /* One line about the registers and the traffic, for the command port:
  * reports counts those queued, unread those made before the main chip set

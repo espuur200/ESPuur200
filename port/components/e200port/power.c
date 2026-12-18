@@ -10,8 +10,10 @@
  *                 after WIFI_OFF_MS, unless an SSH session is open
  *                 (port_power_net_hold). Any key brings the screen back
  *                 and is kept
- *   deep standby  STANDBY_MS without a key (E200_STANDBY): the session written (the run
- *                 loop's e200_app_checkpoint), the board's supplies off
+ *   deep standby  STANDBY_MS without a key (E200_STANDBY), or at once by
+ *                 the standby key (E200_KEY_STANDBY, the keyboards' ON
+ *                 key): the session written (the run loop's
+ *                 e200_app_checkpoint), the board's supplies off
  *                 (port_rails_off) and deep sleep until the I2C keyboard's
  *                 interrupt line or the wake button
  *                 (CONFIG_ESP200_WAKE_BUTTON_GPIO) goes low (EXT1); the
@@ -225,6 +227,20 @@ void port_power_screen_off(void)
 {
     last_key_ms = e200_hal_millis();
     enter_idle();
+}
+
+/* As the power key, an asked-for standby does not wait for files that are
+ * moving; a failed session write keeps the board on, as for the timer. */
+void port_power_standby(void)
+{
+    last_key_ms = e200_hal_millis();
+    if (!DEEP_STANDBY) {
+        ESP_LOGI(TAG, "standby key: no deep standby on this board, the screen off");
+        enter_idle();
+        return;
+    }
+    ESP_LOGI(TAG, "standby key");
+    if (down == DOWN_NONE) down = DOWN_STANDBY;
 }
 
 bool port_power_idle(void)

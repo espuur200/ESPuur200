@@ -31,3 +31,14 @@ while no host is connected.
   still there; either way no host could connect again until a restart.
   It also adds `zmk_ble_adv_restart()`, which the module's `bt adv`
   command calls.
+
+## Over ZMK's Zephyr
+
+`tools/zmk.py setup` applies `zephyr/*.patch` the same way over the Zephyr
+checkout (its pin is a branch, kept by west as `manifest-rev`). Make them
+with `git format-patch` in `keyboard/zephyr`.
+
+- `zephyr/0001-drivers-i2c-twis-pass-the-device-when-suspending.patch`:
+  the nRF TWIS driver's suspend called `shim_nrf_twis_disable()` without
+  the device, so it did not build with `CONFIG_PM_DEVICE`, which ZMK's
+  soft off selects (the ON key's behaviour beside the I2C link).

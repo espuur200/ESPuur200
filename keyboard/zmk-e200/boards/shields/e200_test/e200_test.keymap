@@ -8,7 +8,8 @@
  * Position 91 is Fn: with it, 1-7 are the app keys (F13-F19), 8 the
  * launcher (F20), the HP 200LX's "&..." key (docs/dev/software/Dev-App-Host.md, "App
  * launcher"), 9 the capture key (F21), 0 the memo key (F22), and - and =
- * a long recording on and off (F23, F24).
+ * a long recording on and off (F23, F24). Position 92 is the LXM5x5's ON
+ * key: the standby key, then the XIAO off (src/behavior_standby.c).
  */
 #include <behaviors.dtsi>
 #include <dt-bindings/zmk/keys.h>
@@ -53,6 +54,8 @@
                 &kp LANG5
             //  91: Fn
                 &mo 1
+            //  92: ON
+                &e200_standby
             >;
         };
 
@@ -70,14 +73,14 @@
                 &kp F21 &kp F22
             //  50-51: Fn+- and Fn+= a long recording on and off
                 &kp F23 &kp F24
-            //  52-91
+            //  52-92
                 &trans &trans &trans &trans &trans
                 &trans &trans &trans &trans
                 &trans &trans &trans &trans &trans &trans &trans &trans
                 &trans &trans &trans &trans
                 &trans &trans &trans &trans &trans &trans &trans &trans &trans &trans
                 &trans &trans &trans &trans &trans &trans &trans &trans
-                &trans
+                &trans &trans
             >;
         };
     };

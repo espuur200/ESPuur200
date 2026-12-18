@@ -1,0 +1,11 @@
+description: |
+  The ON key of the ESPuur200 keyboards (src/behavior_standby.c): a press
+  sends the ESPuur200's standby key (keyboard usage 0xA5, reserved in the
+  HID tables, so other computers ignore it), and the release turns the
+  keyboard off with ZMK's soft off once the key is out. Needs
+  CONFIG_ZMK_PM_SOFT_OFF and a zmk,soft-off-wakeup-sources node with the
+  key that wakes the keyboard again.
+
+compatible: "e200,behavior-standby"
+
+include: zero_param.yaml

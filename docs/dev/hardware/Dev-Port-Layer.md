@@ -159,7 +159,7 @@ the final device):
 | Offline writing | typing, Wi-Fi off | CPU scaled 80-240 MHz with automatic light sleep between keys, backlight on | the I2C keyboard's interrupt (G8), timers |
 | Connected writing | typing, Wi-Fi joined | as offline, with Wi-Fi modem sleep and the connection kept | as offline, and Wi-Fi |
 | Short idle | 60 s without a key (`E200_SCREEN_OFF`, 0 for never), or at once by the screen-off key (`E200_KEY_SCREEN_OFF`, HID usage 0x66: Sym+Del on the Tab5 Keyboard), which `hal_keys.c` takes before the apps | backlight off, panel asleep, light sleep; Wi-Fi in modem sleep, dropped after 5 minutes | any key; RAM is kept, nothing to restore |
-| Deep standby | 15 minutes without a key (`E200_STANDBY`, 0 for never) | the session written (`e200_app_checkpoint`), the touch controller hibernated, every AXP2101 LDO off, deep sleep | the I2C keyboard's G8 (EXT1) or the reset button, then a full start |
+| Deep standby | 15 minutes without a key (`E200_STANDBY`, 0 for never), or at once by the standby key (`E200_KEY_STANDBY`, HID usage 0xA5: the ESPuur200 keyboards' ON key, [Dev-Keyboard-Firmware](Dev-Keyboard-Firmware.md)), which `hal_keys.c` takes before the apps; a board without deep standby (the Tab5) turns the screen off for it | the session written (`e200_app_checkpoint`), the touch controller hibernated, every AXP2101 LDO off, deep sleep | the I2C keyboard's G8 (EXT1) or the reset button, then a full start |
 | Off | a short press of the power button | the session written, then the AXP2101 off | the power button, then a full start |
 
 - Wake to edit: from short idle the screen is back within 150 ms and the
@@ -174,7 +174,9 @@ the final device):
   offline writing at most 120 mA on average, short idle at most 25 mA, deep
   standby at most 3 mA.
 - A BLE keyboard wakes the board from short idle only; its radio is off in
-  deep standby and off.
+  deep standby and off. Its ON key still sends the board into deep
+  standby, from which the board's own wake (the I2C line, a wake button or
+  the reset button) brings it back.
 - The power button reaches only the AXP2101's PWRON, and the AXP2101's IRQ
   pin no GPIO (M5Unified's CoreS3 notes say the same; touch, through the
   AW9523B on G21, is the only wake pin it uses). So the button cannot wake

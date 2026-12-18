@@ -11,7 +11,7 @@ config E200_BENCH
 config ZMK_KSCAN_MATRIX_POLLING
     default y
 
-# The ON key held turns the keyboard off.
+# The ON key turns the keyboard off (src/behavior_standby.c).
 config ZMK_PM_SOFT_OFF
     default y
 

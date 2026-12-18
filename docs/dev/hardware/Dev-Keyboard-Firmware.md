@@ -20,8 +20,11 @@ when the keyboard stands alone):
   adds a third output that hands each keyboard report to a hook. The second
   adds a hook that keeps BLE from advertising. The third starts advertising
   afresh every 10 s while no host is connected (2026-12-12, below).
+  `keyboard/patches/zephyr/` holds one over ZMK's Zephyr: its nRF TWIS
+  driver did not build with `CONFIG_PM_DEVICE`, which soft off selects
+  (the ON key, below).
 - `keyboard/zmk-e200/`: a Zephyr module with the I2C output, the mode
-  switch and a test key injector.
+  switch, the ON key's behaviour and a test key injector.
 - `keyboard/config/`: the board overlay (XIAO nRF52840 first) and the
   keymap.
 
@@ -461,6 +464,50 @@ One crash of ZMK's controller is not explained: at the board's
 reconnect after a flash through the bridge, with the new copy, before
 `crash` existed. Watch for it with `crash`.
 
+**The ON key (2026-12-18).** `src/behavior_standby.c`
+(`e200,behavior-standby`, on the LXM5x5's ON key through its sideband
+kscan) puts the ESPuur200 into deep standby and then the keyboard off. A
+press sends the ESPuur200's standby key, keyboard usage 0xA5, and the
+release lets it go; once the key is out, ZMK's soft off turns the keyboard
+off (on the release, as ZMK's own soft off does, since a key still held
+would wake the chip at once), and a press of the ON key starts it again.
+0xA5 is reserved in the HID tables, so other computers ignore it; Keyboard
+Power (0x66), which the ESPuur200 already takes as the screen off, would
+be Linux's power key, and the dev machine is bonded to the keyboards. The
+board takes 0xA5 as `E200_KEY_STANDBY` (`core/src/hidkbd.c`), which
+`hal_keys.c` keeps from the apps and `power.c` turns into deep standby, or
+the screen off on a board without deep standby (the Tab5). Out means read
+by the main chip on the I2C link (the queue empty, within a second), or
+half a second over BLE or USB, where ZMK hands reports to work queues of
+their own. On the link the key goes only while the main chip is reading
+the keyboard (`e200_link_listening`: a read in the last 2.5 s; it reads
+the count every second while it runs), so an ON press with the board
+already in deep standby does not wake it; and the line is let go first
+(`e200_link_off`), as the nRF keeps its pins as they are in System OFF.
+To wake the board again, the link pulls the line low for 20 ms at each
+start in I2C mode, so the keyboard turned on, from soft off, by its switch
+or a reset, wakes the board from deep standby too. Over BLE nothing can
+wake the board, whose radio is off in deep standby: it needs its own wake
+(the CrowPanel's MENU button, the reset button), the compromise taken.
+The LXM5x5 has no I2C link, so it goes over BLE or USB only; the own
+device's keyboard is the one that will have both. The test shield has the
+behaviour at position 92 (`zmk.py tap 92`), woken by a key on D0, D1 or
+D3. Checked over BLE with the CrowPanel (2026-12-18): the board logged the
+standby key and deep standby 0.7 s later, the XIAO left USB, and after
+D0 and the CrowPanel's MENU both came back, the note recovered and the
+keyboard connected again. ZMK saves a change of profile (`bt sel`) or
+output only a minute later, and soft off does not save it first, so an ON
+press within that minute loses the change (seen in that check: the XIAO
+came back on its earlier profile). Over the I2C link with the CoreS3-SE
+(the same evening): the board logged the standby key and left USB a second
+later; D0 started the XIAO and its pulse woke the board 0.6 s after; and
+an ON press with the board already in deep standby turned only the XIAO
+off, the board staying asleep. The LXM5x5 with the CrowPanel over BLE
+(the same evening): a press of its ON key put the board into deep standby
+(the standby key, then deep standby 0.7 s later, its sleep screen at
+once) and the keyboard off; ON again lit the red ON LED and the keyboard
+came back; MENU woke the board, which found the keyboard 3 s after.
+
 **Open points:**
 
 - ~~Whether Zephyr's nRF TWIS target driver (buffer mode only) hands over
@@ -490,8 +537,12 @@ reconnect after a flash through the bridge, with the new copy, before
   ground.~~ The own device's keyboard board drives the pin both ways
   (2026-12-13, above); the bench XIAO keeps its pull-up.
 - Sleep in I2C mode. A wake from ZMK's system off restarts the chip and
-  loses the key that woke it, which is also the key meant to wake the
-  ESP32-S3 through the line. Idle with interrupt-driven scanning may be low
-  enough; to be measured with the PPK2 powering the XIAO before deciding.
+  loses the key that woke it. With the ON key that costs nothing (its
+  press is the wake, and the link's pulse at start wakes the ESP32-S3,
+  2026-12-18, above), but any other key would be lost. Idle with
+  interrupt-driven scanning may be low enough for the other keys; to be
+  measured with the PPK2 powering the XIAO before deciding. The LXM5x5's
+  current in soft off is not measured either: the PCF8575's pins as the
+  matrix leaves them could draw through its pull-ups.
 - The key matrix and keymap wait on the key layout. The Tab5 Keyboard
   cannot run ZMK (its STM32F030 has its own firmware).

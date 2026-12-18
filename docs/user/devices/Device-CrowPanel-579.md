@@ -26,7 +26,8 @@ typing, which clears what the changes left.
 When it sleeps, the glass keeps the last screen, with a crescent moon at
 the right of the top row: the moon alone after a minute without a key
 (`E200_SCREEN_OFF`), when any key brings it back at once; the moon with a
-"z" after 15 minutes (`E200_STANDBY`), in deep standby. From deep standby
+"z" after 15 minutes (`E200_STANDBY`), or at once by the ON key of an
+ESPuur200 keyboard, in deep standby. From deep standby
 the MENU button starts
 it again, as does the reset button, with the note and the cursor where they
 were. Its keyboard's interrupt line, which would let a key do the same, is

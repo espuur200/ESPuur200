@@ -94,6 +94,10 @@ void port_power_key(void);
 /* The screen-off key (E200_KEY_SCREEN_OFF): short idle now, the idle
  * timers counting from now (Wi-Fi off after five minutes). Main task only. */
 void port_power_screen_off(void);
+/* The standby key (E200_KEY_STANDBY): deep standby at the run loop's next
+ * check, as after E200_STANDBY without a key; on a board with no deep
+ * standby, the screen off as port_power_screen_off. Main task only. */
+void port_power_standby(void);
 /* In short idle (the screen off): any task may ask. */
 bool port_power_idle(void);
 /* Called on each key wait: the idle timers and the power key. Returns the

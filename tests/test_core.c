@@ -987,6 +987,8 @@ static void test_hidkbd(void)
     CHECK(hid_gives(US, 0x4C, 0, E200_KEY_DELETE, 0, 0));
     CHECK(hid_gives(US, 0x65, 0, E200_KEY_MENU, 0, 0));
     CHECK(hid_gives(US, 0x66, 0, E200_KEY_SCREEN_OFF, 0, 0)); /* Keyboard Power */
+    CHECK(hid_gives(US, 0xA5, 0, E200_KEY_STANDBY, 0, 0));    /* reserved: the ON key */
+    CHECK(hid_gives(JIS, 0xA5, 0, E200_KEY_STANDBY, 0, 0));
     CHECK(hid_gives(US, 0x68, 0, E200_KEY_APP1, 0, 0)); /* F13 */
     CHECK(hid_gives(US, 0x6E, 0, E200_KEY_APP7, 0, 0)); /* F19 */
     CHECK(hid_gives(US, 0x6F, 0, E200_KEY_APPS, 0, 0)); /* F20 */

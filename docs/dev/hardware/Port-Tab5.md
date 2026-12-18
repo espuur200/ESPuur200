@@ -197,7 +197,8 @@ are generous.
 Deep standby is on in `power.c` only when the keyboard's line is an RTC pin,
 so on the Tab5 the standby timer, `E200_STANDBY` and `0x1D P s` do nothing
 (the last logs a warning). What remains is the short idle: after
-`E200_SCREEN_OFF`, or at once by Sym+Del (the screen-off key), the
+`E200_SCREEN_OFF`, or at once by Sym+Del (the screen-off key) or the
+standby key (a keyboard's ON key, deep standby on the other boards), the
 backlight and the panel go off, Wi-Fi after 5 minutes, and a key brings
 the screen back.
 

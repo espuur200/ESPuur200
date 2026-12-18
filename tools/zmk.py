@@ -11,8 +11,9 @@
 "setup" makes a venv with west (~/.local/share/esp200/zmk-venv) if there is
 none, runs `west init -l keyboard/config` once and `west update`, installs
 Zephyr's Python requirements into the venv, and applies keyboard/patches/
-over the pinned ZMK commit as commits of their own (a later `setup` drops
-them, goes back to the pin and applies them again). The toolchain is
+over the pinned ZMK commit, and keyboard/patches/zephyr/ over ZMK's Zephyr,
+as commits of their own (a later `setup` drops them, goes back to the pins
+and applies them again). The toolchain is
 Zephyr SDK 0.16.9 with only the ARM toolchain, in
 ~/.local/share/esp200/zephyr-sdk-0.16.9 (its minimal tarball, then
 `./setup.sh -h -c -t arm-zephyr-eabi`).
@@ -81,6 +82,16 @@ def manifest_revision():
     return out.stdout.strip()
 
 
+def apply_patches(project, folder):
+    """keyboard/patches/FOLDER/*.patch over the project's checkout; the
+    number applied."""
+    patches = sorted(glob.glob(os.path.join(WS, "patches", folder, "*.patch")))
+    if patches:
+        subprocess.run(["git", *GIT_ID, "-C", os.path.join(WS, project), "am", "-q",
+                        "--keep-cr", *patches], check=True)
+    return len(patches)
+
+
 def cmd_setup(args):
     if not os.path.exists(os.path.join(VENV, "bin", "west")):
         subprocess.run([sys.executable, "-m", "venv", VENV], check=True)
@@ -94,15 +105,19 @@ def cmd_setup(args):
         # Back to the pin, without the patch commits, before west looks.
         subprocess.run(["git", "-C", zmk, "checkout", "-q", "--detach",
                         manifest_revision()], check=True)
+    zephyr = os.path.join(WS, "zephyr")
+    if os.path.isdir(zephyr):
+        # Its pin is a branch, which west keeps as manifest-rev.
+        subprocess.run(["git", "-C", zephyr, "checkout", "-q", "--detach",
+                        "manifest-rev"], check=True)
     west("update", "--fetch-opt=--filter=tree:0")
     req = os.path.join(WS, "zephyr", "scripts", "requirements-base.txt")
     subprocess.run([os.path.join(VENV, "bin", "pip"), "-q", "install", "-r", req], check=True)
     west("zephyr-export", stdout=subprocess.DEVNULL)
-    patches = sorted(glob.glob(os.path.join(WS, "patches", "*.patch")))
-    if patches:
-        subprocess.run(["git", *GIT_ID, "-C", zmk, "am", "-q", "--keep-cr", *patches],
-                       check=True)
-    print(f"zmk at {manifest_revision()[:10]}, {len(patches)} patch(es) applied")
+    n = apply_patches("zmk", "")
+    nz = apply_patches("zephyr", "zephyr")
+    print(f"zmk at {manifest_revision()[:10]}, {n} patch(es) applied; "
+          f"zephyr {nz} patch(es)")
 
 
 def cmd_build(args):

@@ -21,7 +21,8 @@
  *
  * No switch at row 0 column 13 (the ON key's place, on D10 to ground) or at
  * row 3 column 12 (the home row is offset), so the keymap has 82 positions.
- * The ON key held for 2 s turns the keyboard off (soft off); a press wakes it.
+ * A press of the ON key sends the ESPuur200's standby key and then turns the
+ * keyboard off (soft off, src/behavior_standby.c); a press wakes it.
  *
  * Not used: the TrackPoint (PS/2 on D2/D3, its 5 V charge pump enabled by
  * EN5V on NFC1, P0.09, held low here), the rotary encoder (A on D8, B on
@@ -85,7 +86,8 @@ RC(5,0) RC(5,1) RC(5,2) RC(5,3) RC(5,4) RC(5,5) RC(5,6) RC(5,7) RC(5,8) RC(5,9) 
         >;
     };
 
-    /* The ON key: soft off when held, and the key that wakes from it. */
+    /* The ON key: the ESPuur200 to deep standby and the keyboard off, and the
+     * key that wakes the keyboard again. */
     keys {
         compatible = "gpio-keys";
         on_key: on_key {
@@ -94,10 +96,9 @@ RC(5,0) RC(5,1) RC(5,2) RC(5,3) RC(5,4) RC(5,5) RC(5,6) RC(5,7) RC(5,8) RC(5,9) 
     };
 
     behaviors {
-        hw_soft_off: hw_soft_off {
-            compatible = "zmk,behavior-soft-off";
+        e200_standby: e200_standby {
+            compatible = "e200,behavior-standby";
             #binding-cells = <0>;
-            hold-time-ms = <2000>;
         };
     };
 
@@ -113,10 +114,10 @@ RC(5,0) RC(5,1) RC(5,2) RC(5,3) RC(5,4) RC(5,5) RC(5,6) RC(5,7) RC(5,8) RC(5,9) 
         auto-enable;
         wakeup-source;
 
-        soft_off {
+        standby {
             column = <0>;
             row = <0>;
-            bindings = <&hw_soft_off>;
+            bindings = <&e200_standby>;
         };
     };
 

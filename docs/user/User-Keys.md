@@ -16,6 +16,7 @@ The keys that work everywhere, the screen's key bar and status row, and Applicat
 | Fn+1, Fn+2, Fn+3 | Notes, Terminal, Calc: the apps in the launcher's order. Ctrl+Alt+1, 2, 3 in the simulator. |
 | Ctrl+Alt++, Ctrl+Alt+- | The display brighter, dimmer (`=` and `_` work too), in every app and question, after the HP 200LX's ON with + and -. Nine levels; the board keeps the level for the next start. The simulator leaves its window as it is. |
 | Ctrl+Alt+Enter | Lock now, when Setup has a password (after the HP 200LX's ON+Enter); the password brings it back |
+| ON on an ESPuur200 keyboard (the LXM5x5) | Deep standby now, with the note, the cursor and any unsaved text kept, and the keyboard switches itself off; ON again switches the keyboard on. A keyboard on the I2C link wakes the device with it; over Bluetooth the device needs its own wake (the reset button on the CoreS3-SE, MENU on the CrowPanel). On the Tab5 the screen goes off instead. |
 
 In every menu, list and question F10 (or Enter, or Y) is OK and F9 (or
 Esc) is Cancel, as in the HP 200LX's dialog boxes. The function keys are

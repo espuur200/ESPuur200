@@ -58,8 +58,10 @@ second at start, the Fn LED while the Fn layer is on and the Shift LEDs
 while a Shift is in the report, and puts the chip to sleep (it draws
 milliamps awake) while all are dark. The backlight's BSS138 gate has a 10 k
 pull-down, so its floating channel keeps it off; open-drain outputs could
-not light it. The ON key (D10 to ground) held for 2 s turns the keyboard off
-(ZMK's soft off, through a sideband kscan) and a press wakes it. EN5V
+not light it. A press of the ON key (D10 to ground) sends the ESPuur200's standby key
+and turns the keyboard off (`e200,behavior-standby` through a sideband
+kscan, [Dev-Keyboard-Firmware](Dev-Keyboard-Firmware.md), "The ON key";
+until 2026-12-18 a 2 s hold, ZMK's soft off alone), and a press wakes it. EN5V
 (NFC1) is held low, so the TrackPoint's charge pump stays off; the
 TrackPoint, the encoder and the backlight are not used. The keymap is the
 KMK firmware's Mac layout with Fn momentary instead of a toggle, ESPuur200's
