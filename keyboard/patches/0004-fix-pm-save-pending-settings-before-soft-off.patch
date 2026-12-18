@@ -1,0 +1,121 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: esp200 <esp200@invalid>
+Date: Fri, 18 Dec 2026 22:19:03 +0900
+Subject: [PATCH] fix(pm): save pending settings before soft off
+
+A change of output or BLE profile is saved CONFIG_ZMK_SETTINGS_SAVE_DEBOUNCE
+after it is made, a minute by default, so soft off within that time lost
+it and the keyboard came back on the earlier profile. zmk_pm_soft_off()
+now saves both at once while the flash still works, through
+zmk_endpoint_save_pending() and zmk_ble_save_pending(), which call the
+save directly rather than flush the work: the caller may be on the system
+work queue, where the save work runs.
+---
+ app/include/zmk/ble.h       |  6 ++++++
+ app/include/zmk/endpoints.h |  6 ++++++
+ app/src/ble.c               | 11 +++++++++++
+ app/src/endpoints.c         | 11 +++++++++++
+ app/src/pm.c                |  9 +++++++++
+ 5 files changed, 43 insertions(+)
+
+diff --git a/app/include/zmk/ble.h b/app/include/zmk/ble.h
+index a058784..f2c3250 100644
+--- a/app/include/zmk/ble.h
++++ b/app/include/zmk/ble.h
+@@ -27,6 +27,12 @@ void zmk_ble_clear_all_bonds(void);
+ int zmk_ble_prof_disconnect(uint8_t index);
+ 
+ int zmk_ble_active_profile_index(void);
++
++/**
++ * Save at once a change of the active profile still waiting for its
++ * debounce (CONFIG_ZMK_SETTINGS_SAVE_DEBOUNCE), as before soft off.
++ */
++void zmk_ble_save_pending(void);
+ int zmk_ble_profile_index(const bt_addr_le_t *addr);
+ bt_addr_le_t *zmk_ble_profile_address(uint8_t index);
+ 
+diff --git a/app/include/zmk/endpoints.h b/app/include/zmk/endpoints.h
+index 4f813ce..6c8f765 100644
+--- a/app/include/zmk/endpoints.h
++++ b/app/include/zmk/endpoints.h
+@@ -74,6 +74,12 @@ enum zmk_transport zmk_endpoint_get_preferred_transport(void);
+  */
+ int zmk_endpoint_toggle_preferred_transport(void);
+ 
++/**
++ * Save at once a change of the preferred transport still waiting for its
++ * debounce (CONFIG_ZMK_SETTINGS_SAVE_DEBOUNCE), as before soft off.
++ */
++void zmk_endpoint_save_pending(void);
++
+ /**
+  * Gets the endpoint instance that will be preferred if it is connected.
+  */
+diff --git a/app/src/ble.c b/app/src/ble.c
+index 1d90f8b..320063c 100644
+--- a/app/src/ble.c
++++ b/app/src/ble.c
+@@ -329,6 +329,17 @@ static int ble_save_profile(void) {
+ #endif
+ }
+ 
++void zmk_ble_save_pending(void) {
++#if IS_ENABLED(CONFIG_SETTINGS)
++    // Saved here rather than flushed: the caller may be on the system work
++    // queue, where the save work runs.
++    if (k_work_delayable_is_pending(&ble_save_work)) {
++        k_work_cancel_delayable(&ble_save_work);
++        ble_save_profile_work(NULL);
++    }
++#endif
++}
++
+ int zmk_ble_prof_select(uint8_t index) {
+     if (index >= ZMK_BLE_PROFILE_COUNT) {
+         return -ERANGE;
+diff --git a/app/src/endpoints.c b/app/src/endpoints.c
+index 50e09bc..4a16ba4 100644
+--- a/app/src/endpoints.c
++++ b/app/src/endpoints.c
+@@ -70,6 +70,17 @@ static int endpoints_save_preferred(void) {
+ #endif
+ }
+ 
++void zmk_endpoint_save_pending(void) {
++#if IS_ENABLED(CONFIG_SETTINGS)
++    // Saved here rather than flushed: the caller may be on the system work
++    // queue, where the save work runs.
++    if (k_work_delayable_is_pending(&endpoints_save_work)) {
++        k_work_cancel_delayable(&endpoints_save_work);
++        endpoints_save_preferred_work(NULL);
++    }
++#endif
++}
++
+ bool zmk_endpoint_instance_eq(struct zmk_endpoint_instance a, struct zmk_endpoint_instance b) {
+     if (a.transport != b.transport) {
+         return false;
+diff --git a/app/src/pm.c b/app/src/pm.c
+index eaae3b5..d976640 100644
+--- a/app/src/pm.c
++++ b/app/src/pm.c
+@@ -88,6 +88,15 @@ const struct device *soft_off_wakeup_sources[] = {
+ #endif
+ 
+ int zmk_pm_soft_off(void) {
++    // A change of output or profile made less than the save debounce ago
++    // would be lost with the power: save it while the flash still works.
++#if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
++    zmk_endpoint_save_pending();
++#if IS_ENABLED(CONFIG_ZMK_BLE)
++    zmk_ble_save_pending();
++#endif
++#endif
++
+ #if IS_ENABLED(CONFIG_PM_DEVICE)
+     size_t device_count;
+     const struct device *devs;
+-- 
+2.43.0
+

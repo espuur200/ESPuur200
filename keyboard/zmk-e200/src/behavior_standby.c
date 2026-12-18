@@ -21,6 +21,12 @@
  *
  * ZMK's own soft off behaviour also goes off on the release, since the key
  * still held would wake the chip at once.
+ *
+ * The press that wakes the keyboard is still held as it starts, and the
+ * kscan reports it at its first scan: a press in the first WAKE_PRESS_MS
+ * after the start is taken as that one, and it and its release are let
+ * be, or the keyboard would go off again as the key comes up (seen when
+ * the press was a long one).
  */
 #define DT_DRV_COMPAT e200_behavior_standby
 
@@ -45,7 +51,9 @@ LOG_MODULE_REGISTER(e200_standby, CONFIG_ZMK_LOG_LEVEL);
 #define OUT_MS 500
 #define MAX_WAIT_MS 1000
 #define POLL_MS 20
+#define WAKE_PRESS_MS 1000
 
+static bool pressed;
 static bool sent;
 static bool on_link;
 static int64_t released_at;
@@ -82,6 +90,11 @@ static void go_off(struct k_work *work) {
 static int on_pressed(struct zmk_behavior_binding *binding,
                       struct zmk_behavior_binding_event event) {
     ARG_UNUSED(binding);
+    if (k_uptime_get() < WAKE_PRESS_MS) {
+        LOG_INF("the press that woke the keyboard, let be");
+        return ZMK_BEHAVIOR_OPAQUE;
+    }
+    pressed = true;
     on_link = false;
     sent = true;
 #if IS_ENABLED(CONFIG_E200_I2C_LINK)
@@ -99,6 +112,10 @@ static int on_pressed(struct zmk_behavior_binding *binding,
 static int on_released(struct zmk_behavior_binding *binding,
                        struct zmk_behavior_binding_event event) {
     ARG_UNUSED(binding);
+    if (!pressed) {
+        return ZMK_BEHAVIOR_OPAQUE;
+    }
+    pressed = false;
     if (sent) {
         raise_zmk_keycode_state_changed_from_encoded(STANDBY_USAGE, false, event.timestamp);
     }

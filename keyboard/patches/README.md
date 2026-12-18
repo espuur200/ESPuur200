@@ -3,10 +3,10 @@
 `tools/zmk.py setup` applies every `*.patch` here, in name order, with
 `git am` over the ZMK commit pinned in `../config/west.yml`. Make them
 with `git format-patch` in `keyboard/zmk` after committing a change there.
-There are three (docs/dev/hardware/Dev-Keyboard-Firmware.md, "Keyboard firmware"): a third
+There are four (docs/dev/hardware/Dev-Keyboard-Firmware.md, "Keyboard firmware"): a third
 output beside USB and BLE that hands each keyboard report to a hook, a
-hook that keeps BLE from advertising, and a fresh start of advertising
-while no host is connected.
+hook that keeps BLE from advertising, a fresh start of advertising
+while no host is connected, and a save of pending settings at soft off.
 
 - `0001-endpoints-external-output.patch` (K2): `CONFIG_ZMK_ENDPOINT_EXTERNAL`.
   While the module's `zmk_endpoint_external_active()` returns true,
@@ -31,6 +31,13 @@ while no host is connected.
   still there; either way no host could connect again until a restart.
   It also adds `zmk_ble_adv_restart()`, which the module's `bt adv`
   command calls.
+- `0004-fix-pm-save-pending-settings-before-soft-off.patch` (the ON key):
+  ZMK saves a change of output or BLE profile
+  `CONFIG_ZMK_SETTINGS_SAVE_DEBOUNCE` later (a minute), so soft off within
+  that time lost it. `zmk_pm_soft_off()` now saves both first, through
+  `zmk_endpoint_save_pending()` and `zmk_ble_save_pending()`, which call
+  the save directly rather than flush the work, as the caller may be on
+  the system work queue where the save runs.
 
 ## Over ZMK's Zephyr
 

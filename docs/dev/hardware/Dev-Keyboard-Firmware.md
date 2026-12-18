@@ -15,11 +15,13 @@ apart from patches kept in this repository and applied by a script, so no
 public fork is needed. Under `keyboard/` (to move to a repository of its own
 when the keyboard stands alone):
 
-- `keyboard/patches/`: three small patches. ZMK's outputs are a fixed list in
+- `keyboard/patches/`: four small patches. ZMK's outputs are a fixed list in
   `endpoints.c` (USB and BLE), which a module cannot extend, so the first
   adds a third output that hands each keyboard report to a hook. The second
   adds a hook that keeps BLE from advertising. The third starts advertising
-  afresh every 10 s while no host is connected (2026-12-12, below).
+  afresh every 10 s while no host is connected (2026-12-12, below). The
+  fourth saves a change of output or profile at soft off (the ON key,
+  below).
   `keyboard/patches/zephyr/` holds one over ZMK's Zephyr: its nRF TWIS
   driver did not build with `CONFIG_PM_DEVICE`, which soft off selects
   (the ON key, below).
@@ -496,9 +498,15 @@ D3. Checked over BLE with the CrowPanel (2026-12-18): the board logged the
 standby key and deep standby 0.7 s later, the XIAO left USB, and after
 D0 and the CrowPanel's MENU both came back, the note recovered and the
 keyboard connected again. ZMK saves a change of profile (`bt sel`) or
-output only a minute later, and soft off does not save it first, so an ON
-press within that minute loses the change (seen in that check: the XIAO
-came back on its earlier profile). Over the I2C link with the CoreS3-SE
+output only a minute later, and soft off did not save it first, so an ON
+press within that minute lost the change (seen in that check: the XIAO
+came back on its earlier profile); the fourth ZMK patch
+(`0004-fix-pm-save-pending-settings-before-soft-off.patch`) saves both in
+`zmk_pm_soft_off()`, checked on the LXM5x5 with Fn+S or Fn+A and ON at
+once, back on the new profile each time. A long press of ON to wake the
+LXM5x5 turned it off again as the key came up, the kscan reporting the
+key still held at its first scan; a press in the first second after the
+start is now let be with its release, checked with a 2 s press. Over the I2C link with the CoreS3-SE
 (the same evening): the board logged the standby key and left USB a second
 later; D0 started the XIAO and its pulse woke the board 0.6 s after; and
 an ON press with the board already in deep standby turned only the XIAO
