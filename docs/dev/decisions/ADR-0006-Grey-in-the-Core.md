@@ -56,7 +56,7 @@ experiment decides whether it can.
    grey keeps up with typing on the e-paper panel.
 
    **Smoothed glyphs are an option to try, not decided.** The fonts
-   (Shinonome, Misaki, Naga10) are hand-tuned 1-bit bitmaps, and no
+   (Shinonome, Misaki, M+) are hand-tuned 1-bit bitmaps, and no
    maintained Japanese font is drawn at 2 bits a pixel. A 2-bit font
    would be rendered from a monospaced outline font under the SIL Open
    Font License (Noto Sans Mono CJK JP, M PLUS 1 Code or BIZ UDGothic)

@@ -32,9 +32,9 @@ typedef struct {
 } e200_font;
 
 /* Built-in fonts generated at build time: Misaki (8-dot, 4 x 8 cells),
- * Naga10 (10-dot, 5 x 10 cells) and Shinonome (12, 14 and 16-dot). */
+ * M+ (10-dot, 5 x 10 cells) and Shinonome (12, 14 and 16-dot). */
 extern const e200_font e200_font_misaki8;
-extern const e200_font e200_font_naga10;
+extern const e200_font e200_font_mplus10;
 extern const e200_font e200_font_shinonome12;
 extern const e200_font e200_font_shinonome14;
 extern const e200_font e200_font_shinonome16;

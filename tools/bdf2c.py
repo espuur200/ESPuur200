@@ -9,12 +9,15 @@ From one Unicode BDF file (Misaki):
              (DWIDTH) is half the font box is half-width; one that fills the
              box is full-width.
 
-From three BDF inputs in the older encodings (Shinonome):
+From three BDF inputs in the older encodings (Shinonome, M+):
 
   --latin  ISO 8859-1 half-width font (U+0020..U+00FF)
   --kana   JIS X 0201 half-width font (only the katakana half is used,
            mapped to U+FF61..U+FF9F)
   --kanji  JIS X 0208 full-width font (mapped to Unicode through EUC-JP)
+
+--height N makes the cells N rows high when the font box is higher (M+'s
+10-dot font has 11 rows): see fit_height.
 
 Glyphs are stored as fixed-size cells, row-major, most significant bit on
 the left. Half-width glyphs are cell_w pixels wide and full-width glyphs are
@@ -111,6 +114,22 @@ def fit_to_cell(hex_rows, bbx, fbb, path, enc):
     return cell
 
 
+def fit_height(rows, height):
+    """Shorten a glyph to height rows from the bottom, keeping its baseline.
+
+    An empty last row is dropped. A glyph that uses it has a descender or
+    runs the cell's whole height: it loses a row that repeats its neighbour
+    among the last three, so that no stroke is lost, or else the last but one."""
+    rows = list(rows)
+    while len(rows) > height:
+        n = len(rows)
+        cut = n - 1
+        if rows[cut]:
+            cut = next((i for i in (n - 2, n - 3) if rows[i] == rows[i + 1]), n - 2)
+        del rows[cut]
+    return rows
+
+
 def jis_to_unicode(jis):
     hi, lo = jis >> 8, jis & 0xFF
     try:
@@ -200,6 +219,7 @@ def main():
     ap.add_argument("--latin")
     ap.add_argument("--kana")
     ap.add_argument("--kanji")
+    ap.add_argument("--height", type=int, help="rows of a cell, if fewer than the font box's")
     ap.add_argument("--name", required=True, help="C identifier of the font object")
     ap.add_argument("--output", required=True)
     args = ap.parse_args()
@@ -212,6 +232,13 @@ def main():
         cell_w, cell_h, half, full = load_legacy(args)
     else:
         ap.error("give --unicode, or all of --latin, --kana and --kanji")
+
+    if args.height:
+        if not 3 <= args.height <= cell_h:
+            ap.error(f"--height must be from 3 to the font box's {cell_h}")
+        half = {cp: fit_height(rows, args.height) for cp, rows in half.items()}
+        full = {cp: fit_height(rows, args.height) for cp, rows in full.items()}
+        cell_h = args.height
 
     half_cps = sorted(half)
     full_cps = sorted(full)

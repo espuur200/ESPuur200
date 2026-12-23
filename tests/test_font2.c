@@ -258,7 +258,7 @@ static void test_sizes(void)
     CHECK(e200_font_by_px(24) == NULL);
     /* The file's smaller faces are not offered: the bitmap fonts are. */
     CHECK(e200_font_by_px(8) == &e200_font_misaki8);
-    CHECK(e200_font_by_px(10) == &e200_font_naga10);
+    CHECK(e200_font_by_px(10) == &e200_font_mplus10);
     /* Bold first at 16 and below, Regular where there is no Bold; above
      * 16 Regular first. */
     CHECK(e200_font_smooth(8) == e200_fonts_face(&f, 8, 1));

@@ -137,16 +137,18 @@ remains, it is left blank.
 ### Fonts
 
 The built-in fonts are Shinonome 12, 14 and 16-dot, which are in the public
-domain, Naga10 10-dot, and Misaki Gothic 2nd 8-dot, which may be used, changed
-and distributed freely. `tools/bdf2c.py` converts them to C arrays at build
+domain, and M+ 10-dot and Misaki Gothic 2nd 8-dot, which may be used, changed
+and distributed freely, commercially too. `tools/bdf2c.py` converts them to C arrays at build
 time.
 
-Naga10 has its own licence terms (non-commercial use unrestricted, the author
-to be consulted before commercial use, redistribution only as the whole
-archive or converted with its README and terms), so its complete archive is
-checked in unmodified and a distributed binary must carry those terms; see
-`third_party/naga10/README.md`. It comes as three files like Shinonome, with
-5 × 10 half-width cells, and its glyphs stay inside 9 × 9.
+M+ comes as three files like Shinonome. Its half-width box is 5 × 11 pixels,
+and the build makes the cells 5 × 10 (`bdf2c.py --height 10`), so 640×200
+holds 20 rows: only letters with descenders, brackets and ruled lines use the
+11th row, and each of those glyphs gives up one row below its baseline or, in
+brackets and lines, near its foot. No kanji changes. The 10-dot font was
+Naga10 until 2026-12-24; its terms ask that its author be consulted before
+commercial use, and the author could no longer be reached. See
+`third_party/mplus/README.md`.
 
 Misaki is one Unicode BDF file holding both widths; a glyph's advance says
 which it is. Its half-width cell is 4 × 8 pixels and its full-width glyphs are
@@ -155,7 +157,7 @@ Nearly all glyphs stay inside 7 × 7, so lines do not touch and the last row
 is free for an underline. It has only a few Latin-1 characters half-width;
 the others JIS has (such as `×`) are full-width.
 
-Shinonome and Naga10 come as three files per size:
+Shinonome and M+ come as three files per size:
 
 - Half-width: ISO 8859-1 (U+0020 to U+00FF) and half-width katakana
   (U+FF61 to U+FF9F).

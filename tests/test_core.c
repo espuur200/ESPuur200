@@ -369,6 +369,27 @@ static void test_fb_png(void)
     }
 }
 
+/* The 10-dot font is made from glyphs 11 rows high (tools/bdf2c.py,
+ * --height): the letters keep their baseline and their descenders. */
+static void test_font10(void)
+{
+    const e200_font *f = e200_font_by_px(10);
+    CHECK_EQ(f->cell_w, 5);
+    CHECK_EQ(f->cell_h, 10);
+    const uint8_t *a = e200_font_glyph(f, 'a', NULL, NULL);
+    const uint8_t *g = e200_font_glyph(f, 'g', NULL, NULL);
+    const uint8_t *w = e200_font_glyph(f, 'w', NULL, NULL);
+    if (a && g && w) {
+        CHECK(a[8] != 0 && a[9] == 0);
+        CHECK(g[8] != 0 && g[9] != 0);
+        CHECK_EQ(w[4], 0xA8);                     /* five dots wide: #.#.# */
+    } else {
+        CHECK(false);
+    }
+    CHECK(e200_font_glyph(f, 0x51DC, NULL, NULL) != NULL);  /* the last two kanji of */
+    CHECK(e200_font_glyph(f, 0x7199, NULL, NULL) != NULL);  /* JIS X 0208, row 84 */
+}
+
 static void test_font(void)
 {
     CHECK(e200_font_by_px(13) == NULL);
@@ -1765,6 +1786,7 @@ int main(void)
     test_fb_png();
     test_blit_against_reference();
     test_font();
+    test_font10();
     test_small_font();
     test_grid_and_layout();
     test_profiles();

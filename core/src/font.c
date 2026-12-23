@@ -55,7 +55,7 @@ const e200_font *e200_font_by_px(int px)
 {
     switch (px) {
     case 8: return &e200_font_misaki8;
-    case 10: return &e200_font_naga10;
+    case 10: return &e200_font_mplus10;
     case 12: return &e200_font_shinonome12;
     case 14: return &e200_font_shinonome14;
     case 16: {

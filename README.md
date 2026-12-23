@@ -83,8 +83,9 @@ This project's own code is released under the MIT License; see
 [LICENSE](LICENSE).
 
 The Shinonome fonts in `third_party/shinonome` are in the public domain, and
-the Misaki font in `third_party/misaki` may be used, copied and distributed
-freely, changed or not; see the files in those directories.
+the M+ font in `third_party/mplus` and the Misaki font in
+`third_party/misaki` may be used, copied and distributed freely, changed or
+not, commercially too; see the files in those directories.
 
 libssh2 in `third_party/libssh2` is under the BSD 3-clause licence; see
 its `COPYING`. A firmware binary contains it, so its notice goes with one.
@@ -103,11 +104,3 @@ Open Font License 1.1. The font is downloaded, not checked in; a
 carries that licence's text and the font's copyright line, which the
 device's Help shows (About, Fonts Licence); see
 [third_party/noto/README.md](third_party/noto/README.md).
-
-The Naga10 font in `third_party/naga10` (ESPuur200 uses Naga10, ナガ10を使用しました)
-is under its own terms, which are not the MIT terms: non-commercial use is
-unrestricted, commercial use requires consulting its author first, and it may
-only be redistributed as the complete archive, or in converted form together
-with its README and the same conditions. A binary built from this project
-contains the font in converted form, so those conditions apply to anyone
-distributing one. See [third_party/naga10/README.md](third_party/naga10/README.md).

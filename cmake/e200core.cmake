@@ -125,16 +125,16 @@ function(e200_core_fonts gen_dir out)
     list(APPEND fonts ${o})
   endforeach()
 
-  # The 10-dot font: Naga10, in the same three encodings as Shinonome. It has
-  # its own licence terms; see third_party/naga10/README.md.
-  set(naga ${E200_ROOT}/third_party/naga10/knj10-1.1)
-  set(o ${gen_dir}/font_naga10.c)
+  # The 10-dot font: M+, in the same three encodings as Shinonome. Its box is
+  # 11 rows high; --height makes the cells 10.
+  set(mplus ${E200_ROOT}/third_party/mplus/mplus_j10r)
+  set(o ${gen_dir}/font_mplus10.c)
   add_custom_command(
     OUTPUT ${o}
     COMMAND ${Python3_EXECUTABLE} ${tool}
-            --latin ${naga}/5x10a.bdf --kana ${naga}/5x10rk.bdf --kanji ${naga}/knj10.bdf
-            --name e200_font_naga10 --output ${o}
-    DEPENDS ${tool} ${naga}/5x10a.bdf ${naga}/5x10rk.bdf ${naga}/knj10.bdf
+            --latin ${mplus}-iso.bdf --kana ${mplus}-jisx0201.bdf --kanji ${mplus}.bdf
+            --height 10 --name e200_font_mplus10 --output ${o}
+    DEPENDS ${tool} ${mplus}-iso.bdf ${mplus}-jisx0201.bdf ${mplus}.bdf
     COMMENT "Generating the 10-dot font"
     VERBATIM)
   list(APPEND fonts ${o})
