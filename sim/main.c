@@ -132,6 +132,8 @@ static void usage(const char *argv0)
            "  Ctrl+Alt+8           Applications (the launcher; F20, Fn+8 or\n"
            "                       Sym+& on the device)\n"
            "  Ctrl+Alt+1, 2, 3     Notes, Terminal, Calc (F13-F15; Fn+1-3)\n"
+           "  Ctrl+Alt+R           clear an e-paper screen (Fn+Space on the device;\n"
+           "                       here only noted with E200_SIM_FLUSH_LOG)\n"
            "  Ctrl+\\ or Ctrl+Space Japanese input on or off (also the Hankaku/\n"
            "                       Zenkaku key; \"Kana\" in a key script)\n"
            "In menus, lists and questions F10 (or Enter) is OK and F9 (or Esc)\n"

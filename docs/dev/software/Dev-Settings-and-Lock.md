@@ -140,7 +140,7 @@ the brightness). Every start asks, so deep standby and the power key,
 which end in a start, ask too; short idle does not by itself.
 
 - Every key goes to `e200_lock_key` before the host (after the brightness
-  chord). While locked it takes all of them except Quit (the simulator's
+  and refresh chords). While locked it takes all of them except Quit (the simulator's
   window) and RecOff (a recording's switch, so that the switch and the
   recording do not disagree after unlocking): printable ASCII is typed,
   Backspace and Esc edit, Enter compares (all of both, whatever differs).

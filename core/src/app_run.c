@@ -78,6 +78,16 @@ static bool brightness_key(const e200_key_event *ev)
     return true;
 }
 
+/* Ctrl+Alt+R clears the traces on an e-paper panel, in any app and dialog
+ * (e200_hal_display_refresh); the ESPuur200 keyboards send it for Fn+Space.
+ * True if `ev` was it. */
+static bool refresh_key(const e200_key_event *ev)
+{
+    const uint8_t both = E200_MOD_CTRL | E200_MOD_ALT;
+    return ev->key == E200_KEY_CHAR && (ev->mods & both) == both &&
+           (ev->ch == 'r' || ev->ch == 'R');
+}
+
 void e200_launcher_device_status(e200_launcher_status *out)
 {
     memset(out, 0, sizeof *out);
@@ -263,6 +273,7 @@ int e200_app_run(const char *path)
         e200_key_event ev;
         bool redraw = false;
         bool quit = false;
+        bool refresh = false;
         if (e200_hal_key_wait(&ev, e200_host_wants_tick(&host) ? 20 : 250)) {
             /* Keys that came in while the last screen was drawn are all
              * taken before the next one, so the editor keeps up with any
@@ -271,6 +282,10 @@ int e200_app_run(const char *path)
             uint64_t until = e200_hal_millis() + BATCH_MS;
             do {
                 if (brightness_key(&ev)) continue;
+                if (refresh_key(&ev)) {
+                    refresh = true;
+                    continue;
+                }
                 if (e200_lock_key(&lock, &ev, e200_hal_millis())) continue;
                 if (!e200_host_handle_key(&host, &ev)) {
                     quit = true;
@@ -306,6 +321,8 @@ int e200_app_run(const char *path)
             redraw = true;
         }
         if (redraw) draw(&fb);
+        /* After the draw, so that it takes the keys before it along. */
+        if (refresh) e200_hal_display_refresh();
     }
     e200_calc_app_save(&calc_app);
     e200_app_close(&app);

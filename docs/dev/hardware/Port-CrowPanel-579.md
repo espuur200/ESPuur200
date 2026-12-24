@@ -461,7 +461,11 @@ refresh" entries. It comes, as typing's did, when another app comes to
 the front, when the screen goes off after 20 changes or more since the
 last (a change being one set of rows the engine took), and while typing
 after 1,000; the engine finishes moving before the controllers go to
-sleep in short idle. Deep standby puts the controllers to sleep at once,
+sleep in short idle. Ctrl+Alt+R asks for one at any time (Fn+Space on the
+ZMK keymaps, which send that chord as F13 to F24 are all taken): the run
+loop takes it before the lock and the apps, draws, and calls
+`e200_hal_display_refresh`, which does nothing while a full refresh runs,
+so a key held down does not queue the next. Deep standby puts the controllers to sleep at once,
 moves and all, and the next start is a full refresh, as before. The
 analog supply goes off 3 s after the last scan.
 

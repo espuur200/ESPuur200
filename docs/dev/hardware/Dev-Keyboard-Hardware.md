@@ -67,7 +67,8 @@ TrackPoint, the encoder and the backlight are not used. The keymap is the
 KMK firmware's Mac layout with Fn momentary instead of a toggle, ESPuur200's
 app keys on Fn+1-0, - and = (as in `e200_test`), the KMK firmware's
 output, bond, restart and bootloader keys on Fn+Q-T, BLE profiles on
-Fn+A-G and PgUp, PgDn, Home and End on Fn and the arrows. The command port
+Fn+A-G, PgUp, PgDn, Home and End on Fn and the arrows, and Ctrl+Alt+R
+(the e-paper's full refresh) on Fn+Space. The command port
 is in (`zmk.py st`, `tap`, `uf2`), so the tools reach it as they reach the
 bench XIAO; its USB and BLE name is "ESPuur200 LXM5x5". The KMK files on the
 XIAO's CircuitPython drive were saved before the first flash.

@@ -120,6 +120,7 @@ static bool drawn_any;      /* a flush has drawn into wanted */
 static bool wanted_new;     /* wanted changed since take_wanted */
 static bool wanted_rows[EPD_H]; /* and its rows that did */
 static bool full_asked;     /* the next refresh is a full one */
+static volatile bool full_running; /* a full refresh is on the panel now */
 static bool new_screen;     /* asked for; the next flush passes it on (editor's task) */
 static bool sleep_asked;    /* the panel to sleep when idle */
 static volatile bool asleep;
@@ -441,7 +442,10 @@ static esp_err_t refresh(const uint8_t (*img)[EPD_STRIDE], bool full, int64_t *u
         /* Mode 1 drives every pixel to its colour; the old RAM is not
          * used (0x21: bypass it as 0). */
         ESP_RETURN_ON_ERROR(CMD(0x21, 0x40, CASCADE), TAG, "update control");
-        ESP_RETURN_ON_ERROR(update(UPD_FULL, BUSY_TIMEOUT_MS), TAG, "full refresh");
+        full_running = true;
+        const esp_err_t err = update(UPD_FULL, BUSY_TIMEOUT_MS);
+        full_running = false;
+        ESP_RETURN_ON_ERROR(err, TAG, "full refresh");
         analog_on = false;
         lut_ready = false;
         otp_loaded = false;
@@ -1670,6 +1674,19 @@ esp_err_t port_display_sleep(bool sleep)
 void e200_hal_display_new_screen(void)
 {
     new_screen = true;
+}
+
+/* Ctrl+Alt+R (Fn+Space): the same full refresh for the screen as it is.
+ * Not while one runs, or a key held down would ask for the next with its
+ * repeats. */
+void e200_hal_display_refresh(void)
+{
+    if (!task || full_running) return;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    full_asked = true;
+    xSemaphoreGive(lock);
+    ESP_LOGI(TAG, "full refresh asked for");
+    xTaskNotifyGive(task);
 }
 
 /* E6's bench command (0x1D 'E' c arg): 'v' the waveform (arg '0'-'2'),

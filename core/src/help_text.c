@@ -20,7 +20,8 @@
     "Fn+8        Applications (Tab5: Sym+&)\n"                                             \
     "Fn+1 to 4   Notes, Terminal, Calc, Filer\n"                                           \
     "Ctrl+F10    The app used last\n"                                                      \
-    "Ctrl+Alt++  The display brighter (Ctrl+Alt+- dimmer)\n"
+    "Ctrl+Alt++  The display brighter (Ctrl+Alt+- dimmer)\n"                               \
+    "Fn+Space    Clear an e-paper screen (or Ctrl+Alt+R)\n"
 
 /* The smoothed fonts' licence (ADR-0007): About says where the text comes
  * from, and the page shows the notice the fonts file carries, the licence

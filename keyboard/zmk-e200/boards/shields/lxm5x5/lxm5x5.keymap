@@ -8,7 +8,8 @@
  * ESPuur200's app keys on 1-0, - and = (F13-F24, as in e200_test.keymap); Q
  * output to USB, W to BLE, E clears the current BLE bond, R restarts, T the
  * UF2 bootloader (as in the KMK firmware); A-G select BLE profiles 0-4;
- * PgUp, PgDn, Home and End on the arrows.
+ * PgUp, PgDn, Home and End on the arrows; Ctrl+Alt+R on Space, which clears
+ * the ESPuur200's e-paper (not on the printed labels: legends.py, UNPRINTED).
  */
 #include <behaviors.dtsi>
 #include <dt-bindings/zmk/keys.h>
@@ -37,7 +38,7 @@
 &trans    &out OUT_USB &out OUT_BLE &bt BT_CLR &sys_reset &bootloader &trans &trans &trans  &trans    &trans    &trans    &trans    &trans
 &trans    &bt BT_SEL 0 &bt BT_SEL 1 &bt BT_SEL 2 &bt BT_SEL 3 &bt BT_SEL 4 &trans &trans &trans &trans &trans  &trans              &trans
 &trans    &trans    &trans    &trans    &trans    &trans    &trans    &trans    &trans    &trans    &trans    &trans    &kp PG_UP &trans
-&trans    &trans    &trans    &trans    &trans    &trans    &trans    &trans    &trans    &trans    &trans    &kp HOME  &kp PG_DN &kp END
+&trans    &trans    &trans    &trans    &kp LC(LA(R)) &kp LC(LA(R)) &kp LC(LA(R)) &trans    &trans    &trans    &trans    &kp HOME  &kp PG_DN &kp END
             >;
         };
     };

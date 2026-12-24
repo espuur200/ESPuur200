@@ -8,7 +8,8 @@
  * Position 91 is Fn: with it, 1-7 are the app keys (F13-F19), 8 the
  * launcher (F20), the HP 200LX's "&..." key (docs/dev/software/Dev-App-Host.md, "App
  * launcher"), 9 the capture key (F21), 0 the memo key (F22), and - and =
- * a long recording on and off (F23, F24). Position 92 is the LXM5x5's ON
+ * a long recording on and off (F23, F24), and Space Ctrl+Alt+R, which clears
+ * an e-paper panel. Position 92 is the LXM5x5's ON
  * key: the standby key, then the XIAO off (src/behavior_standby.c).
  */
 #include <behaviors.dtsi>
@@ -61,8 +62,8 @@
 
         fn_layer {
             bindings = <
-            //  0-39
-                &trans &trans &trans &trans &trans &trans &trans
+            //  0-39: Fn+Space (4) a full refresh of an e-paper panel
+                &trans &trans &trans &trans &kp LC(LA(R)) &trans &trans
                 &trans &trans &trans &trans &trans &trans &trans
                 &trans &trans &trans &trans &trans &trans &trans &trans &trans &trans
                 &trans &trans &trans &trans &trans &trans &trans &trans &trans &trans

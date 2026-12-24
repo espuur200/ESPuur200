@@ -168,6 +168,13 @@ void e200_hal_display_new_screen(void)
     new_screen_asked = true;
 }
 
+void e200_hal_display_refresh(void)
+{
+    if (getenv("E200_SIM_FLUSH_LOG"))
+        fprintf(stderr, "[flush] %llu ms: full refresh asked for\n",
+                (unsigned long long)e200_hal_millis());
+}
+
 /* ---- Keyboard --------------------------------------------------------- */
 
 static uint8_t mods_from_sdl(Uint16 m)

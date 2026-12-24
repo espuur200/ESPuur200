@@ -21,7 +21,8 @@ offers Soft instead: a character shows sooner (about 75 ms) and darkens a
 moment later. Typed text settles a second or so after typing stops; a new
 screen (another app) comes up with a full refresh, which flashes the panel
 for about two seconds; so does the screen going off after a good deal of
-typing, which clears what the changes left.
+typing, which clears what the changes left. Fn+Space on the LXM5x5 keyboard,
+or Ctrl+Alt+R on any keyboard, asks for one at any time.
 
 When it sleeps, the glass keeps the last screen, with a crescent moon at
 the right of the top row: the moon alone after a minute without a key

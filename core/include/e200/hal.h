@@ -34,6 +34,12 @@ void e200_hal_display_flush(const e200_fb *fb, e200_rect dirty);
  * clear them with a full refresh then; others ignore it. */
 void e200_hal_display_new_screen(void);
 
+/* Clear what earlier images left on the glass now: a full refresh of the
+ * screen as it is, on a panel that keeps such traces (e-paper); others
+ * ignore it, and so does a panel in the middle of one. The run loop calls
+ * it for Ctrl+Alt+R, which the keyboards send for Fn+Space. */
+void e200_hal_display_refresh(void);
+
 /* Step the display's brightness by `delta` levels (0 only reads it),
  * staying within the target's range, and keep the level for the next
  * start. Returns the level now, from 1 (the dimmest) up, or -1 when the

@@ -189,6 +189,10 @@ void e200_hal_display_new_screen(void)
 {
 }
 
+void e200_hal_display_refresh(void)
+{
+}
+
 /* An LCD: no e-paper style to choose. */
 int e200_hal_ink_style(int style)
 {
