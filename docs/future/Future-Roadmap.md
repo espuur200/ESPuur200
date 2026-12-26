@@ -38,7 +38,8 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   ends.
 - The memo button, the recording switch and the recording LED on the own
   device's display board (G1, G2, G3, drawn 2026-12-13), and its second
-  microphone and speaker ([`hardware/own_device`](../../hardware/own_device/README.md)).
+  microphone, speaker and headset jack, whose codec (a NAU88C22) needs a
+  driver ([`hardware/own_device`](../../hardware/own_device/README.md)).
 - Holding full speed only while a frame is encoded, for battery life
   while recording.
 - The other known limits in [Capture and audio](../dev/software/Dev-Capture-and-Audio.md).
