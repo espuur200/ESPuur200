@@ -46,5 +46,6 @@ Written for people working on ESPuur200's code or hardware.
 | `third_party/mplus/` | M+ 10-dot bitmap font (free to use, change and distribute). |
 | `docs/` | The documentation ([Home](../Home.md)). |
 | `hardware/case/` | Printed cases that join M5Stack's Tab5 Keyboard to the CoreS3-SE, or to Waveshare's ESP32-S3-Touch-LCD-5 with a battery, as build123d scripts (straight, tilting and clamshell for each). Its README has the wiring and the build. |
+| `hardware/phone_keyboard/` | The keyboard board in a folding case of its own that holds a phone: the case's and the steel arms' scripts, their checks, and the printable mock-up ([README](../../hardware/phone_keyboard/README.md)) |
 | `hardware/plate/` | A flat 1 mm aluminium plate that joins the Tab5 Keyboard to the CoreS3-SE on the bench: the 1:1 stencil to print (PDF, SVG) and the script that draws it. |
 | `hardware/board_split.md` | Design notes for own boards with a 5 inch panel: which parts go in the lid, which in the base, and what crosses the hinge. |
