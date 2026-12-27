@@ -81,7 +81,7 @@ off USB and a press brought it back (seen in the log; with the first LED
 driver nothing on the board showed it).
 
 **The keyboard board's parts (decided 2026-12-12).** The owner settled
-the open choices below. The switch is the SKRWAME030, on the 14 × 6 grid
+the open choices below. The switch is the SKRWAEE030, on the 14 × 6 grid
 of `hardware/keyboard_pcb`, with the candidate layout's 83 keys as they
 are: Caps and Enter 1u, left Shift two 1u keys, three 1u keys around Space
 (mouse buttons or Space). The controller is the Raytac MDBT50Q-P1MV2, with
@@ -141,8 +141,8 @@ rows), wider than the body.
 - Keycaps sit on the φ3 mm plunger, so they need a socket or glue joint
   for it rather than the 6×6 switch's stem.
 
-**Key switch chosen for now (2026-12-01): ALPS Alpine SKRWAME030
-(LCSC C19724052), a metal dome switch,** in place of the EVQQ2B03W above.
+**Key switch chosen on 2026-12-01: ALPS Alpine SKRWAME030
+(LCSC C19724052), a metal dome switch,** in place of the EVQQ2B03W above; since 2026-12-27 its twin SKRWAEE030 (table below).
 A metal dome may give a click closer to the 200LX's
 than a tactile switch. KeebDeck Basic (github.com/solderparty/keebdeck_basic_hw)
 shows a simple stack with metal domes under a silicone keypad, but its
@@ -154,8 +154,8 @@ twice.
 | Model | Force | Rated life | Supply |
 |---|---|---|---|
 | SKRWANE030 | 1.27 N | 1,000,000 | not on LCSC when looked up; datasheet on DigiKey |
-| SKRWAME030 | 1.57 N | 1,000,000 | LCSC C19724052 (chosen) |
-| SKRWAEE030 | 1.57 N | 500,000 | LCSC C110294 |
+| SKRWAME030 | 1.57 N | 1,000,000 | LCSC C19724052 (chosen first; 3 in stock in December 2026) |
+| SKRWAEE030 | 1.57 N | 500,000 | LCSC C110294 (chosen since 2026-12-27: the same drawing, land pattern and travel, and in stock) |
 | SKRWADE030 | 2.35 N | 50,000 (Alps; JLCPCB's page says 500,000) | LCSC, JLCPCB C110290 |
 
 - Force. All are much stiffer than the EVQQ2B03W's 0.5 N, and a keycap with
