@@ -36,7 +36,7 @@ linking to the other.
 - **What is not built yet goes in `future/`,** not in the page of the
   feature it would extend. When it is built, it moves to that page.
 - **A README beside code documents that folder** (`server/hub/`,
-  `hardware/*/`, `third_party/*/`, `research/decmath/`). Wiki pages link to
+  `third_party/*/`, `research/decmath/`). Wiki pages link to
   it rather than copy it. `server/hub/README.md` is the contract between the
   device, the Hub and Hermes, and stays there.
 - **When behaviour changes, update its pages in the same commit.**

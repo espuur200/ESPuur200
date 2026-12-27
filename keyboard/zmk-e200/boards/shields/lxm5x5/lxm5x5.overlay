@@ -1,8 +1,7 @@
 /*
  * LXMechKey5x5 Xiao (2024 prototype, "LXMechkey5x5 Xiao v0.1, 8-Oct-2024"):
  * 82 tactile keys in a 14 x 6 matrix and an ON key, on a XIAO nRF52840
- * (docs/dev/hardware/Dev-Keyboard-Hardware.md, "Keyboard hardware: earlier prototypes and
- * tools"). Pins from its KiCad board file and its KMK firmware.
+ * (docs/dev/hardware/Dev-Keyboard-Firmware.md, "The 5×5 prototype"). Pins from its KiCad board file and its KMK firmware.
  *
  * The matrix: diodes with the anode on the row. Most rows and columns are on
  * a PCF8575 at 0x20 on the XIAO's I2C (D4 SDA, D5 SCL, 10 k pull-ups on the

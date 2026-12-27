@@ -7,7 +7,7 @@ Kept building, no longer developed (since the three targets were chosen on 2026-
 `port/waveshare5` is the project for Waveshare's
 ESP32-S3-Touch-LCD-5 (800×480, Rev 1.2): the
 editor runs on its panel, typed on the Tab5 Keyboard (on the terminal
-block's I2C, wired as in `hardware/case/README.md`) or from the USB
+block's I2C, wired as [below](#the-tab5-keyboards-wiring)) or from the USB
 console, with the notes and the dictionary on its SD card, so Japanese
 input works offline as on the CoreS3-SE. Wi-Fi, completion and the tailnet
 work as there; it has no Bluetooth, as BLE does not fit in its internal
@@ -63,14 +63,23 @@ transceiver's TXD: the TJA1051T/3 (U12) has its logic side at 3.3 V (VIO on
 3V3), TXD is an input with a pull-up to VIO, and G15 is an RTC GPIO, so it
 can both signal reports and wake the board. The wire goes to U12 pin 1 on
 the board's underside, or the module's IO15 pad; CAN is then unusable and
-its termination switch should stay off (`hardware/case/README.md`,
-"Wiring", has the details and the other candidates). G0, the BOOT button,
+its termination switch should stay off. G0, the BOOT button,
 cannot serve: it is a panel data line and a strapping pin. Checked on the board
 (2026-12-04): the keyboard answers at 0x6D beside the touch controller,
 the clock and the I/O expander; letters, digits, shifted symbols and Enter
 type as on the CoreS3-SE, and a key brings the backlight back after the
 60 s screen-off. With no interrupt line the 5 ms poll also wakes the chip
 from light sleep 200 times a second; its cost is for W7 to measure.
+
+## The Tab5 Keyboard's wiring
+
+| Signal | Keyboard header (2×5) | Display board |
+|---|---|---|
+| 3V3 | 5 | terminal VOUT (3.3 V as shipped; a solder jumper can make it 5 V, so measure it first) |
+| GND | 2, 3, 4 | terminal GND |
+| SDA | 8 | terminal SDA (GPIO8, through the level shifter; H8 on 3V3) |
+| SCL | 7 | terminal SCL (GPIO9, likewise) |
+| INT | 9 | none (the board polls), or U12 pin 1 (GPIO15), as above |
 
 ## The display and measurements
 

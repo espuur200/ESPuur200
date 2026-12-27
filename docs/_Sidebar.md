@@ -53,7 +53,6 @@
 - [Port: Waveshare 5 (not developed)](dev/hardware/Port-Waveshare5.md)
 - [Keyboard sources](dev/hardware/Dev-Keyboard-Sources.md)
 - [Keyboard firmware](dev/hardware/Dev-Keyboard-Firmware.md)
-- [Keyboard hardware](dev/hardware/Dev-Keyboard-Hardware.md)
 - [Bench and measurement](dev/hardware/Dev-Bench.md)
 
 **Future**

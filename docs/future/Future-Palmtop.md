@@ -2,7 +2,7 @@
 
 Written for anyone interested in where ESPuur200 is going; nothing here is built yet.
 
-The ESPuur200 Palmtop is a device of the project's own around the 5.79-inch 792×272 e-paper panel, with the [CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md) as its test bed ([ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards.md)). Which parts go in the lid and which in the base, for a board with a 5-inch panel, is worked out in [`hardware/board_split.md`](../../hardware/board_split.md).
+The ESPuur200 Palmtop is a device of the project's own around the 5.79-inch 792×272 e-paper panel, with the [CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md) as its test bed ([ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards.md)). Its boards, case and parts lists are in the project's hardware repository, which is not published yet.
 
 ## Choosing the panel
 
@@ -55,33 +55,13 @@ and a 2.5 mm headset jack on one codec (2026-12-26), the driver and connector fo
 recording LED (added 2026-12-13). A 10-wire harness
 through the hinge joins them with the I2C link and its interrupt line,
 3.3 V, a serial bridge (the ESP32-S3's console, EN and IO0, so it is
-flashed through the keyboard's USB-C) and ground. The blocks, pins,
-harness, case and bill of materials are in
-[`hardware/own_device`](../../hardware/own_device/README.md), and the
-boards' schematics in
-[`hardware/keyboard_pcb`](../../hardware/keyboard_pcb/README.md) and
-[`hardware/display_pcb`](../../hardware/display_pcb/README.md). The
-paragraph below is how the question stood before.
-
-
-[`hardware/board_split.md`](../../hardware/board_split.md) worked out the
-split for a clamshell with a 5-inch parallel RGB panel: the ESP32-S3
-behind the panel in the lid, the keyboard's nRF52840, the battery and
-USB-C in the base, and seven to nine thin wires through the hinge (power,
-the keyboard's I2C link and interrupt, reset, and USB if the lid is
-flashed through the base). An e-paper or memory LCD panel needs only a few
-SPI lines, which could cross a hinge, so with the 5.79-inch e-paper panel
-one board in the base becomes possible again; that page's open points
-say what else is still to choose.
+flashed through the keyboard's USB-C) and ground.
 
 ## Its keyboard
 
 The keyboard is the project's own: ZMK on an nRF52840, reaching the main
 chip over I2C with an interrupt line, or over Bluetooth LE
 ([ADR-0002](../dev/decisions/ADR-0002-Keyboard-Controller-on-I2C.md),
-[Keyboard firmware](../dev/hardware/Dev-Keyboard-Firmware.md)). The board
-with its switches, the one-piece keypad after the HP 200LX's, and the
-parts under consideration are in
-[Keyboard hardware](../dev/hardware/Dev-Keyboard-Hardware.md) and
-[`hardware/keyboard_pcb`](../../hardware/keyboard_pcb/README.md). The key
-matrix and keymap wait on the key layout.
+[Keyboard firmware](../dev/hardware/Dev-Keyboard-Firmware.md)). It has
+83 metal dome switches on a 14 × 6 grid at the HP 200LX's pitch, 10.5 ×
+10.0 mm, under a one-piece keypad after the 200LX's.

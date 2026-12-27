@@ -16,17 +16,9 @@ page it concerns, and the question leaves this page.
   calculators break ties (R5), and whether to widen the exponent range to
   ±499 (R6), are for the maintainer to decide
   ([Calc's numbers](Future-Calculator-Numbers.md)).
-- **Key switch and controller module** for the keyboard's own board: the
-  Panasonic EVQQ2B03W and the Raytac MDBT50Q-1MV2 are under consideration,
-  to be settled by a test board ([Keyboard hardware](../dev/hardware/Dev-Keyboard-Hardware.md)).
-- **The keypad's stroke, printing and fixing**, and room under its frame
-  for diodes and LEDs ([`hardware/keyboard_pcb`](../../hardware/keyboard_pcb/README.md)).
 - **Sleep in I2C mode** for the keyboard: a wake from ZMK's system off
   loses the key that woke it, so interrupt-driven scanning may be the
   answer; to be measured first ([Keyboard firmware](../dev/hardware/Dev-Keyboard-Firmware.md)).
-- **Splitting the Palmtop into two boards**: which panel, whose keys,
-  how the main chip is flashed, and what a reflective display changes
-  ([`hardware/board_split.md`](../../hardware/board_split.md)).
 - **USB keyboards**: whether to support them at all
   ([Keyboard sources](../dev/hardware/Dev-Keyboard-Sources.md)).
 
@@ -41,8 +33,7 @@ page it concerns, and the question leaves this page.
 - **A recording stamped 18 s early** once, perhaps the clock in light sleep
   running on the internal RC oscillator; not reproduced
   ([Capture and audio](../dev/software/Dev-Capture-and-Audio.md)). The
-  Palmtop gives the ESP32-S3 its clock chip's 32.768 kHz instead
-  ([`hardware/own_device`](../../hardware/own_device/README.md)).
+  Palmtop gives the ESP32-S3 its clock chip's 32.768 kHz instead.
 - **A power cut during a write** leaves the card's clusters taken until a
   PC's disk check ([Filer, known limits](../dev/software/Dev-Filer.md#known-limits)).
 - **Vendored code with local changes**: libssh2 from an unmerged pull

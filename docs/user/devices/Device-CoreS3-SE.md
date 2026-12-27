@@ -39,11 +39,10 @@ the board reads its keys one by one (`i2c-kbd: Tab5 Keyboard (matrix mode)`
 in the log) and maps them itself, for the US layout (leave `E200_KEYBOARD`
 unset or `us`). Wire its 2×5 header to the CoreS3-SE's M-Bus with five
 wires: 3V3 (header pin 5) to M-Bus pin 12, GND (pin 2) to pin 1, SDA (pin 8)
-to pin 19 (G2), SCL (pin 7) to pin 20 (G1) and INT (pin 9) to pin 4 (G8)
-(`hardware/case/README.md`); not from a Grove port, which carries 5 V. A flat
-aluminium plate across the backs holds the two together (`hardware/plate/`).
+to pin 19 (G2), SCL (pin 7) to pin 20 (G1) and INT (pin 9) to pin 4 (G8);
+not from a Grove port, which carries 5 V.
 
-The Tab5 Keyboard's keys are in [Keys](../User-Keys.md#the-tab5-keyboard). Printed cases that join the two are in [`hardware/case`](../../../hardware/case/README.md).
+The Tab5 Keyboard's keys are in [Keys](../User-Keys.md#the-tab5-keyboard). Printed cases that join the two will come with the project's hardware repository, which is not published yet.
 
 ## Power
 

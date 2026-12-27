@@ -39,10 +39,9 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
 - The memo button, the recording switch and the recording LED on the
   Palmtop's Display Board (G1, G2, G3, drawn 2026-12-13), and its second
   microphone, speaker and headset jack, whose codec (a NAU88C22) needs a
-  driver ([`hardware/own_device`](../../hardware/own_device/README.md)).
+  driver.
 - The front light's driver (an LM3630A on the link's I2C bus) and a key or Setup row for its
-  brightness and warmth, once a light guide is on hand
-  ([`hardware/own_device`](../../hardware/own_device/README.md), "Front light").
+  brightness and warmth, once a light guide is on hand.
 - Holding full speed only while a frame is encoded, for battery life
   while recording.
 - The other known limits in [Capture and audio](../dev/software/Dev-Capture-and-Audio.md).
@@ -52,12 +51,9 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
 - **ZMK firmware, K7 and K8**: sleep in I2C mode (measured before
   deciding), a longer report queue, then the key matrix and keymap once
   the key layout is settled ([Keyboard firmware](../dev/hardware/Dev-Keyboard-Firmware.md)).
-- **The Palmtop's boards**: the keyboard board and the display board,
-  parts chosen and the keyboard board's schematic drawn (2026-12-12), the
-  display board's on 2026-12-13; the missing footprints and both layouts next; then the keypad's
-  stroke, printing and fixing ([Keyboard hardware](../dev/hardware/Dev-Keyboard-Hardware.md),
-  [`hardware/own_device`](../../hardware/own_device/README.md),
-  [`hardware/keyboard_pcb`](../../hardware/keyboard_pcb/README.md)).
+- **The Palmtop's boards**, designed in the project's hardware repository, which is not published yet
+  ([The Palmtop](Future-Palmtop.md)): the firmware for
+  them, once they are on hand.
 - **USB keyboards**, last, and possibly dropped
   ([Keyboard sources](../dev/hardware/Dev-Keyboard-Sources.md)).
 
