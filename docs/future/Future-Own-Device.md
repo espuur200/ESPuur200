@@ -50,7 +50,8 @@ nRF52840, the keys, the battery and its charger and fuel gauge, USB-C,
 the 3.3 V supply and a thumbwheel at the front edge (a rotary encoder
 whose dial pushes in, added 2026-12-13). The display board in the lid has the ESP32-S3, the
 5.79-inch panel, the microSD card, two microphones, a small speaker
-and a 2.5 mm headset jack on one codec (2026-12-26), the clock, and the memo button, recording switch and
+and a 2.5 mm headset jack on one codec (2026-12-26), the driver and connector for a front light
+(2026-12-27; the light guide itself is still to be quoted), the clock, and the memo button, recording switch and
 recording LED (added 2026-12-13). A 10-wire harness
 through the hinge joins them with the I2C link and its interrupt line,
 3.3 V, a serial bridge (the ESP32-S3's console, EN and IO0, so it is

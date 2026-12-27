@@ -40,6 +40,9 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   device's display board (G1, G2, G3, drawn 2026-12-13), and its second
   microphone, speaker and headset jack, whose codec (a NAU88C22) needs a
   driver ([`hardware/own_device`](../../hardware/own_device/README.md)).
+- The front light's driver (an LM3630A on the link's I2C bus) and a key or Setup row for its
+  brightness and warmth, once a light guide is on hand
+  ([`hardware/own_device`](../../hardware/own_device/README.md), "Front light").
 - Holding full speed only while a frame is encoded, for battery life
   while recording.
 - The other known limits in [Capture and audio](../dev/software/Dev-Capture-and-Audio.md).
