@@ -9,6 +9,21 @@ and Japanese, with optional LLM text completion when a network is available.
 
 This project is not affiliated with or endorsed by HP.
 
+Notes are plain Markdown files, with headings, task lists and links between notes:
+
+<img src="docs/images/readme-editor.png" width="794" alt="A note about a weekend trip on a wide 792 by 272 screen, with headings, bold text, a task list, a link to another note and the key bar">
+
+Pause while writing, and an LLM suggests the next words in grey; Tab accepts them:
+
+<img src="docs/images/readme-completion.png" width="794" alt="A page of a novel. After the words She opened her notebook and, the suggestion began to write is shown in grey">
+
+| | |
+|---|---|
+| <img src="docs/images/readme-japanese.png" width="322" alt="A diary in Japanese, with a phrase being converted from kana to kanji and a list of candidates"><br>Japanese input, converted on the device | <img src="docs/images/readme-launcher.png" width="322" alt="The launcher, with icons for Notes, Terminal, Calc, Filer and Setup"><br>The apps |
+| <img src="docs/images/readme-plot.png" width="322" alt="A curve drawn by the calculator, with its axes"><br>The calculator's Solver, plotting an equation | <img src="docs/images/readme-filer.png" width="322" alt="A list of files with their sizes and dates"><br>Filer, the file manager |
+
+These are the simulator's screens: the wide ones at the size of the 5.79" e-paper (792×272), the small ones at the CoreS3-SE's (320×240).
+
 ## Names
 
 | Name | What it is |

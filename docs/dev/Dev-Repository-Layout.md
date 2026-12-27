@@ -29,6 +29,7 @@ Written for people working on ESPuur200's code or hardware.
 | `tools/ppk2.py` | Powers the board from a Power Profiler Kit II, logs its current and restarts it by a power cut. |
 | `tools/test_sshd.sh` | Runs a private sshd on the dev machine's tailnet address, with a key made for it, for the board's Filer and terminal checks without a passphrase. |
 | `tools/hpcalc_compare.py` | Types the same key scripts into HP Calc (the Connectivity Pack's, in DOSBox) and into Calc (`build/calc_oracle`), and compares the answers to 10 digits. |
+| `tools/readme_images.py` | Makes the README's pictures (`docs/images/readme-*.png`) from the simulator, with sample notes of its own. |
 | `tools/check_docs.py` | Checks the documentation's links, anchors, page names and sidebar. |
 | `tools/publish_wiki.py` | Copies `docs/` to the GitHub wiki, folders flattened and links rewritten ([Doc conventions](../Doc-Conventions.md#copying-to-the-wiki)). |
 | `tests/` | Unit tests and reference images. |
