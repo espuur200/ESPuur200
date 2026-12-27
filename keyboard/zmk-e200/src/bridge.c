@@ -18,7 +18,7 @@
  * (esptool) neither happens.
  *
  * RESET and G0 are open drain, let go except while restarting the board.
- * While the board has no supply (Wireless mode on the own device, whose
+ * While the board has no supply (Wireless mode on the Palmtop, whose
  * keyboard turns the display board off: src/mode.c), bytes for it are
  * dropped rather than sent, so that D6 never feeds it.
  *

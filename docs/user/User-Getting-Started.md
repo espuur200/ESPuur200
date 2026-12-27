@@ -6,7 +6,7 @@ Written for people using an ESPuur200.
 
 ESPuur200 runs on three boards: the M5Stack CoreS3-SE and the M5Stack
 Tab5 with its keyboard, both ready-made, and Elecrow's CrowPanel 5.79",
-the test bed for a device of the project's own around its 5.79" 792×272
+the test bed for the project's own device, the Palmtop, around its 5.79" 792×272
 e-paper panel.
 
 Each board has a page of its own: [M5Stack CoreS3-SE](devices/Device-CoreS3-SE.md), [M5Stack Tab5 with its keyboard](devices/Device-Tab5.md) and [CrowPanel 5.79-inch e-paper](devices/Device-CrowPanel-579.md). Without a board, the [simulator](User-Simulator.md) runs the same software on a PC.

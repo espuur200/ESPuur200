@@ -36,8 +36,8 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
 
 - Sending a long recording's segments while it runs, not only after it
   ends.
-- The memo button, the recording switch and the recording LED on the own
-  device's display board (G1, G2, G3, drawn 2026-12-13), and its second
+- The memo button, the recording switch and the recording LED on the
+  Palmtop's Display Board (G1, G2, G3, drawn 2026-12-13), and its second
   microphone, speaker and headset jack, whose codec (a NAU88C22) needs a
   driver ([`hardware/own_device`](../../hardware/own_device/README.md)).
 - The front light's driver (an LM3630A on the link's I2C bus) and a key or Setup row for its
@@ -52,7 +52,7 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
 - **ZMK firmware, K7 and K8**: sleep in I2C mode (measured before
   deciding), a longer report queue, then the key matrix and keymap once
   the key layout is settled ([Keyboard firmware](../dev/hardware/Dev-Keyboard-Firmware.md)).
-- **The own device's boards**: the keyboard board and the display board,
+- **The Palmtop's boards**: the keyboard board and the display board,
   parts chosen and the keyboard board's schematic drawn (2026-12-12), the
   display board's on 2026-12-13; the missing footprints and both layouts next; then the keypad's
   stroke, printing and fixing ([Keyboard hardware](../dev/hardware/Dev-Keyboard-Hardware.md),
@@ -91,8 +91,8 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   black text, the suggestion dark grey from 12 dots, the graph's lines at
   0 light grey (done, for the owner to judge)
   ([Port: CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md#in-the-product-step-e10e)).
-- **The project's own device** around the 5.79-inch e-paper panel:
-  [The project's own device](Future-Own-Device.md).
+- **The Palmtop**, the project's own device around the 5.79-inch e-paper
+  panel: [The Palmtop](Future-Palmtop.md).
 
 ## Calculator
 

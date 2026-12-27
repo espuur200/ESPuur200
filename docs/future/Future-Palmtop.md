@@ -1,8 +1,8 @@
-# The project's own device
+# The ESPuur200 Palmtop
 
 Written for anyone interested in where ESPuur200 is going; nothing here is built yet.
 
-A device of the project's own around the 5.79-inch 792×272 e-paper panel, with the [CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md) as its test bed ([ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards.md)). Which parts go in the lid and which in the base, for a board with a 5-inch panel, is worked out in [`hardware/board_split.md`](../../hardware/board_split.md).
+The ESPuur200 Palmtop is a device of the project's own around the 5.79-inch 792×272 e-paper panel, with the [CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md) as its test bed ([ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards.md)). Which parts go in the lid and which in the base, for a board with a 5-inch panel, is worked out in [`hardware/board_split.md`](../../hardware/board_split.md).
 
 ## Choosing the panel
 

@@ -236,7 +236,7 @@ USB-serial adapter on Port C (G17/G18).
 
 ## Keyboard plan: a keyboard controller on I2C (decided; the I2C source built)
 
-The finished device's keyboard gets its own microcontroller, which scans
+The Palmtop's keyboard gets its own microcontroller, which scans
 the keys and sends HID boot-format reports to the ESP32-S3 over I2C with an
 interrupt line. The reasons:
 

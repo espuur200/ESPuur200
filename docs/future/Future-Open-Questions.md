@@ -24,7 +24,7 @@ page it concerns, and the question leaves this page.
 - **Sleep in I2C mode** for the keyboard: a wake from ZMK's system off
   loses the key that woke it, so interrupt-driven scanning may be the
   answer; to be measured first ([Keyboard firmware](../dev/hardware/Dev-Keyboard-Firmware.md)).
-- **Splitting the own device into two boards**: which panel, whose keys,
+- **Splitting the Palmtop into two boards**: which panel, whose keys,
   how the main chip is flashed, and what a reflective display changes
   ([`hardware/board_split.md`](../../hardware/board_split.md)).
 - **USB keyboards**: whether to support them at all
@@ -35,13 +35,13 @@ page it concerns, and the question leaves this page.
 - **Internal RAM.** Bluetooth beside Wi-Fi, the tailnet and completion fits
   only with a panel that keeps its own image; the CoreS3-SE's worst case
   under combined load is near the agreed floor
-  ([The project's own device](Future-Own-Device.md#choosing-the-panel)).
+  ([The Palmtop](Future-Palmtop.md#choosing-the-panel)).
 - **A board that once did not find ZMK** after a long flash, until both
   were restarted; not explained ([Keyboard firmware](../dev/hardware/Dev-Keyboard-Firmware.md)).
 - **A recording stamped 18 s early** once, perhaps the clock in light sleep
   running on the internal RC oscillator; not reproduced
-  ([Capture and audio](../dev/software/Dev-Capture-and-Audio.md)). The own
-  device gives the ESP32-S3 its clock chip's 32.768 kHz instead
+  ([Capture and audio](../dev/software/Dev-Capture-and-Audio.md)). The
+  Palmtop gives the ESP32-S3 its clock chip's 32.768 kHz instead
   ([`hardware/own_device`](../../hardware/own_device/README.md)).
 - **A power cut during a write** leaves the card's clusters taken until a
   PC's disk check ([Filer, known limits](../dev/software/Dev-Filer.md#known-limits)).

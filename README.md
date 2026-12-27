@@ -9,6 +9,17 @@ and Japanese, with optional LLM text completion when a network is available.
 
 This project is not affiliated with or endorsed by HP.
 
+## Names
+
+| Name | What it is |
+|---|---|
+| **ESPuur200** | The whole project; "an ESPuur200" is any device that runs its firmware |
+| **ESPuur200 Firmware** | What runs on the ESP32, in this repository; it is the same on the ready-made boards, which keep their makers' names, and on the Palmtop |
+| **ESPuur200 Keyboard Firmware** | What runs on the nRF52840 of the project's own keyboards: ZMK with this project's module, in `keyboard/` |
+| **ESPuur200 Palmtop** | The project's own device, in design: e-paper display and keyboard in a clamshell, with a Display Board in the lid and a Keyboard Board in the base |
+| **ESPuur200 Folio** | A Bluetooth keyboard, in design: the same Keyboard Board in a folding case that holds a phone |
+| **LXM5x5** | A prototype keyboard from 2024, which the Keyboard Firmware also runs on; not a product |
+
 ## What it does
 
 - A portable C core: a framebuffer of four shades of grey (full colour as an
@@ -53,8 +64,8 @@ This project is not affiliated with or endorsed by HP.
   size.
 
 It runs on three boards: the M5Stack CoreS3-SE, the M5Stack Tab5 with its
-keyboard, and Elecrow's CrowPanel 5.79" e-paper board, the test bed for a
-device of the project's own. On a PC, a simulator runs the same software.
+keyboard, and Elecrow's CrowPanel 5.79" e-paper board, the test bed for the
+project's own device, the ESPuur200 Palmtop. On a PC, a simulator runs the same software.
 The project is in early development.
 
 ## Try it

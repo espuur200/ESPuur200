@@ -43,5 +43,5 @@ This project is not affiliated with or endorsed by HP.
 ## Where it is going
 
 - [Roadmap](future/Future-Roadmap.md),
-  [the project's own device](future/Future-Own-Device.md),
+  [the Palmtop](future/Future-Palmtop.md), the project's own device,
   [open questions and risks](future/Future-Open-Questions.md).

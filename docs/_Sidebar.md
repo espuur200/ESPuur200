@@ -58,7 +58,7 @@
 
 **Future**
 - [Roadmap](future/Future-Roadmap.md)
-- [Own device](future/Future-Own-Device.md)
+- [The Palmtop](future/Future-Palmtop.md)
 - [Sync](future/Future-Sync.md)
 - [Apps and ideas](future/Future-Apps-and-Ideas.md)
 - [Calculator numbers](future/Future-Calculator-Numbers.md)

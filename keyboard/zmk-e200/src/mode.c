@@ -8,7 +8,7 @@
  * move of the switch while running restarts the chip, so the mode never
  * changes within a run.
  *
- * With display-power-gpios on the node (the own device's keyboard board),
+ * With display-power-gpios on the node (the Palmtop's Keyboard Board),
  * the display board's supply is turned on in I2C mode and off in Wireless,
  * where the keys go to another computer. The board's pull-up keeps it on
  * until this runs, so in Wireless the display board is on for the moment

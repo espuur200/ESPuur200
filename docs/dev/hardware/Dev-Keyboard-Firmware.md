@@ -43,12 +43,12 @@ between them restarts the chip (well under a second), so the mode never
 changes within a run. Meanwhile the ESP32-S3
 sees the keyboard gone, lets go of every key and finds it again within its
 once-a-second probe, as it already does. On the bench XIAO the pin has a
-pull-up and the switch grounds it for Wireless; the own device's keyboard
-board drives it both ways (high through 100 kΩ, low), so its node has no
+pull-up and the switch grounds it for Wireless; the Palmtop's Keyboard
+Board drives it both ways (high through 100 kΩ, low), so its node has no
 pull and the switch draws no current in either position
 ([`hardware/own_device`](../../../hardware/own_device/README.md)).
 
-**The display board in Wireless mode.** On the own device the keys go to
+**The display board in Wireless mode.** On the Palmtop the keys go to
 another computer in Wireless mode, so the keyboard turns the display board
 off: with `display-power-gpios` on the mode switch node (the display
 supply's load switch), `src/mode.c` drives it on in I2C mode and off in
@@ -542,7 +542,7 @@ came back; MENU woke the board, which found the keyboard 3 s after.
   (1 KB per 128 reports; the count register goes to 255) is the remaining
   answer, not done.
 - ~~The mode pin's pull-up draws about 0.25 mA while the switch holds it to
-  ground.~~ The own device's keyboard board drives the pin both ways
+  ground.~~ The Palmtop's Keyboard Board drives the pin both ways
   (2026-12-13, above); the bench XIAO keeps its pull-up.
 - Sleep in I2C mode. A wake from ZMK's system off restarts the chip and
   loses the key that woke it. With the ON key that costs nothing (its

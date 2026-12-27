@@ -2,7 +2,7 @@
 
 Written for people working on ESPuur200's code or hardware.
 
-The folders in `hardware/` hold the designs, each with a README: [the own device's two boards and their parts](../../../hardware/own_device/README.md), [the keyboard board's switch grid](../../../hardware/keyboard_pcb/README.md), [the HP 200LX's keypad](../../../hardware/keyboard_pcb/hp200lx_keypad.md), [cases](../../../hardware/case/README.md), [the phone keyboard](../../../hardware/phone_keyboard/README.md) (the same keyboard board in a folding case that holds a phone) and [the joining plate](../../../hardware/plate/README.md).
+The folders in `hardware/` hold the designs, each with a README: [the Palmtop's two boards and their parts](../../../hardware/own_device/README.md), [the keyboard board's switch grid](../../../hardware/keyboard_pcb/README.md), [the HP 200LX's keypad](../../../hardware/keyboard_pcb/hp200lx_keypad.md), [cases](../../../hardware/case/README.md), [the Folio](../../../hardware/phone_keyboard/README.md) (the same Keyboard Board in a folding case that holds a phone) and [the joining plate](../../../hardware/plate/README.md).
 
 The owner built two HP 200LX-style keyboards in 2024, neither finished
 (first prototypes only). They are not designs to copy; they show what the

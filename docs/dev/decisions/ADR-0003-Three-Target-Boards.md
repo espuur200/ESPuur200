@@ -37,7 +37,7 @@ e-paper panel, for trying how fast partial update can follow typing.
 
 Why a panel without memory of its own is tight on the ESP32-S3, and what
 that means for the own device, is in
-[The project's own device](../../future/Future-Own-Device.md#choosing-the-panel).
+[The Palmtop](../../future/Future-Palmtop.md#choosing-the-panel).
 The boards: [Port: CoreS3-SE](../hardware/Port-CoreS3-SE.md),
 [Port: Tab5](../hardware/Port-Tab5.md),
 [Port: CrowPanel 5.79](../hardware/Port-CrowPanel-579.md) and

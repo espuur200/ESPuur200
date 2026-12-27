@@ -11,7 +11,7 @@ Written for people working on ESPuur200's code or hardware.
 | `port/components/e200port/` | The port code every board shares: start-up, keys, keyboards, Wi-Fi and TLS, the console uploads, the SD card, power states, the storage checks; `port.h` lists what each board provides. |
 | `port/cores3/` | ESP-IDF project for the M5Stack CoreS3-SE: its board, display and SD card files, configuration and partition table. |
 | `port/waveshare5/` | ESP-IDF project for Waveshare's ESP32-S3-Touch-LCD-5, the same for that board (kept building, no longer developed). |
-| `port/crowpanel579/` | ESP-IDF project for Elecrow's CrowPanel ESP32-S3 5.79" E-Paper, the same for that board: the test bed for the own e-paper device. |
+| `port/crowpanel579/` | ESP-IDF project for Elecrow's CrowPanel ESP32-S3 5.79" E-Paper, the same for that board: the test bed for the Palmtop. |
 | `cmake/e200core.cmake` | The core's source list and font generation, used by both the desktop build and the ESP-IDF component. |
 | `tools/bdf2c.py` | Converts BDF fonts to C sources at build time. |
 | `tools/fetch_mozc.py` | Downloads the dictionary sources into `third_party/mozc`. |
@@ -46,6 +46,6 @@ Written for people working on ESPuur200's code or hardware.
 | `third_party/mplus/` | M+ 10-dot bitmap font (free to use, change and distribute). |
 | `docs/` | The documentation ([Home](../Home.md)). |
 | `hardware/case/` | Printed cases that join M5Stack's Tab5 Keyboard to the CoreS3-SE, or to Waveshare's ESP32-S3-Touch-LCD-5 with a battery, as build123d scripts (straight, tilting and clamshell for each). Its README has the wiring and the build. |
-| `hardware/phone_keyboard/` | The keyboard board in a folding case of its own that holds a phone: the case's and the steel arms' scripts, their checks, and the printable mock-up ([README](../../hardware/phone_keyboard/README.md)) |
+| `hardware/phone_keyboard/` | The Folio: the Keyboard Board in a folding case that holds a phone: the case's and the steel arms' scripts, their checks, and the printable mock-up ([README](../../hardware/phone_keyboard/README.md)) |
 | `hardware/plate/` | A flat 1 mm aluminium plate that joins the Tab5 Keyboard to the CoreS3-SE on the bench: the 1:1 stencil to print (PDF, SVG) and the script that draws it. |
 | `hardware/board_split.md` | Design notes for own boards with a 5 inch panel: which parts go in the lid, which in the base, and what crosses the hinge. |
