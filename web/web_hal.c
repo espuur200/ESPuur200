@@ -214,6 +214,27 @@ EMSCRIPTEN_KEEPALIVE int web_step(void)
     return running;
 }
 
+/* Go on with another panel, as when a phone is turned: the program starts
+ * again on it where it was, unsaved text included. False, with nothing
+ * changed, if it cannot; the undo history does not come along. */
+EMSCRIPTEN_KEEPALIVE int web_resize(const char *display)
+{
+    e200_display_profile next;
+    if (!running || !e200_profile_parse(display, &next)) return 0;
+    uint8_t *picture = malloc((size_t)next.width * next.height * 4);
+    if (!picture) return 0;
+    if (!e200_app_save_session()) {
+        free(picture);
+        return 0;
+    }
+    e200_app_stop();
+    free(rgba);
+    rgba = picture;
+    profile = next;
+    running = e200_app_start(NULL);
+    return running;
+}
+
 /* The dictionary has been written to DICT_FILE. False: ask again later. */
 EMSCRIPTEN_KEEPALIVE int web_add_dict(void)
 {

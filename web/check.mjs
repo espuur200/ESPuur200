@@ -76,6 +76,31 @@ if (existsSync(`${site}/dict.bin.gz`)) {
 }
 key('KanaMode');
 
+// Turning a phone: another panel, with the unsaved text and the app in front.
+type(' Unsaved');
+const saved = note();
+const t1 = performance.now();
+assert.equal(call('web_resize', ['string'], ['640x200']), 1);
+console.log(`another panel: ${(performance.now() - t1).toFixed(1)} ms`);
+assert.equal(size, '640x200');
+assert.equal(note(), saved);                      // not saved by it
+assert.equal(call('web_resize', ['string'], ['nonsense']), 0);
+type('!');
+key('F10');
+assert.equal(note(), `${saved} Unsaved!`);
+key('F15');
+before = picture;
+assert.equal(call('web_resize', ['string'], ['320x240']), 1);
+assert.equal(call('web_resize', ['string'], ['640x200']), 1);
+assert.equal(picture, before);                    // Calc still
+key('F13');
+if (existsSync(`${site}/dict.bin.gz`)) {
+  key('KanaMode'); type('kyou'); key(' ', 'Space'); key('Enter'); key('KanaMode'); key('F10');
+  assert.ok(note().endsWith('今日'), note());       // the dictionary too
+}
+assert.equal(call('web_resize', ['string'], ['792x272']), 1);
+key('F13');
+
 // Quitting starts it again, and what a page has not got does no harm.
 key('q', 'KeyQ', CTRL);
 key('F14'); key('Enter'); type('host'); key('Enter');   // Terminal

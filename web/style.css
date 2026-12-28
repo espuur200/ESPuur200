@@ -1,6 +1,8 @@
-:root { color-scheme: light dark; --bg: #e9e7e1; --fg: #23241f; --dim: #5d5e55; --key: #fbfaf7; --edge: #b9b6aa; }
+:root { color-scheme: light dark; --bg: #e9e7e1; --fg: #23241f; --dim: #5d5e55; --key: #fbfaf7; --edge: #b9b6aa;
+  --panel: #a19e92; --fn: #0e7a58; --shift: #b45309; }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #1d1e1b; --fg: #e6e4dc; --dim: #a5a497; --key: #2e302b; --edge: #4b4d45; }
+  :root { --bg: #1d1e1b; --fg: #e6e4dc; --dim: #a5a497; --key: #2e302b; --edge: #4b4d45;
+    --panel: #64665d; --fn: #3eba92; --shift: #ee9444; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
@@ -10,12 +12,50 @@ h1 { margin: 0; font-size: 1.4rem; }
 .lead { margin: .2rem 0 1rem; color: var(--dim); }
 #screen { display: block; margin: 0 auto; max-width: 100%; /* or it widens a phone's page */ image-rendering: pixelated; background: #fff;
   outline: 10px solid #2b2c28; border-radius: 1px; touch-action: manipulation; }
-#keys { display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem; margin: 1.6rem 0 .6rem; }
-#keys button { min-width: 2.9rem; min-height: 2.5rem; padding: .2rem .6rem; font: inherit; font-size: .9rem;
+#keys, #board { display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); gap: var(--gap);
+  --gap: .3rem; max-width: 46rem; margin: 1.4rem auto 0; }
+#board { margin-top: .3rem; touch-action: none; }
+#board.full { grid-template-columns: repeat(28, minmax(0, 1fr)); margin-top: 1.4rem; max-width: 52rem; }
+#keys[hidden], #board[hidden] { display: none; }
+#keys button, #board button { min-height: 2.6rem; padding: 0; font: inherit; font-size: .85rem; white-space: nowrap;
   color: var(--fg); background: var(--key); border: 1px solid var(--edge); border-radius: 6px;
-  touch-action: manipulation; }
-#keys button:active { background: var(--edge); }
-#status { min-height: 1.5em; margin: 0; color: var(--dim); font-size: .9rem; }
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+#board button { min-height: var(--row, 1.65rem); font-size: 1rem; }
+/* The full layout's keys grow where the window has room under the screen. */
+#board.full button { min-height: var(--row, clamp(1.65rem, (100vh - 28rem) / 6 - .3rem, 2.6rem)); }
+#board button.word { font-size: .85rem; }
+#board button:disabled { opacity: .45; }
+#board button.fn { color: var(--fn); font-size: .62rem; font-weight: 600; letter-spacing: -.04em; }
+/* F1 to F4, F5 to F8, F9 and F10, each on a panel, as on the Palmtop's keys. */
+.panel { grid-column: span var(--span); display: grid; grid-template-columns: repeat(var(--span), minmax(0, 1fr));
+  gap: var(--gap); --rim: calc(var(--gap) * .7); margin: 0 var(--rim); border-radius: 5px;
+  background: var(--panel); box-shadow: 0 0 0 var(--rim) var(--panel); }
+/* As there: the number keys dark, the Fn key and what it gives green, Shift
+   and its characters orange (brighter on the dark keys). */
+#board button.num { color: #fff; background: #505052; border-color: #505052; --fn: #6fdcb8; --shift: #ffab5c; }
+#board button.num:active { background: #77777a; }
+#board button.num.fn { color: var(--fn); }
+#board button.shifted, #board button[data-key="shift"] { color: var(--shift); }
+#board button[data-key="shift"] { font-size: 1.15rem; font-weight: 700; line-height: 1; }
+#board button[data-key="shift"][aria-pressed="true"] { color: #2a1602 !important; background: #ee842c !important;
+  border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg); }
+#board button[data-key="fn"] { color: #fff; background: #118160; border-color: #118160; }
+#board button[data-key="fn"][aria-pressed="true"] { color: #10241c !important; background: #3eba92 !important;
+  border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg); }
+#keys button:active, #board button:active { background: var(--edge); }
+button[aria-pressed="true"] { color: var(--bg) !important; background: var(--fg) !important; }
+@media (max-width: 599px) { .lead { display: none; } h1 { margin-bottom: .8rem; } main { padding-top: .6rem; } }
+/* A phone on its side: the screen over the keyboard, and nothing else in view. */
+@media (orientation: landscape) and (max-height: 499px) {
+  h1, .lead { display: none; }
+  main { padding-top: 6px; }
+  #screen { outline-width: 5px; }
+  #keys { margin-top: .8rem; }
+  #board.full { margin-top: 11px; --gap: 3px; max-width: none; }
+  #board button { font-size: .85rem; border-radius: 5px; }
+  #board button.word { font-size: .7rem; }
+}
+#status { min-height: 1.5em; margin: .6rem 0 0; color: var(--dim); font-size: .9rem; }
 .tips { max-width: 46rem; margin: 1rem auto; padding-left: 1.2rem; text-align: left; }
 .tips li { margin: .3rem 0; }
 kbd { font: inherit; font-size: .9em; padding: .05em .4em; border: 1px solid var(--edge); border-radius: 4px; background: var(--key); }

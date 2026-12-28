@@ -293,6 +293,11 @@ bool e200_app_add_dict(void)
     return true;
 }
 
+bool e200_app_save_session(void)
+{
+    return e200_host_checkpoint(&host);
+}
+
 bool e200_app_step(void)
 {
     /* Wake often only while a suggestion is due or arriving. */

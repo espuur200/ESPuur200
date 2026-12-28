@@ -345,6 +345,11 @@ void e200_app_stop(void);
  * again later. */
 bool e200_app_add_dict(void);
 
+/* Between steps: writes down where every app is, unsaved text included, as
+ * before deep standby, so that e200_app_stop and e200_app_start(NULL) go on
+ * from there, on another display profile if need be. False if that failed. */
+bool e200_app_save_session(void);
+
 #ifdef __cplusplus
 }
 #endif

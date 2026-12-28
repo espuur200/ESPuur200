@@ -7,9 +7,12 @@ the device, compiled to WebAssembly, with a hardware layer for the browser.
 | File | What it is |
 |---|---|
 | `web_hal.c` | The hardware layer (`core/include/e200/hal.h`) and the calls the page makes: start, a key, a step |
-| `app.js` | The page's side: the canvas, the keyboard, the buttons, the timer, and loading the dictionary |
+| `app.js` | The page's side: the canvas, the key events, the timer, and loading the dictionary |
+| `keyboard.js` | The keys under the screen, and the keyboard to tap |
 | `index.html`, `style.css` | The page |
 | `notes/` | The sample notes, built into the program. File names in ASCII only, which Emscripten's embedder needs |
+| `page.cmake` | Copies the page to the site, with a version in its files' addresses |
+| `serve.py` | A small web server for trying the built page |
 | `check.mjs` | Checks the built program with Node, without a browser |
 
 ## Build
@@ -24,12 +27,19 @@ without that file Japanese input gives kana only.
 emcmake cmake -S web -B build-web
 cmake --build build-web -j          # the site is in build-web/site
 node web/check.mjs
-python3 -m http.server 8123 --bind 127.0.0.1 --directory build-web/site
+python3 web/serve.py                # on 127.0.0.1:8123; tells the browser to look for new files
 ```
 
 Then open <http://127.0.0.1:8123>. `?display=640x200` in the address chooses
-another panel, by the simulator's names or any WIDTHxHEIGHT; the default is the
-Palmtop's 792x272, or the CoreS3-SE's 320x240 in a window under 600 pixels wide.
+another panel, by the simulator's names or any WIDTHxHEIGHT. The default is the
+Palmtop's 792x272, the CoreS3-SE's 320x240 in a window under 600 pixels wide,
+and the HP 200LX's 640x200 on a phone on its side, where the screen takes the
+upper half of the window and the keyboard the lower. With the browser's toolbar
+hidden, a phone on its side has the height for the Palmtop's panel, and gets it
+if the text stays readable. When a phone is turned, or its toolbar goes or comes
+back, the program changes panel (`web_resize`): it writes down its session as
+before deep standby and starts again from it, unsaved text included, without the
+undo history.
 
 `build-web/site` is the whole site, static files that any web server can
 give: the program (1.9 MB, 1 MB compressed) and the dictionary (13 MB
@@ -55,9 +65,28 @@ gives kana only.
 As in the simulator ([Keys](../docs/user/User-Keys.md)): Ctrl+Alt and the
 digit row stand in for Fn and the digit row. The browser and the system keep
 some chords for themselves (Ctrl+W, Ctrl+N and Ctrl+T in most browsers,
-Ctrl+Space on a Mac); the buttons under the screen press Esc, Menu, Apps, かな
-and F1 to F10. A phone without a keyboard has only the buttons: its on-screen
-keyboard does not open.
+Ctrl+Space on a Mac); the keys under the screen have Esc, Menu, Apps, かな
+and F1 to F10.
+
+Without a keyboard, the one under those keys types. Where the window is 600
+pixels wide or more (a tablet, a computer, a phone on its side) it has the
+ESPuur200's own layout, after the LXM5x5's keymap: Hide has the place of ON,
+Caps, Menu and Apps those of the keys that send Cmd, and the second F10 is a
+gap. 英数 does nothing, as on the device. In a narrower window it has ten
+columns, with the symbols behind `#+=`.
+
+Shift, Ctrl and Fn hold for the next key, and stay on through arrows, to
+select. Alt alone opens the menus, as on a real keyboard; with a key pressed
+while it is held it is Alt and that key; and after Ctrl, Shift or Fn, or
+pressed for a moment, it holds for the next key as they do. Fn is as on the
+ESPuur200 keyboards, and the keys show what they do with it: the digits open
+the apps, Capture and a memo, the arrows are Home, PgDn, PgUp and End, and ⌫
+is Delete. The colours are those of the Palmtop's keys: the number keys dark,
+Fn and those labels green, Shift and its characters orange, and a panel each
+under F1 to F4, F5 to F8, and F9 and F10. The keyboard is shown at first where
+the main pointer is a finger, and the `Keyboard` key shows it and hides it.
+The phone's own on-screen keyboard does not open, as the page has no text
+field.
 
 With a Bluetooth keyboard on an iPhone, Safari passes on F1 to F10, the app
 keys (sent as F13 to F24; F13, F15 and F20 tried), Alt and Ctrl+Space. かな

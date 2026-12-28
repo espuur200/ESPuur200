@@ -56,9 +56,12 @@ set_target_properties(espuur200 PROPERTIES SUFFIX .mjs LINK_DEPENDS "${NOTE_FILE
 
 # The page beside it, and the dictionary, compressed, when the desktop build
 # has made one (without it Japanese input gives kana only).
-foreach(f index.html app.js style.css)
-  configure_file(${f} site/${f} COPYONLY)
-endforeach()
+add_custom_target(webpage ALL
+  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR} -DSITE=${CMAKE_CURRENT_BINARY_DIR}/site
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/page.cmake
+  COMMENT "Copying the page"
+  VERBATIM)
+add_dependencies(webpage espuur200)
 set(E200_DICT ${CMAKE_CURRENT_SOURCE_DIR}/../build/dict.bin CACHE FILEPATH
     "The conversion dictionary the desktop build made")
 if(EXISTS ${E200_DICT})
