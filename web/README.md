@@ -58,3 +58,10 @@ some chords for themselves (Ctrl+W, Ctrl+N and Ctrl+T in most browsers,
 Ctrl+Space on a Mac); the buttons under the screen press Esc, Menu, Apps, かな
 and F1 to F10. A phone without a keyboard has only the buttons: its on-screen
 keyboard does not open.
+
+With a Bluetooth keyboard on an iPhone, Safari passes on F1 to F10, the app
+keys (sent as F13 to F24; F13, F15 and F20 tried), Alt and Ctrl+Space. かな
+and 英数 (LANG1 and LANG2) never reach the page: iOS uses them to go straight
+to Japanese and to English in its own text input. Switch with Ctrl+Space
+here. That works because the page has no text field with the focus; in one,
+iOS takes Ctrl+Space too, to change its input language.
