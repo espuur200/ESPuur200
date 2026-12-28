@@ -9,6 +9,7 @@
 
 #include "e200/font.h"
 #include "e200/grid.h"
+#include "e200/host.h"
 #include "e200/ime_ui.h"
 #include "e200/layout.h"
 #include "e200/oggopus.h"
@@ -499,7 +500,7 @@ static void memo_start(e200_capture_app *a, const char *app, const char *where)
         return;
     }
     if (!a->mic) {
-        set_badge(a, "Memo: no microphone");
+        set_badge(a, e200_tryout ? "Recording needs the device" : "Memo: no microphone");
         return;
     }
     int64_t t = a->unix_time ? a->unix_time() : 0;
@@ -704,7 +705,7 @@ static void record_start(e200_capture_app *a, const char *app, const char *where
         return;
     }
     if (!a->mic) {
-        set_badge(a, "Recording: no microphone");
+        set_badge(a, e200_tryout ? "Recording needs the device" : "Recording: no microphone");
         return;
     }
     int64_t t = a->unix_time ? a->unix_time() : 0;

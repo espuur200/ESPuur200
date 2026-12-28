@@ -50,8 +50,10 @@ gives kana only.
 
 - **Nothing is kept.** Files are in memory, and reloading the page starts
   afresh.
-- **No network, sound or settings.** The terminal, completion, the Hub, voice
-  memos and Setup are there but have nothing to work with.
+- **No network, sound or settings.** Terminal, the conversation with Hermes and
+  recordings (memos, long ones and dictation) say that they need the device
+  (`e200_tryout`, `host.h`). Completion, the Hub and Setup are there but have
+  nothing to work with.
 - **No threads.** In a page they need response headers that static hosts such
   as GitHub Pages cannot send. The core uses threads only for the network and
   audio, and takes a thread that cannot start as "cannot connect".

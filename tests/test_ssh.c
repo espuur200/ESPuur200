@@ -1012,6 +1012,20 @@ static void test_no_ssh_and_no_server(int dead_port)
     CHECK(strcmp(ta.msg, "No SSH") == 0);
     e200_term_app_close(&ta);
 
+    /* Tried out away from a device: only the way out does anything. */
+    e200_tryout = true;
+    e200_term_app_init(&ta, profile(), NULL, "", NULL, NULL);
+    type(&ta, "me@127.0.0.1");
+    key(&ta, E200_KEY_ENTER, 0, 0);
+    key(&ta, E200_KEY_F10, 0, 0);
+    CHECK_EQ(ta.mode, E200_TERM_APP_SETUP);
+    CHECK_EQ(ta.input_len, 0);
+    CHECK(ta.ssh == NULL);
+    const e200_key_event esc = {E200_KEY_ESC, 0, 0};
+    CHECK_EQ(e200_term_app_handle_key(&ta, &esc), E200_TERM_APP_LEAVE);
+    e200_term_app_close(&ta);
+    e200_tryout = false;
+
     char t[64];
     snprintf(t, sizeof t, "me@127.0.0.1:%d", dead_port);
     e200_term_app_init(&ta, profile(), &fake, t, NULL, NULL);

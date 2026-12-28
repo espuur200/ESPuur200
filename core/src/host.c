@@ -9,6 +9,8 @@
 #include "e200/term_app.h"
 #include "e200/vault.h"
 
+bool e200_tryout;
+
 void e200_host_init(e200_host *h)
 {
     memset(h, 0, sizeof *h);

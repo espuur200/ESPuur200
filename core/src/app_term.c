@@ -5,6 +5,7 @@
 
 #include "e200/font.h"
 #include "e200/grid.h"
+#include "e200/host.h"
 #include "e200/ime_ui.h"
 #include "e200/layout.h"
 #include "e200/utf8.h"
@@ -345,8 +346,17 @@ static void change_font(e200_term_app *ta)
     fit_term(ta, cols, rows);
 }
 
+/* Tried out where there is no SSH (host.h): the screen only says so. */
+static bool needs_device(const e200_term_app *ta)
+{
+    return e200_tryout && !ta->ops;
+}
+
 static e200_term_app_result key_setup(e200_term_app *ta, const e200_key_event *ev)
 {
+    if (needs_device(ta))
+        return ev->key == E200_KEY_F9 || ev->key == E200_KEY_ESC ? E200_TERM_APP_LEAVE
+                                                                 : E200_TERM_APP_STAY;
     switch (ev->key) {
     case E200_KEY_F10:
     case E200_KEY_ENTER: start_session(ta); break;
@@ -702,6 +712,18 @@ static void draw_preedit(e200_term_app *ta, const e200_grid *g, const e200_regio
 static void draw_setup(e200_term_app *ta, const e200_grid *g, const e200_region *c)
 {
     e200_grid_fill(g, c->col, c->row, c->cols, c->rows, E200_ATTR_NORMAL);
+    if (needs_device(ta)) {
+        static const char *const why[] = {
+            "Terminal needs the device.",
+            "",
+            "There it opens a shell on a server",
+            "of yours, over SSH.",
+        };
+        for (int i = 0; i < (int)(sizeof why / sizeof why[0]) && i + 1 < c->rows; i++)
+            e200_grid_put(g, c->col + 1, c->row + 1 + i, why[i], c->cols - 2,
+                          i == 0 ? E200_ATTR_BOLD : E200_ATTR_NORMAL);
+        return;
+    }
     int used = e200_grid_put(g, c->col, c->row, "SSH to: ", c->cols, E200_ATTR_BOLD);
     /* Show the end of a field longer than the row. */
     const char *p = ta->input;
@@ -789,7 +811,7 @@ void e200_term_app_render(e200_term_app *ta, e200_fb *fb)
     else if (ta->mode == E200_TERM_APP_ENDED)
         snprintf(info, sizeof info, "Ended");
     else if (ta->mode == E200_TERM_APP_SETUP)
-        snprintf(info, sizeof info, "%s", ta->ops ? "" : "No SSH");
+        snprintf(info, sizeof info, "%s", ta->ops || needs_device(ta) ? "" : "No SSH");
     else
         snprintf(info, sizeof info, "Connecting");
     e200_status_draw(&g, &l, title, info);
@@ -798,6 +820,9 @@ void e200_term_app_render(e200_term_app *ta, e200_fb *fb)
      * function keys belong to the remote program. */
     static const char *const setup_keys[E200_KEYBAR_MAX_KEYS] = {
         "Help", "", "Font", "", "", "", "", "", "Close", "Login",
+    };
+    static const char *const tryout_keys[E200_KEYBAR_MAX_KEYS] = {
+        "Help", "", "Font", "", "", "", "", "", "Close", "",
     };
     /* The question when the program closes covers the bottom of the
      * terminal for as long as it waits. */
@@ -813,7 +838,7 @@ void e200_term_app_render(e200_term_app *ta, e200_fb *fb)
     if (ta->ask_end && !setup && e200_layout_compute(&g, &bar))
         e200_keybar_draw(&g, &bar, end_keys);
     else if (setup)
-        e200_keybar_draw(&g, &l, setup_keys);
+        e200_keybar_draw(&g, &l, needs_device(ta) ? tryout_keys : setup_keys);
     if (ta->menu.open) {
         e200_menu_bar mb = term_bar(ta);
         e200_menu_draw(&mb, &ta->menu, &g, 0, l.keys.rows ? l.keys.row : g.rows);

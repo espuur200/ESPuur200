@@ -7,12 +7,25 @@
 
 #include "e200/capture.h"
 #include "e200/font.h"
+#include "e200/host.h"
 #include "e200/ime_ui.h"
 #include "e200/safefile.h"
 #include "e200/utf8.h"
 
 /* Shown while the transcript is empty. */
 static const char hint[] = "Ask Hermes below; F10 sends.";
+/* The same where the program is tried out with no Hub (host.h). */
+static const char *const tryout_hint[] = {
+    "Hermes needs the device.",
+    "",
+    "There it answers questions about",
+    "your notes, from a server of yours.",
+};
+
+static bool needs_device(const e200_chatpane *p)
+{
+    return e200_tryout && !(p->hub_url[0] && p->hub_key[0]);
+}
 
 static void set_msg(e200_chatpane *p, const char *text)
 {
@@ -231,7 +244,7 @@ static void send(e200_chatpane *p, const char *where)
     }
     if (!p->hub_url[0] || !p->hub_key[0]) {
         free(q);
-        fail(p, "No Hub set");
+        fail(p, needs_device(p) ? "Needs device" : "No Hub set");
         return;
     }
     if (p->offline) { /* at once, rather than after the connection times out */
@@ -701,7 +714,11 @@ void e200_chatpane_draw(e200_chatpane *p, const e200_grid *g, e200_region r, boo
     p->quote_row = p->n_quotes > 0 && r.rows - 1 - p->q_rows > 2;
     e200_region t = {r.col, (uint16_t)(r.row + 1), r.cols,
                      (uint16_t)(r.rows - 1 - p->q_rows - p->quote_row)};
-    if (e200_buf_len(&p->trans.buf) == 0) {
+    if (e200_buf_len(&p->trans.buf) == 0 && needs_device(p)) {
+        for (int i = 0; i < (int)(sizeof tryout_hint / sizeof tryout_hint[0]) && i < t.rows; i++)
+            e200_grid_put(g, t.col, t.row + i, tryout_hint[i], t.cols,
+                          i == 0 ? E200_ATTR_BOLD : E200_ATTR_NORMAL);
+    } else if (e200_buf_len(&p->trans.buf) == 0) {
         e200_grid_put(g, t.col, t.row, hint, t.cols, E200_ATTR_DIM);
     } else {
         e200_edit_view v = {g->font, t.cols, t.rows};

@@ -974,6 +974,10 @@ static void test_pane(void)
     type_text(&app, "Hi");
     key(&app, E200_KEY_F10, 0, 0);
     CHECK(strcmp(e200_chatpane_status(app.chat), "No Hub set") == 0);
+    e200_tryout = true; /* away from a device it says that instead */
+    key(&app, E200_KEY_F10, 0, 0);
+    CHECK(strcmp(e200_chatpane_status(app.chat), "Needs device") == 0);
+    e200_tryout = false;
     CHECK_EQ(e200_buf_len(&app.chat->question.buf), 2);
 
     e200_app_set_chat(&app, url, FAKE_KEY, fixed_time, fixed_random);

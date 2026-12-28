@@ -11,6 +11,7 @@
 
 #include "e200/app.h"
 #include "e200/hal.h"
+#include "e200/host.h"
 #include "e200/utf8.h"
 
 #define NOTES     "/notes"
@@ -195,6 +196,7 @@ EMSCRIPTEN_KEEPALIVE int web_start(const char *display, const char *path)
     free(rgba);
     rgba = malloc((size_t)profile.width * profile.height * 4);
     if (!rgba) return 0;
+    e200_tryout = true; /* Terminal, Hermes and recordings: "needs the device" */
     running = e200_app_start(note);
     return running;
 }

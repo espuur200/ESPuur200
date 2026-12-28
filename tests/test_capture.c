@@ -767,6 +767,11 @@ static void test_memo(void)
     e200_capture_host_app.memo(&a, "Notes", "a.md:1");
     CHECK(!e200_capture_app_recording(&a));
     CHECK_STR(a.badge, "Memo: no microphone");
+    e200_tryout = true; /* away from a device */
+    e200_capture_host_app.memo(&a, "Notes", "a.md:1");
+    CHECK(!e200_capture_app_recording(&a));
+    CHECK_STR(a.badge, "Recording needs the device");
+    e200_tryout = false;
 
     /* Through the host: the memo key starts, the app in front stays, the
      * next press stops and the capture follows its audio. */

@@ -196,6 +196,12 @@ bool e200_host_wants_tick(const e200_host *h);
 /* Checkpoint every app. Returns false if any of them failed. */
 bool e200_host_checkpoint(e200_host *h);
 
+/* Set, before the start, where the program is tried out away from a device
+ * (the web demo): with no network and no microphone, the terminal, the
+ * conversation and recordings say that they need the device, rather than
+ * what is missing. */
+extern bool e200_tryout;
+
 /* The editor and the terminal on the host: self is an e200_app or an
  * e200_term_app. The launcher's is in launcher.h, the calculator's in
  * calc_app.h, Filer's in filer_app.h. */
