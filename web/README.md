@@ -12,6 +12,7 @@ the device, compiled to WebAssembly, with a hardware layer for the browser.
 | `index.html`, `style.css` | The page |
 | `notes/` | The sample notes, built into the program. File names in ASCII only, which Emscripten's embedder needs |
 | `page.cmake` | Copies the page to the site, with a version in its files' addresses |
+| `licences.html`, `licences.py` | The licences of all that is in the site, linked from the page; the build puts their texts in |
 | `serve.py` | A small web server for trying the built page |
 | `check.mjs` | Checks the built program with Node, without a browser |
 
@@ -45,6 +46,11 @@ undo history.
 give: the program (1.9 MB, 1 MB compressed) and the dictionary (13 MB
 compressed), which loads after the start. Until it has come, Japanese input
 gives kana only.
+
+The site passes on other people's work (Mozc's dictionary, the fonts, Opus,
+miniz, Emscripten's runtime), so `licences.html` goes with it wherever it is
+put. When something new is built in, add it there: `licences.py` takes the
+text from the file named, and stops the build if it is missing.
 
 ## How it differs from the device
 

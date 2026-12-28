@@ -54,16 +54,23 @@ file(GLOB_RECURSE NOTE_FILES CONFIGURE_DEPENDS ${NOTES}/*)
 set_target_properties(espuur200 PROPERTIES SUFFIX .mjs LINK_DEPENDS "${NOTE_FILES}"
                       RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/site)
 
-# The page beside it, and the dictionary, compressed, when the desktop build
-# has made one (without it Japanese input gives kana only).
+# The page beside it, with the licences of all that is in the site, and the
+# dictionary, compressed, when the desktop build has made one (without it
+# Japanese input gives kana only).
+set(E200_DICT ${CMAKE_CURRENT_SOURCE_DIR}/../build/dict.bin CACHE FILEPATH
+    "The conversion dictionary the desktop build made")
+set(LICENCES ${CMAKE_CURRENT_BINARY_DIR}/gen/licences.html)
+set(LICENCES_ARGS --emscripten ${EMSCRIPTEN_ROOT_PATH})
+if(NOT EXISTS ${E200_DICT} AND NOT EXISTS ${CMAKE_CURRENT_BINARY_DIR}/site/dict.bin.gz)
+  list(APPEND LICENCES_ARGS --no-dictionary)
+endif()
 add_custom_target(webpage ALL
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/licences.py ${LICENCES_ARGS} ${LICENCES}
   COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR} -DSITE=${CMAKE_CURRENT_BINARY_DIR}/site
-          -P ${CMAKE_CURRENT_SOURCE_DIR}/page.cmake
+          -DLICENCES=${LICENCES} -P ${CMAKE_CURRENT_SOURCE_DIR}/page.cmake
   COMMENT "Copying the page"
   VERBATIM)
 add_dependencies(webpage espuur200)
-set(E200_DICT ${CMAKE_CURRENT_SOURCE_DIR}/../build/dict.bin CACHE FILEPATH
-    "The conversion dictionary the desktop build made")
 if(EXISTS ${E200_DICT})
   set(DICT_GZ ${CMAKE_CURRENT_BINARY_DIR}/site/dict.bin.gz)
   add_custom_command(

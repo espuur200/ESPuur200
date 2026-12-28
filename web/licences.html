@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Licences: ESPuur200 in the browser</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="text">
+<p><a href="./">Back to the ESPuur200</a></p>
+<h1>Licences</h1>
+<p>The program on this page is the ESPuur200's own code together with the free software, fonts and dictionary below. Each one's licence is here in full, as its authors wrote it.</p>
+
+<h2>ESPuur200</h2>
+<p>The program and the page. MIT License. <a href="https://github.com/espuur200/ESPuur200">Source code</a>.</p>
+{{LICENSE}}
+<!-- dictionary -->
+<h2>Japanese dictionary: Mozc, IPAdic and the Okinawa dictionary</h2>
+<p><code>dict.bin.gz</code>, which turns kana into kanji, is a converted form of the open-source dictionary of <a href="https://github.com/google/mozc">Mozc</a>. Mozc is under the BSD 3-clause licence. Its dictionary is based on IPAdic, with the notices of the Nara Institute of Science and Technology and of ICOT, and on the Okinawa dictionary, which is in the public domain. ESPuur200 is not affiliated with or endorsed by Google.</p>
+{{third_party/mozc/LICENSE|Mozc's licence}}
+{{third_party/mozc/DICTIONARY_README.txt|The dictionary's notices}}
+<!-- /dictionary -->
+<h2>Fonts</h2>
+<p>All are converted from their bitmap files into the program.</p>
+<h3>Shinonome (東雲フォント), 12, 14 and 16 dots</h3>
+<p>By the Electronic Font Open Laboratory (/efont/). Public domain.</p>
+{{third_party/shinonome/LICENSE.upstream}}
+<h3>M+ bitmap font, 10 dots</h3>
+<p>Copyright 2002-2005 COZ. Free to use, copy and distribute, changed or not.</p>
+{{third_party/mplus/LICENSE_E}}
+<h3>Misaki font (美咲フォント), 8 dots</h3>
+<p>Copyright 2002-2021 Num Kadoma. Free to use, copy and distribute, changed or not. <a href="https://littlelimit.net/misaki.htm">The font's page</a>.</p>
+{{third_party/misaki/misaki.txt|The font's manual, with its licence}}
+
+<h2>Opus</h2>
+<p>The audio codec for voice recordings, <a href="https://opus-codec.org/">libopus</a> 1.5.2. BSD 3-clause licence.</p>
+{{third_party/opus/COPYING}}
+
+<h2>miniz</h2>
+<p>Unpacks compressed data; only its inflater is used. <a href="https://github.com/richgel999/miniz">miniz</a>, MIT License.</p>
+{{third_party/miniz/LICENSE}}
+
+<h2>Emscripten and its C library</h2>
+<p><a href="https://emscripten.org/">Emscripten</a> turns the program into one a browser can run, and adds its own runtime (MIT License) and parts of the <a href="https://musl.libc.org/">musl</a> C library (MIT License). Its memory allocator, dlmalloc by Doug Lea, is in the public domain. A few small functions come from LLVM's compiler-rt, under the Apache License 2.0 with the LLVM exceptions.</p>
+{{emscripten/LICENSE|Emscripten's licence}}
+{{emscripten/system/lib/libc/musl/COPYRIGHT|musl's copyright and licence}}
+{{emscripten/system/lib/libc/musl/src/stdlib/qsort.c#first comment|musl's sorting function}}
+{{emscripten/system/lib/compiler-rt/LICENSE.TXT|LLVM's licence}}
+
+<p class="foot">Not affiliated with or endorsed by HP.</p>
+</main>
+</body>
+</html>

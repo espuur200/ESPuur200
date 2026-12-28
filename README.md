@@ -116,7 +116,11 @@ not, commercially too; see the files in those directories.
 libssh2 in `third_party/libssh2` is under the BSD 3-clause licence; see
 its `COPYING`. A firmware binary contains it, so its notice goes with one.
 The same holds for miniz's inflater in `third_party/miniz`, under the MIT
-licence (its `LICENSE`).
+licence (its `LICENSE`), Opus in `third_party/opus`, under the BSD 3-clause
+licence (its `COPYING`), and, on the boards that join a tailnet, MicroLink in
+`third_party/microlink`, under the MIT licence with parts under the BSD
+3-clause licence (its README lists them). The web demo has a page of its own
+with the licences of all it contains (`web/licences.html`).
 
 The conversion dictionary is built from the open-source dictionary of Mozc
 (BSD 3-clause; its data carries the IPAdic notices of NAIST and ICOT). It is

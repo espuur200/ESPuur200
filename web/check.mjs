@@ -27,6 +27,16 @@ const type = (s) => { for (const c of s) assert.equal(key(c), 1); };
 const note = () => m.FS.readFile('/notes/Welcome.md', { encoding: 'utf8' });
 const CTRL = 2, ALT = 4;
 
+// The licences page has the notices that go with what is in the site.
+const licences = readFileSync(`${site}/licences.html`, 'utf8');
+for (const s of ['The ESPuur200 Authors', 'Xiph.Org', 'Rich Geldreich', 'Num Kadoma', 'COZ', '東雲フォントライセンス',
+                 'Emscripten authors', 'Rich Felker', 'Lynn Ochs', 'LLVM Exceptions'])
+  assert.ok(licences.includes(s), s);
+for (const s of ['Google Inc.', 'Nara Institute', 'ICOT', 'NO WARRANTY'])
+  assert.equal(licences.includes(s), existsSync(`${site}/dict.bin.gz`), s);
+assert.ok(!/\{\{|\uFFFD/.test(licences));
+assert.ok(readFileSync(`${site}/index.html`, 'utf8').includes('licences.html'));
+
 assert.equal(call('web_start', ['string', 'string'], ['nonsense', '/notes/Welcome.md']), 0);
 assert.equal(call('web_start', ['string', 'string'], ['792x272', '/notes/Welcome.md']), 1);
 assert.ok(frames > 0);
