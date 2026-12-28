@@ -563,6 +563,39 @@ static void test_no_dict(void)
     e200_kkc_free(k);
 }
 
+/* A dictionary that comes after the start (e200_kkc_set_dict): not while a
+ * conversion is open, and what was learned without it is dropped. */
+static void test_late_dict(void)
+{
+    e200_kkc *k = e200_kkc_new(NULL);
+    e200_dict *d = e200_dict_open(E200_TEST_DICT);
+    CHECK(k != NULL && d != NULL);
+    if (k && d) {
+        e200_kkc_learn(k, "はし", 6, "ハシ", 6);
+        expect_convert(k, "はし", "ハシ|");
+        CHECK(!e200_kkc_set_dict(k, d)); /* the conversion is open */
+        CHECK(!e200_kkc_has_dict(k));
+        e200_kkc_cancel(k);
+        CHECK(!e200_kkc_set_dict(k, NULL));
+        CHECK(e200_kkc_set_dict(k, d));
+        CHECK(e200_kkc_has_dict(k));
+        CHECK(!e200_kkc_set_dict(k, d)); /* it has one */
+        /* As a converter that had the dictionary from the start. */
+        e200_kkc *k2 = e200_kkc_new(d);
+        CHECK(k2 != NULL);
+        if (k2) {
+            CHECK(e200_kkc_convert(k2, "はし", 6));
+            char want[256];
+            snprintf(want, sizeof want, "%s", phrases(k2));
+            CHECK(strcmp(want, "ハシ|") != 0);
+            expect_convert(k, "はし", want);
+            e200_kkc_free(k2);
+        }
+    }
+    e200_kkc_free(k);
+    e200_dict_close(d);
+}
+
 /* Random readings, made of pieces the dictionary knows and pieces it does
  * not: every conversion must cover the reading exactly, and resizing and
  * choosing must keep it so. */
@@ -1293,6 +1326,7 @@ int main(void)
     test_convert();
     test_learning();
     test_no_dict();
+    test_late_dict();
     test_random();
     test_llmconv_parse();
     test_use_sentence();

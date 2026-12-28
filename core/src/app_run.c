@@ -38,6 +38,14 @@ static e200_host host;
 static e200_launcher launcher;
 static e200_lock lock;
 static char owner_line[2 * E200_OWNER_MAX + 4];
+static e200_fb fb; /* the panel's size, taken once for a whole run */
+static uint8_t *fb_storage;
+static e200_complete *ai;
+static e200_dict *dict;
+static e200_kkc *kkc;
+/* A panel that keeps its picture while the device sleeps (e-paper)
+ * shows the sleep in the status row (indicator.h); others go dark. */
+static bool keeps_picture;
 
 /* The owner's name and how to reach them, on one line for the launcher. */
 static void make_owner_line(const e200_settings *s)
@@ -49,17 +57,17 @@ static void make_owner_line(const e200_settings *s)
 
 /* The screen: the lock's while it asks, else the app's. The display is
  * told when that changes from one to another (e200_hal_display_new_screen). */
-static void draw(e200_fb *fb)
+static void draw(void)
 {
     static int shown = -2; /* the app in front at the last draw, -1 the lock */
     int now = e200_lock_locked(&lock) ? -1 : host.front;
     if (shown != -2 && now != shown) e200_hal_display_new_screen();
     shown = now;
     if (e200_lock_locked(&lock))
-        e200_lock_render(&lock, fb, e200_hal_millis());
+        e200_lock_render(&lock, &fb, e200_hal_millis());
     else
-        e200_host_render(&host, fb);
-    e200_hal_display_flush(fb, e200_fb_take_dirty(fb));
+        e200_host_render(&host, &fb);
+    e200_hal_display_flush(&fb, e200_fb_take_dirty(&fb));
 }
 
 /* Ctrl+Alt+'+' and Ctrl+Alt+'-' make the display brighter and dimmer, in
@@ -127,18 +135,24 @@ static bool editing(void *ctx, const char *path)
     return e200_app_editing(ctx, path);
 }
 
-int e200_app_run(const char *path)
+/* The dictionary the target names, or none. */
+static e200_dict *open_dict(void)
+{
+    unsigned blocks, rows;
+    e200_hal_dict_cache(&blocks, &rows);
+    return e200_dict_open_cached(e200_hal_dict_file(), blocks, rows);
+}
+
+bool e200_app_start(const char *path)
 {
     const e200_display_profile *profile = e200_hal_display_profile();
-    if (!profile) return 1;
-    /* The framebuffer is the panel's size, taken once for the whole run. */
+    if (!profile) return false;
     size_t need = e200_fb_storage_size(profile->width, profile->height);
-    uint8_t *fb_storage = need ? malloc(need) : NULL;
-    e200_fb fb;
+    fb_storage = need ? malloc(need) : NULL;
     if (!fb_storage ||
         e200_fb_init(&fb, fb_storage, need, profile->width, profile->height) != 0) {
         free(fb_storage);
-        return 1;
+        return false;
     }
 
     const char *root = e200_hal_storage_root();
@@ -147,14 +161,14 @@ int e200_app_run(const char *path)
     if (!path) {
         if (!e200_path_join(fallback, sizeof fallback, root, "untitled.md")) {
             free(fb_storage);
-            return 1;
+            return false;
         }
         path = fallback;
     }
     if (!e200_app_open(&app, profile, root, path)) {
         fprintf(stderr, "%s: %s\n", path, app.msg);
         free(fb_storage);
-        return 1;
+        return false;
     }
 
     /* Completion is there when the settings hold an API key. */
@@ -177,7 +191,7 @@ int e200_app_run(const char *path)
     e200_font_set_smooth16(settings.font_smooth);
     e200_lock_init(&lock, profile, &settings, e200_hal_unix_time, e200_hal_millis());
     make_owner_line(&settings);
-    e200_complete *ai = settings.complete ? e200_complete_new(&settings) : NULL;
+    ai = settings.complete ? e200_complete_new(&settings) : NULL;
     e200_app_set_completion(&app, ai, settings.complete_delay_ms);
     app.wrap_cols = settings.wrap_column;
 
@@ -240,10 +254,8 @@ int e200_app_run(const char *path)
     memset(&settings, 0, sizeof settings); /* the client has its own copy */
 
     /* Japanese input. Without a dictionary it still gives kana. */
-    unsigned dict_blocks, dict_rows;
-    e200_hal_dict_cache(&dict_blocks, &dict_rows);
-    e200_dict *dict = e200_dict_open_cached(e200_hal_dict_file(), dict_blocks, dict_rows);
-    e200_kkc *kkc = e200_kkc_new(dict);
+    dict = open_dict();
+    kkc = e200_kkc_new(dict);
     if (kkc) e200_kkc_set_learn_file(kkc, e200_hal_learn_file());
     e200_app_set_japanese(&app, kkc);
     e200_term_app_set_japanese(&term_app, kkc);
@@ -263,67 +275,87 @@ int e200_app_run(const char *path)
     e200_indicator_update(&net, e200_hal_millis());
     e200_ble_kbd_state kbd;
     e200_indicator_keyboard(e200_hal_ble_kbd_state(&kbd) && kbd.connected);
-    draw(&fb);
-    /* A panel that keeps its picture while the device sleeps (e-paper)
-     * shows the sleep in the status row (indicator.h); others go dark. */
-    const bool keeps_picture = (profile->flags & E200_DISPLAY_SLOW_REFRESH) != 0;
+    draw();
+    keeps_picture = (profile->flags & E200_DISPLAY_SLOW_REFRESH) != 0;
+    return true;
+}
 
-    for (;;) {
-        /* Wake often only while a suggestion is due or arriving. */
-        e200_key_event ev;
-        bool redraw = false;
-        bool quit = false;
-        bool refresh = false;
-        if (e200_hal_key_wait(&ev, e200_host_wants_tick(&host) ? 20 : 250)) {
-            /* Keys that came in while the last screen was drawn are all
-             * taken before the next one, so the editor keeps up with any
-             * rate of typing: drawing takes longer than a key. The limit
-             * keeps the screen moving through a long run of keys. */
-            uint64_t until = e200_hal_millis() + BATCH_MS;
-            do {
-                if (brightness_key(&ev)) continue;
-                if (refresh_key(&ev)) {
-                    refresh = true;
-                    continue;
-                }
-                if (e200_lock_key(&lock, &ev, e200_hal_millis())) continue;
-                if (!e200_host_handle_key(&host, &ev)) {
-                    quit = true;
-                    break;
-                }
-            } while (e200_hal_millis() < until && e200_hal_key_wait(&ev, 0));
-            redraw = true;
-        }
-        if (quit) break;
-        if (e200_host_tick(&host, e200_hal_millis(), e200_hal_net_state() == E200_NET_UP))
-            redraw = true;
-        if (e200_lock_tick(&lock, e200_hal_millis())) redraw = true;
-        /* The status row's network icons (indicator.h). */
-        e200_hal_net_status(&net);
-        if (e200_indicator_update(&net, e200_hal_millis())) redraw = true;
-        if (e200_indicator_keyboard(e200_hal_ble_kbd_state(&kbd) && kbd.connected)) redraw = true;
-        /* Short idle's icon: drawn now, and the target puts the panel to
-         * sleep at the next wait, so the glass keeps it. */
-        if (keeps_picture &&
-            e200_indicator_power(e200_hal_power_idle() ? E200_POWER_IDLE : E200_POWER_AWAKE))
-            redraw = true;
-        /* Deep standby: the session first, with the cursor where it is;
-         * then, on a panel that keeps its picture, the standby icon, which
-         * the target puts on the glass before its supplies go off. When
-         * the target stays on (the write failed), the editor goes on and
-         * says why. */
-        if (e200_hal_power_down_due()) {
-            const bool saved = e200_host_checkpoint(&host);
-            if (saved && keeps_picture && e200_indicator_power(E200_POWER_STANDBY)) draw(&fb);
-            e200_hal_power_down(saved);
-            if (keeps_picture)
-                e200_indicator_power(e200_hal_power_idle() ? E200_POWER_IDLE : E200_POWER_AWAKE);
-            redraw = true;
-        }
-        if (redraw) draw(&fb);
-        /* After the draw, so that it takes the keys before it along. */
-        if (refresh) e200_hal_display_refresh();
+bool e200_app_add_dict(void)
+{
+    if (dict || !kkc) return true;
+    e200_dict *d = open_dict();
+    if (!d) return true;
+    if (!e200_kkc_set_dict(kkc, d)) {
+        e200_dict_close(d);
+        return false;
     }
+    dict = d;
+    return true;
+}
+
+bool e200_app_step(void)
+{
+    /* Wake often only while a suggestion is due or arriving. */
+    e200_key_event ev;
+    bool redraw = false;
+    bool quit = false;
+    bool refresh = false;
+    if (e200_hal_key_wait(&ev, e200_host_wants_tick(&host) ? 20 : 250)) {
+        /* Keys that came in while the last screen was drawn are all
+         * taken before the next one, so the editor keeps up with any
+         * rate of typing: drawing takes longer than a key. The limit
+         * keeps the screen moving through a long run of keys. */
+        uint64_t until = e200_hal_millis() + BATCH_MS;
+        do {
+            if (brightness_key(&ev)) continue;
+            if (refresh_key(&ev)) {
+                refresh = true;
+                continue;
+            }
+            if (e200_lock_key(&lock, &ev, e200_hal_millis())) continue;
+            if (!e200_host_handle_key(&host, &ev)) {
+                quit = true;
+                break;
+            }
+        } while (e200_hal_millis() < until && e200_hal_key_wait(&ev, 0));
+        redraw = true;
+    }
+    if (quit) return false;
+    if (e200_host_tick(&host, e200_hal_millis(), e200_hal_net_state() == E200_NET_UP))
+        redraw = true;
+    if (e200_lock_tick(&lock, e200_hal_millis())) redraw = true;
+    /* The status row's network icons (indicator.h). */
+    e200_net_status net;
+    e200_ble_kbd_state kbd;
+    e200_hal_net_status(&net);
+    if (e200_indicator_update(&net, e200_hal_millis())) redraw = true;
+    if (e200_indicator_keyboard(e200_hal_ble_kbd_state(&kbd) && kbd.connected)) redraw = true;
+    /* Short idle's icon: drawn now, and the target puts the panel to
+     * sleep at the next wait, so the glass keeps it. */
+    if (keeps_picture &&
+        e200_indicator_power(e200_hal_power_idle() ? E200_POWER_IDLE : E200_POWER_AWAKE))
+        redraw = true;
+    /* Deep standby: the session first, with the cursor where it is;
+     * then, on a panel that keeps its picture, the standby icon, which
+     * the target puts on the glass before its supplies go off. When
+     * the target stays on (the write failed), the editor goes on and
+     * says why. */
+    if (e200_hal_power_down_due()) {
+        const bool saved = e200_host_checkpoint(&host);
+        if (saved && keeps_picture && e200_indicator_power(E200_POWER_STANDBY)) draw();
+        e200_hal_power_down(saved);
+        if (keeps_picture)
+            e200_indicator_power(e200_hal_power_idle() ? E200_POWER_IDLE : E200_POWER_AWAKE);
+        redraw = true;
+    }
+    if (redraw) draw();
+    /* After the draw, so that it takes the keys before it along. */
+    if (refresh) e200_hal_display_refresh();
+    return true;
+}
+
+void e200_app_stop(void)
+{
     e200_calc_app_save(&calc_app);
     e200_app_close(&app);
     e200_term_app_close(&term_app);
@@ -335,5 +367,16 @@ int e200_app_run(const char *path)
     e200_kkc_free(kkc);
     e200_dict_close(dict);
     free(fb_storage);
+    ai = NULL;
+    kkc = NULL;
+    dict = NULL;
+    fb_storage = NULL;
+}
+
+int e200_app_run(const char *path)
+{
+    if (!e200_app_start(path)) return 1;
+    while (e200_app_step()) {}
+    e200_app_stop();
     return 0;
 }

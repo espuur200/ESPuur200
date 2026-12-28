@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ESPuur200 in the browser</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>ESPuur200</h1>
+  <p class="lead">A pocket writing device in the spirit of the HP 200LX, running here in your browser. Just type.</p>
+  <canvas id="screen" width="792" height="272" role="img" aria-label="The ESPuur200's screen"></canvas>
+  <div id="keys" role="group" aria-label="Function keys"></div>
+  <p id="status" role="status">Loading…</p>
+  <ul class="tips">
+    <li><kbd>Apps</kbd> (Ctrl+Alt+8) shows the apps: notes, calculator, file manager.</li>
+    <li><kbd>かな</kbd> (Ctrl+Space) switches Japanese input on and off: type romaji, Space converts, Enter accepts. Keep your computer's own Japanese input off.</li>
+    <li><kbd>Menu</kbd> (tap Alt) opens the menus. The boxes at the bottom of the screen name F1 to F10.</li>
+    <li>Nothing you type leaves this page, and reloading it starts afresh.</li>
+  </ul>
+  <p class="foot"><a href="https://github.com/espuur200/ESPuur200">Source code</a>. Not affiliated with or endorsed by HP.</p>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

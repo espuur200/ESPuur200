@@ -7,6 +7,7 @@ Written for people working on ESPuur200's code or hardware.
 | `core/` | Portable C code. Depends only on the hardware layer, the C library and POSIX files, folders, sockets and threads. |
 | `core/include/e200/hal.h` | The hardware layer interface. |
 | `sim/` | Desktop simulator: the hardware layer on SDL2, with TLS from OpenSSL and SSH from libssh2; PNG files of the framebuffer (`png.c`), which the render tests use too. |
+| `web/` | The web demo: the hardware layer for a browser (Emscripten) and its page ([README](../../web/README.md)). |
 | `port/components/e200core/` | The core as an ESP-IDF component, shared by the device ports. |
 | `port/components/e200port/` | The port code every board shares: start-up, keys, keyboards, Wi-Fi and TLS, the console uploads, the SD card, power states, the storage checks; `port.h` lists what each board provides. |
 | `port/cores3/` | ESP-IDF project for the M5Stack CoreS3-SE: its board, display and SD card files, configuration and partition table. |

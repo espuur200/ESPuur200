@@ -1,0 +1,23 @@
+:root { color-scheme: light dark; --bg: #e9e7e1; --fg: #23241f; --dim: #5d5e55; --key: #fbfaf7; --edge: #b9b6aa; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1d1e1b; --fg: #e6e4dc; --dim: #a5a497; --key: #2e302b; --edge: #4b4d45; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 1640px; margin: 0 auto; text-align: center;
+  padding: 1.5rem max(1rem, env(safe-area-inset-right)) 2rem max(1rem, env(safe-area-inset-left)); }
+h1 { margin: 0; font-size: 1.4rem; }
+.lead { margin: .2rem 0 1rem; color: var(--dim); }
+#screen { display: block; margin: 0 auto; max-width: 100%; /* or it widens a phone's page */ image-rendering: pixelated; background: #fff;
+  outline: 10px solid #2b2c28; border-radius: 1px; touch-action: manipulation; }
+#keys { display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem; margin: 1.6rem 0 .6rem; }
+#keys button { min-width: 2.9rem; min-height: 2.5rem; padding: .2rem .6rem; font: inherit; font-size: .9rem;
+  color: var(--fg); background: var(--key); border: 1px solid var(--edge); border-radius: 6px;
+  touch-action: manipulation; }
+#keys button:active { background: var(--edge); }
+#status { min-height: 1.5em; margin: 0; color: var(--dim); font-size: .9rem; }
+.tips { max-width: 46rem; margin: 1rem auto; padding-left: 1.2rem; text-align: left; }
+.tips li { margin: .3rem 0; }
+kbd { font: inherit; font-size: .9em; padding: .05em .4em; border: 1px solid var(--edge); border-radius: 4px; background: var(--key); }
+.foot { color: var(--dim); font-size: .85rem; }
+.foot a { color: inherit; }

@@ -34,6 +34,12 @@ e200_kkc *e200_kkc_new(e200_dict *dict);
 void e200_kkc_free(e200_kkc *k);
 bool e200_kkc_has_dict(const e200_kkc *k);
 
+/* Give a converter made without a dictionary one that came later. What it
+ * had learned by then is dropped, as its ids meant nothing, and the learn
+ * file, if one is set, is read again. Returns false, with nothing changed,
+ * while a conversion is open or when it has a dictionary already. */
+bool e200_kkc_set_dict(e200_kkc *k, e200_dict *dict);
+
 /* Convert a reading. Returns false, with no phrases, if it is empty or
  * longer than E200_KKC_READING_MAX. */
 bool e200_kkc_convert(e200_kkc *k, const char *reading, size_t len);

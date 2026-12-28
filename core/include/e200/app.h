@@ -330,6 +330,21 @@ bool e200_app_checkpoint(e200_app *app);
  * quits. Returns a process exit status. */
 int e200_app_run(const char *path);
 
+/* The same in parts, for a target whose own loop calls the program and
+ * which must never wait (a web page, web/): start opens everything and
+ * draws (false, with nothing to stop, if it cannot), each step waits for a
+ * key as e200_hal_key_wait does, handles what has come and draws (false
+ * once the user quits), and stop closes everything. One run at a time. */
+bool e200_app_start(const char *path);
+bool e200_app_step(void);
+void e200_app_stop(void);
+
+/* Between steps: the conversion dictionary (e200_hal_dict_file), missing
+ * at the start, may have arrived. Opens it and gives it to Japanese input.
+ * Returns false when that has to wait because a conversion is open: ask
+ * again later. */
+bool e200_app_add_dict(void);
+
 #ifdef __cplusplus
 }
 #endif

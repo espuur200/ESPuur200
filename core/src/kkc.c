@@ -615,6 +615,21 @@ void e200_kkc_cancel(e200_kkc *k)
     k->len = 0;
 }
 
+bool e200_kkc_set_dict(e200_kkc *k, e200_dict *dict)
+{
+    if (k->dict || !dict || k->len > 0) return false;
+    k->dict = dict;
+    k->noun = e200_dict_noun_id(dict);
+    for (int i = 0; i < k->n_learned; i++) free(k->learned[i].reading);
+    k->n_learned = 0;
+    k->learned_dirty = false;
+    char *path = k->learn_path; /* set_learn_file makes its own copy */
+    k->learn_path = NULL;
+    e200_kkc_set_learn_file(k, path);
+    free(path);
+    return true;
+}
+
 bool e200_kkc_convert(e200_kkc *k, const char *reading, size_t len)
 {
     e200_kkc_cancel(k);

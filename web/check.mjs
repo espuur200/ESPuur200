@@ -1,0 +1,86 @@
+// Checks the built demo without a browser: node web/check.mjs [SITE_DIR]
+// Starts the program as the page does, presses keys and reads the notes
+// it saves. The Japanese part is skipped when the build has no dictionary.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { gunzipSync } from 'node:zlib';
+
+const site = resolve(process.argv[2] ?? 'build-web/site');
+const { default: create } = await import(pathToFileURL(`${site}/espuur200.mjs`));
+let frames = 0, picture = '', size = '';
+const m = await create({
+  show(px, w, h) {
+    frames++;
+    size = `${w}x${h}`;
+    picture = Buffer.from(m.HEAPU8.subarray(px, px + w * h * 4)).toString('latin1');
+  },
+});
+const call = (name, types = [], args = []) => m.ccall(name, 'number', types, args);
+const key = (k, code = '', mods = 0) => {
+  const taken = call('web_key', ['string', 'string', 'number'], [k, code, mods]);
+  assert.equal(call('web_step'), 1);
+  return taken;
+};
+const type = (s) => { for (const c of s) assert.equal(key(c), 1); };
+const note = () => m.FS.readFile('/notes/Welcome.md', { encoding: 'utf8' });
+const CTRL = 2, ALT = 4;
+
+assert.equal(call('web_start', ['string', 'string'], ['nonsense', '/notes/Welcome.md']), 0);
+assert.equal(call('web_start', ['string', 'string'], ['792x272', '/notes/Welcome.md']), 1);
+assert.ok(frames > 0);
+assert.equal(size, '792x272');
+
+// Typing and saving.
+key('End', '', CTRL);
+type('Hello, web.');
+key('F10');
+assert.ok(note().endsWith('Hello, web.'), note());
+
+// Keys the browser is to keep.
+for (const k of ['Shift', 'Control', 'Dead', 'F11', 'F12', 'Unidentified'])
+  assert.equal(key(k), 0, k);
+
+// The apps, by F20 and by Ctrl+Alt+8 (here with a Mac's Option letter).
+let before = picture;
+assert.equal(key('F20'), 1);
+assert.notEqual(picture, before);
+key('F20');
+before = picture;
+assert.equal(key('•', 'Digit8', CTRL | ALT), 1);
+assert.notEqual(picture, before);
+key('F13');
+
+// Kana before the dictionary has come, and kanji after it.
+key('KanaMode');
+type('kyou');
+key('Enter');
+key('F10');
+assert.ok(note().endsWith('きょう'), note());
+if (existsSync(`${site}/dict.bin.gz`)) {
+  type('ha');                                     // open while it arrives
+  m.FS.writeFile('/dict.bin', gunzipSync(readFileSync(`${site}/dict.bin.gz`)), { canOwn: true });
+  assert.equal(call('web_add_dict'), 1);
+  key('Escape');
+  key('Escape');
+  type('kyouhaiitenkidesu');
+  const t0 = performance.now();
+  key(' ', 'Space');
+  console.log(`conversion: ${(performance.now() - t0).toFixed(1)} ms`);
+  key('Enter');
+  key('F10');
+  assert.ok(note().endsWith('今日はいい天気です'), note());
+} else {
+  console.log('no dict.bin.gz: conversion not checked');
+}
+key('KanaMode');
+
+// Quitting starts it again, and what a page has not got does no harm.
+key('q', 'KeyQ', CTRL);
+key('F14'); key('Enter'); type('host'); key('Enter');   // Terminal
+key('F21'); type('a thought'); key('F10');               // Capture
+key('F22'); key('F15');                                  // Voice memo, Calc
+type('2'); key('Enter'); type('3'); key('+');
+assert.equal(call('web_step'), 1);
+console.log('ok');

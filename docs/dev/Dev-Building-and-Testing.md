@@ -42,6 +42,12 @@ still build. OpenSSL is only needed for text completion: without it the
 simulator is built with no https and cannot reach OpenRouter. libssh2 is
 only needed for the terminal: without it the terminal cannot connect.
 
+## The web demo
+
+The core also builds for a web page with Emscripten, in a build folder of
+its own; [web/README.md](../../web/README.md) has the commands, what differs
+from the device, and its check, which runs in Node.
+
 ## The firmware
 
 Each board is an ESP-IDF v6.1.1 project in `port/`; see [Getting started](../user/User-Getting-Started.md#putting-the-firmware-on-it) for the commands and [Port layer](hardware/Dev-Port-Layer.md) for how the projects are laid out. The bench build with its console on UART0, and the tools that measure the board, are in [Bench and measurement](hardware/Dev-Bench.md).
