@@ -2,13 +2,16 @@
 
 Written for people using an ESPuur200.
 
-Calc (Fn+3, or C in the launcher) follows the HP 200LX's Calculator in its
-RPN mode. Numbers are decimal, kept to 12 significant digits as on HP's
-financial calculators, with exponents to ±99 as on the 200LX, so
-0.1 + 0.2 is 0.3, and each result is rounded once, half away from zero
-(1/3 × 3 is 0.999999999999, as on HP's decimal calculators).
+Calc (Fn+3, or C in the launcher) is an RPN calculator for sums, money, dates
+and equations of your own. Its design is the HP 200LX's calculator, called HP
+Calc below, in RPN mode: if you know that one, the applications, keys and
+messages are the same ([Inspiration](../Inspiration.md)).
 
-All ten of HP Calc's applications are built, chosen from Applications
+Numbers are decimal, kept to 12 significant digits with exponents to ±99, so
+0.1 + 0.2 is 0.3, and each result is rounded once, half away from zero
+(1/3 × 3 is 0.999999999999).
+
+It has ten applications, chosen from Applications
 in the menus or with their shortcuts: Arithmetic (Ctrl+A), Math
 Functions (Ctrl+M), Business Percentages (Ctrl+B), Time Value of Money
 (Ctrl+T), Date Arithmetic (Ctrl+D), the Solver (Ctrl+S), Cash Flows
@@ -29,21 +32,21 @@ replaces X.
 | `+` `-` `*` `/` | Y with X; the stack drops, T stays |
 | `%` | X% of Y, with Y kept (so `+` then adds the percentage) |
 | `^` | Y to the power X |
-| Z, X, L | Square root, 1/X, change sign (of the exponent while one is typed), the functions printed under these keys on the 200LX |
+| Z, X, L | Square root, 1/X, change sign (of the exponent while one is typed) |
 | C, V, B | X and Y swapped, the stack rolled down, Last X |
 | N, then 0-9 | STO: X into a register. `+`, `-`, `*` or `/` before the digit does that to the register with X. |
 | M, then 0-9 | RCL: a register into X |
 | Backspace | Take back the last character typed, or clear X |
 | Del | Clear X |
 | F1 | Help: topics on the keys, the stack, the registers and the format |
-| Alt alone or Menu | HP Calc's menus: File (Exit), Clear (Data, Stack, Registers, Calc Line), Applications (all ten), Options (Number Format, Calculator Modes, Startup Application, Custom Application, Update Currency Rates), Quit, Help. Clear, Data clears the values of Business%, TVM's case, the dates or the equation in Solve Calc, and (after a box asking) Cash Flows' or List Stat's list. Number Format is HP Calc's dialog: Fixed Point, Scientific, Engineering or All, and the digits, 0-11 (two to start, as on the 200LX; Fixed shows at most 12 digits, and a number too small for its places with as many as its first digit needs, 0.001 in Fix 2). Calculator Modes chooses the angle mode (Degrees, Radians, Grads) and whether the stack and the registers show. |
+| Alt alone or Menu | HP Calc's menus: File (Exit), Clear (Data, Stack, Registers, Calc Line), Applications (all ten), Options (Number Format, Calculator Modes, Startup Application, Custom Application, Update Currency Rates), Quit, Help. Clear, Data clears the values of Business%, TVM's case, the dates or the equation in Solve Calc, and (after a box asking) Cash Flows' or List Stat's list. Number Format is HP Calc's dialog: Fixed Point, Scientific, Engineering or All, and the digits, 0-11 (two to start; Fixed shows at most 12 digits, and a number too small for its places with as many as its first digit needs, 0.001 in Fix 2). Calculator Modes chooses the angle mode (Degrees, Radians, Grads) and whether the stack and the registers show. |
 | Ctrl+A, M, B, T, D, S, F, L, O, U | Arithmetic, Math Functions, Business%, TVM, Date Arithmetic, the Solver, Cash Flows, List Stat, Conversions, Custom |
 | F2 | TVM (in Arithmetic) |
 | F3 | Cash Flows (in Arithmetic) |
 | F4 | Business% (in Arithmetic) |
 | F5 | The Solver (in Arithmetic) |
 | F6 | % |
-| F7, F8, F9, F10 | →M, RM, M+, M-: register 0, as in the 200LX's Arithmetic app |
+| F7, F8, F9, F10 | →M, RM, M+, M-: register 0 |
 | Ctrl+Q | Close |
 
 Arithmetic's F2-F5 are HP Calc's: TVM, Cash Flows, Business%, the
@@ -67,7 +70,7 @@ ANGLE, RADIUS or ANGLE (both) from XCOORD and YCOORD. X and Y always store,
 Cx,y and Px,y (combinations and permutations of X things taken Y at a
 time) always work out. The calc line shows the value (`RADIUS = 5.00`)
 until the next key. RAD or GRAD on the rule shows the angle mode in Math
-(degrees show nothing, as on the 200LX).
+(degrees show nothing).
 
 In Business%, TVM and Date Arithmetic each value has a function key, and
 the same rule holds: a number typed (or just worked out) is stored, and
@@ -78,7 +81,7 @@ the key alone works the value out from the others and brings it into X.
 | Business% page 1 | OLD, NEW, %CHG (percent change); TOTAL, PART, %TOTAL (percent of total); More |
 | Business% page 2 | COST, PRICE, MARKUP (a percent of cost), MARGIN (of price; storing either sets the other); More |
 | TVM | Amort, Iconv, B/E (Begin or End), P/YR (1-999), N (Shift+N: X years), I%YR, PV, PMT, FV. Right or Left: the other of two cases |
-| Amortization (F2 in TVM) | Go (a group of P/YR payments, or of X; Shift+Go: X groups), Adjust, I%YR', PMT' (alone: the payment that pays off the balance), BAL, INT, ACCUM, PRIN. Amounts are rounded as shown, as on the 200LX. Esc: TVM |
+| Amortization (F2 in TVM) | Go (a group of P/YR payments, or of X; Shift+Go: X groups), Adjust, I%YR', PMT' (alone: the payment that pays off the balance), BAL, INT, ACCUM, PRIN. Amounts are rounded as shown. Esc: TVM |
 | Adjust (F3 in Amortization) | N', I%YR', BAL, PMT', FV' as a TVM problem of their own. Esc: Amortization |
 | Iconv (F3 in TVM) | P/YR (keeps the effective rate), I%YR, EFF%, I%PER, CONT, 360/5; storing any sets the others. Esc: TVM |
 | Date Arithmetic | DATE1, DATE2, DDAYS (days between), 360/YR, 365/YR, TODAY |
@@ -109,7 +112,7 @@ the vault, one a line, a name before a `|` when there is one
 
 Equations use numbers, variables (up to 15 characters, case kept),
 `+ - * / ^`, parentheses, one `=` (none means `= 0`), comments between two
-`!`, and the 200LX's functions but for 1-2-3's: Math, Trig, Conv and
+`!`, and HP Calc's functions except those of Lotus 1-2-3: Math, Trig, Conv and
 Prob's, IF with comparisons and NOT, AND, OR, XOR (`=` compares inside
 parentheses), S(var), L, G and SIGMA, the TVM functions and SPFV, SPPV,
 USFV, USPV, DATE, DDAYS, CDATE and CTIME, and FLOW, #T, SIZEC, ITEM and
@@ -118,14 +121,14 @@ SIZES on Cash Flows' and List Stat's lists by the name of their files
 variable. F9 Calc checks
 the equation and, if it breaks the rules, opens the editor at the fault
 with `Invalid equation`. Variables of the same name share one value across
-the equations, as on the 200LX.
+the equations.
 
 An unknown that appears once is solved directly, by undoing the
 operations around it; otherwise the Solver searches, showing its two last
 guesses with the sign of Left − Right, and any key stops it (`Interrupted`;
 the key again goes on). A number stored and the key again is a guess; two
-numbers stored in turn, then the key, search between them. As on the
-200LX there are four outcomes: an answer; an answer with Left and Right
+numbers stored in turn, then the key, search between them. There
+are four outcomes: an answer; an answer with Left and Right
 shown, when it only brings them closest (or when solving again changes
 nothing); `Try again. Bad guesses`; and `Solution not found`.
 
@@ -152,11 +155,11 @@ so Notes can edit them too; Clear, Data empties one after asking.
 
 The plots share the Solver's plot conditions and graph, as in HP Calc;
 Solve on Cash Flows' graph finds the IRR. A list too short for what is
-asked says `Insufficient data`, as on the 200LX.
+asked says `Insufficient data`.
 
 Conversions (Ctrl+O) opens HP Calc's Select Conversion box: Currency,
-Length, Area, Volume, Mass or Temperature, with the 200LX's units and
-labels (two pages of eight for length, area and volume; F10 More). A
+Length, Area, Volume, Mass or Temperature, up
+to eight units a screen (a second one for length, area and volume: F10 More). A
 number and a unit's key converts it to every unit on the screen; RCL and
 a unit's key brings that unit's value into X; Esc goes back to the box.
 Each unit is an exact fraction of the SI unit (the US survey foot
@@ -188,12 +191,12 @@ Tab and the arrows choose a key, Up and Down go through the list, a
 letter goes to the next entry starting with it, F3 clears, F10 keeps them
 and starts Custom. Options, Startup Application chooses where the
 calculator opens (the last screen to start, or any application); Esc,
-when it has nothing else to do, goes back there, as on the 200LX.
+when it has nothing else to do, goes back there.
 
 Esc, Backspace or F9 cancels a STO, RCL or clear that waits for
 its next key. A STO to a register the screen does not show shows it on
-the calc line (`R7 = 42.00`) until the next key. As on the 200LX,
-an operation with no result (division by zero, the root or logarithm of a
+the calc line (`R7 = 42.00`) until the next key.
+An operation with no result (division by zero, the root or logarithm of a
 negative number, tan 90° and so on) changes nothing and brings up an
 Error Message box with HP Calc's words, which Enter, Esc or F10 (OK) closes and
 other keys leave open; a result too large keeps the largest number of its

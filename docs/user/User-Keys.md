@@ -14,22 +14,21 @@ The keys that work everywhere, the screen's key bar and status row, and Applicat
 | Fn+0 (Sym+V on the Tab5 Keyboard) | Voice memo: starts recording, and the next press stops it, from any app ([Capture](User-Capture.md)); while a long recording runs, a bookmark. Ctrl+Alt+0 in the simulator. |
 | Fn+- and Fn+= (Sym+R and Sym+T) | A long recording on and off (the slide switch planned for the device; [Capture](User-Capture.md)). Ctrl+Alt+[ and ] in the simulator. |
 | Fn+1, Fn+2, Fn+3 | Notes, Terminal, Calc: the apps in the launcher's order. Ctrl+Alt+1, 2, 3 in the simulator. |
-| Ctrl+Alt++, Ctrl+Alt+- | The display brighter, dimmer (`=` and `_` work too), in every app and question, after the HP 200LX's ON with + and -. Nine levels; the board keeps the level for the next start. The simulator leaves its window as it is. |
+| Ctrl+Alt++, Ctrl+Alt+- | The display brighter, dimmer (`=` and `_` work too), in every app and question. Nine levels; the board keeps the level for the next start. The simulator leaves its window as it is. |
 | Fn+Space (Ctrl+Alt+R on any keyboard) | E-paper only: a full refresh, which clears the traces earlier text left on the glass; the panel flashes for about two seconds, and what you type meanwhile is kept. In every app and question. On other screens it does nothing. |
-| Ctrl+Alt+Enter | Lock now, when Setup has a password (after the HP 200LX's ON+Enter); the password brings it back |
+| Ctrl+Alt+Enter | Lock now, when Setup has a password; the password brings it back |
 | ON on an ESPuur200 keyboard (the LXM5x5) | Deep standby now, with the note, the cursor and any unsaved text kept, and the keyboard switches itself off; ON again switches the keyboard on. A keyboard on the I2C link wakes the device with it; over Bluetooth the device needs its own wake (the reset button on the CoreS3-SE, MENU on the CrowPanel). On the Tab5 the screen goes off instead. |
 
 In every menu, list and question F10 (or Enter, or Y) is OK and F9 (or
-Esc) is Cancel, as in the HP 200LX's dialog boxes. The function keys are
-Memo's (HP 200LX Memo, compared in its Connectivity Pack); F6, Memo's
-print field, follows a link. In a dialog, Tab and Shift+Tab move between
+Esc) is Cancel. If you know the HP 200LX, its keys are where you expect them
+([Inspiration](../Inspiration.md)). In a dialog, Tab and Shift+Tab move between
 fields and buttons, Alt and an underlined letter goes to one (the letter
 alone outside a field), and Japanese input works in its fields.
 
 ## The screen
 
 The key bar at the bottom of the screen labels F1-F10 as boxes without
-numbers, grouped as on the HP 200LX so that a key is known by its place:
+numbers, grouped so that a key is known by its place:
 F1-F4, F5-F8 and F9-F10 in one row on a wide screen; on a narrow one (under
 64 columns, such as 320×240 with the 16-dot font) F1-F4 with F9 at the
 right, and F5-F8 with F10 under them. An empty box is a key that does
@@ -58,7 +57,7 @@ There is no Wi-Fi icon when the settings name no network. Applications
 
 ## Applications
 
-The launcher follows the HP 200LX's Application Manager (its Icons View):
+The launcher shows
 the apps as icons with their names, the date and time in the status bar,
 and below the icons the network (`Wi-Fi -62 dBm  Tailnet up`, or `Wi-Fi
 ...`, `lost`, `off`), then the free memory (as `102K free / 323K`, the
@@ -68,9 +67,9 @@ time formats (the year in two digits when the whole date would cut the
 title short), shows `--:--` until the device has set it from the network
 or by hand in Setup; `E200_TZ` gives the time zone. The owner's name and
 contact from Setup show above the network's line when the icons leave room
-for them, as the 200LX's Topcard did.
+for them.
 
-It opens with Fn+8 on the keyboard (the 200LX's `&...` key; Sym+& on the
+It opens with Fn+8 on the keyboard (Sym+& on the
 Tab5 Keyboard, F20 on any other, Ctrl+Alt+8 in the simulator), from any
 app, and Fn+8 there goes back to the app used last. Fn+1 to Fn+7 (F13 to
 F19) open the apps in the launcher's order without it: Fn+1 Notes, Fn+2
@@ -87,7 +86,7 @@ conversation with Hermes): open it with S in the launcher.
 | F1 | Help |
 | Alt alone or Menu | The Application Manager's menus: Application (Open, Close, Exit), Quit (back to the app used last), Help |
 
-Apps stay open while another is in front, as on the 200LX: a terminal
+Apps stay open while another is in front: a terminal
 session goes on behind the editor. Ctrl+Q in the editor closes it and shows the
 launcher; opening a closed app starts it afresh (the editor at its note,
 the terminal at its connect screen). The app in front when the device

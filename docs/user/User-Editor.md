@@ -2,7 +2,7 @@
 
 Written for people using an ESPuur200.
 
-Notes (Fn+1, or N in Applications) is the editor, after the HP 200LX's Memo. Notes, links and the vault are in [Notes and links](User-Notes-and-Links.md); Japanese input in [Japanese input](User-Japanese-Input.md).
+Notes (Fn+1, or N in Applications) is the editor, where the writing happens: plain Markdown, soft wrapping for English and Japanese, undo, and saving that never leaves half a file. Notes, links and the vault are in [Notes and links](User-Notes-and-Links.md); Japanese input in [Japanese input](User-Japanese-Input.md).
 
 ## Keys
 

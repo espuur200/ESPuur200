@@ -22,6 +22,11 @@ Pages are sorted by who reads them, and then by what they are about:
 | `future/` | anyone | what is not built yet: roadmap, ideas, open questions |
 | `private/` | the owner only | git-ignored: briefs, bring-up diaries, personal notes |
 
+`Home.md`, [Inspiration](Inspiration.md) (what the project owes the HP 200LX,
+and what is its own) and this page are in `docs/` itself. User pages say what
+a thing does for its reader, and name the 200LX only where that helps someone
+who knows it; developer pages name it wherever it is the reference.
+
 The three target boards each have two pages: a user page in `user/devices/`
 (`Device-*.md`) and a developer page in `dev/hardware/` (`Port-*.md`), each
 linking to the other.
@@ -71,6 +76,19 @@ The GitHub wiki flattens folders and names a page after its file, so:
 - **`Home.md` is the front page and `_Sidebar.md` the sidebar.** Add every
   new page to the sidebar.
 - `docs/private/` is never copied.
+
+## The website
+
+`python3 tools/build_site.py OUT` makes the pages into a website: `Home.md`
+is its front page, `_Sidebar.md` the list beside each page, and links to
+source files lead to GitHub. `--demo build-web/site` adds the web demo
+(`web/README.md`) in `demo/`. It stops at a link that leads nowhere. It needs
+`markdown-it-py` (`python3-markdown-it` on Debian and Ubuntu); the page's
+frame and style are in `tools/site/`.
+
+`.github/workflows/site.yml` builds both on GitHub and publishes them on
+GitHub Pages at each push to `main` that changes them, so what is pushed is
+published.
 
 ## Copying to the wiki
 

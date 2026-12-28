@@ -1,0 +1,76 @@
+# The website: docs/ and the web demo, on GitHub Pages (tools/build_site.py,
+# web/README.md). Runs when something in it changes on main.
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths: [docs/**, web/**, core/**, cmake/**, third_party/**, tools/**, LICENSE, .github/workflows/site.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website
+  cancel-in-progress: true
+
+env:
+  EMSDK_VERSION: 7.0.5
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the documentation
+        run: python3 tools/check_docs.py
+      - name: Dictionary, from the last run if nothing about it changed
+        id: dictionary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/dict.bin
+            third_party/mozc/LICENSE
+            third_party/mozc/DICTIONARY_README.txt
+          key: dictionary-${{ hashFiles('tools/fetch_mozc.py', 'tools/mkdict.py') }}
+      - name: Make the dictionary
+        if: steps.dictionary.outputs.cache-hit != 'true'
+        run: |
+          python3 tools/fetch_mozc.py
+          mkdir -p build
+          python3 tools/mkdict.py --source third_party/mozc --output build/dict.bin
+      - name: Emscripten
+        run: |
+          git clone --quiet --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+      - name: Build the demo and check it
+        run: |
+          . "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          emcmake cmake -S web -B build-web
+          cmake --build build-web -j
+          node web/check.mjs
+      - name: Build the site
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y python3-markdown-it
+          /usr/bin/python3 tools/build_site.py --demo build-web/site build-site
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: build-site
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

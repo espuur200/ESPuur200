@@ -49,7 +49,8 @@ gives kana only.
 
 The site passes on other people's work (Mozc's dictionary, the fonts, Opus,
 miniz, Emscripten's runtime), so `licences.html` goes with it wherever it is
-put. When something new is built in, add it there: `licences.py` takes the
+put. The project's website carries the demo in `demo/`
+(`docs/Doc-Conventions.md`, "The website"). When something new is built in, add it there: `licences.py` takes the
 text from the file named, and stops the build if it is missing.
 
 ## How it differs from the device

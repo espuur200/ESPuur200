@@ -2,8 +2,8 @@
 
 Written for people using an ESPuur200.
 
-Filer (Fn+4, or F in the launcher) is the file manager, after the HP
-200LX's Filer and the Connectivity Pack's. It works on the files of the
+Filer (Fn+4, or F in the launcher) is the file manager: look through the
+card, copy, move, rename and delete. It works on the files of the
 card (the folder given with `--root` in the simulator), never above it;
 the device's settings and keys, kept in its flash, are not on the card
 and never shown. One window at a time can show a server over SSH (F10
@@ -63,7 +63,7 @@ removed from the target.
 Text Search (Options, Text Search) lists the files of the window's
 directory that have a text, letter case aside (In Files narrows them, as
 `*.md`); F8 views one, and Enter closes the list with it chosen.
-Directories below are not searched, as in the 200LX's Filer.
+Directories below are not searched.
 
 Connect (F10) lists the hosts of the SSH alias file, as the terminal's
 connect screen does; Up and Down choose one, or type `user@host[:port]`,

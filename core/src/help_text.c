@@ -291,9 +291,11 @@ static const e200_help_page notes_pages[] = {
      "starts another. No text completion is asked for while an answer arrives."},
     {"help", "How to Use Help", USING_HELP},
     {"about", "About Notes",
-     "Notes is the editor of the ESPuur200, a pocket writing device after the HP 200LX. Its "
-     "keys and menus follow the 200LX's Memo; its notes are Markdown files in a vault, with "
-     "links between them."
+     "Notes is the editor of the ESPuur200, a pocket machine made for writing. Its notes are "
+     "Markdown files in a vault, with links between them.\n"
+     "\n"
+     "The ESPuur200 is deeply inspired by the HP 200LX, and not affiliated with or endorsed by "
+     "HP."
      "\n\n" FONTS_ABOUT},
     FONTS_PAGE,
 };
@@ -484,8 +486,8 @@ static const e200_help_page calc_pages[] = {
      "\n"
      "A search shows its two last guesses and stops at any key (Interrupted); the key again "
      "goes on. Left and Right are shown when the answer only makes them closest, or when "
-     "solving again changes nothing. Solution not found, and Try again. Bad guesses, are the "
-     "200LX's.\n"
+     "solving again changes nothing. Solution not found, or Try again. Bad guesses: the "
+     "search ended without an answer.\n"
      "\n"
      "Up, Down    Highlight a variable; a number typed is stored as you leave it\n"
      "Space       Solve for the one highlighted\n"
@@ -578,7 +580,7 @@ static const e200_help_page calc_pages[] = {
      "\n"
      "The calculator works in RPN only."},
     {"stack", "The Stack",
-     "The calculator works in RPN, as the 200LX's does: a number goes on the stack with Enter, "
+     "The calculator works in RPN: a number goes on the stack with Enter, "
      "and an operation takes its numbers from it.\n"
      "\n"
      "X is at the bottom, then Y, Z and T. 3 Enter 4 + gives 7. Typing after an operation "
@@ -616,8 +618,8 @@ static const e200_help_page calc_pages[] = {
      "Quit closes the calculator; Help is this."},
     {"help", "How to Use Help", USING_HELP},
     {"about", "About Calc",
-     "Calc is the ESPuur200's calculator, after the HP 200LX's Calculator in RPN mode, with "
-     "decimal numbers of 12 digits. The stack, registers and format are kept when it closes."
+     "Calc is the ESPuur200's calculator, with decimal numbers of 12 digits. Its design is the "
+     "HP 200LX's calculator in RPN mode. The stack, registers and format are kept when it closes."
      "\n\n" FONTS_ABOUT},
     FONTS_PAGE,
 };
@@ -677,7 +679,7 @@ const e200_help_book e200_term_help = {"Terminal help", term_pages,
 
 static const e200_help_page launcher_pages[] = {
     {"index", "Applications",
-     "The apps, as the 200LX's Application Manager shows them.\n"
+     "The apps of the ESPuur200.\n"
      "\n"
      "Arrows      Choose\n"
      "Enter, F5   Open\n"
@@ -939,8 +941,7 @@ static const e200_help_page filer_pages[] = {
      "Quit closes Filer; Help is this."},
     {"help", "How to Use Help", USING_HELP},
     {"about", "About Filer",
-     "Filer is the ESPuur200's file manager, after the HP 200LX's Filer and the Connectivity "
-     "Pack's. It works on the card, and on a server over SSH in one window."
+     "Filer is the ESPuur200's file manager. It works on the card, and on a server over SSH in one window."
      "\n\n" FONTS_ABOUT},
     FONTS_PAGE,
 };

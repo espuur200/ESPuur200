@@ -1,13 +1,20 @@
 # ESPuur200
 
-A pocket writing tool with a real keyboard, in the spirit of the HP 200LX
-palmtop, built around an ESP32-S3.
+**What would a machine made for writing look like today?**
 
-The goal is a device that turns on instantly, lasts a long time on a charge,
-and is driven entirely from the keyboard. Its main job is writing, in English
-and Japanese, with optional LLM text completion when a network is available.
+ESPuur200 is a pocket device for getting words down: a real keyboard, a
+screen that shows your text and little else, and on at once. AI helps where
+it is useful. It can suggest the next words, choose the right kanji, turn
+speech into text and answer questions about your notes. The writing stays
+yours, in plain Markdown files, and the editor works without a network.
 
-This project is not affiliated with or endorsed by HP.
+It writes English and Japanese, is driven entirely from the keyboard, and is
+built around an ESP32-S3.
+
+It is deeply inspired by the HP 200LX, the 1990s palmtop that showed how much
+a pocket computer with real keys could do: [what we learned from it, and what
+is new](docs/Inspiration.md). The project is not affiliated with or endorsed
+by HP.
 
 Notes are plain Markdown files, with headings, task lists and links between notes:
 
@@ -63,15 +70,15 @@ These are the simulator's screens: the wide ones at the size of the 5.79" e-pape
   full-screen programs use, host keys checked against the device's own
   known-hosts file, login by key file or password, scrollback, and the
   same Japanese input as the editor.
-- An RPN calculator after the HP 200LX's, in decimal arithmetic to 12
-  digits: a four-level stack, Last X and ten registers, and HP Calc's Math
+- An RPN calculator, its design the HP 200LX's, in decimal arithmetic to 12
+  digits: a four-level stack, Last X and ten registers, Math
   functions (logarithms, powers, trigonometry, conversions, factorials),
   Business%, time value of money with amortization and interest rate
   conversion, date arithmetic, cash flows (IRR, NPV), list statistics with
   curve fitting and forecasts, unit and currency conversions, and the
   Solver: your own equations, solved for any of their variables and
   plotted.
-- Filer, a file manager after the HP 200LX's: two windows on the card,
+- Filer, a file manager: two windows on the card,
   copy, move, delete, rename and new directories, with files never left
   half written; one window can show a server over SSH, with copying and
   moving both ways and Backup to it.
@@ -85,7 +92,10 @@ The project is in early development.
 
 ## Try it
 
-On Ubuntu 24.04:
+[In your browser](https://espuur200.github.io/ESPuur200/demo/), on a computer, a tablet
+or a phone, with nothing to install.
+
+Or the simulator, on Ubuntu 24.04:
 
 ```sh
 sudo apt install build-essential cmake python3 libsdl2-dev libssl-dev libssh2-1-dev
@@ -95,7 +105,8 @@ cmake -S . -B build && cmake --build build -j
 
 ## Documentation
 
-The documentation is in [`docs/`](docs/Home.md):
+The documentation is in [`docs/`](docs/Home.md), and on the web at
+<https://espuur200.github.io/ESPuur200/>:
 
 - **Using it:** [Getting started](docs/user/User-Getting-Started.md),
   [Keys](docs/user/User-Keys.md), the apps, and a page for each board.

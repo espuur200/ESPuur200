@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>@TITLE@</title>
+<meta name="description" content="@DESCRIPTION@">
+<link rel="stylesheet" href="@BASE@site.css?v=@VERSION@">
+</head>
+<body>
+<a class="skip" href="#content">Skip to the text</a>
+<header>
+  <a class="name" href="@BASE@">ESPuur200</a>
+  <nav aria-label="Site">@DEMO_LINK@<a href="https://github.com/@REPO@">GitHub</a></nav>
+</header>
+<div class="columns">
+<details class="pages" id="pages">
+<summary>All pages</summary>
+<nav aria-label="Pages">
+@SIDEBAR@
+</nav>
+</details>
+<main id="content">
+@CONTENT@
+<footer>@SOURCE@ @LICENCES@ This project is not affiliated with or endorsed by HP.</footer>
+</main>
+</div>
+<script>
+// Beside the text when there is room, and folded away when there is not.
+const wide = matchMedia('(min-width: 900px)'), pages = document.getElementById('pages');
+const set = () => { pages.open = wide.matches; };
+wide.addEventListener('change', set);
+set();
+const here = pages.querySelector('[aria-current]');
+if (here && wide.matches) pages.scrollTop = here.offsetTop - pages.clientHeight / 2;
+</script>
+</body>
+</html>

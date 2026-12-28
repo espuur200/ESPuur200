@@ -1,13 +1,21 @@
 # ESPuur200
 
-A pocket writing device with a real keyboard, in the spirit of the HP 200LX
-palmtop, built around the ESP32-S3 (and the ESP32-P4 on the Tab5). It turns
-on at once, is driven entirely from the keyboard, and writes English and
-Japanese, with language-model completion when a network is there. It also
-captures thoughts by keyboard and voice for a server-side agent, and carries
-an RPN calculator, a file manager and an SSH terminal.
+**What would a machine made for writing look like today?**
 
-This project is not affiliated with or endorsed by HP.
+ESPuur200 is a pocket device for getting words down: a real keyboard, a
+screen that shows your text and little else, and on at once. AI helps where
+it is useful. It can suggest the next words, choose the right kanji, turn
+speech into text and answer questions about your notes. The writing stays
+yours, in plain Markdown files, and the editor works without a network.
+
+It writes English and Japanese, is driven entirely from the keyboard, and
+carries an RPN calculator, a file manager and an SSH terminal. It is built
+around the ESP32-S3 (and the ESP32-P4 on the Tab5).
+
+It is deeply inspired by the HP 200LX, the 1990s palmtop that showed how much
+a pocket computer with real keys could do:
+[what we learned from it](Inspiration.md), and what is new. The project is
+not affiliated with or endorsed by HP.
 
 ## Using it
 
@@ -16,7 +24,8 @@ This project is not affiliated with or endorsed by HP.
 - The boards: [M5Stack CoreS3-SE](user/devices/Device-CoreS3-SE.md),
   [M5Stack Tab5 with its keyboard](user/devices/Device-Tab5.md),
   [CrowPanel 5.79-inch e-paper](user/devices/Device-CrowPanel-579.md).
-- No board yet? Try the [simulator](user/User-Simulator.md).
+- No board yet? Try it [in your browser](https://espuur200.github.io/ESPuur200/demo/), or run the
+  [simulator](user/User-Simulator.md) on a PC.
 - The apps: [Editor](user/User-Editor.md),
   [Notes and links](user/User-Notes-and-Links.md),
   [Japanese input](user/User-Japanese-Input.md),

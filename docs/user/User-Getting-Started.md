@@ -201,7 +201,7 @@ Each board's page says how to connect a keyboard to it; the I2C keyboard control
 
 ## Setup
 
-Setup (S in the launcher), after the HP 200LX's, changes the settings
+Setup (S in the launcher) changes the settings
 file on the device itself, without the USB console. Other names in the
 file, comments and blank lines are kept as they are.
 

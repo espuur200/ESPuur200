@@ -1,5 +1,7 @@
 **[Home](Home.md)**
 
+**[Inspiration](Inspiration.md)**
+
 **Using it**
 - [Getting started](user/User-Getting-Started.md)
 - [Keys](user/User-Keys.md)
