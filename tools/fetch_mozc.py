@@ -9,7 +9,10 @@ licences. The build turns them into build/dict.bin (tools/mkdict.py).
 
 import hashlib
 import os
+import shutil
 import sys
+import time
+import urllib.error
 import urllib.request
 
 COMMIT = "a4541df29db443b49f81cf54665873b68fde9efa"
@@ -45,6 +48,26 @@ FILES = {
     "LICENSE": None,
 }
 
+WAITS = (2, 5, 15, 30)  # seconds before each new try
+
+
+def download(url, path):
+    """Save url as path, trying again when the server or the network fails."""
+    for wait in WAITS + (None,):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r, open(path, "wb") as f:
+                shutil.copyfileobj(r, f)
+                if r.length:  # the connection closed early
+                    raise ConnectionError("%d bytes missing" % r.length)
+            return
+        except OSError as e:  # URLError, HTTPError and time-outs are OSErrors
+            passing = not isinstance(e, urllib.error.HTTPError) or \
+                e.code in (408, 429) or e.code >= 500
+            if wait is None or not passing:
+                sys.exit("%s: %s" % (url, e))
+            print("       %s; trying again in %d s" % (e, wait), flush=True)
+            time.sleep(wait)
+
 
 def sha256(path):
     h = hashlib.sha256()
@@ -68,9 +91,9 @@ def main():
         if want and os.path.exists(path) and sha256(path) == want:
             print("have   " + name)
             continue
-        print("fetch  " + name)
+        print("fetch  " + name, flush=True)
         tmp = path + ".part"
-        urllib.request.urlretrieve(BASE + source, tmp)
+        download(BASE + source, tmp)
         if want and sha256(tmp) != want:
             os.remove(tmp)
             sys.exit("%s: checksum mismatch; nothing was installed for it" % name)
