@@ -107,6 +107,9 @@ git push origin v0.1.0
   and use a fresh folder, as the releases do.
 - A tag with a hyphen (`v0.2.0-rc1`) becomes a pre-release, which the user
   page's links pass over.
+- The repair file is the full file up to the end of the firmware. It mends a
+  board whose update was written at a wrong address (esptool-js suggests
+  `0x1000`) and leaves the settings; the tool stops if it would reach them.
 - Try the full and the update file on a board before the tag. When a partition
   moves or the bootloader must change, the update file is not enough: say in
   the release's notes that the full file is needed.

@@ -33,9 +33,10 @@ older ones are under [all releases](https://github.com/espuur200/ESPuur200/relea
 Neither touches the SD card, where the notes are. Save the open note before
 writing either.
 
-The address matters: a file written at the other one's address leaves a board
-that does not start until the right one is written. Take the file for your
-own board, too; another board's does not work.
+**The address matters.** At any other address the file overwrites something
+else, and the board does not start until it is
+[mended](#an-update-at-the-wrong-address). Take the file for your own board,
+too; another board's does not work.
 
 To go back to the maker's firmware later, save it before the first install
 ([below](#saving-the-makers-firmware)).
@@ -49,13 +50,15 @@ page; Safari and phones cannot.
 2. Open [ESP Tool](https://espressif.github.io/esptool-js/) and press
    **Connect**. In the list, choose the board: "USB JTAG/serial debug unit"
    for the M5Stack boards, "USB Serial" or "CH340" for the CrowPanel.
-3. Set **Flash Address** to the file's address from the table: `0x0` for a
-   full file, `0x10000` for an update. The page suggests `0x1000`, which is
-   right for neither.
-4. Choose the file you downloaded and press **Program**. Leave **Erase all**
-   unticked for an update. A full file takes a minute or two.
-5. When it says it is done, press **Disconnect** and restart the board with
-   its reset button, or by turning it off and on.
+3. **Change the Flash Address.** The page fills in `0x1000`, which is **wrong
+   for every file here**. Type `0x0` for a full file, or `0x10000` (a one and
+   four zeros) for an update.
+4. Choose the file you downloaded, look at the address once more, and press
+   **Program**. Leave **Erase all** unticked for an update. A full file takes
+   a minute or two.
+5. It is done when the last line is `Hard resetting via RTS pin...`. Press
+   **Disconnect** and restart the board with its reset button, or by turning
+   it off and on.
 
 The file goes from your computer to the board; the page does not upload it.
 
@@ -117,15 +120,37 @@ The file holds the version as plain text, with empty bytes after it.
   reset button for about two seconds until the green LED lights. On the Tab5,
   hold the power button until the green LED blinks fast. After writing,
   restart the board yourself.
-- **The board does not start.** Check the file is your board's and the
-  address is the table's, then write the full file at `0x0`, which mends
-  anything but erases the settings.
+- **The board does not start after an update**: the screen stays dark, or the
+  computer finds the board and loses it again every few seconds. The update
+  was probably written [at the wrong address](#an-update-at-the-wrong-address).
+- **The board does not start after a full file.** Check the file is your
+  board's, then write it again at `0x0`. That mends anything, but erases the
+  settings.
 - **The Tab5 stays dark.** Two kinds are not supported yet: those with the
   first production run's ILI9881C display, and those whose ESP32-P4 chip is
   revision 3 or newer. Both ways of writing show the chip's revision when they
   connect ("ESP32-P4 (revision v1.3)"); it must be below 3.
 
 `SHA256SUMS` in each release has the files' checksums.
+
+### An update at the wrong address
+
+An update written at `0x1000` or `0x0` instead of `0x10000` overwrites the
+part that starts the board. The board is not broken, and the settings are
+still there, but writing the update again at the right address is not enough.
+Write your board's repair file **at `0x0`**, in the same way as the others:
+
+- [cores3-repair](https://github.com/espuur200/ESPuur200/releases/latest/download/espuur200-cores3-repair.bin)
+- [tab5-repair](https://github.com/espuur200/ESPuur200/releases/latest/download/espuur200-tab5-repair.bin)
+- [crowpanel579-repair](https://github.com/espuur200/ESPuur200/releases/latest/download/espuur200-crowpanel579-repair.bin)
+
+It puts back everything up to the end of the program, which brings the board
+to the latest release, and stops before the settings and the fonts. Only the
+pairing is lost: [pair the keyboard again](#pairing-a-keyboard-again). If the
+tool does not connect, put the board in download mode first, as above.
+
+It cannot help when a *full* file went to a wrong address, as that is long
+enough to overwrite the settings too: write the full file again, at `0x0`.
 
 ## After the first install
 
@@ -143,7 +168,7 @@ The file holds the version as plain text, with empty bytes after it.
 
 ### Pairing a keyboard again
 
-A full file erases the board's side of a Bluetooth pairing, but the keyboard
+A full or repair file erases the board's side of a Bluetooth pairing, but the keyboard
 keeps its own. It goes on trying to connect as before, and the board refuses
 it each time, so the keyboard seems dead. Clear the pairing on the keyboard
 (its manual says how; many have a key for each paired device, which starts a

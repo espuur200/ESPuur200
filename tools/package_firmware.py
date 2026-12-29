@@ -13,6 +13,10 @@ writes into OUT:
                                it empties the settings and the pairings too.
   espuur200-BOARD-update.bin   the firmware alone, for its own offset
                                (0x10000), which leaves the rest as it was
+  espuur200-BOARD-repair.bin   the full file up to the end of the firmware, for
+                               offset 0: it mends a board whose update was
+                               written at a wrong address and stops before the
+                               settings (the pairings are emptied)
   BOARD.licences.json          the licences of what is linked into it
 
 `finish`, once every board is in OUT, joins the licences into
@@ -143,6 +147,10 @@ def board(a):
         stop(f"{a.fonts} is not a whole fonts file (tools/make_fonts.py)")
     if len(fonts) > parts["fonts"][1]:
         stop(f"{a.fonts} is {len(fonts)} bytes; the board has room for {parts['fonts'][1]}")
+    # Flash is erased in sectors of 4 KB, so the last one counts whole.
+    app_end = -(-(APP_OFFSET + len(app)) // 4096) * 4096
+    if any(APP_OFFSET < offset < app_end for offset, _ in parts.values()):
+        stop("the repair file would reach what comes after the firmware")
     pieces.append((parts["fonts"][0], fonts, "fonts"))
     full, end = bytearray(), 0
     for offset, data, name in sorted(pieces):
@@ -153,6 +161,7 @@ def board(a):
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / f"espuur200-{a.board}-full.bin").write_bytes(full)
     (a.out / f"espuur200-{a.board}-update.bin").write_bytes(app)
+    (a.out / f"espuur200-{a.board}-repair.bin").write_bytes(full[:APP_OFFSET + len(app)])
     (a.out / f"{a.board}.licences.json").write_text(json.dumps(licences(build)), "utf-8")
     print(f"{a.board}: version {version_of(app)}, full {len(full)} bytes, update {len(app)} bytes "
           f"({len(app) * 100 // parts['factory'][1]}% of its partition)")

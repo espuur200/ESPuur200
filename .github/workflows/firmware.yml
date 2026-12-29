@@ -163,6 +163,8 @@ jobs:
           | M5Stack Tab5 | `espuur200-tab5-full.bin` at `0x0` | `espuur200-tab5-update.bin` at `0x10000` |
           | CrowPanel 5.79" e-paper | `espuur200-crowpanel579-full.bin` at `0x0` | `espuur200-crowpanel579-update.bin` at `0x10000` |
 
+          A board that does not start after an update was written at the wrong address: its `-repair.bin` at `0x0` mends it and [keeps the settings](https://espuur200.github.io/ESPuur200/User-Firmware.html#an-update-at-the-wrong-address).
+
           `espuur200-dictionary.zip` goes on the SD card, for Japanese input.
           NOTES
           case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
