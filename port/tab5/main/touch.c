@@ -10,7 +10,10 @@
  * native column / 2; turned 180 degrees, x and y count from the other
  * ends, so that a tap still lands on what is drawn under it). A tap on
  * text does not place the cursor yet: that needs a pointer event in the
- * core. */
+ * core.
+ * While the screen is off touches are ignored: the panel is most of what
+ * there is to hold the device by, so a touch must not wake it, and a finger
+ * already there when the screen comes back counts only once it is lifted. */
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -82,15 +85,27 @@ static void touch_task(void *arg)
 {
     (void)arg;
     bool down = false;
+    bool wait_lift = false; /* the screen was off: nothing counts until no finger is seen */
     int x0 = 0, y0 = 0, x = 0, y = 0;
     TickType_t t0 = 0;
     for (;;) {
-        /* Slower while the screen is off, so that the chip can sleep between polls. */
-        vTaskDelay(pdMS_TO_TICKS(port_power_idle() ? IDLE_POLL_MS : POLL_MS));
+        /* Slower while the screen is off, so that the chip can sleep between looks, and
+         * the controller is not read then. */
+        const bool off = port_power_idle();
+        vTaskDelay(pdMS_TO_TICKS(off ? IDLE_POLL_MS : POLL_MS));
+        if (off || port_power_idle()) {
+            down = false;
+            wait_lift = true;
+            continue;
+        }
         if (esp_lcd_touch_read_data(tp) != ESP_OK) continue;
         esp_lcd_touch_point_data_t p[1];
         uint8_t n = 0;
         esp_lcd_touch_get_data(tp, p, &n, 1);
+        if (wait_lift) {
+            if (n == 0) wait_lift = false;
+            continue;
+        }
         if (n > 0) {
             to_logical(p[0].x, p[0].y, &x, &y);
             if (!down) {

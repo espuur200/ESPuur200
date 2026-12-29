@@ -46,7 +46,7 @@ CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO=50
 
 # Light sleep between keys while the screen is off (power.c): the DSI driver holds the
 # chip awake as long as the panel exists, so hal_display.c deletes the panel when the
-# screen goes off and makes it again on a key or a touch. The CPU stays at 360 MHz (no
+# screen goes off and makes it again on a key (not a touch). The CPU stays at 360 MHz (no
 # frequency scaling on the P4). With a USB host there the chip stays awake, as on the
 # CoreS3-SE: the console does not work across light sleep.
 CONFIG_PM_ENABLE=y

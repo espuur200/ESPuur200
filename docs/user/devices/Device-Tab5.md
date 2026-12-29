@@ -70,7 +70,8 @@ After a minute without a key (Setup's Screen off) the screen goes dark, and
 after 5 minutes Wi-Fi goes off. Sym+Del on the Tab5 Keyboard turns the
 screen off at once, without the wait, and so does the ON key of an
 ESPuur200 keyboard (deep standby on the other boards). A key on the keyboard, Tab5 or Bluetooth,
-brings the screen back in about a second; a touch does not. There is no
+brings the screen back in about a second. Touches are ignored while the
+screen is off, so holding the device by its screen does not wake it. There is no
 deep standby on this board, so Setup's Standby does nothing.
 
 The power button turns the board on with a single click and off with a

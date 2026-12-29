@@ -165,8 +165,10 @@ Dictation and memos work as on the CoreS3-SE.
 
 `touch.c` polls the touch controller (0x55) with Espressif's
 `esp_lcd_touch_st7123`, which also works with the ST7121 (it reports
-720×1280), every 20 ms with the screen on and every 150 ms with it off, and
-turns touches into keys through `port_keys_post_text`. Positions go from
+720×1280), every 20 ms while the screen is on, and
+turns touches into keys through `port_keys_post_text`. While the screen is
+off it does not read the controller and ignores touches ("Power" below).
+Positions go from
 the portrait panel to the 640×360 screen as `hal_display.c` draws it
 (`to_logical`), turned with the picture when it is turned 180 degrees, so
 that a tap still lands on what is drawn under it. A finger lands lower than the row it aims at, so the zones
@@ -210,9 +212,17 @@ screen goes off (`stop_panel`) and makes them again on the next key
 (`start_panel`, a repaint of the framebuffer, then the backlight): the
 screen is back about 1.2 s after the key. The keyboard's interrupt (G50)
 wakes the chip from light sleep through the GPIO wake-up `i2c_keyboard.c`
-arms, and a BLE key wakes it too. The touch controller is in the display
-chip and reports nothing while the DSI link is down, so a touch does not
-wake the dark screen; keeping touch awake would mean no light sleep.
+arms, and a BLE key wakes it too.
+
+A touch must not wake the dark screen: the panel is so large that a hand
+holding the device is on it most of the time. `touch.c` therefore drops
+every touch while `port_power_idle` says the screen is off, and after a wake
+waits until no finger is on the panel before it counts one, so a hand that
+was there all along, or a touch begun just before the screen went off, does
+nothing. Do not rely on the touch controller being silent instead: it is in
+the display chip and seemed to report nothing with the DSI link down
+(2026-12-06), but touches were later seen to wake the screen (2026-12-29).
+
 `CONFIG_ESP200_CONSOLE_KEEPS_AWAKE` is off: with the data cable in, the
 chip stays awake anyway, so idle currents are measured with the PPK2 and
 no data cable. The touch chip does not answer for about a second while the
