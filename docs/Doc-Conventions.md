@@ -3,9 +3,8 @@
 Written for anyone changing ESPuur200's documentation.
 
 The documentation lives in this repository, under `docs/`, so that a change
-to the code and the change to its documentation go in the same commit. Its
-layout follows a GitHub wiki's, so the same files can be copied to the
-project's wiki as they are.
+to the code and the change to its documentation go in the same commit. The
+project's website is made from the same files ([below](#the-website)).
 
 ## Where a page goes
 
@@ -41,7 +40,7 @@ linking to the other.
 - **What is not built yet goes in `future/`,** not in the page of the
   feature it would extend. When it is built, it moves to that page.
 - **A README beside code documents that folder** (`server/hub/`,
-  `third_party/*/`, `research/decmath/`). Wiki pages link to
+  `third_party/*/`, `research/decmath/`). Pages link to
   it rather than copy it. `server/hub/README.md` is the contract between the
   device, the Hub and Hermes, and stays there.
 - **When behaviour changes, update its pages in the same commit.**
@@ -49,33 +48,33 @@ linking to the other.
 
 ## Nothing personal
 
-The repository will be public, and the wiki copy follows it. No names,
-hostnames, addresses, keys, account names or personal paths. Bench procedures
-use generic paths. Facts that are only true of the owner's bench (whose card
-is in the board, where their settings live) go in the git-ignored
-`CLAUDE.local.md` or `docs/private/`. Tracked files never link to
-`docs/private/`.
+The repository and the website are public. No names, hostnames, addresses,
+keys, account names or personal paths. Bench procedures use generic paths.
+Facts that are only true of the owner's bench (whose card is in the board,
+where their settings live) go in the git-ignored `CLAUDE.local.md` or
+`docs/private/`. Tracked files never link to `docs/private/`.
 
-## Wiki compatibility
+## Names and links
 
-The GitHub wiki flattens folders and names a page after its file, so:
+The pages are read in two places, on GitHub and on the website, which puts
+them all in one folder and names each after its file, so:
 
 - **File names are unique across `docs/`,** in the form `Prefix-Words.md`
   (`User-`, `Device-`, `Dev-`, `Port-`, `ADR-NNNN-`, `Future-`). Use letters,
-  digits and hyphens only (no dots or spaces): the wiki shows hyphens as
-  spaces in the page's name.
+  digits and hyphens only (no dots or spaces). A page's name is its address
+  on the website, so renaming one breaks links to it from elsewhere.
 - **Each page starts with one `#` heading** (its title) and a line naming
-  its readers. The copy to the wiki drops the heading, as the wiki shows the
-  page's name above it.
+  its readers.
 - **Link with relative paths that end in `.md`,** such as
   `[Editor internals](dev/software/Dev-Editor.md#undo)`. They work when
-  reading on GitHub, and the copy rewrites them into wiki links. Links to
-  source files are relative too (`../../../core/src/editor.c`); the copy
-  turns them into links to the file on GitHub.
+  reading on GitHub, and the website's builder turns them into links between
+  its pages. Links to source files are relative too
+  (`../../../core/src/editor.c`); on the website they lead to the file on
+  GitHub.
 - **Images go in `docs/images/`,** with unique names, linked relatively.
-- **`Home.md` is the front page and `_Sidebar.md` the sidebar.** Add every
-  new page to the sidebar.
-- `docs/private/` is never copied.
+- **`Home.md` is the front page and `_Sidebar.md` the list of pages.** Add
+  every new page to it.
+- `docs/private/` is never published.
 
 ## The website
 
@@ -89,21 +88,3 @@ frame and style are in `tools/site/`.
 `.github/workflows/site.yml` builds both on GitHub and publishes them on
 GitHub Pages at each push to `main` that changes them, so what is pushed is
 published.
-
-## Copying to the wiki
-
-`python3 tools/publish_wiki.py build DIR` writes the wiki's pages into an
-empty folder, to look at; `publish` clones the wiki, replaces its pages
-with the copy and commits, and `publish --push` also pushes. The copy
-flattens the folders, drops each page's title, turns links to pages into
-wiki links and links to other files into links to them on GitHub (on
-`main`, or `--ref`), and adds a footer saying the pages are generated.
-
-Nothing is published while `tools/check_docs.py` finds a problem or
-`docs/` has changes not committed. Each copy is one commit in the wiki
-naming the commit it came from. Edits made on GitHub are not kept: when
-the wiki has commits after the last copy, `publish` refuses until their
-changes are brought into `docs/` and it is run with `--overwrite`, which a
-newly turned-on wiki (only GitHub's first page) also needs once.
-
-The wiki stays off while the repository is private.

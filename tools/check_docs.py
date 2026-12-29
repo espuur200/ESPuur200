@@ -5,7 +5,7 @@
 
 Checks every Markdown file under docs/ (except docs/private/) and README.md:
 relative links lead to a file that exists, a #anchor to a heading in it,
-page names under docs/ are unique (the wiki flattens folders), and every
+page names under docs/ are unique (the website flattens folders), and every
 page under docs/ is in docs/_Sidebar.md. Links inside code are skipped.
 Exits 1 if anything is wrong.
 """
