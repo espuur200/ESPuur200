@@ -60,13 +60,12 @@ button[aria-pressed="true"] { color: var(--bg) !important; background: var(--fg)
 .tips li { margin: .3rem 0; }
 kbd { font: inherit; font-size: .9em; padding: .05em .4em; border: 1px solid var(--edge); border-radius: 4px; background: var(--key); }
 .foot { color: var(--dim); font-size: .85rem; }
-.foot a { color: inherit; }
+main a { color: inherit; }
 /* The licences page. */
 .text { max-width: 46rem; text-align: left; }
 .text h2 { margin: 2rem 0 .3rem; font-size: 1.15rem; }
 .text h3 { margin: 1.2rem 0 .3rem; font-size: 1rem; }
 .text p { margin: .4rem 0; }
-.text a { color: inherit; }
 .text summary { padding: .3rem 0; cursor: pointer; }
 .text pre { margin: .3rem 0 1rem; padding: .8rem; overflow-x: auto; background: var(--key); border: 1px solid var(--edge);
   border-radius: 6px; font: .78rem/1.45 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
