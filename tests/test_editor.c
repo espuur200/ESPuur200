@@ -465,11 +465,138 @@ static void test_wrap_cases(void)
     expect_rows("a\tbcd", 8, (size_t[]){5}, 1);
 }
 
+/* The rows `text` wraps to, each ended by '|' but the last. */
+static void expect_wrapped(const char *text, int cols, bool markdown, const char *expect)
+{
+    e200_editor e;
+    e200_editor_init(&e);
+    set_text(&e, text);
+    e.markdown = markdown;
+    e200_edit_view v = {e200_font_by_px(16), cols, 10};
+    char got[512];
+    size_t n = 0;
+    e200_row r;
+    e200_editor_row_from(&e, &v, 0, &r);
+    for (;;) {
+        n += e200_buf_copy(&e.buf, r.start, r.end - r.start, got + n);
+        if (r.next == E200_NO_ROW || n > sizeof got / 2) break;
+        got[n++] = '|';
+        e200_editor_row_from(&e, &v, r.next, &r);
+    }
+    got[n] = '\0';
+    if (strcmp(got, expect) != 0) printf("%d cells: got %s, expected %s\n", cols, got, expect);
+    CHECK(strcmp(got, expect) == 0);
+    e200_editor_free(&e);
+}
+
+/* Japanese line breaking (kinsoku). */
+static void test_wrap_kinsoku(void)
+{
+    /* The paragraph the rule was asked for with, at the width it showed. */
+    expect_wrapped("日記は、いつも三日で終わる。四日目になると、書くことがなくなる。"
+                   "でも今日は、日記のほうが、私を待っていた。", 45, true,
+                   "日記は、いつも三日で終わる。四日目になると、|"
+                   "書くことがなくなる。でも今日は、日記のほう|"
+                   "が、私を待っていた。");
+    /* Closing signs, one by one: the character before goes down with it. */
+    static const char *const closing[] = {
+        "、", "。", "，", "．", "・", "？", "！", "：", "；", "」", "』", "）", "】", "〕", "］",
+        "｝", "〉", "》", "ー", "々", "ゝ", "〜", "っ", "ゃ", "ぁ", "ッ", "ョ", "ィ", "ヶ",
+    };
+    for (size_t i = 0; i < sizeof closing / sizeof closing[0]; i++) {
+        char text[64], expect[64];
+        snprintf(text, sizeof text, "日本語%s日本", closing[i]);
+        snprintf(expect, sizeof expect, "日本|語%s日|本", closing[i]);
+        expect_wrapped(text, 6, false, expect);
+        expect_wrapped(text, 7, false, expect); /* a cell to spare does not help */
+        /* With room for it the row is filled. */
+        snprintf(expect, sizeof expect, "日本語%s|日本", closing[i]);
+        expect_wrapped(text, 8, false, expect);
+    }
+    static const char *const opening[] = {"「", "『", "（", "【", "〔", "［", "｛", "〈", "《"};
+    for (size_t i = 0; i < sizeof opening / sizeof opening[0]; i++) {
+        char text[64], expect[64];
+        snprintf(text, sizeof text, "日本%s語日本", opening[i]);
+        snprintf(expect, sizeof expect, "日本|%s語日|本", opening[i]);
+        expect_wrapped(text, 6, false, expect);
+        expect_wrapped(text, 7, false, expect);
+    }
+    /* Runs of them go down together. */
+    expect_wrapped("日本語です。」と", 12, false, "日本語で|す。」と");
+    expect_wrapped("日本「『語", 8, false, "日本|「『語");
+    expect_wrapped("日本シャッター", 8, false, "日本|シャッ|ター");
+    /* Plain kana and kanji still break anywhere. */
+    expect_wrapped("つやあツヤア", 4, false, "つや|あツ|ヤア|");
+    /* A word before the sign goes down whole; so does one in brackets. */
+    expect_wrapped("日本 word、日", 9, false, "日本 |word、日");
+    expect_wrapped("日本（word）", 10, false, "日本|（word）");
+    /* English signs against full-width text follow the rules too. */
+    expect_wrapped("日本語, 日", 6, false, "日本|語, 日|");
+    expect_wrapped("日本(語)日", 5, false, "日本|(語)|日");
+    /* English by itself wraps as it did: signs may follow a space. */
+    expect_wrapped("see .profile", 6, false, "see |.profi|le");
+    expect_wrapped("abcdef.gh", 6, false, "abcdef|.gh");
+    expect_wrapped("ab (cd", 4, false, "ab |(cd");
+    /* A word too long for the row is cut early rather than before a sign
+     * or after an opening bracket. */
+    expect_wrapped("abcdef、", 6, false, "abcde|f、");
+    expect_wrapped("「abcdefg", 4, false, "「ab|cdef|g");
+    /* Where the rules cannot be met, a plain break. */
+    expect_wrapped("日、本", 2, false, "日|、|本|");
+    expect_wrapped("日、本", 3, false, "日|、|本");
+    expect_wrapped("「日」", 2, false, "「|日|」|");
+    expect_wrapped("日。。。。。本", 6, false, "日。。|。。。|本");
+    expect_wrapped("日、", 1, false, "日|、|");
+    /* The end of a line on a full row still gets a row of its own, and a
+     * line break before a sign is the writer's. */
+    expect_wrapped("日本。", 6, false, "日本。|");
+    expect_wrapped("日本\n。", 6, false, "日本|。");
+    /* A hanging row keeps the rules in the cells it has. */
+    expect_wrapped("- 日本語、日本語、日", 8, true, "- 日本|語、日|本語、|日");
+}
+
+/* The cursor over rows broken by the rules: the blank cells left at the
+ * end of a row are not a place to be, and Up and Down keep the column. */
+static void test_kinsoku_cursor(void)
+{
+    e200_editor e;
+    e200_editor_init(&e);
+    set_text(&e, "日本語、日本語"); /* 日本 | 語、日 | 本語 */
+    e200_edit_view v = {e200_font_by_px(16), 6, 5};
+    e200_row r;
+    e200_editor_row_of(&e, &v, 6, &r); /* 語, which went down */
+    CHECK_EQ(r.start, 6);
+    CHECK_EQ(r.end, 15);
+    e.cursor = 12; /* 日, at cell 4 */
+    e200_editor_move(&e, &v, E200_MOVE_UP, false);
+    CHECK_EQ(e.cursor, 3); /* the row above ends before cell 4 */
+    e200_editor_move(&e, &v, E200_MOVE_DOWN, false);
+    CHECK_EQ(e.cursor, 12);
+    /* Selecting down takes the characters between, across the break. */
+    e.cursor = 3;
+    e.goal_col = -1;
+    e200_editor_move(&e, &v, E200_MOVE_DOWN, true);
+    size_t from, to;
+    CHECK(e200_editor_selection(&e, &from, &to));
+    CHECK_EQ(from, 3);
+    CHECK_EQ(to, 9);
+    /* Typing the sign at the end of a full row takes the character before
+     * the cursor down with it, and the cursor along. */
+    set_text(&e, "日本語");
+    e.cursor = 9;
+    CHECK(e200_editor_insert(&e, "。", 3));
+    e200_editor_row_of(&e, &v, e.cursor, &r);
+    CHECK_EQ(r.start, 6);
+    CHECK_EQ(e.cursor, 12);
+    e200_editor_free(&e);
+}
+
 static char *random_text(size_t *len)
 {
     static const char *const pieces[] = {
         "a", "bc", " ", " ", "word", "\n", "\t", KANJI_NI, KANJI_HON, KANJI_GO,
         "\xEF\xBD\xB6" /* half-width katakana */, "\xFF" /* malformed */, "longerword",
+        "、", "。", "」", "「", "（", "ー", "っ", ",", ")", "(",
     };
     size_t n = rnd(120);
     char *s = malloc(n * 12 + 1);
@@ -498,23 +625,41 @@ static int row_width(const e200_editor *e, const e200_edit_view *v, const e200_r
     return col;
 }
 
+/* Whether the line-breaking rules let a row end before p, for the pieces
+ * random_text is made of. */
+static bool kinsoku_ok(const e200_editor *e, size_t p)
+{
+    size_t nx;
+    uint32_t cp = e200_buf_decode(&e->buf, p, &nx);
+    uint32_t prev = e200_buf_decode(&e->buf, e200_buf_prev(&e->buf, p), &nx);
+    bool closing = cp == 0x3001 || cp == 0x3002 || cp == 0x300D || cp == 0x30FC || cp == 0x3063;
+    bool opening = prev == 0x300C || prev == 0xFF08;
+    if (prev >= 0x3000 && prev < 0xFF61 && (cp == ',' || cp == ')')) closing = true;
+    if (cp >= 0x3000 && cp < 0xFF61 && prev == '(') opening = true;
+    return !closing && !opening;
+}
+
 /* Properties that must hold for any text and any width. */
 static void test_wrap_properties(void)
 {
     int bad_width = 0, bad_chain = 0, bad_empty = 0, bad_rowof = 0, bad_end = 0;
-    for (int round = 0; round < 300; round++) {
+    int bad_kinsoku = 0, fallbacks = 0;
+    for (int round = 0; round < 600; round++) {
         size_t len;
         char *text = random_text(&len);
         e200_editor e;
         e200_editor_init(&e);
         e200_buf_insert(&e.buf, 0, text, len);
-        e200_edit_view v = {e200_font_by_px(16), 4 + (int)rnd(30), 5};
+        /* Narrow windows too, where the rules cannot always be met. */
+        e200_edit_view v = {e200_font_by_px(16), 2 + (int)rnd(32), 5};
 
         e200_row r;
         size_t start = 0, guard = 0;
         for (;;) {
             e200_editor_row_from(&e, &v, start, &r);
-            if (row_width(&e, &v, &r) > v.cols) bad_width++;
+            /* No wider than the window, but for one character that is. */
+            if (row_width(&e, &v, &r) > v.cols && r.end != e200_buf_next(&e.buf, r.start))
+                bad_width++;
             if (r.end < r.start) bad_chain++;
             /* Only a row holding nothing but a line end may be empty. */
             if (r.end == r.start && !r.ends_line) bad_empty++;
@@ -528,6 +673,15 @@ static void test_wrap_properties(void)
                 e200_row q;
                 e200_editor_row_of(&e, &v, r.end, &q);
                 if (q.start != r.start) bad_rowof++;
+            }
+            /* A row breaks against the rules only when no shorter one would
+             * have kept them. */
+            if (!r.ends_line && r.end < len && e200_buf_at(&e.buf, r.end) != '\n' &&
+                !kinsoku_ok(&e, r.end)) {
+                fallbacks++;
+                for (size_t p = e200_buf_next(&e.buf, r.start); p < r.end;
+                     p = e200_buf_next(&e.buf, p))
+                    if (kinsoku_ok(&e, p)) bad_kinsoku++;
             }
             if (r.next == E200_NO_ROW) break;
             /* Rows are contiguous: the next starts at this row's end, or just
@@ -548,6 +702,8 @@ static void test_wrap_properties(void)
     CHECK_EQ(bad_empty, 0);
     CHECK_EQ(bad_rowof, 0);
     CHECK_EQ(bad_end, 0);
+    CHECK_EQ(bad_kinsoku, 0);
+    CHECK(fallbacks > 0); /* the narrow windows were tried */
 }
 
 /* ---- Movement and editing ----------------------------------------------- */
@@ -1380,6 +1536,7 @@ static void test_row_cache(void)
     static const char *const pieces[] = {
         "word ", "# Head ", "**bold** ", "- item ", "\t", "\n", "\n\n", KANJI_NI KANJI_HON,
         "> quote ", "`code` ", "```\n", "x", "a long run of words to wrap the row ",
+        "、", "。」", "「", "ー",
     };
     enum { W = 330, H = 120 };
     static uint8_t a_bits[E200_FB_BYTES(W, H)], b_bits[E200_FB_BYTES(W, H)];
@@ -1453,6 +1610,8 @@ int main(void)
     test_buf_files();
     test_safe_save();
     test_wrap_cases();
+    test_wrap_kinsoku();
+    test_kinsoku_cursor();
     test_wrap_properties();
     test_movement();
     test_editing_and_undo();

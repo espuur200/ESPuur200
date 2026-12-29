@@ -182,7 +182,6 @@ stray characters in a reading and was rightly not offered.
   Backspace deletes from the end.
 - No half-width katakana and no full-width letters. No conversion of
   English words or of text already in the note (reconversion).
-- Japanese line-breaking rules are still not applied by the editor.
 - Lookup and cost-table reads have not been measured on an SD card. A
   30-kana sentence needs a few hundred block and row reads when nothing is
   cached.

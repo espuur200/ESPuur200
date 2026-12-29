@@ -55,8 +55,9 @@ dictionary reader and converter of Japanese input (once, when created).
 Text is soft-wrapped to the width of the window:
 
 - A row may break after a space or tab, and before or after any full-width
-  character. Japanese line-breaking rules (kinsoku) are not applied yet.
-- A word longer than the row is cut where it runs out.
+  character, except where the Japanese line-breaking rules below forbid it.
+- A word longer than the row is cut where it runs out, or a character or
+  so earlier where the cut would go against those rules.
 - A full-width character is never split.
 - When a row is exactly full, the end of the line goes on a row of its own.
   This guarantees every cursor position has a cell to be drawn in.
@@ -75,6 +76,40 @@ needed. Nothing is cached. A row knows where its logical line starts
 (`e200_row.line_start`), so walking down the rows does not look back for
 it; only a row asked for by its start alone (`e200_editor_row_from`) in a
 note looks back to its line's start, for the hang.
+
+### Japanese line breaking
+
+Since 2026-12-30 the rows keep the basic Japanese line-breaking rules
+(kinsoku). The characters are listed in `no_row_start` and `no_row_end` in
+`editor.c`, and `may_part` applies them:
+
+- No row starts with closing punctuation or a closing bracket or quote
+  (`、。，．・：；？！」』）】` and the like), a wave dash, a voicing or
+  iteration mark (`゛゜々ゝヽ`), the long-vowel mark `ー` or small kana
+  (`っゃァヶ`); the half-width forms count too.
+- No row ends with an opening bracket or quote (`「『（【` and the like).
+- The character before the sign goes down with it (or the opening bracket
+  goes down to its text), and the row above ends short. Nothing hangs in
+  the margin and nothing is squeezed: text is on a grid of cells, and the
+  cursor needs a cell inside the window at every position.
+- The signs English shares (`!),.:;?]}`, `([{`, curly quotes) count only
+  beside full-width text, so English by itself wraps as before: `.profile`
+  after a space may start a row.
+- A row is cut at the last break the rules allow. If it has none, as in a
+  word or a run of signs too long for it, it is cut at the last place that
+  keeps the rules, inside a word if need be; and if there is none of those
+  either, as in a window two or three cells wide, where it runs out.
+
+`ー` and small kana are in the list by decision. Styles differ: strict
+setting forbids them at the start of a row, looser ones allow them to keep
+lines even. Rows here are ragged at the right anyway, so the strict rule
+costs a blank or two at the end of a row, and a row that starts with `ー`
+or `っ` reads badly.
+
+Not covered: pairs that should stay together (`……`, `――`, a number and
+its unit), and a space between an opening bracket and its text. Filer's
+File View wraps by itself (`view_layout` in `app_filer.c`) and does not
+apply the rules.
 
 ## Cursor and selection
 

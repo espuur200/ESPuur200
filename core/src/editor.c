@@ -131,14 +131,81 @@ static int hang_cells(const e200_editor *e, const e200_edit_view *v, size_t ls)
     return col * 2 > cols ? 0 : col;
 }
 
+/* The Japanese line-breaking rules (kinsoku; docs/dev/software/Dev-Editor.md,
+ * "Japanese line breaking"). Characters a row should not start with: closing
+ * punctuation and brackets, iteration marks, the long-vowel mark and small
+ * kana. */
+static bool no_row_start(uint32_t cp)
+{
+    if (cp >= 0x3400 && cp <= 0x9FFF) return false; /* kanji, the common case */
+    switch (cp) {
+    case '!': case ')': case ',': case '.': case ':': case ';': case '?': case ']': case '}':
+    case 0x2010: case 0x2013: case 0x2019: case 0x201D:              /* hyphen, en dash, quotes */
+    case 0x203C: case 0x2047: case 0x2048: case 0x2049:              /* !! ?? ?! !? */
+    case 0x3001: case 0x3002: case 0x3005: case 0x303B:              /* comma, stop, iteration */
+    case 0x3009: case 0x300B: case 0x300D: case 0x300F: case 0x3011: /* closing brackets */
+    case 0x3015: case 0x3017: case 0x3019: case 0x301B:
+    case 0x301C: case 0x301E: case 0x301F:                           /* wave dash, closing quotes */
+    case 0x3041: case 0x3043: case 0x3045: case 0x3047: case 0x3049: /* small hiragana */
+    case 0x3063: case 0x3083: case 0x3085: case 0x3087: case 0x308E:
+    case 0x3095: case 0x3096:
+    case 0x3099: case 0x309A: case 0x309B: case 0x309C:              /* voicing marks */
+    case 0x309D: case 0x309E:                                        /* iteration */
+    case 0x30A0:                                                     /* double hyphen */
+    case 0x30A1: case 0x30A3: case 0x30A5: case 0x30A7: case 0x30A9: /* small katakana */
+    case 0x30C3: case 0x30E3: case 0x30E5: case 0x30E7: case 0x30EE:
+    case 0x30F5: case 0x30F6:
+    case 0x30FB: case 0x30FC: case 0x30FD: case 0x30FE:              /* dot, long vowel, iteration */
+    case 0xFF01: case 0xFF09: case 0xFF0C: case 0xFF0E: case 0xFF1A: /* full-width ! ) , . : */
+    case 0xFF1B: case 0xFF1F: case 0xFF3D: case 0xFF5D: case 0xFF5E: /* ; ? ] } ~ */
+    case 0xFF60: case 0xFF61: case 0xFF63: case 0xFF64: case 0xFF65: /* )), half-width kana's own */
+    case 0xFF9E: case 0xFF9F:
+        return true;
+    default:
+        /* Small katakana for Ainu; half-width small kana and long vowel. */
+        return (cp >= 0x31F0 && cp <= 0x31FF) || (cp >= 0xFF67 && cp <= 0xFF70);
+    }
+}
+
+/* Characters a row should not end with: opening brackets and quotes. */
+static bool no_row_end(uint32_t cp)
+{
+    switch (cp) {
+    case '(': case '[': case '{':
+    case 0x2018: case 0x201C:
+    case 0x3008: case 0x300A: case 0x300C: case 0x300E: case 0x3010:
+    case 0x3014: case 0x3016: case 0x3018: case 0x301A: case 0x301D:
+    case 0xFF08: case 0xFF3B: case 0xFF5B: case 0xFF5F: case 0xFF62:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* Whether the rules let a row end after `prev` and the next start with
+ * `cp`; the flags say which are full-width. The signs English shares count
+ * only against full-width text, so that English wraps as it always has
+ * (".profile" or ":)" after a space may start a row). */
+static bool may_part(uint32_t prev, bool prev_wide, uint32_t cp, bool wide)
+{
+    bool blank = prev == ' ' || prev == '\t';
+    if ((cp >= 0x3000 || prev_wide || (wide && !blank)) && no_row_start(cp)) return false;
+    return !((prev >= 0x3000 || prev_wide || wide) && no_row_end(prev));
+}
+
 /* The row starting at `start` in the logical line starting at `ls`. */
 static void row_at(const e200_editor *e, const e200_edit_view *v, size_t start, size_t ls,
                    e200_row *r)
 {
     const e200_buf *b = &e->buf;
     size_t len = e200_buf_len(b);
-    size_t pos = start, brk = 0;
-    bool have_brk = false;
+    /* Where the row can be cut: at the last break the rules allow, else,
+     * in a word or a run too long for the row, at the last place where they
+     * hold, else (a narrow window) where it runs out. A cut is always past
+     * `start`, so `start` stands for none. */
+    size_t pos = start, brk = start, cut = start;
+    uint32_t prev = 0;
+    bool prev_wide = false;
     int cols = v->cols > 0 ? v->cols : 1;
     int col = (e->markdown && start != ls) ? hang_cells(e, v, ls) : 0;
 
@@ -164,23 +231,22 @@ static void row_at(const e200_editor *e, const e200_edit_view *v, size_t start, 
         uint32_t cp = e200_buf_decode(b, pos, &nx);
         int w = char_cells(v->font, cp, col);
         bool wide = (w == 2 && cp != '\t');
-        if (wide && pos > start) {
-            brk = pos; /* a line may break before a full-width character */
-            have_brk = true;
+        if (pos > start && may_part(prev, prev_wide, cp, wide)) {
+            cut = pos;
+            /* A break: before or after a full-width character, or after a
+             * space. */
+            if (wide || prev_wide || prev == ' ' || prev == '\t') brk = pos;
         }
         if (col + w > cols && pos > start) {
-            size_t cut = have_brk ? brk : pos;
-            r->end = cut;
-            r->next = cut;
+            r->end = brk > start ? brk : cut > start ? cut : pos;
+            r->next = r->end;
             r->ends_line = false;
             return;
         }
         col += w;
         pos = nx;
-        if (cp == ' ' || cp == '\t' || wide) {
-            brk = pos; /* and after a space or a full-width character */
-            have_brk = true;
-        }
+        prev = cp;
+        prev_wide = wide;
     }
 }
 

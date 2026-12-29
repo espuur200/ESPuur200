@@ -14,9 +14,8 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   tested: [Sync](Future-Sync.md).
 - **Completion in the middle of a line.** Today the text after the cursor
   is not sent ([Completion, known limits](../dev/software/Dev-Completion.md#known-limits)).
-- **Japanese line-breaking rules** in the editor, reconversion of text
-  already in the note, and the conversion limits listed in
-  [Japanese input, known limits](../dev/software/Dev-Japanese-Input.md#known-limits).
+- **Reconversion** of Japanese text already in the note, and the
+  conversion limits listed in [Japanese input, known limits](../dev/software/Dev-Japanese-Input.md#known-limits).
 - **Vault on a large card.** The switcher, Search Notes and Backlinks have
   not been measured on an SD card with a large vault; renames do not yet
   change the links to a note ([Vault, known limits](../dev/software/Dev-Vault.md#known-limits)).
