@@ -6,7 +6,8 @@ M5Stack's CoreS3-SE: an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, a 320×2
 
 ## Flashing
 
-Its firmware is the ESP-IDF v6.1.1 project in `port/cores3`.
+[Installing the firmware](../User-Firmware.md) has the files to download and how to write
+them. To build it instead, it is the ESP-IDF v6.1.1 project in `port/cores3`:
 
 ```sh
 . ~/esp/esp-idf/export.sh

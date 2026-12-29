@@ -13,25 +13,16 @@ Each board has a page of its own: [M5Stack CoreS3-SE](devices/Device-CoreS3-SE.m
 
 ## Putting the firmware on it
 
-The firmware is built from this repository with ESP-IDF v6.1.1. With ESP-IDF installed under `~/esp` (the setup is in the ESP-IDF
-documentation; install it for the `esp32s3` target, and `esp32p4` for the Tab5):
-
-```sh
-. ~/esp/esp-idf/export.sh                      # in each shell that builds firmware
-idf.py -C port/cores3 build                    # build output in port/cores3/build
-idf.py -C port/cores3 -p /dev/ttyACM0 flash monitor
-idf.py -C port/tab5 build                      # the Tab5
-idf.py -C port/crowpanel579 build              # the CrowPanel e-paper board
-idf.py -C port/crowpanel579 -p /dev/ttyUSB0 flash
-```
-
-Each board's page has its port and flashing details. More on the builds is in [Building and testing](../dev/Dev-Building-and-Testing.md).
+The firmware is ready to download, and a browser can write it to the board:
+[Installing the firmware](User-Firmware.md) has the files and the steps, for a
+new board and for an update. To build it from the source instead, see
+[Building and testing](../dev/Dev-Building-and-Testing.md#the-firmware).
 
 ## The first start
 
 The firmware starts the editor on the board's panel, with
-keys from a Bluetooth LE keyboard (below) or typed into `idf.py monitor`,
-both at once: what you type into the monitor goes to the board as
+keys from a Bluetooth LE keyboard (below) or, on a computer with ESP-IDF, typed
+into `idf.py monitor`, both at once: what you type into the monitor goes to the board as
 key presses (arrows, function keys, Ctrl and Alt chords as your terminal
 sends them, Enter, and UTF-8 text). The monitor keeps Ctrl+] (exit) and
 Ctrl+T (its menu) for itself; press Ctrl+T twice to send one. Notes are
@@ -44,22 +35,11 @@ the board's flash, apart from the notes. Japanese input converts with the
 dictionary on the card ([Japanese input](User-Japanese-Input.md#the-dictionary)); without it, it gives kana only.
 
 The smoothed fonts (Character Size's 20 to 32 dot, and Setup's smoothed
-16-dot font) are copied into a flash partition of their own on the
-CoreS3-SE, the Tab5 and the CrowPanel, once the firmware is flashed, from
-a shell with ESP-IDF's environment:
-
-```sh
-python3 tools/device_fonts.py                        # build/fonts.bin, about 25 seconds
-python3 tools/make_fonts.py --sizes 16,20,24,28 -o crowpanel-fonts.bin
-python3 tools/device_fonts.py -p /dev/ttyUSB0 crowpanel-fonts.bin   # the CrowPanel's 3008 KB
-```
-
-The tool checks the file and that it fits, writes it and restarts the
-board. Without it the board has the bitmap fonts only. The fonts are
-under the SIL Open Font License; Help's About in Notes, Calc and Filer
-leads to Fonts Licence, which shows the copyright and the licence's text
-from the file on the board (a file made before 2026-12-10 carries no text
-to show: make it again).
+16-dot font) come with the full firmware file. On a board whose firmware was
+[built from the source](../dev/Dev-Building-and-Testing.md#the-smoothed-fonts-on-a-board)
+they are copied separately; without them it has the bitmap fonts only. The
+fonts are under the SIL Open Font License; Help's About in Notes, Calc and
+Filer leads to Fonts Licence, which shows the copyright and the licence's text.
 
 ## Settings
 

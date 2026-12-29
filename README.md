@@ -95,6 +95,9 @@ The project is in early development.
 [In your browser](https://espuur200.github.io/ESPuur200/demo/), on a computer, a tablet
 or a phone, with nothing to install.
 
+On one of the three boards: [download the firmware and write it to the
+board](docs/user/User-Firmware.md) from a browser.
+
 Or the simulator, on Ubuntu 24.04:
 
 ```sh
@@ -125,7 +128,8 @@ the M+ font in `third_party/mplus` and the Misaki font in
 not, commercially too; see the files in those directories.
 
 libssh2 in `third_party/libssh2` is under the BSD 3-clause licence; see
-its `COPYING`. A firmware binary contains it, so its notice goes with one.
+its `COPYING`. A firmware binary contains it, so its notice goes with one
+(`espuur200-licences.txt` in each release).
 The same holds for miniz's inflater in `third_party/miniz`, under the MIT
 licence (its `LICENSE`), Opus in `third_party/opus`, under the BSD 3-clause
 licence (its `COPYING`), and, on the boards that join a tailnet, MicroLink in

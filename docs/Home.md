@@ -19,8 +19,10 @@ not affiliated with or endorsed by HP.
 
 ## Using it
 
-- [Getting started](user/User-Getting-Started.md): choosing a board, putting
-  the firmware on it, the first start.
+- [Getting started](user/User-Getting-Started.md): choosing a board, the first
+  start, the settings.
+- [Installing the firmware](user/User-Firmware.md): the files to download for
+  each board, and writing them to it.
 - The boards: [M5Stack CoreS3-SE](user/devices/Device-CoreS3-SE.md),
   [M5Stack Tab5 with its keyboard](user/devices/Device-Tab5.md),
   [CrowPanel 5.79-inch e-paper](user/devices/Device-CrowPanel-579.md).

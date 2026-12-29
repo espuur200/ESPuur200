@@ -50,7 +50,61 @@ from the device, and its check, which runs in Node.
 
 ## The firmware
 
-Each board is an ESP-IDF v6.1.1 project in `port/`; see [Getting started](../user/User-Getting-Started.md#putting-the-firmware-on-it) for the commands and [Port layer](hardware/Dev-Port-Layer.md) for how the projects are laid out. The bench build with its console on UART0, and the tools that measure the board, are in [Bench and measurement](hardware/Dev-Bench.md).
+People using a board download the firmware ([Installing the firmware](../user/User-Firmware.md)); this is how it is built.
+
+Each board is an ESP-IDF v6.1.1 project in `port/`; [Port layer](hardware/Dev-Port-Layer.md) has how the projects are laid out. With ESP-IDF installed under `~/esp` (the setup is in the ESP-IDF documentation; install it for the `esp32s3` target, and `esp32p4` for the Tab5):
+
+```sh
+. ~/esp/esp-idf/export.sh                      # in each shell that builds firmware
+idf.py -C port/cores3 build                    # build output in port/cores3/build
+idf.py -C port/cores3 -p /dev/ttyACM0 flash monitor
+idf.py -C port/tab5 build                      # the Tab5
+idf.py -C port/crowpanel579 build              # the CrowPanel e-paper board
+idf.py -C port/crowpanel579 -p /dev/ttyUSB0 flash
+```
+
+Each board's page has its port and what is particular to it: [CoreS3-SE](../user/devices/Device-CoreS3-SE.md#flashing), [Tab5](../user/devices/Device-Tab5.md#flashing), [CrowPanel](../user/devices/Device-CrowPanel-579.md#flashing). The bench build with its console on UART0, and the tools that measure the board, are in [Bench and measurement](hardware/Dev-Bench.md).
+
+### The smoothed fonts on a board
+
+`idf.py flash` does not write the smoothed fonts. They have a flash partition
+of their own on the CoreS3-SE, the Tab5 and the CrowPanel, filled once the
+firmware is on the board, from a shell with ESP-IDF's environment:
+
+```sh
+python3 tools/device_fonts.py                        # build/fonts.bin, about 25 seconds
+python3 tools/make_fonts.py --sizes 16,20,24,28 -o crowpanel-fonts.bin
+python3 tools/device_fonts.py -p /dev/ttyUSB0 crowpanel-fonts.bin   # the CrowPanel's 3008 KB
+```
+
+The tool checks the file and that it fits, writes it and restarts the board.
+A file made before 2026-12-10 carries no licence text for Help to show: make
+it again.
+
+### Releases
+
+`.github/workflows/firmware.yml` builds the three target boards' firmware on
+GitHub, in Espressif's ESP-IDF v6.1.1 container, at each push to `main` that
+changes it, and keeps the files for two weeks with the run ("espuur200-firmware"
+under Artifacts, for people signed in to GitHub). `tools/package_firmware.py`
+makes the files from the builds and says what is in each.
+
+A tag `vN.N.N` publishes them as a release, which the links in
+[Installing the firmware](../user/User-Firmware.md) then lead to:
+
+```sh
+git tag -a v0.1.0 -m "ESPuur200 Firmware v0.1.0"
+git push origin v0.1.0
+```
+
+- The firmware's version is `git describe`'s, so it is the tag's; the release
+  stops if a board's says another. The board logs it at start-up, and
+  `esptool image-info` shows it for a file.
+- A tag with a hyphen (`v0.2.0-rc1`) becomes a pre-release, which the user
+  page's links pass over.
+- Try the full and the update file on a board before the tag. When a partition
+  moves or the bootloader must change, the update file is not enough: say in
+  the release's notes that the full file is needed.
 
 ## Tests
 

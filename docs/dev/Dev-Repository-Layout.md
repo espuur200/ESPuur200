@@ -15,6 +15,7 @@ Written for people working on ESPuur200's code or hardware.
 | `port/crowpanel579/` | ESP-IDF project for Elecrow's CrowPanel ESP32-S3 5.79" E-Paper, the same for that board: the test bed for the Palmtop. |
 | `cmake/e200core.cmake` | The core's source list and font generation, used by both the desktop build and the ESP-IDF component. |
 | `tools/build_site.py`, `tools/site/` | Builds the website from `docs/` and the web demo; `.github/workflows/site.yml` runs it on GitHub. |
+| `tools/package_firmware.py` | Makes the files people download from the boards' builds; `.github/workflows/firmware.yml` runs it on GitHub ([Releases](Dev-Building-and-Testing.md#releases)). |
 | `tools/bdf2c.py` | Converts BDF fonts to C sources at build time. |
 | `tools/fetch_mozc.py` | Downloads the dictionary sources into `third_party/mozc`. |
 | `tools/mkdict.py` | Builds the conversion dictionary (`build/dict.bin`) from them. |

@@ -4,6 +4,7 @@
 
 **Using it**
 - [Getting started](user/User-Getting-Started.md)
+- [Installing the firmware](user/User-Firmware.md)
 - [Keys](user/User-Keys.md)
 - [Editor](user/User-Editor.md)
 - [Notes and links](user/User-Notes-and-Links.md)

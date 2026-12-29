@@ -10,11 +10,18 @@ four shades (black, two greys and white), with a waveform of its own, about
 SD card; its USB-C socket goes to a CH340 serial chip, so its console is
 `/dev/ttyUSB0` at 115200 baud (the tools take `-p /dev/ttyUSB0`).
 
+## Flashing
+
+[Installing the firmware](../User-Firmware.md) has the files to download and how to write
+them. To build it instead:
+
 ```sh
 . ~/esp/esp-idf/export.sh
 idf.py -C port/crowpanel579 build
 idf.py -C port/crowpanel579 -p /dev/ttyUSB0 flash
 ```
+
+## The screen
 
 Each character goes up black at once (Crisp). Setup's Display, E-paper,
 offers Soft instead: a character shows sooner (about 75 ms) and darkens a
@@ -23,6 +30,8 @@ screen (another app) comes up with a full refresh, which flashes the panel
 for about two seconds; so does the screen going off after a good deal of
 typing, which clears what the changes left. Fn+Space on the LXM5x5 keyboard,
 or Ctrl+Alt+R on any keyboard, asks for one at any time.
+
+## Power
 
 When it sleeps, the glass keeps the last screen, with a crescent moon at
 the right of the top row: the moon alone after a minute without a key

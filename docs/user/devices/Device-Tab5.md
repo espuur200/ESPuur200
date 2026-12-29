@@ -18,9 +18,14 @@ on this board, the power button does not save the session, and there is
 no deep standby.
 
 Units with the ILI9881C display (the first production run, with touch at
-I2C address 0x14) are not supported yet: the screen stays dark.
+I2C address 0x14) are not supported yet: the screen stays dark. Nor are units
+whose ESP32-P4 is chip revision 3 or newer: the firmware is built for the
+earlier ones and does not start on them.
 
 ## Flashing
+
+[Installing the firmware](../User-Firmware.md) has the files to download and how to write
+them. To build it instead:
 
 ```sh
 . ~/esp/esp-idf/export.sh            # ESP-IDF installed for the esp32p4 target
@@ -33,8 +38,8 @@ The Type-C port is the board's USB console. It comes back as a new
 a flash fails because the board is busy, hold the power button until the
 green LED blinks fast (download mode) and try again.
 
-On a new board, erase the settings partition once, as the factory
-firmware's data fills it:
+A new board flashed this way needs its settings partition erased once, as the
+factory firmware's data fills it (the full file to download does that by itself):
 
 ```sh
 esptool erase-region 0x610000 0x100000

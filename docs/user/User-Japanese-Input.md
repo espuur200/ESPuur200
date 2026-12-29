@@ -59,7 +59,8 @@ the Space waits for the offer (a real request).
 
 On the device:
 
-The dictionary is `build/dict.bin`, the same file the simulator uses,
+The dictionary can be [downloaded](User-Firmware.md#the-japanese-dictionary)
+ready for the card. Built from the source, it is `build/dict.bin`, the same file the simulator uses,
 copied onto the card as `.esp200/dict.bin` (the vault does not list
 names starting with a dot). Copy it with a card reader, or close the
 monitor and send it over the USB console:
