@@ -12,8 +12,9 @@ import hashlib
 import os
 import sys
 import tempfile
-import urllib.request
 import zipfile
+
+from fetch_mozc import download
 
 RELEASE = "Sans2.004"
 URL = ("https://github.com/notofonts/noto-cjk/releases/download/%s/"
@@ -55,8 +56,8 @@ def main():
         return
     with tempfile.TemporaryDirectory() as tmp:
         archive = os.path.join(tmp, "fonts.zip")
-        print("fetch  " + URL.rsplit("/", 1)[1] + " (about 28 MB)")
-        urllib.request.urlretrieve(URL, archive)
+        print("fetch  " + URL.rsplit("/", 1)[1] + " (about 28 MB)", flush=True)
+        download(URL, archive)
         if sha256(archive) != ZIP_SHA256:
             sys.exit("the archive's checksum does not match; nothing was installed")
         with zipfile.ZipFile(archive) as z:
