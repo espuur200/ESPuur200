@@ -605,6 +605,16 @@ int e200_hal_display_rotation(int degrees)
     return rotation;
 }
 
+/* E200_SIM_FIRMWARE=VERSION: Setup shows that version and the day the
+ * simulator was built, as a board shows its firmware's. Without it Setup
+ * leaves the part out. */
+const e200_firmware *e200_hal_firmware(void)
+{
+    static e200_firmware fw = {NULL, __DATE__};
+    fw.version = getenv("E200_SIM_FIRMWARE");
+    return fw.version ? &fw : NULL;
+}
+
 /* E200_SIM_BLE=NAME: a Bluetooth keyboard of that name, paired and
  * connected, for Setup's Bluetooth row. Pair opens the window that no
  * keyboard comes into (the one there is let go meanwhile and back after

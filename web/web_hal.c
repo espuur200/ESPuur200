@@ -298,6 +298,8 @@ const char *e200_hal_calc_file(void) { return "/session-calc.txt"; }
 
 /* ---- What a page has not got ------------------------------------------ */
 
+const e200_firmware *e200_hal_firmware(void) { return NULL; }
+
 bool e200_hal_ble_kbd_state(e200_ble_kbd_state *st)
 {
     memset(st, 0, sizeof *st);

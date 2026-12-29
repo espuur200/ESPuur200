@@ -68,6 +68,10 @@ two-minute window that no keyboard comes into, the one paired coming back
 after it (`E200_SIM_BLE='ZMK Keyboard' ./build/esp200-sim --screenshot
 shot.png --keys 'Apps s Down*10 Enter' notes.md` shows its box).
 
+It is no firmware either, so Setup has no Firmware part, unless
+`E200_SIM_FIRMWARE=VERSION` in the environment gives it a version to show;
+the day is the one the simulator was built.
+
 A key script is words separated by spaces: a key name (`F4`, `Enter`,
 `PgDn`), a key with modifiers (`Ctrl+S`, `Shift+Down`), one character (`a`,
 `Space`), text in double quotes, or any of these followed by `*N` to repeat

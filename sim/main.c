@@ -97,6 +97,8 @@ static void usage(const char *argv0)
            "                       with its rows: what an e-paper panel refreshes\n"
            "  E200_SIM_BLE=NAME    (environment) a pretend Bluetooth keyboard, paired\n"
            "                       and connected, for Setup's Bluetooth row\n"
+           "  E200_SIM_FIRMWARE=VERSION (environment) a pretend firmware version, for\n"
+           "                       Setup's Firmware part\n"
            "  --net WIFI[:DBM][,TAILNET]\n"
            "                       what the status row shows of the network\n"
            "                       (default up:-50): WIFI is up, connecting,\n"
@@ -428,6 +430,7 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         e200_setup_app_set_rotation(&setup_app, e200_hal_display_rotation);
         e200_setup_app_set_ble(&setup_app, e200_hal_ble_kbd_state, e200_hal_ble_kbd_forget,
                                e200_hal_ble_kbd_pair);
+        e200_setup_app_set_firmware(&setup_app, e200_hal_firmware());
         e200_host_add(&host, &e200_setup_host_app, &setup_app);
         static e200_launcher launcher;
         e200_launcher_init(&launcher, &host, &cfg->profile, e200_launcher_device_status);

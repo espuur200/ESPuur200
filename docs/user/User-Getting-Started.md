@@ -197,6 +197,7 @@ file, comments and blank lines are kept as they are.
 | Hub | Its URL and key |
 | Tailnet | On or off, its auth key, the device's name |
 | Display | 16-dot font, Smoothed or Bitmap (`E200_FONT_SMOOTH`): the smoothed Noto Sans Mono CJK JP Bold or the bitmap Shinonome wherever text is 16 dots, when the device has the smoothed fonts; Rotation, Normal or Upside down (`E200_ROTATION`), on the boards that can turn the picture; on e-paper boards also E-paper, Crisp or Soft (`E200_INK`); all used at once when saved |
+| Firmware | Version and Built (not in the file, and only shown): the firmware running and the day it was built |
 
 The date and time formats are how the launcher's clock, Filer's file times
 (with a two-digit year), Calc's dates (see [Calculator](User-Calculator.md)) and the lock show dates and

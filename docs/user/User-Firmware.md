@@ -85,6 +85,23 @@ some minutes; writing that file at `0x0` puts the board back as it was:
 esptool -b 460800 read-flash 0 ALL factory.bin
 ```
 
+## Which version is on the board
+
+[Setup](User-Getting-Started.md#setup) shows it at the end of its list (End
+goes there), under Firmware: Version, such as `v0.1.0`, which is the
+release's name, and Built, the day it was made. Compare it with the
+[latest release](https://github.com/espuur200/ESPuur200/releases/latest).
+
+v0.1.0 itself does not have this part yet. For it, or for a board without a
+keyboard, connect the board and read the version from it; this restarts the
+board, so save your note first:
+
+```sh
+esptool -b 460800 read-flash 0x10030 32 version.bin
+```
+
+The file holds the version as plain text, with empty bytes after it.
+
 ## If it does not work
 
 - **The board is not in the list.** Try another cable: many carry power only.

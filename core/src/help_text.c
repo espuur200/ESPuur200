@@ -702,7 +702,8 @@ const e200_help_book e200_launcher_help = {
 static const e200_help_page setup_pages[] = {
     {"index", "Setup",
      "The settings file: Wi-Fi, the clock and its formats, the keyboard, power, the lock, "
-     "the owner's card, completion, the Hub, the tailnet and, on e-paper, the display.\n"
+     "the owner's card, completion, the Hub, the tailnet and the display. Firmware, at the end, "
+     "shows the version running and the day it was built.\n"
      "\n"
      "Up, Down    Choose (PgUp, PgDn, Home, End)\n"
      "Enter, F5   Edit: a choice steps to its next value, anything else opens a box\n"

@@ -22,6 +22,9 @@
  * The Bluetooth keyboard's row is not in the file either: it shows the
  * keyboard paired, and its box forgets it or pairs a new one at once.
  *
+ * Last comes the firmware's version and the day it was built, which are
+ * only shown.
+ *
  * The settings are read by the target at its start, so what is saved is
  * used after a restart. Like the other apps it needs no hardware layer:
  * the file and the restart come from the owner. */
@@ -59,12 +62,14 @@ typedef struct {
     void (*restart)(void *ctx);
     void *restart_ctx;
     /* An e-paper panel's style (e200_hal_ink_style), set at once when
-     * saved; NULL, or a target without the choice, leaves Display out. */
+     * saved; NULL, or a target without the choice, leaves E-paper out. */
     int (*ink)(int style);
     /* The panel's rotation (e200_hal_display_rotation), set at once when
      * saved; NULL, or a target that cannot turn, leaves Rotation out. */
     int (*rotation)(int degrees);
-    int n_items;               /* the items listed: Display last, when offered */
+    /* The firmware running (e200_hal_firmware); NULL leaves Firmware out. */
+    const e200_firmware *firmware;
+    char built_text[24];       /* its Built row as last drawn */
     /* The clock: the time now, and how to set it; NULL for none. */
     int64_t (*now)(void);
     bool (*set_time)(int64_t unix_s);
@@ -117,7 +122,7 @@ void e200_setup_app_set_restart(e200_setup_app *a, void (*restart)(void *ctx), v
  * it is set at once, not saved in the file. NULL `set`: it is only shown. */
 void e200_setup_app_set_clock(e200_setup_app *a, int64_t (*now)(void), bool (*set)(int64_t unix_s));
 
-/* The target's e-paper style (e200_hal_ink_style): Setup lists Display
+/* The target's e-paper style (e200_hal_ink_style): Setup lists E-paper
  * only when it returns 0 or more for -1, and sets a style saved at once. */
 void e200_setup_app_set_ink(e200_setup_app *a, int (*ink)(int style));
 
@@ -125,6 +130,10 @@ void e200_setup_app_set_ink(e200_setup_app *a, int (*ink)(int style));
  * only when it returns 0 or more for -1, and turns the panel to a rotation
  * saved at once. */
 void e200_setup_app_set_rotation(e200_setup_app *a, int (*rotation)(int degrees));
+
+/* The firmware running (e200_hal_firmware), shown at the end of the list;
+ * NULL, for none, leaves its part out. */
+void e200_setup_app_set_firmware(e200_setup_app *a, const e200_firmware *firmware);
 
 /* The Bluetooth keyboard (e200_hal_ble_kbd_state, _forget, _pair): Setup
  * lists its row while `state` returns true. */

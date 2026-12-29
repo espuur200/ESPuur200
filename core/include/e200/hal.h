@@ -67,6 +67,17 @@ int e200_hal_ink_style(int style);
  * framebuffer puts all of it up turned. */
 int e200_hal_display_rotation(int degrees);
 
+/* ---- The firmware (Setup's Firmware rows) ------------------------------ */
+
+typedef struct {
+    const char *version; /* git describe's, so a release's tag: "v0.1.0" */
+    const char *built;   /* the day, as __DATE__ has it ("Dec 29 2026"), or "" */
+} e200_firmware;
+
+/* The firmware running, or NULL on a target that is none (the simulator,
+ * the web demo), where Setup leaves its part out. */
+const e200_firmware *e200_hal_firmware(void);
+
 /* ---- Bluetooth keyboard (Setup's Bluetooth row) ------------------------ */
 
 typedef struct {

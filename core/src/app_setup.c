@@ -25,7 +25,9 @@ typedef enum {
     I_TEXT,   /* a line of text */
     I_SECRET, /* a key: never shown, only replaced or cleared */
     I_CLOCK,  /* the clock itself, set at once: not in the file */
-    I_BLE     /* the Bluetooth keyboard, acted on at once: not in the file */
+    I_BLE,    /* the Bluetooth keyboard, acted on at once: not in the file */
+    I_VERSION, /* the firmware's version, only shown */
+    I_BUILT    /* the day it was built, only shown */
 } item_kind;
 
 typedef struct {
@@ -102,11 +104,14 @@ static const item items[] = {
     {I_CHOICE, "16-dot font", "E200_FONT_SMOOTH", switch_values, smooth_names, NULL, NULL},
     /* Listed only on a target that can turn its picture. */
     {I_CHOICE, "Rotation", "E200_ROTATION", rotation_values, rotation_names, NULL, NULL},
-    /* Last, as it is listed only on an e-paper target (EPAPER_ITEMS). */
+    /* Listed only on an e-paper target. */
     {I_CHOICE, "E-paper", "E200_INK", ink_values, ink_names, NULL, NULL},
+    /* Listed, heading and all, only on a target that is a firmware. */
+    {I_HEAD, "Firmware", NULL, NULL, NULL, NULL, NULL},
+    {I_VERSION, "Version", NULL, NULL, NULL, NULL, NULL},
+    {I_BUILT, "Built", NULL, NULL, NULL, NULL, NULL},
 };
 #define N_ITEMS ((int)(sizeof items / sizeof items[0]))
-#define EPAPER_ITEMS 1
 
 /* The cells before a value: the label's column. */
 #define LABEL_COLS 12
@@ -149,13 +154,11 @@ void e200_setup_app_init(e200_setup_app *a, const e200_display_profile *profile,
     a->file = file;
     a->sel = 1;
     a->rows_shown = 1;
-    a->n_items = N_ITEMS - EPAPER_ITEMS;
 }
 
 void e200_setup_app_set_ink(e200_setup_app *a, int (*ink)(int style))
 {
     a->ink = ink;
-    a->n_items = ink && ink(-1) >= 0 ? N_ITEMS : N_ITEMS - EPAPER_ITEMS;
 }
 
 void e200_setup_app_set_rotation(e200_setup_app *a, int (*rotation)(int degrees))
@@ -173,6 +176,27 @@ void e200_setup_app_set_clock(e200_setup_app *a, int64_t (*now)(void), bool (*se
 {
     a->now = now;
     a->set_time = set;
+}
+
+void e200_setup_app_set_firmware(e200_setup_app *a, const e200_firmware *firmware)
+{
+    a->firmware = firmware;
+}
+
+/* The day the firmware was built, in the date format in use. */
+static void built_row(const char *built, char *out, size_t cap)
+{
+    static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    for (int m = 0; m < 12; m++) {
+        if (strncmp(built, months + 3 * m, 3) != 0) continue;
+        char *end;
+        long day = strtol(built + 3, &end, 10);
+        long year = strtol(end, NULL, 10);
+        if (day < 1 || day > 31 || year < 1970 || year > 9999) break;
+        e200_datefmt_date(out, cap, (int)year, m + 1, (int)day);
+        return;
+    }
+    snprintf(out, cap, "Not known");
 }
 
 /* ---- The Bluetooth keyboard ------------------------------------------------- */
@@ -276,7 +300,9 @@ static bool load(e200_setup_app *a)
         switch (it->kind) {
         case I_HEAD:
         case I_CLOCK:
-        case I_BLE: break;
+        case I_BLE:
+        case I_VERSION:
+        case I_BUILT: break;
         case I_WIFI:
             copy(sl->value, s->wifi[net].ssid);
             sl->set = s->wifi[net].password[0] != '\0';
@@ -415,17 +441,22 @@ static bool save(e200_setup_app *a)
 /* Listed: in the list for this target. */
 static bool listed(const e200_setup_app *a, int i)
 {
-    if (i < 0 || i >= a->n_items) return false;
-    if (items[i].kind == I_BLE) return a->ble_on;
-    if (items[i].key && strcmp(items[i].key, "E200_ROTATION") == 0)
+    if (i < 0 || i >= N_ITEMS) return false;
+    const item *it = &items[i];
+    if (it->kind == I_BLE) return a->ble_on;
+    if (it->kind == I_VERSION || it->kind == I_BUILT ||
+        (it->kind == I_HEAD && items[i + 1].kind == I_VERSION))
+        return a->firmware != NULL;
+    if (it->key && strcmp(it->key, "E200_ROTATION") == 0)
         return a->rotation && a->rotation(-1) >= 0;
+    if (it->key && strcmp(it->key, "E200_INK") == 0) return a->ink && a->ink(-1) >= 0;
     return true;
 }
 
 bool e200_setup_app_choose(e200_setup_app *a, const char *name)
 {
     ble_read(a);
-    for (int i = 0; i < a->n_items; i++)
+    for (int i = 0; i < N_ITEMS; i++)
         if (items[i].kind != I_HEAD && listed(a, i) &&
             ((items[i].key && items[i].key[0] && strcmp(items[i].key, name) == 0) ||
              strcmp(items[i].label, name) == 0)) {
@@ -447,7 +478,7 @@ static void move(e200_setup_app *a, int step)
     int i = a->sel;
     for (int left = step < 0 ? -step : step; left > 0; left--) {
         int j = i + dir;
-        while (j >= 0 && j < a->n_items && !choosable(a, j)) j += dir;
+        while (j >= 0 && j < N_ITEMS && !choosable(a, j)) j += dir;
         if (!choosable(a, j)) break;
         i = j;
     }
@@ -586,6 +617,8 @@ static void edit(e200_setup_app *a, int step)
     switch (it->kind) {
     case I_HEAD: break;
     case I_BLE: ble_box(a); break;
+    case I_VERSION:
+    case I_BUILT: set_msg(a, "Not a setting"); break;
     case I_CLOCK: {
         if (!a->set_time) {
             set_msg(a, "This clock cannot be set");
@@ -1092,6 +1125,8 @@ static const char *shown_value(const e200_setup_app *a, int i)
     case I_SECRET: return sl->set ? "Set (hidden)" : "Not set";
     case I_CLOCK: return a->clock_text;
     case I_BLE: return a->ble_text;
+    case I_VERSION: return a->firmware ? a->firmware->version : "";
+    case I_BUILT: return a->built_text;
     }
     return "";
 }
@@ -1138,6 +1173,7 @@ static void render(void *self, e200_fb *fb)
     /* The Bluetooth keyboard's row, as it is now. */
     ble_read(a);
     bool ble_dim = ble_row(a, a->ble_text, sizeof a->ble_text);
+    if (a->firmware) built_row(a->firmware->built, a->built_text, sizeof a->built_text);
     if (a->slots && !choosable(a, a->sel)) move(a, -1);
 
     const char *info = a->msg;
@@ -1155,7 +1191,7 @@ static void render(void *self, e200_fb *fb)
         /* The rows listed, and where the choice is among them; top counts
          * rows listed. */
         int vis[N_ITEMS], nv = 0, at = 0;
-        for (int i = 0; i < a->n_items; i++)
+        for (int i = 0; i < N_ITEMS; i++)
             if (listed(a, i)) {
                 if (i == a->sel) at = nv;
                 vis[nv++] = i;
@@ -1183,7 +1219,8 @@ static void render(void *self, e200_fb *fb)
             bool plain_value = (it->kind == I_TEXT && sl->value[0]) ||
                                (it->kind == I_WIFI && sl->value[0]) || it->kind == I_CHOICE ||
                                (it->kind == I_CLOCK && a->clock_known) ||
-                               (it->kind == I_BLE && !ble_dim);
+                               (it->kind == I_BLE && !ble_dim) || it->kind == I_VERSION ||
+                               it->kind == I_BUILT;
             e200_grid_put(&g, 3 + label_cols, row, shown_value(a, i), g.cols - 4 - label_cols,
                           plain_value ? attrs : attrs | E200_ATTR_DIM);
         }

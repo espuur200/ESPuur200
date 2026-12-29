@@ -98,8 +98,13 @@ git push origin v0.1.0
 ```
 
 - The firmware's version is `git describe`'s, so it is the tag's; the release
-  stops if a board's says another. The board logs it at start-up, and
+  stops if a board's says another. Setup shows it with the day of the build
+  (`e200_hal_firmware`), the board logs it at start-up, and
   `esptool image-info` shows it for a file.
+- In a build folder used again, the version and the day are those of the
+  last time CMake ran for a new commit: edits built after that do not add
+  `-dirty` or move the day. For a build that must say what it is, commit
+  and use a fresh folder, as the releases do.
 - A tag with a hyphen (`v0.2.0-rc1`) becomes a pre-release, which the user
   page's links pass over.
 - Try the full and the update file on a board before the tag. When a partition

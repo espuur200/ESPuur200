@@ -22,14 +22,15 @@ number punctuation, memory and battery have nothing to set on this device.
   `E200_LOCK_AFTER`); Owner (`E200_OWNER_NAME`, `_CONTACT`, `_NOTE`);
   Completion (`E200_COMPLETE`, `OPENROUTER_API_KEY`, `E200_MODEL`); Hub
   (`E200_HUB_URL`, `E200_HUB_KEY`); Tailnet (`E200_TAILNET`,
-  `E200_TAILNET_AUTH_KEY`, `E200_TAILNET_NAME`); and last Display: the
+  `E200_TAILNET_AUTH_KEY`, `E200_TAILNET_NAME`); Display: the
   16-dot font (`E200_FONT_SMOOTH`, applied with `e200_font_set_smooth16`),
   Rotation (`E200_ROTATION`), only on a target whose
   `e200_hal_display_rotation(-1)` is 0 or more (handed to Setup by
   `e200_setup_app_set_rotation`), and, only on a target whose
   `e200_hal_ink_style(-1)` is 0 or more (the e-paper boards), E-paper
-  (`E200_INK`), which `e200_setup_app_set_ink` hands Setup. Setup applies
-  them at once when saved, besides the run loop applying them at start;
+  (`E200_INK`), which `e200_setup_app_set_ink` hands Setup; and last
+  Firmware (below). Setup applies Display's
+  settings at once when saved, besides the run loop applying them at start;
   Setup's next draw clears the whole framebuffer, which is the full flush
   a driver needs to put the screen up turned. A choice steps through
   its values (Enter, Space, Left and Right): the power and lock times are
@@ -59,6 +60,12 @@ number punctuation, memory and battery have nothing to set on this device.
   `e200_hal_set_time`: `settimeofday` and the RTC on the board (the next
   SNTP sync sets both again), an offset on `e200_hal_unix_time` in the
   simulator.
+- **The firmware** (`I_VERSION`, `I_BUILT`) is not in the file and only
+  shown: `e200_hal_firmware`, handed over by `e200_setup_app_set_firmware`,
+  gives the version and the build's day from ESP-IDF's application
+  description, and Setup writes the day in the date format in use. The
+  simulator and the web demo give NULL, which leaves the part out;
+  `E200_SIM_FIRMWARE=VERSION` puts it in the simulator.
 - **The time zone** (`E200_TZ`, a POSIX `TZ` rule, which is all newlib and
   picolibc's `tzset` read: there is no zone database on the device) is
   chosen from a list of places (`tzones.c`: about forty, each with

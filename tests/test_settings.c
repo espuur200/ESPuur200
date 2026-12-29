@@ -795,6 +795,46 @@ static void test_setup_rotation(void)
     remove(FILE_NAME);
 }
 
+/* The firmware's version and day: at the end of the list, only where there
+ * is one, and only shown. */
+static void test_setup_firmware(void)
+{
+    e200_display_profile p;
+    CHECK(e200_profile_parse("320x240", &p));
+    write_file(FILE_NAME, "# mine\n");
+    static e200_setup_app a;
+    start(&a, &p);
+    CHECK(!e200_setup_app_choose(&a, "Version"));
+    CHECK(!e200_setup_app_choose(&a, "Built"));
+    e200_firmware fw = {"v0.1.0-3-gabc1234", "Dec  9 2026"};
+    e200_setup_app_set_firmware(&a, &fw);
+    e200_datefmt_set(E200_DF_DMY_SLASH, false);
+    press(&a, E200_KEY_END);
+    draw(&a);
+    CHECK_STR(a.built_text, "09/12/2026");
+    int end = a.sel;
+    CHECK(e200_setup_app_choose(&a, "Built"));
+    CHECK_EQ(a.sel, end);
+    press(&a, E200_KEY_UP);
+    int above = a.sel;
+    CHECK(e200_setup_app_choose(&a, "Version"));
+    CHECK_EQ(a.sel, above);
+    /* Nothing to edit, and nothing to save. */
+    press(&a, E200_KEY_ENTER);
+    CHECK_EQ(a.dlg_kind, 0);
+    CHECK(a.msg[0] != '\0');
+    press(&a, E200_KEY_RIGHT);
+    CHECK(!e200_setup_app_changed(&a));
+    CHECK(file_is(FILE_NAME, "# mine\n"));
+    /* A build without its date. */
+    fw.built = "";
+    draw(&a);
+    CHECK_STR(a.built_text, "Not known");
+    e200_setup_app_close(&a);
+    remove(FILE_NAME);
+    e200_datefmt_set(E200_DF_ISO, false);
+}
+
 /* ---- The Bluetooth keyboard ----------------------------------------------------- */
 
 static e200_ble_kbd_state fake_ble;
@@ -1072,6 +1112,7 @@ int main(void)
     test_setup_rows();
     test_setup_ink();
     test_setup_rotation();
+    test_setup_firmware();
     test_setup_ble();
     test_zones();
     return check_report("test_settings");

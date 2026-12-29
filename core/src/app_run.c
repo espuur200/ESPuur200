@@ -234,6 +234,7 @@ bool e200_app_start(const char *path)
     e200_setup_app_set_rotation(&setup_app, e200_hal_display_rotation);
     e200_setup_app_set_ble(&setup_app, e200_hal_ble_kbd_state, e200_hal_ble_kbd_forget,
                            e200_hal_ble_kbd_pair);
+    e200_setup_app_set_firmware(&setup_app, e200_hal_firmware());
     e200_host_add(&host, &e200_setup_host_app, &setup_app);
     e200_launcher_init(&launcher, &host, profile, e200_launcher_device_status);
     e200_launcher_set_owner(&launcher, owner_line);

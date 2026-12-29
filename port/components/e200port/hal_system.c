@@ -6,6 +6,7 @@
 #include <sys/time.h>
 #include <time.h>
 
+#include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_vfs_fat.h"
@@ -67,6 +68,15 @@ bool e200_hal_set_time(int64_t unix_s)
     else if (err != ESP_ERR_NOT_SUPPORTED)
         ESP_LOGW(TAG, "rtc: not set (%s)", esp_err_to_name(err));
     return true;
+}
+
+const e200_firmware *e200_hal_firmware(void)
+{
+    static e200_firmware fw;
+    const esp_app_desc_t *d = esp_app_get_description();
+    fw.version = d->version;
+    fw.built = d->date;
+    return &fw;
 }
 
 void e200_hal_random(void *buf, size_t n)
