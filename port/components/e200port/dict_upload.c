@@ -6,7 +6,15 @@
  *
  *     <length> <FNV-1a of the contents, 8 hex digits>\n
  *
- * The board answers "[e200-dict ready]" or "[e200-dict error: <why>]".
+ * The board answers "[e200-dict restarting]" or "[e200-dict error: <why>]".
+ * It saves the session and starts again, and before Wi-Fi, the tailnet and
+ * Bluetooth start it says "[e200-dict waiting]" and takes the same command
+ * once more, now answered with "[e200-dict ready]" (port_dict_at_start).
+ * With all three connected the CoreS3-SE has no 16 KB of internal memory in
+ * one piece for the buffer, and with little left the console lost bytes in
+ * the middle of the file (seen 2026-12-29). When no command comes in time,
+ * or the upload fails, the start goes on as usual.
+ *
  * Then the contents follow in pieces of PIECE bytes (the last may be
  * shorter), and the board answers "[e200-dict got <n>]" after each one,
  * n counting the pieces. The USB Serial/JTAG driver drops bytes that
@@ -30,6 +38,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -38,6 +47,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "e200/app.h"
 #include "e200/safefile.h"
 #include "port.h"
 
@@ -48,6 +58,19 @@ static const char *TAG = "dict";
 #define MAX_LEN (256ul * 1024 * 1024)
 #define FREE_MARGIN (32ull * 1024 * 1024)
 #define BYTE_TIMEOUT_MS 3000
+
+/* Set just before the restart that makes room for an upload. It is kept
+ * over a software restart; after any other its value means nothing, so the
+ * reset reason is checked too. */
+#define AT_START_MAGIC 0x44494354u
+static RTC_NOINIT_ATTR uint32_t at_start_flag;
+
+bool port_dict_at_start(void)
+{
+    bool at_start = at_start_flag == AT_START_MAGIC && esp_reset_reason() == ESP_RST_SW;
+    at_start_flag = 0;
+    return at_start;
+}
 
 static void answer(const char *what)
 {
@@ -94,7 +117,7 @@ static bool check_file(unsigned long len, uint32_t want, uint8_t *buf)
     return ok;
 }
 
-void port_dict_receive(int (*next_byte)(int timeout_ms))
+void port_dict_receive(int (*next_byte)(int timeout_ms), bool at_start)
 {
     unsigned long len = 0, want = 0;
     if (!read_header(next_byte, &len, &want)) {
@@ -114,6 +137,17 @@ void port_dict_receive(int (*next_byte)(int timeout_ms))
     if (free_bytes < (uint64_t)len + FREE_MARGIN) {
         answer("error: not enough free space on the card");
         return;
+    }
+    if (!at_start) {
+        /* Nothing typed is lost: the next start brings the session back. */
+        if (!e200_app_save_session()) {
+            answer("error: the open note could not be kept for a restart; save it first");
+            return;
+        }
+        answer("restarting");
+        at_start_flag = AT_START_MAGIC;
+        vTaskDelay(pdMS_TO_TICKS(200)); /* let the answer out */
+        esp_restart();
     }
     if (mkdir(PORT_DICT_DIR, 0775) != 0 && errno != EEXIST) {
         answer("error: cannot make the folder");

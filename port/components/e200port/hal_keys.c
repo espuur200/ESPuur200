@@ -21,7 +21,8 @@
  *   0x1D 'S' ...   write the settings file (settings_upload.c,
  *                  tools/device_settings.py), with
  *                  CONFIG_ESP200_SETTINGS_UPLOAD
- *   0x1D 'D' ...   write the dictionary to the card and restart
+ *   0x1D 'D' ...   restart, write the dictionary to the card before the
+ *                  radios start, and restart again
  *                  (dict_upload.c, tools/device_dict.py), with
  *                  CONFIG_ESP200_DICT_UPLOAD
  *   0x1D 'P' c     power (power.c, tools/device_power.py): 'i' short
@@ -61,6 +62,7 @@
  * sleep off for UART_AWAKE_MS, so that the rest of a command arrives. The
  * dictionary upload, whose bytes can be anything, needs USB. */
 #include <stdbool.h> /* usb_serial_jtag.h uses bool without it */
+#include <stdio.h>
 #include <string.h>
 
 #include "driver/gpio.h"
@@ -105,6 +107,7 @@ static const char *TAG = "keys";
 #define QUEUE_LEN 16
 #define COMMAND_BYTE 0x1Du
 #define COMMAND_WAIT_MS 100
+#define DICT_WAIT_MS 10000 /* after the restart made for a dictionary */
 /* The FIFO full this long means no program has the port open (one that
  * has it open drains it every 1 ms USB frame); console input in the next
  * OPEN_GUARD_MS after it drains is the open's echo. Short, because the
@@ -388,6 +391,24 @@ static int next_byte(int timeout_ms)
     return rx.data[rx_pos++];
 }
 
+void port_keys_take_dict(void)
+{
+#if CONFIG_ESP200_DICT_UPLOAD
+    if (!port_dict_at_start() || !ready) return;
+    printf("[e200-dict waiting]\n");
+    fflush(stdout);
+    /* Anything before the command is not for the editor, which is not
+     * there yet. */
+    const uint64_t end = e200_hal_millis() + DICT_WAIT_MS;
+    while (e200_hal_millis() < end)
+        if (next_byte(COMMAND_WAIT_MS) == COMMAND_BYTE && next_byte(COMMAND_WAIT_MS) == 'D') {
+            port_dict_receive(next_byte, true);
+            break;
+        }
+    ESP_LOGW(TAG, "no dictionary taken; starting as usual");
+#endif
+}
+
 /* A board whose display has no bench commands. */
 __attribute__((weak)) void port_display_command(int c, int arg)
 {
@@ -406,7 +427,7 @@ static void command(void)
 #endif
 #if CONFIG_ESP200_DICT_UPLOAD
     if (b == 'D') {
-        port_dict_receive(next_byte);
+        port_dict_receive(next_byte, false);
         return;
     }
 #endif

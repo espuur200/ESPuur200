@@ -69,8 +69,9 @@ monitor and send it over the USB console:
 python3 tools/device_dict.py               # build/dict.bin; about 90 s
 ```
 
-The board writes it to the card, reads it back to check it and restarts
-(unsaved text comes back from the recovery copy). It refuses when the card would be left with
+The board restarts to make room, writes the file to the card before Wi-Fi and
+Bluetooth start, reads it back to check it and restarts again (unsaved text
+comes back both times). The screen shows no note meanwhile. It refuses when the card would be left with
 less than 32 MB free; `CONFIG_ESP200_DICT_UPLOAD` switches the upload off.
 A conversion takes about 50 ms once what it needs has been read, and
 0.1-0.6 s when it first needs words and rows from the card; the board keeps

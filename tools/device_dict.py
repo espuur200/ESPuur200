@@ -6,9 +6,10 @@
 
 The board (port/cores3, CONFIG_ESP200_DICT_UPLOAD; the protocol is in
 port/components/e200port/dict_upload.c) saves it on the card as .esp200/dict.bin,
-reads it back to check it, and restarts with it; an unsaved note on it is
-lost then. It refuses when the card would be left with less than 32 MB
-free. The 31 MB dictionary takes about 90 s.
+reads it back to check it, and restarts with it. Before that it restarts
+once more, to receive the file before its radios take the memory; an
+unsaved note is kept over both. It refuses when the card would be left
+with less than 32 MB free. The 31 MB dictionary takes about 90 s.
 
 Instead, the file can be copied onto the card with a card reader, as
 .esp200/dict.bin at the top of the card.
@@ -53,7 +54,8 @@ def answer(line):
     return None
 
 
-def wait_for(lines, board, timeout, want):
+def wait_for(lines, board, timeout, *want):
+    """The first of the answers wanted that comes."""
     end = time.time() + timeout
     while time.time() < end:
         for line in lines.poll(0.2):
@@ -62,9 +64,9 @@ def wait_for(lines, board, timeout, want):
                 board.log(line)
             elif a.startswith("error"):
                 raise SystemExit(f"the board said: {a}")
-            elif a == want:
-                return
-    raise SystemExit(f"no '{want}' from the board (is CONFIG_ESP200_DICT_UPLOAD on?)")
+            elif a in want:
+                return a
+    raise SystemExit(f"no '{want[0]}' from the board (is CONFIG_ESP200_DICT_UPLOAD on?)")
 
 
 def main():
@@ -82,13 +84,23 @@ def main():
         raise SystemExit(f"{args.file} is not a dictionary made by tools/mkdict.py")
     print(f"sending {args.file}: {len(data)} bytes")
 
+    # Before the port is opened: it takes some seconds.
+    command = COMMAND + b"%d %08x\n" % (len(data), fnv1a(data))
+
     board = Board(args.port, args.verbose)
     board.s.reset_input_buffer()
     lines = Lines(board)
-    board.s.write(COMMAND + b"%d %08x\n" % (len(data), fnv1a(data)))
+    board.s.write(command)
     board.s.flush()
-    # Finding the card's free space can mean reading its whole FAT.
-    wait_for(lines, board, 60, "ready")
+    # Finding the card's free space can mean reading its whole FAT. Firmware
+    # up to v0.1.1 is ready at once; later ones restart first and are asked
+    # again before their radios start.
+    if wait_for(lines, board, 60, "ready", "restarting") == "restarting":
+        print("the board is restarting to make room")
+        wait_for(lines, board, 20, "waiting")
+        board.s.write(command)
+        board.s.flush()
+        wait_for(lines, board, 60, "ready")
 
     pieces = (len(data) + PIECE - 1) // PIECE
     sent = acked = 0

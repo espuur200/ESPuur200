@@ -62,6 +62,8 @@ void app_main(void)
     port_storage_sd_mount();
     port_fonts_start();
     port_report_memory("storage");
+    /* A dictionary from the console, before the radios need the memory. */
+    port_keys_take_dict();
     /* Wi-Fi joins in the background; completion starts once it is up. */
     if (port_net_start() == ESP_OK) {
         port_report_memory("wifi");

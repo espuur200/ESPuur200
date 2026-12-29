@@ -198,8 +198,18 @@ e200_tailnet_state port_tailnet_state(void);
 void port_settings_receive(int (*next_byte)(int timeout_ms));
 
 /* dict_upload.c: read a new dictionary from the console, after its command
- * bytes, save it as PORT_DICT_FILE and restart the board. */
-void port_dict_receive(int (*next_byte)(int timeout_ms));
+ * bytes, save it as PORT_DICT_FILE and restart the board. Asked while the
+ * editor runs (at_start false), it only restarts the board, to be asked
+ * again before the radios take their memory. */
+void port_dict_receive(int (*next_byte)(int timeout_ms), bool at_start);
+
+/* dict_upload.c: whether this start is that restart. Call it once. */
+bool port_dict_at_start(void);
+
+/* hal_keys.c: when this start was made for a dictionary, wait for it and
+ * take it; returns at once on any other start. Call it with the card
+ * mounted, before the network and the keyboards. */
+void port_keys_take_dict(void);
 
 /* Board (hal_display.c), for the latency trace
  * (CONFIG_ESP200_LATENCY_TRACE): hal_keys.c reports each key with the time

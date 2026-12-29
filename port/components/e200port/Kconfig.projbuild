@@ -160,11 +160,12 @@ config ESP200_DICT_UPLOAD
     default y
     help
         A development aid. After the bytes 0x1D 'D' on the serial console,
-        the board reads a conversion dictionary (with its length and
-        checksum, in acknowledged pieces), saves it on the SD card as
+        the board restarts and, before its radios start, reads a
+        conversion dictionary (with its length and checksum, in
+        acknowledged pieces), saves it on the SD card as
         .esp200/dict.bin through safefile.c, reads it back to check it
-        and restarts. tools/device_dict.py sends it. It refuses when the
-        card would be left with less than 32 MB free.
+        and restarts again. tools/device_dict.py sends it. It refuses
+        when the card would be left with less than 32 MB free.
 
 config ESP200_LATENCY_TRACE
     bool "Log the time from each key to the end of its screen update"

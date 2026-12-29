@@ -205,7 +205,13 @@ The dictionary (13g) is the full 31 MB file on the SD card, at
 `/sdcard/.esp200/dict.bin`; the vault does not list names that start with a
 dot. A card reader can put it there, or `tools/device_dict.py` sends it over
 the console (`dict_upload.c`, `CONFIG_ESP200_DICT_UPLOAD`): after 0x1D `D`
-and a header line with the length and FNV-1a checksum, the file comes in
+and a header line with the length and FNV-1a checksum, the board saves the
+session and restarts, and before the radios start it asks for the same line
+again (`port_keys_take_dict`; after 10 s without it the start goes on as
+usual). With Wi-Fi, the tailnet and a BLE keyboard connected the CoreS3-SE's
+largest free block of internal memory was 15.5 KB, less than the 16 KB
+buffer, and an upload that did get its buffer lost bytes on the console at
+37%. Then the file comes in
 1 KB pieces, each answered by the board, with at most two unanswered,
 because the USB Serial/JTAG driver drops what arrives while its receive ring
 (4 KB) is full. The board writes it through `safefile.c`, refuses if the
