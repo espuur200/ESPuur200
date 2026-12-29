@@ -22,12 +22,15 @@ older ones are under [all releases](https://github.com/espuur200/ESPuur200/relea
 - **Full** is for a board that does not run ESPuur200 yet. It has everything,
   the smoothed fonts included. It replaces the firmware the board came with
   and **erases what ESPuur200 keeps in the board**: the settings, with their
-  passwords and keys, and the paired keyboard.
+  passwords and keys, and the paired keyboard. On the CoreS3-SE and the
+  CrowPanel that includes text not saved yet and what Japanese input has
+  learned, which the Tab5 keeps on its SD card.
 - **Update** is for a board that already runs it. It replaces the program
-  only, and the settings, the paired keyboard and the fonts stay. Save your
-  note first. If a release's notes ask for the full file, use that.
+  only, and the settings, the paired keyboard and the fonts stay. If a
+  release's notes ask for the full file, use that.
 
-Neither touches the SD card, where the notes are.
+Neither touches the SD card, where the notes are. Save the open note before
+writing either.
 
 The address matters: a file written at the other one's address leaves a board
 that does not start until the right one is written. Take the file for your
