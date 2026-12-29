@@ -24,7 +24,8 @@ older ones are under [all releases](https://github.com/espuur200/ESPuur200/relea
   and **erases what ESPuur200 keeps in the board**: the settings, with their
   passwords and keys, and the paired keyboard. On the CoreS3-SE and the
   CrowPanel that includes text not saved yet and what Japanese input has
-  learned, which the Tab5 keeps on its SD card.
+  learned, which the Tab5 keeps on its SD card. A keyboard paired before has
+  to be [paired again](#pairing-a-keyboard-again).
 - **Update** is for a board that already runs it. It replaces the program
   only, and the settings, the paired keyboard and the fonts stay. If a
   release's notes ask for the full file, use that.
@@ -130,7 +131,8 @@ The file holds the version as plain text, with empty bytes after it.
 
 1. **Pair a keyboard.** Put a Bluetooth LE keyboard in pairing mode within two
    minutes of the board starting ([Keyboards](User-Getting-Started.md#keyboards)
-   has the others).
+   has the others). One that was paired with this board before needs
+   [a step more](#pairing-a-keyboard-again).
 2. **Put in an SD card** for the notes, formatted as FAT32 (cards larger than
    32 GB are sold as exFAT, which the board does not read, until formatted again).
 3. **Add the dictionary** for Japanese input, below.
@@ -138,6 +140,16 @@ The file holds the version as plain text, with empty bytes after it.
    zone, Wi-Fi, the keyboard's layout, all on the board itself. Ctrl+Q closes
    the note and shows the apps, where S opens Setup and Enter opens the one
    chosen (a keyboard with the ESPuur200's Fn keys has Fn+8 for the apps).
+
+### Pairing a keyboard again
+
+A full file erases the board's side of a Bluetooth pairing, but the keyboard
+keeps its own. It goes on trying to connect as before, and the board refuses
+it each time, so the keyboard seems dead. Clear the pairing on the keyboard
+(its manual says how; many have a key for each paired device, which starts a
+new pairing when held), then put it in pairing mode.
+
+An update does not touch the pairing.
 
 ## The Japanese dictionary
 
