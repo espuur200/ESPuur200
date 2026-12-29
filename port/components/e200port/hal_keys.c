@@ -46,10 +46,13 @@
  * the power key), the host's new tty starts with echo on, and the program
  * that opens it first sends back what arrives before it sets raw mode: the
  * first bytes of the log waiting in the board's FIFO, which would be typed
- * into the note (seen: "I (2836) power: U..."). While no program reads,
- * that FIFO stays full; a tick hook notes when it drains after being
- * stuck, and console input in the OPEN_GUARD_MS after that is dropped. The
- * tools wait that long after opening the port before sending anything.
+ * into the note (seen: "I (2836) power: U..."). While a program has the port
+ * open the host asks for data all the time, each time with an IN token, and
+ * with none it never asks. A tick hook looks for the tokens; console input
+ * is dropped until it has seen one and for OPEN_GUARD_MS after the first.
+ * (The echo can come back within the tick of the first token, before the
+ * hook has seen it.) The tools wait that long after opening the port before
+ * sending anything.
  *
  * The bench UART: a build with the console on a UART (sdkconfig.bench_uart:
  * UART0 on the M5-Bus, G43 TX and G44 RX, for current measurements with no USB
@@ -108,13 +111,12 @@ static const char *TAG = "keys";
 #define COMMAND_BYTE 0x1Du
 #define COMMAND_WAIT_MS 100
 #define DICT_WAIT_MS 10000 /* after the restart made for a dictionary */
-/* The FIFO full this long means no program has the port open (one that
- * has it open drains it every 1 ms USB frame); console input in the next
- * OPEN_GUARD_MS after it drains is the open's echo. Short, because the
- * FIFO fills only once the host has the board enumerated, which can be a
- * moment before a program opens the port. */
-#define STUCK_TICKS 20
-/* Long, because what counts is when the reader task gets the bytes, and
+/* No IN token for this many ticks (1 ms) means no program has the port
+ * open. A full FIFO is no sign of it: while the board sends a lot, as in a
+ * screen dump, the FIFO is full at nearly every tick. */
+#define CLOSED_TICKS 20
+/* Console input this long after the port was opened is the open's echo.
+ * Long, because what counts is when the reader task gets the bytes, and
  * at start-up the radios' tasks can keep it waiting. */
 #define OPEN_GUARD_MS 250
 #if CONFIG_ESP_CONSOLE_UART
@@ -200,22 +202,21 @@ void port_keys_set_layout(e200_hid_layout layout)
     post(&in);
 }
 
-static volatile uint32_t stuck_ticks;
-static volatile bool stuck;
+static volatile bool port_open; /* a program on the host has it open */
 static volatile TickType_t opened_at;
 
-/* Each tick while the chip is awake: is a program reading the port? */
+/* Each tick while the chip is awake: is a program reading the port? The
+ * token's interrupt stays off, and the driver leaves its raw bit alone. */
 static void IRAM_ATTR watch_reader(void)
 {
-    if (!usb_serial_jtag_ll_txfifo_writable()) {
-        if (stuck_ticks < STUCK_TICKS)
-            stuck_ticks++;
-        else
-            stuck = true;
-    } else {
-        if (stuck) opened_at = xTaskGetTickCountFromISR();
-        stuck = false;
-        stuck_ticks = 0;
+    static uint32_t quiet_ticks;
+    if (usb_serial_jtag_ll_get_intraw_mask() & USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1) {
+        usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1);
+        if (!port_open) opened_at = xTaskGetTickCountFromISR();
+        port_open = true;
+        quiet_ticks = 0;
+    } else if (port_open && ++quiet_ticks >= CLOSED_TICKS) {
+        port_open = false;
     }
 }
 
@@ -226,8 +227,7 @@ static void reader_task(void *arg)
     for (;;) {
         int n = usb_serial_jtag_read_bytes(in.data, sizeof in.data, portMAX_DELAY);
         if (n <= 0) continue;
-        TickType_t since = xTaskGetTickCount() - opened_at;
-        if (opened_at && since < pdMS_TO_TICKS(OPEN_GUARD_MS)) {
+        if (!port_open || xTaskGetTickCount() - opened_at < pdMS_TO_TICKS(OPEN_GUARD_MS)) {
             ESP_LOGW(TAG, "dropped %d bytes that came as the port was opened (its echo)", n);
             continue;
         }

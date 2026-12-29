@@ -290,8 +290,14 @@ How it is built (`port/components/e200port/power.c`, step 13j):
   tty starts with echo on (and 9600 baud), and the first program to open it
   sends back whatever arrives before it sets raw mode: log text sitting in
   the board's FIFO, which became keys in the note (seen: one `I`, once a
-  whole `I (2836) power: U...`). `hal_keys.c` notes, from a tick hook, when
-  its TX FIFO drains after being full for 20 ms (no program reading) and
-  drops console input for 250 ms after that; the tools wait 0.3 s after
-  opening the port before sending. The start no longer logs as the host
+  whole `I (2836) power: U...`). While a program has the port open, the host
+  asks the board for data all the time, and with none it never does:
+  `hal_keys.c` looks for those requests (the IN token bit of the USB
+  Serial/JTAG controller) from a tick hook, and drops console input while
+  there are none and for 250 ms after the first. The tools wait 0.3 s after
+  opening the port before sending. Until 2026-12-29 the sign of a closed port
+  was a TX FIFO full for 20 ms. That missed an echo that came back within
+  the tick in which the port was opened (on the Tab5, letters of the log in
+  a note), and a screen dump, which keeps the FIFO full, set it off, so that
+  a key or a command after a dump could be lost. The start no longer logs as the host
   takes the board back, which is what put text in the FIFO at that moment.
