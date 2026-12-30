@@ -33,7 +33,7 @@ python3 web/serve.py                # on 127.0.0.1:8123; tells the browser to lo
 
 Then open <http://127.0.0.1:8123>. `?display=640x200` in the address chooses
 another panel, by the simulator's names or any WIDTHxHEIGHT. The default is the
-Palmtop's 792x272, the CoreS3-SE's 320x240 in a window under 600 pixels wide,
+Palmtop's 792x272, the CoreS3-Lite's 320x240 in a window under 600 pixels wide,
 and the HP 200LX's 640x200 on a phone on its side, where the screen takes the
 upper half of the window and the keyboard the lower. With the browser's toolbar
 hidden, a phone on its side has the height for the Palmtop's panel, and gets it

@@ -100,7 +100,7 @@ drawing still need no hardware layer and no clock of their own.
 
 Measured on the simulator with `openai/gpt-6-luna`: a suggestion is complete
 about 1 to 1.5 seconds after the pause ends, including a new connection.
-On the CoreS3-SE (step 13f, home Wi-Fi): a new connection takes about 1.9 s
+On the CoreS3-Lite (step 13f, home Wi-Fi): a new connection takes about 1.9 s
 (1.57 s of it the TLS handshake), so the first suggestion is complete about
 3.1 s after the pause; on the kept connection 1.0 to 1.5 s, and an LLM
 conversion is offered 1.15 to 1.8 s after Space (1.45 s at most in four of

@@ -23,7 +23,7 @@ not affiliated with or endorsed by HP.
   start, the settings.
 - [Installing the firmware](user/User-Firmware.md): the files to download for
   each board, and writing them to it.
-- The boards: [M5Stack CoreS3-SE](user/devices/Device-CoreS3-SE.md),
+- The boards: [M5Stack CoreS3-Lite](user/devices/Device-CoreS3-Lite.md),
   [M5Stack Tab5 with its keyboard](user/devices/Device-Tab5.md),
   [CrowPanel 5.79-inch e-paper](user/devices/Device-CrowPanel-579.md).
 - No board yet? Try it [in your browser](https://espuur200.github.io/ESPuur200/demo/), or run the
@@ -45,7 +45,7 @@ not affiliated with or endorsed by HP.
 - Software: start with the
   [architecture overview](dev/software/Dev-Architecture-Overview.md).
 - Hardware: the [port layer](dev/hardware/Dev-Port-Layer.md), then each
-  board's page: [CoreS3-SE](dev/hardware/Port-CoreS3-SE.md),
+  board's page: [CoreS3-Lite](dev/hardware/Port-CoreS3-Lite.md),
   [Tab5](dev/hardware/Port-Tab5.md),
   [CrowPanel 5.79](dev/hardware/Port-CrowPanel-579.md).
 - [Decisions](dev/decisions/Decisions.md): why things are the way they are.

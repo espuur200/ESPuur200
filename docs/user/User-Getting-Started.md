@@ -4,12 +4,12 @@ Written for people using an ESPuur200.
 
 ## Choosing a board
 
-ESPuur200 runs on three boards: the M5Stack CoreS3-SE and the M5Stack
+ESPuur200 runs on three boards: the M5Stack CoreS3-Lite and the M5Stack
 Tab5 with its keyboard, both ready-made, and Elecrow's CrowPanel 5.79",
 the test bed for the project's own device, the Palmtop, around its 5.79" 792×272
 e-paper panel.
 
-Each board has a page of its own: [M5Stack CoreS3-SE](devices/Device-CoreS3-SE.md), [M5Stack Tab5 with its keyboard](devices/Device-Tab5.md) and [CrowPanel 5.79-inch e-paper](devices/Device-CrowPanel-579.md). Without a board, the [simulator](User-Simulator.md) runs the same software on a PC.
+Each board has a page of its own: [M5Stack CoreS3-Lite](devices/Device-CoreS3-Lite.md), [M5Stack Tab5 with its keyboard](devices/Device-Tab5.md) and [CrowPanel 5.79-inch e-paper](devices/Device-CrowPanel-579.md). Without a board, the [simulator](User-Simulator.md) runs the same software on a PC.
 
 ## Putting the firmware on it
 
@@ -119,16 +119,16 @@ ESP-IDF's bundle of root certificates.
 | `E200_WIFI_SSID` | Device only: the 2.4 GHz Wi-Fi network to join, 1 to 32 bytes. Without it the device stays offline. | none |
 | `E200_WIFI_PASSWORD` | Device only: its password, 8 to 63 characters (or the key as 64 hex digits); empty for an open network | empty |
 | `E200_WIFI_SSID_2` … `_4`, `E200_WIFI_PASSWORD_2` … `_4` | Device only: more networks, tried after the first in this order (see above) | none |
-| `E200_TZ` | Time zone for the launcher's clock, as POSIX's `TZ` (such as `JST-9` or `CET-1CEST,M3.5.0,M10.5.0/3`). The device sets its clock from the network (NTP) once Wi-Fi is up, and from its real-time clock at start-up before that (the CoreS3-SE's BM8563, kept in UTC). Captures carry it. | the simulator: the desktop's; the device: UTC |
+| `E200_TZ` | Time zone for the launcher's clock, as POSIX's `TZ` (such as `JST-9` or `CET-1CEST,M3.5.0,M10.5.0/3`). The device sets its clock from the network (NTP) once Wi-Fi is up, and from its real-time clock at start-up before that (the CoreS3-Lite's BM8563, kept in UTC). Captures carry it. | the simulator: the desktop's; the device: UTC |
 | `E200_HUB_URL` | The Hub that takes captures (`server/hub`), as `http://host:port`; plain http is meant for inside the tailnet. Without it captures wait on the card. | none |
 | `E200_HUB_KEY` | The device's key for the Hub (`esp200_hub.py add-key`) | none |
 | `E200_DEVICE` | The device's name in what it captures | `E200_TAILNET_NAME` |
 | `E200_KEYBOARD` | Device only: the layout of a keyboard (I2C or Bluetooth), `us` or `jis` | `us` |
 | `E200_FONT_SMOOTH` | `on` for the smoothed 16-dot font (Noto Sans Mono CJK JP Bold) wherever text is 16 dots, when the device or the simulator has the smoothed fonts; `off` for the bitmap Shinonome | `off` |
 | `E200_INK` | Device only (e-paper): how typing reaches the glass, `crisp` (each character black at once) or `soft` (it appears a little sooner and darkens a moment later) | `crisp` |
-| `E200_ROTATION` | The picture turned on the panel, in degrees: `0`, or `180` for a device held or mounted the other way up (the CoreS3-SE, the Tab5, whose touch turns with it, and the CrowPanel; the simulator turns its window). Screenshots and screen dumps stay the right way up. | `0` |
+| `E200_ROTATION` | The picture turned on the panel, in degrees: `0`, or `180` for a device held or mounted the other way up (the CoreS3-Lite, the Tab5, whose touch turns with it, and the CrowPanel; the simulator turns its window). Screenshots and screen dumps stay the right way up. | `0` |
 | `E200_KEYBOARD_SOURCE` | Device only: the keyboards to start, `any` (every source in the build), `i2c`, `ble` or `none` (the serial console works with each) | the build's, normally `any` |
-| `E200_TAILNET` | Device only (the CoreS3-SE): join the tailnet (`on` or `off`; see below) | `off` |
+| `E200_TAILNET` | Device only (the CoreS3-Lite): join the tailnet (`on` or `off`; see below) | `off` |
 | `E200_TAILNET_AUTH_KEY` | Its auth key, needed only to join the first time; without it the board logs a login URL | none |
 | `E200_TAILNET_NAME` | The device's name on the tailnet (letters, digits and hyphens) | `esp200` |
 | `E200_TAILNET_TEST` | A test service as `host:port`, fetched every `E200_TAILNET_TEST_EVERY` seconds with the times logged | none |
@@ -139,7 +139,7 @@ The SSH settings are under [SSH terminal](User-Terminal.md), and Setup's own (fo
 
 ## The tailnet
 
-The CoreS3-SE build joins the tailnet through MicroLink (a copy with local
+The CoreS3-Lite build joins the tailnet through MicroLink (a copy with local
 changes in `third_party/microlink`) once Wi-Fi is up, when the settings say
 `E200_TAILNET=on`; then the terminal and Filer reach any host on the
 tailnet by its name or 100.x address, directly or through Tailscale's
@@ -177,7 +177,7 @@ JIS keyboard Hankaku/Zenkaku and Katakana/Hiragana switch Japanese input
 (as Ctrl+Space and Ctrl+\ do), and on a Mac keyboard the Kana key does. F11, F12
 and keys held with the Windows or Command key give nothing.
 
-Each board's page says how to connect a keyboard to it; the I2C keyboard controller and M5Stack's Tab5 Keyboard are on the [CoreS3-SE's page](devices/Device-CoreS3-SE.md#keyboards). The keys themselves are in [Keys](User-Keys.md).
+Each board's page says how to connect a keyboard to it; the I2C keyboard controller and M5Stack's Tab5 Keyboard are on the [CoreS3-Lite's page](devices/Device-CoreS3-Lite.md#keyboards). The keys themselves are in [Keys](User-Keys.md).
 
 ## Setup
 

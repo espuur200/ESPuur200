@@ -14,14 +14,14 @@ frame in PSRAM shimmered under load (W2, design A). With the 1-bit image,
 two 4-row RGB565 bounce buffers and the byte-to-pixels table, that costs
 about W × H / 8 + 16 × W + 4 KB of internal RAM, 65 KB at 800×480. A panel
 that keeps its own image (a controller with frame memory on SPI or 8080,
-as on the CoreS3-SE; a memory-in-pixel LCD; e-paper) is sent only the rows
+as on the CoreS3-Lite; a memory-in-pixel LCD; e-paper) is sent only the rows
 that changed, so the framebuffer stays in PSRAM and the panel costs a few
 KB of transfer buffers whatever its size.
 
 That decides whether Bluetooth fits beside Wi-Fi, completion and the
 tailnet. On the Waveshare board, with Bluetooth built but not started, the
 lowest internal heap under the tailnet and completion was 20.1 KB; starting
-BLE takes about 36.5 KB more (the CoreS3-SE's figure), against the 16 KB
+BLE takes about 36.5 KB more (the CoreS3-Lite's figure), against the 16 KB
 floor agreed for combined load. A memory-less panel can therefore cost
 about 30 KB (±5) at most if BLE is to stay:
 

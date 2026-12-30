@@ -16,7 +16,7 @@ Display Board, Keyboard Board. The table is in the
 
 - The ESP32's firmware is not "the display's firmware", as it also runs on
   ready-made boards. Those have no product name: it is "ESPuur200 Firmware
-  on the CoreS3-SE".
+  on the CoreS3-Lite".
 - "ESPuur200 Keyboard" is not a product's name. The same Keyboard Board, with
   the same firmware, is in the Palmtop and in the Folio, so the name would not
   say whether the board, its firmware or a product is meant.

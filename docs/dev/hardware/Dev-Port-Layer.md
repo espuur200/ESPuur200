@@ -47,7 +47,7 @@ fails; the mount is tried again each time the editor starts.
 
 The smoothed fonts (`port/components/e200port/fonts.c`, ADR-0007) are a
 fonts file in the data partition `fonts`, after `settings` on the
-CoreS3-SE (8 MB at 0x510000), the Tab5 (8 MB at 0x710000) and the
+CoreS3-Lite (8 MB at 0x510000), the Tab5 (8 MB at 0x710000) and the
 CrowPanel (3008 KB at 0x510000), so that nothing moved when it came;
 `tools/device_fonts.py` writes it with esptool, at the offset the board's
 own partition table gives. At start `port_fonts_start` reads the header,
@@ -151,7 +151,7 @@ sentence set alongside measurements so later boards can be compared.
 ## Power states
 
 Power states and targets (step 13j, agreed 2026-11-17; figures for the
-CoreS3-SE development board, measured at its 5 V USB input, not targets for
+CoreS3-Lite development board, measured at its 5 V USB input, not targets for
 the final device):
 
 | State | When | What is on | Wakes on |
@@ -254,7 +254,7 @@ How it is built (`port/components/e200port/power.c`, step 13j):
   `port_display_sleep(true)` at the next, so that the run loop draws the
   screen in between: on a panel that keeps its picture
   (`E200_DISPLAY_SLOW_REFRESH`) that screen has the status row's crescent
-  moon (`e200_hal_power_idle`, `e200_indicator_power`). On the CoreS3-SE
+  moon (`e200_hal_power_idle`, `e200_indicator_power`). On the CoreS3-Lite
   `port_display_sleep` turns the backlight (DLDO1) off and
   sends DISPOFF and SLPIN; the panel keeps its memory, and flushes go on.
   Waking sends SLPOUT (at least 120 ms after SLPIN), waits 5 ms, DISPON,

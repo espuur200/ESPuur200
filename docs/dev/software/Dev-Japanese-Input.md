@@ -72,10 +72,10 @@ Blocks and rows that have been read are kept in memory, the least recently
 used dropped first; the target says how many of each
 (`e200_hal_dict_cache`), and the memory is taken in one allocation when the
 dictionary is opened, so that on the ESP32-S3 all of it goes to PSRAM. The
-simulator and the CoreS3-SE keep 384 blocks and 640 rows (3.2 MB);
+simulator and the CoreS3-Lite keep 384 blocks and 640 rows (3.2 MB);
 `e200_dict_open` alone keeps 8 and 48. One conversion of a sentence reads
 around 100 rows and 30 blocks, and later sentences share many of them, so
-on an SD card the cache is what makes conversion fast (see the CoreS3-SE
+on an SD card the cache is what makes conversion fast (see the CoreS3-Lite
 measurements below). The file is read without a stream buffer, as every
 read is a seek and a whole block or row.
 
@@ -207,7 +207,7 @@ the console (`dict_upload.c`, `CONFIG_ESP200_DICT_UPLOAD`): after 0x1D `D`
 and a header line with the length and FNV-1a checksum, the board saves the
 session and restarts, and before the radios start it asks for the same line
 again (`port_keys_take_dict`; after 10 s without it the start goes on as
-usual). With Wi-Fi, the tailnet and a BLE keyboard connected the CoreS3-SE's
+usual). With Wi-Fi, the tailnet and a BLE keyboard connected the CoreS3-Lite's
 largest free block of internal memory was 15.5 KB, less than the 16 KB
 buffer, and an upload that did get its buffer lost bytes on the console at
 37%. Then the file comes in

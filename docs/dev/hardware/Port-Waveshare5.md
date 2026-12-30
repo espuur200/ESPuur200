@@ -9,10 +9,10 @@ ESP32-S3-Touch-LCD-5 (800×480, Rev 1.2): the
 editor runs on its panel, typed on the Tab5 Keyboard (on the terminal
 block's I2C, wired as [below](#the-tab5-keyboards-wiring)) or from the USB
 console, with the notes and the dictionary on its SD card, so Japanese
-input works offline as on the CoreS3-SE. Wi-Fi, completion and the tailnet
+input works offline as on the CoreS3-Lite. Wi-Fi, completion and the tailnet
 work as there; it has no Bluetooth, as BLE does not fit in its internal
 RAM beside Wi-Fi and the panel, so its keyboard is the I2C one. Its one USB-C socket is the
-console, as on the CoreS3-SE. Waveshare says the screen alone draws about
+console, as on the CoreS3-Lite. Waveshare says the screen alone draws about
 550 mA; on a PC port that gives less than 500 mA, keep the battery switch
 off.
 
@@ -45,7 +45,7 @@ card, 40 resets during saves then gave 0 failures (saves of 16-64 KB, median
 107 ms, longest 198 ms). Without a way to cut the card's supply, a crash in
 the middle of a write is the case these steps exist for; a real power cut
 (the battery switch) takes the card down with the chip, as on the
-CoreS3-SE. The slot's supply cannot be switched, so the storage checks'
+CoreS3-Lite. The slot's supply cannot be switched, so the storage checks'
 card removal does not run there. With the card mounted, internal RAM after
 the first flush is 70,263 bytes free (minimum 39,780), about 13 KB less
 than without it.
@@ -67,7 +67,7 @@ its termination switch should stay off. G0, the BOOT button,
 cannot serve: it is a panel data line and a strapping pin. Checked on the board
 (2026-12-04): the keyboard answers at 0x6D beside the touch controller,
 the clock and the I/O expander; letters, digits, shifted symbols and Enter
-type as on the CoreS3-SE, and a key brings the backlight back after the
+type as on the CoreS3-Lite, and a key brings the backlight back after the
 60 s screen-off. With no interrupt line the 5 ms poll also wakes the chip
 from light sleep 200 times a second; its cost is for W7 to measure.
 
@@ -128,7 +128,7 @@ stopped scan in idle are left to W7.
 Cost in internal RAM: after the first flush with BLE up and no Wi-Fi,
 83,783 bytes free (minimum 47,616, largest block 31,744), against 107,615
 (minimum 71,448) with design A and 111,395 (minimum 79,364) on the
-CoreS3-SE. The difference from A is roughly the image and B's bounce
+CoreS3-Lite. The difference from A is roughly the image and B's bounce
 buffers less A's 32,000 bytes of them, and it is the budget to check when Wi-Fi and TLS come in
 (W6). PSRAM gives nothing to the panel.
 
@@ -136,7 +136,7 @@ Key to screen in W2, measured with the latency trace and keys over the
 console 0.6 s apart: 33 ms on a short note and 166-171 ms with the screen
 full of text (about 3,000 characters), of which the flush was 1.5 ms. The
 rest was the core drawing all 100 × 30 cells for each key, five times the
-CoreS3-SE's 40 × 15.
+CoreS3-Lite's 40 × 15.
 
 W5 (2026-12-04) found where that went, with timing marks in the render on
 the board, a full screen of Latin text at 16 dots: wrapping to find the
@@ -171,15 +171,15 @@ no Wi-Fi), at 16 and at 12 dots alike: a key while composing 8.9 ms median
 in the first pass and 12-13 in the second (p99 under 16, worst 16.4);
 Space to the converted text 247 ms median cold (worst 585) and 48 ms warm
 (worst 71); the candidate list 15-19 ms; Enter 9-12 ms. All within the
-limits agreed for the CoreS3-SE (a key median 25 ms, p99 100, worst 250;
+limits agreed for the CoreS3-Lite (a key median 25 ms, p99 100, worst 250;
 warm conversion median 80 ms; any conversion 800 ms), and the conversion
-times are the CoreS3-SE's (13g), as the card and the dictionary cache are
+times are the CoreS3-Lite's (13g), as the card and the dictionary cache are
 the same. The dictionary went on with `tools/device_dict.py` in 88 s
-(338 KB/s; the CoreS3-SE's card took 68 s). Internal RAM after the first
+(338 KB/s; the CoreS3-Lite's card took 68 s). Internal RAM after the first
 flush is unchanged at 70.4 KB free (minimum 39.8 KB).
 
 W6 (2026-12-04/05): Wi-Fi, completion and the tailnet, with the usual
-settings (`E200_KEYBOARD_SOURCE=i2c`) and the CoreS3-SE's MicroLink
+settings (`E200_KEYBOARD_SOURCE=i2c`) and the CoreS3-Lite's MicroLink
 options. Wi-Fi came up 3.8 s after the start (-70 dBm); completion took
 2.4-2.7 s on a new connection (TLS handshake 1.5 s) and 0.7-1.0 s on the
 kept one; the tailnet joined 20.7 s after Wi-Fi the first time and 6.7-7.2 s
@@ -189,7 +189,7 @@ the first, which sets up the path, 6.2 s. Internal RAM was the problem:
 
 | Build, with the tailnet up and completion | Free | Lowest | Largest block |
 |---|---|---|---|
-| MicroLink as on the CoreS3-SE, Bluetooth built, not started | 16.7 KB | 6.2 KB | 7.7 KB |
+| MicroLink as on the CoreS3-Lite, Bluetooth built, not started | 16.7 KB | 6.2 KB | 7.7 KB |
 | `ml_coord`'s stack in PSRAM too | 28.0 KB | 20.1 KB | 15.9 KB |
 | and Bluetooth left out of the build (kept) | 47.7 KB | 35.7 KB | 31.7 KB |
 
@@ -197,7 +197,7 @@ BLE started beside Wi-Fi (source `any`) left 9.9 KB at the first flush;
 with the tailnet MicroLink could not start, and without it TLS completed
 its handshake with 6.3 KB left and failed on its first write (`esp-aes:
 Failed to allocate memory`). The panel's image and bounce buffers (about
-65 KB) are what the CoreS3-SE does not spend, and BLE takes 36.5 KB when
+65 KB) are what the CoreS3-Lite does not spend, and BLE takes 36.5 KB when
 started and 19.7 KB when only built. So the Waveshare build has no
 Bluetooth (the owner's choice, 2026-12-05): the I2C keyboard is its
 keyboard, and the source `any` means just that. `ml_coord` never touches

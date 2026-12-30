@@ -115,7 +115,7 @@ Guide, chapters 1, 7 and 24; decided 2026-11-20):
 ## Menus
 
 The editor has the menu bar of the 200LX's Memo (step 18a, built and
-checked on the CoreS3-SE 2026-11-26, a lone Alt arriving as I2C keyboard
+checked on the CoreS3-Lite 2026-11-26, a lone Alt arriving as I2C keyboard
 reports; Memo of the Connectivity Pack in DOSBox was the reference).
 `menu.c` is the toolkit, for every app: the app keeps its menus as static
 tables (a title and items, each with `&` before the letter that chooses
@@ -187,7 +187,7 @@ at a position, which record the edits under one group.
 ## Dialogs, Find and Replace
 
 `dialog.c` is the dialog toolkit (step 18b, built and checked on the
-CoreS3-SE 2026-11-26), after
+CoreS3-Lite 2026-11-26), after
 Memo's boxes: a frame with a title bar and the calculator's shadow,
 holding text fields (a label, the text over a line), check boxes
 (`[x]`), centred lines of text and buttons, which wrap onto more
@@ -246,7 +246,7 @@ The editor's dialogs, compared with Memo in the Connectivity Pack:
 
 ## Typeover, words and the exit box
 
-Step 18c (built and checked on the CoreS3-SE 2026-11-26), each checked
+Step 18c (built and checked on the CoreS3-Lite 2026-11-26), each checked
 against Memo in DOSBox first:
 
 - **Typeover.** Ins switches it; the status row says `REPLACE` before
@@ -279,7 +279,7 @@ against Memo in DOSBox first:
 
 ## View, Margins, Save As and Insert
 
-Step 18d (built 2026-11-26 and checked on the CoreS3-SE, but for Save As
+Step 18d (built 2026-11-26 and checked on the CoreS3-Lite, but for Save As
 and Insert, which would write or read notes on the owner's card), after
 Memo's View, Format and File menus:
 
@@ -287,7 +287,7 @@ Memo's View, Format and File menus:
   dot and then the smoothed fonts' sizes above 16 from the smallest up
   when there are any (`e200_font_sizes`; the bitmap sizes keep their
   numbers either way, which `tools/ime_bench.py --font` counts on), each with the columns and rows
-  it gives on this panel (`16 dot, 40 x 15` on the CoreS3-SE), the one in
+  it gives on this panel (`16 dot, 40 x 15` on the CoreS3-Lite), the one in
   use chosen. The toolkit has radio buttons for it (`E200_DLG_RADIO`: a
   run of them next to each other is one choice). A dialog has up to 12
   controls, but keeps text for the first 8 only, so a text field must be
@@ -330,7 +330,7 @@ Memo's View, Format and File menus:
 ## Help pages
 
 Help is after Memo's and HP Calc's in the Connectivity Pack (step 18e,
-built and checked on the CoreS3-SE 2026-11-27): a topic fills the content under its title, words in it
+built and checked on the CoreS3-Lite 2026-11-27): a topic fills the content under its title, words in it
 are cross-references to other topics, and the keys are Memo's: Tab or
 Right chooses the next cross-reference (underlined; the chosen one
 inverse) and Shift+Tab or Left the one before, Enter follows it, F8 or

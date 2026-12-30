@@ -39,7 +39,7 @@ calculator could use:
 - MAPM;
 - binary double, as a control.
 
-The comparison ran on the desktop and on the CoreS3-SE (ESP32-S3,
+The comparison ran on the desktop and on the CoreS3-Lite (ESP32-S3,
 240 MHz, ESP-IDF v6.1.1). It covered 491 fixed cases, 100,000 random
 cases per operation, the General Decimal Arithmetic and Intel test
 suites, sanitizers, threads, speed, flash and RAM.

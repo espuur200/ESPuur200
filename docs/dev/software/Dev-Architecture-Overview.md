@@ -25,7 +25,7 @@ UI toolkit      layout regions, status bar, key bar (first version)
 text            cell grid, fonts, UTF-8
 framebuffer     2 bits per pixel (four shades), or RGB565
 hardware layer  display, keyboard, clock, storage, network
-target          desktop simulator (SDL2) | device (ESP-IDF; CoreS3-SE being brought up)
+target          desktop simulator (SDL2) | device (ESP-IDF; CoreS3-Lite being brought up)
 ```
 
 Everything above the hardware layer lives in `core/`. A target provides one
@@ -38,7 +38,7 @@ implementation of `core/include/e200/hal.h`.
 | Display | The target reports a display profile and shows the framebuffer on request. It receives the changed rectangle with each flush. |
 | Keyboard | The core waits for key events. An event is a logical key, an optional Unicode character and modifier flags. A wait of 0 returns only a key already waiting; the main loop uses it to take every waiting key before it draws. |
 | Clock | Milliseconds since start, and wall-clock time when known. On the device the wall clock comes from the RTC at start-up and from SNTP once Wi-Fi is up, which also sets the RTC. |
-| Audio in | The microphone: start at a rate, read mono 16-bit samples with a timeout, stop. On the CoreS3-SE the ES7210 and I2S (both microphones summed), with full speed held and deep standby put off while it runs; SDL's capture on the simulator. |
+| Audio in | The microphone: start at a rate, read mono 16-bit samples with a timeout, stop. On the CoreS3-Lite the ES7210 and I2S (both microphones summed), with full speed held and deep standby put off while it runs; SDL's capture on the simulator. |
 | Random | Bytes for identifiers that must not collide between devices (capture IDs); the device's hardware generator, `/dev/urandom` on the simulator. |
 | Storage | The target names a root directory. The core uses the C standard library for files beneath it. |
 | Settings | The target names the settings file, which is kept apart from the storage root. |
@@ -74,7 +74,7 @@ libssh2 on mbedTLS (`hal_ssh.c`; see [SSH on the device](Dev-Terminal-and-SSH.md
 - An RGB565 format, full colour, sits beside it for the LCD boards
   (decision 6). A build compiles the formats it names (`E200_FB_GREY2`,
   `E200_FB_RGB565`); the desktop compiles both, a device build the one its
-  Kconfig choice names (RGB565 an option on the CoreS3-SE and the Tab5).
+  Kconfig choice names (RGB565 an option on the CoreS3-Lite and the Tab5).
   A drawing call checks the format once, never for each pixel.
   The main loops take the format in use (`e200_fb_use_format`), which the
   simulator's `--colour` sets to RGB565.
@@ -106,7 +106,7 @@ libssh2 on mbedTLS (`hal_ssh.c`; see [SSH on the device](Dev-Terminal-and-SSH.md
   PSRAM on the boards (about 188 KB at 800×480).
 
 Each board's driver turns the framebuffer into what its panel takes. The
-CoreS3-SE and the Tab5 show the four shades as LCD greys, or colour when
+CoreS3-Lite and the Tab5 show the four shades as LCD greys, or colour when
 built for it; the e-paper boards show `e200_fb_mono_row` until their
 drivers learn the greys, so they look as they did with one bit a pixel.
 

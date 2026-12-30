@@ -11,7 +11,7 @@ Connect, below).
 
 It has two windows, each on a directory of its own. Where the screen has
 76 columns or more they are side by side and F7 shows one alone; on a
-narrower screen (the CoreS3-SE) F7 shows the other window in its place.
+narrower screen (the CoreS3-Lite) F7 shows the other window in its place.
 A window lists `..` (View Up) below the top, then directories, then
 files, with the size or `<DIR>`, and the date and time where they fit.
 The row at the foot counts what is listed, or what is tagged, and the

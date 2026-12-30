@@ -1,12 +1,16 @@
-# Port: M5Stack CoreS3-SE
+# Port: M5Stack CoreS3-Lite
 
 Written for people working on ESPuur200's code or hardware.
 
-Using the board is described in [M5Stack CoreS3-SE](../../user/devices/Device-CoreS3-SE.md); what all boards share is in [Port layer](Dev-Port-Layer.md).
+Using the board is described in [M5Stack CoreS3-Lite](../../user/devices/Device-CoreS3-Lite.md); what all boards share is in [Port layer](Dev-Port-Layer.md).
+
+The board was taken for a CoreS3-SE until 2026-12-30, so older commits and
+comments in the code call it that. Every measurement on this and the other
+pages was made on the same CoreS3-Lite; no CoreS3-SE has been tried.
 
 ## Configuration
 
-On the CoreS3-SE the configuration sets 16 MB flash, the 8 MB quad PSRAM
+On the CoreS3-Lite the configuration sets 16 MB flash, the 8 MB quad PSRAM
 added to the heap, the console on USB Serial/JTAG, a 1 kHz tick and a
 16 KB main-task stack. The partition table gives the app 4 MB and a 1 MB
 FAT partition named `settings` for the settings, learned conversions and
@@ -28,7 +32,7 @@ card never takes LCD traffic for commands.
 
 ## The display
 
-The CoreS3-SE's display path (`port/cores3/main`): `board.c` opens the
+The CoreS3-Lite's display path (`port/cores3/main`): `board.c` opens the
 internal I2C bus (SDA G12, SCL G11), switches on the AXP2101's LDOs for the
 LCD and the SD slot, sets up the AW9523B expander and pulses the LCD reset
 on its P1_1; the backlight is the AXP2101's DLDO1, switched on only after
@@ -42,7 +46,7 @@ before the app host, so they work in every app and question and never
 reach the terminal's remote program, and calls `e200_hal_brightness`.
 `hal_display.c` keeps the level in NVS (namespace `e200`, key `bright`),
 read at start-up; erasing the `nvs` partition sets it back to 7. The
-simulator returns -1 and leaves its window alone. Checked on the CoreS3-SE with the Tab5
+simulator returns -1 and leaves its window alone. Checked on the CoreS3-Lite with the Tab5
 Keyboard 2026-11-21. `hal_display.c` drives the ILI9342C through
 esp_lcd's SPI panel IO on SPI2 at 40 MHz (SCK G36, MOSI G37, CS G3, D/C
 G35). It sends only standard MIPI DCS commands (reset, sleep out, 16-bit
@@ -182,7 +186,7 @@ gauge, charger and ADCs off. Driving every expander output low raised it
 (4.6 mA), and making them all inputs switched something on (66 mA). The
 rest is not found from the firmware; it misses the provisional 3 mA target
 by 1.1 mA. A measurement on the battery's side would tell whether the 1.1
-mA on VUSB applies on battery at all. Accepted as it is for the CoreS3-SE on 2026-11-26:
+mA on VUSB applies on battery at all. Accepted as it is for the CoreS3-Lite on 2026-11-26:
 the only CoreS3 figure found published is about 12 mA at 4.2 V at the
 battery with M5Stack's own touch-to-wake sleep, and nobody reports lower. Left 15 minutes without a key on the
 same day (Wi-Fi up, the source `any` with a bond): backlight on 60-70 mA,

@@ -119,7 +119,7 @@ the year-first slash form common in Japan: `YYYY-MM-DD` (the default),
 are for what a person reads and types: the launcher's clock
 (`e200_datefmt_when`; with a two-digit year when the whole date would cut
 its title short, as `DD-MMM-YYYY` with a 12-hour clock does on the
-CoreS3-SE), Filer's columns (`_date_short` with a two-digit
+CoreS3-Lite), Filer's columns (`_date_short` with a two-digit
 year, 8 or 9 cells, and `_time_short`, 5 or 6: the time column drops
 sooner on a narrow window), Calc's calc line and Date Arithmetic, the lock
 screen and Setup's clock. Dates in files for programs (conversation logs,
@@ -269,7 +269,7 @@ byte (still starting) a whole settings file, keys included, was typed into
 the open note as keystrokes. Now a missed command costs at most the
 header's digits.
 
-On the CoreS3-SE the settings file lives in the `settings` partition on
+On the CoreS3-Lite the settings file lives in the `settings` partition on
 internal flash, separate from the SD card that holds the vault. Flash
 encryption is not on yet, so anyone with the board can read the key and
 the Wi-Fi password out of the flash. For development it is copied over the

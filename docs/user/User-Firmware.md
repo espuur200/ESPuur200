@@ -14,7 +14,7 @@ older ones are under [all releases](https://github.com/espuur200/ESPuur200/relea
 
 | Board | First time | Update |
 |---|---|---|
-| [M5Stack CoreS3-SE](devices/Device-CoreS3-SE.md) | [cores3-full](https://github.com/espuur200/ESPuur200/releases/latest/download/espuur200-cores3-full.bin) | [cores3-update](https://github.com/espuur200/ESPuur200/releases/latest/download/espuur200-cores3-update.bin) |
+| [M5Stack CoreS3-Lite](devices/Device-CoreS3-Lite.md) | [cores3-full](https://github.com/espuur200/ESPuur200/releases/latest/download/espuur200-cores3-full.bin) | [cores3-update](https://github.com/espuur200/ESPuur200/releases/latest/download/espuur200-cores3-update.bin) |
 | [M5Stack Tab5](devices/Device-Tab5.md) | [tab5-full](https://github.com/espuur200/ESPuur200/releases/latest/download/espuur200-tab5-full.bin) | [tab5-update](https://github.com/espuur200/ESPuur200/releases/latest/download/espuur200-tab5-update.bin) |
 | [CrowPanel 5.79" e-paper](devices/Device-CrowPanel-579.md) | [crowpanel579-full](https://github.com/espuur200/ESPuur200/releases/latest/download/espuur200-crowpanel579-full.bin) | [crowpanel579-update](https://github.com/espuur200/ESPuur200/releases/latest/download/espuur200-crowpanel579-update.bin) |
 | **Address to write it at** | **`0x0`** | **`0x10000`** |
@@ -22,7 +22,7 @@ older ones are under [all releases](https://github.com/espuur200/ESPuur200/relea
 - **Full** is for a board that does not run ESPuur200 yet. It has everything,
   the smoothed fonts included. It replaces the firmware the board came with
   and **erases what ESPuur200 keeps in the board**: the settings, with their
-  passwords and keys, and the paired keyboard. On the CoreS3-SE and the
+  passwords and keys, and the paired keyboard. On the CoreS3-Lite and the
   CrowPanel that includes text not saved yet and what Japanese input has
   learned, which the Tab5 keeps on its SD card. A keyboard paired before has
   to be [paired again](#pairing-a-keyboard-again).
@@ -116,7 +116,7 @@ The file holds the version as plain text, with empty bytes after it.
   On Linux your user must be allowed to use serial ports
   (`sudo usermod -aG dialout $USER`, then log in again).
 - **It does not connect.** Close any other program that uses the port. Then
-  put the board in download mode and try again. On the CoreS3-SE, hold the
+  put the board in download mode and try again. On the CoreS3-Lite, hold the
   reset button for about two seconds until the green LED lights. On the Tab5,
   hold the power button until the green LED blinks fast. After writing,
   restart the board yourself.

@@ -176,7 +176,7 @@ and is left alone until the next write.
 
 Known limits: the text being composed by the input method is not part of
 the document and is not kept. A write blocks the main loop for as long as a
-save of the same size (on the CoreS3-SE's flash partition about 0.3 s for
+save of the same size (on the CoreS3-Lite's flash partition about 0.3 s for
 a small note); keys pressed meanwhile wait in the queue. The session does
 not notice if the note was changed elsewhere since it was written: the
 recovered text simply replaces it, unsaved.

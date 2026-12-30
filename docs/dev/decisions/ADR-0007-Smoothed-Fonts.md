@@ -39,7 +39,7 @@ are, and Shinonome stays the default at 16 dots.
    `tools/device_fonts.py` copies it to the board.
 4. **A flash partition of its own.** Each board gains a data partition
    `fonts` after its existing ones, so nothing that is there moves:
-   8 MB on the CoreS3-SE and the Tab5, the 3.08 MB left on the CrowPanel's
+   8 MB on the CoreS3-Lite and the Tab5, the 3.08 MB left on the CrowPanel's
    8 MB chip. The board maps it at start and hands the core a pointer and
    a length. An empty or broken partition leaves the bitmap fonts only.
 5. **The glyphs keep Shinonome's cells.** The file holds Shinonome 16's
@@ -91,7 +91,7 @@ Kanji are dense, so cropping empty rows or run-length coding gains only
 in Regular and 3.90 MB in Bold, against 4.98 MB raw.
 
 The firmware is about 3.2 MB in a 4 MB app partition (6 MB on the Tab5).
-The flash after the settings partition is 11 MB on the CoreS3-SE, 9 MB on
+The flash after the settings partition is 11 MB on the CoreS3-Lite, 9 MB on
 the Tab5 and 3.08 MB on the CrowPanel. Both chips carry miniz's inflater
 in ROM, but the desktop needs one as well.
 
@@ -129,7 +129,7 @@ font with `e200_font_by_px`, and today one font sets the whole screen.
 - **More levels of coverage for the LCD boards** (four bits a pixel).
   The flash doubles, and the framebuffer holds four shades anyway; a
   colour build blends the four levels.
-- **The larger sizes for the whole screen.** At 32 dots the CoreS3-SE has
+- **The larger sizes for the whole screen.** At 32 dots the CoreS3-Lite has
   20 columns, too few for the key bar, the menus and Japanese input's
   candidates.
 
@@ -159,7 +159,7 @@ font with `e200_font_by_px`, and today one font sets the whole screen.
   CrowPanel (step E11d) a page of Japanese text redraws in 11-22 ms at
   every size, against 11 ms in Shinonome 16, and typing reaches the glass
   as fast in the smoothed 16 as in Shinonome (122 ms median) and 12 ms
-  later at 24. On the CoreS3-SE a page of mixed English and Japanese
+  later at 24. On the CoreS3-Lite a page of mixed English and Japanese
   redraws in 15-25 ms at every size the first time and 15-17 ms once its
   glyphs are in the cache, against 11 ms in Shinonome 16; with the LCD's
   flush a page is 38-54 ms from the key, against 40 ms. On the Tab5 a page
@@ -167,7 +167,7 @@ font with `e200_font_by_px`, and today one font sets the whole screen.
   flush into its panel's frame 42-47 ms, so 53-61 ms from the key in
   every font.
 - The board checks the file's structure at start (7 ms for 2.8 MB on the
-  CrowPanel, 29 ms for the whole 7.7 MB on the CoreS3-SE, 53 ms on the
+  CrowPanel, 29 ms for the whole 7.7 MB on the CoreS3-Lite, 53 ms on the
   Tab5) but not its CRC
   (205 ms for 2.8 MB), which
   `CONFIG_ESP200_FONTS_CHECK_CRC` adds; `tools/device_fonts.py` checks

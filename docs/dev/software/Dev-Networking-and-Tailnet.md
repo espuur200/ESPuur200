@@ -66,7 +66,7 @@ Built in two steps: a spike (13i), which answered whether MicroLink runs on
 the pinned ESP-IDF beside everything else, what it costs, and how it
 behaves on a relay and across reconnects; then the integration (step 12,
 below the spike's account), which closed the gaps the spike found and put
-the tailnet into the CoreS3-SE's usual build.
+the tailnet into the CoreS3-Lite's usual build.
 
 **What the spike built.** MicroLink v2.3.0 (CamM2325/microlink, tag v2.3.0) and
 cJSON 1.7.19~2 come from the ESP Component Registry, pinned exactly in
@@ -219,7 +219,7 @@ the source, to be offered upstream:
 Three of MicroLink's larger tables (`pending_probes`, the DISCO shared-key
 cache and the packet filter's flows, 5.9 KB) are marked
 `EXT_RAM_BSS_ATTR`, and `CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY` is on
-for the CoreS3-SE, which also puts the static data of lwIP, Wi-Fi and
+for the CoreS3-Lite, which also puts the static data of lwIP, Wi-Fi and
 Bluetooth in PSRAM: static internal RAM fell from 196.5 KB to 175.3 KB.
 `sdkconfig.tailnet` is gone: `CONFIG_ESP200_TAILNET`, PPP for esp_netif,
 the DERP region and the PSRAM stacks are in `port/cores3/sdkconfig.defaults`,

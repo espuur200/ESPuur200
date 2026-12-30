@@ -32,7 +32,7 @@ is at most 5 minutes, 16 kHz mono WAV (`ID.wav` beside its capture in
 `.esp200/captures`), and is sent like a text capture, its audio first; it
 has no text until the Hub transcribes it (step 20g). A memo cut short by a
 power cut keeps what reached the card, up to the last 2 seconds, and is
-finished and queued at the next start. The CoreS3-SE records from its two
+finished and queued at the next start. The CoreS3-Lite records from its two
 microphones (the ES7210); the Waveshare board has none.
 
 Fn+- (Sym+R on the Tab5 Keyboard, F23 on any other keyboard, Ctrl+Alt+[

@@ -185,7 +185,7 @@ ESP-IDF, built when `CONFIG_ESP200_SSH` is on (the default).
   speed and deep standby waits (`port_power_transfer`, step 19f). A key that ends idle brings Wi-Fi back and the
   tailnet joins again about 7-15 s later, which the connect retries cover.
 
-Measured 2026-11-25 on the CoreS3-SE (tailnet build, BLE and I2C keyboard
+Measured 2026-11-25 on the CoreS3-Lite (tailnet build, BLE and I2C keyboard
 sources, an ECDSA P-256 key in OpenSSH format with a passphrase, 24 bcrypt
 rounds), to OpenSSH 9.6 over the tailnet: the handshake 0.7 s
 (ecdh-sha2-nistp256, an ecdsa-sha2-nistp256 host key, chacha20-poly1305);

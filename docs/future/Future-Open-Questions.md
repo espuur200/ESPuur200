@@ -25,7 +25,7 @@ page it concerns, and the question leaves this page.
 ## Risks being watched
 
 - **Internal RAM.** Bluetooth beside Wi-Fi, the tailnet and completion fits
-  only with a panel that keeps its own image; the CoreS3-SE's worst case
+  only with a panel that keeps its own image; the CoreS3-Lite's worst case
   under combined load is near the agreed floor
   ([The Palmtop](Future-Palmtop.md#choosing-the-panel)).
 - **A board that once did not find ZMK** after a long flash, until both

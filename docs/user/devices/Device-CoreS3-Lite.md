@@ -1,19 +1,25 @@
-# M5Stack CoreS3-SE
+# M5Stack CoreS3-Lite
 
 Written for people using an ESPuur200.
 
-M5Stack's [CoreS3-SE](https://shop.m5stack.com/products/m5stack-cores3-se-iot-controller-w-o-battery-bottom): an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, a 320×240 LCD, an SD card slot, two microphones and a battery. The editor shows 40 × 15 cells with the 16-dot font. The port's internals are in [Port: CoreS3-SE](../../dev/hardware/Port-CoreS3-SE.md).
+M5Stack's [CoreS3-Lite](https://shop.m5stack.com/products/m5stack-cores3-lite-esp32s3-iot-dev-kit-v1b): an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, a 320×240 LCD, an SD card slot, two microphones and a 200 mAh battery. The editor shows 40 × 15 cells with the 16-dot font. The port's internals are in [Port: CoreS3-Lite](../../dev/hardware/Port-CoreS3-Lite.md).
 
-![The CoreS3-SE on a stand behind a small black keyboard, with a short note open on its screen](../../images/device-cores3-se.jpg)
+![The CoreS3-Lite on a stand behind a small black keyboard, with a short note open on its screen](../../images/device-cores3-lite.jpg)
 
 The board with the LXM5x5, a prototype keyboard of this project's from 2024
 that is not for sale; any Bluetooth LE keyboard can take its place
 ([below](#keyboards)).
 
-![The back of the CoreS3-SE: a yellow frame with a label that says CoreS3/SE and M5Stack](../../images/device-cores3-se-back.jpg)
+![The back of the CoreS3-Lite: a yellow frame with a label that says CoreS3/SE and M5Stack](../../images/device-cores3-lite-back.jpg)
 
-The label on the back tells the CoreS3-SE from M5Stack's other boards of the
-same shape.
+The label on the back says CoreS3/SE on this CoreS3-Lite too, so it does not
+tell the models apart. The Lite has a camera below the screen, which the
+CoreS3-SE has not.
+
+The firmware uses neither the camera nor the motion and light sensors, so it
+should run on a CoreS3-SE as well, which has none of them and comes without
+a battery. That has not been tried. These pages called the board a CoreS3-SE
+until 2026-12-30, by mistake.
 
 ## Flashing
 
@@ -49,7 +55,7 @@ setting is the same as for BLE.
 M5Stack's Tab5 Keyboard works there too, with its own firmware as it comes:
 the board reads its keys one by one (`i2c-kbd: Tab5 Keyboard (matrix mode)`
 in the log) and maps them itself, for the US layout (leave `E200_KEYBOARD`
-unset or `us`). Wire its 2×5 header to the CoreS3-SE's M-Bus with five
+unset or `us`). Wire its 2×5 header to the CoreS3-Lite's M-Bus with five
 wires: 3V3 (header pin 5) to M-Bus pin 12, GND (pin 2) to pin 1, SDA (pin 8)
 to pin 19 (G2), SCL (pin 7) to pin 20 (G1) and INT (pin 9) to pin 4 (G8);
 not from a Grove port, which carries 5 V.

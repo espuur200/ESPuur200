@@ -204,7 +204,7 @@ place of CircuitPython (`tools/i2c_kbd/`, built with `arduino-cli` and
 Seeed's `Seeeduino:nrf52` core). Wire it to Port A and Port B, but not
 either port's 5 V wire while the XIAO is powered from USB:
 
-| Signal | XIAO nRF52840 | CoreS3-SE |
+| Signal | XIAO nRF52840 | CoreS3-Lite |
 |---|---|---|
 | SDA | D4 | Port A, G2 |
 | SCL | D5 | Port A, G1 |

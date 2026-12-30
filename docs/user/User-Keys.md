@@ -17,7 +17,7 @@ The keys that work everywhere, the screen's key bar and status row, and Applicat
 | Ctrl+Alt++, Ctrl+Alt+- | The display brighter, dimmer (`=` and `_` work too), in every app and question. Nine levels; the board keeps the level for the next start. The simulator leaves its window as it is. |
 | Fn+Space (Ctrl+Alt+R on any keyboard) | E-paper only: a full refresh, which clears the traces earlier text left on the glass; the panel flashes for about two seconds, and what you type meanwhile is kept. In every app and question. On other screens it does nothing. |
 | Ctrl+Alt+Enter | Lock now, when Setup has a password; the password brings it back |
-| ON on an ESPuur200 keyboard (the LXM5x5) | Deep standby now, with the note, the cursor and any unsaved text kept, and the keyboard switches itself off; ON again switches the keyboard on. A keyboard on the I2C link wakes the device with it; over Bluetooth the device needs its own wake (the reset button on the CoreS3-SE, MENU on the CrowPanel). On the Tab5 the screen goes off instead. |
+| ON on an ESPuur200 keyboard (the LXM5x5) | Deep standby now, with the note, the cursor and any unsaved text kept, and the keyboard switches itself off; ON again switches the keyboard on. A keyboard on the I2C link wakes the device with it; over Bluetooth the device needs its own wake (the reset button on the CoreS3-Lite, MENU on the CrowPanel). On the Tab5 the screen goes off instead. |
 
 In every menu, list and question F10 (or Enter, or Y) is OK and F9 (or
 Esc) is Cancel. If you know the HP 200LX, its keys are where you expect them
@@ -94,7 +94,7 @@ stops, restarts or goes to deep standby is the one it comes back to.
 
 ## The Tab5 Keyboard
 
-M5Stack's Tab5 Keyboard has fewer keys than a PC keyboard; it gives the others with Aa and Sym. How to connect it is on the [CoreS3-SE's page](devices/Device-CoreS3-SE.md#keyboards).
+M5Stack's Tab5 Keyboard has fewer keys than a PC keyboard; it gives the others with Aa and Sym. How to connect it is on the [CoreS3-Lite's page](devices/Device-CoreS3-Lite.md#keyboards).
 
 | Key | Gives |
 |---|---|

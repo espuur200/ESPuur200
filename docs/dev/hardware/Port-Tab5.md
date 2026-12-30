@@ -37,7 +37,7 @@ Panel bring-up follows Espressif's `m5stack_tab5` board support package
 - microSD on SDMMC slot 0 (DAT0-3 G39-G42, CLK G43, CMD G44), its supply
   from the P4's on-chip LDO channel 4 at 3.3 V.
 - The Type-C port is the P4's USB Serial/JTAG, so the console and every
-  tool in `tools/` work as on the CoreS3-SE. After a flash it comes back as
+  tool in `tools/` work as on the CoreS3-Lite. After a flash it comes back as
   a new `/dev/ttyACM*`, so use the `/dev/serial/by-id` name. A reset by RTS
   from a script can leave it in download mode; a watchdog reset
   (`esptool --after watchdog-reset`) gets it out.
@@ -92,7 +92,7 @@ RGB565 in the colour build) into a 16-bit frame in PSRAM, each pixel as a
 2×2 block, turned to landscape on the way; the DSI bridge scans that frame out all the time. Brightness 1-9
 is the backlight's PWM, kept in NVS (`e200`/`bright`). The screen dump
 works as on the other boards. The framebuffer's format is chosen as on the
-CoreS3-SE ([Port: CoreS3-SE](Port-CoreS3-SE.md)): `ESP200_FB_FORMAT` in
+CoreS3-Lite ([Port: CoreS3-Lite](Port-CoreS3-Lite.md)): `ESP200_FB_FORMAT` in
 `main/Kconfig.projbuild`, the colour build in `build-colour` with
 `sdkconfig.colour`. With `CONFIG_ESP200_LATENCY_TRACE` it logs an
 `[e200-lat]` line a key as the other boards do (`tools/font_bench.py`,
@@ -131,7 +131,7 @@ interrupt line on G50 (`CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO`, whose range
 goes to 54 for this board). The Tab5 Keyboard runs on 3.3 V there, not on
 EXT5V. The BLE keyboard source runs NimBLE on the P4 over ESP-Hosted's VHCI
 (`BT_NIMBLE_TRANSPORT_UART` off) and connects to a keyboard as on the
-CoreS3-SE; `0x1D P f` forgets every bond (a stale one gives "encryption
+CoreS3-Lite; `0x1D P f` forgets every bond (a stale one gives "encryption
 failed (1288)").
 
 ## Wi-Fi, the tailnet and the clock
@@ -141,7 +141,7 @@ Wi-Fi and TLS go through the C6 with `esp_wifi_remote` 1.6.5 and
 reports version 0.0.0; with the 3.x host its feature-control call got no
 answer and its streaming SDIO reads overflowed, so 3.x is not used (the
 log still warns "Version mismatch" with 2.11). Completion works, and the
-tailnet joins; it needs `CONFIG_LWIP_PPP_SUPPORT=y` as on the CoreS3-SE
+tailnet joins; it needs `CONFIG_LWIP_PPP_SUPPORT=y` as on the CoreS3-Lite
 (without it the first WireGuard netif crashes in esp_netif's status
 callback). "ECDSA peripheral not supported on this chip revision" during
 the tailnet's handshakes is harmless: mbedTLS falls back to software.
@@ -153,13 +153,13 @@ gives a rough percentage, and the charging polarity is a guess.
 
 ## Microphone
 
-`board.c`'s `port_mic_*` drive the ES7210 (0x40) with the CoreS3-SE's
+`board.c`'s `port_mic_*` drive the ES7210 (0x40) with the CoreS3-Lite's
 register set, over I2S on G30 (MCLK), G27 (BCLK), G29 (WS) and G28 (data
 in). The DMA ring is 16 descriptors of 240 frames; 6 overflowed beside
 Wi-Fi. `0x1D P r` records 4 s and logs the peak and RMS of each half second
 (`[e200-mic ...]`): speech comes out at about 1,700-1,900 RMS and an empty
 room at about 200; the first half second always has a start-up spike.
-Dictation and memos work as on the CoreS3-SE.
+Dictation and memos work as on the CoreS3-Lite.
 
 ## Touch
 

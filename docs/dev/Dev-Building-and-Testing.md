@@ -63,12 +63,12 @@ idf.py -C port/crowpanel579 build              # the CrowPanel e-paper board
 idf.py -C port/crowpanel579 -p /dev/ttyUSB0 flash
 ```
 
-Each board's page has its port and what is particular to it: [CoreS3-SE](../user/devices/Device-CoreS3-SE.md#flashing), [Tab5](../user/devices/Device-Tab5.md#flashing), [CrowPanel](../user/devices/Device-CrowPanel-579.md#flashing). The bench build with its console on UART0, and the tools that measure the board, are in [Bench and measurement](hardware/Dev-Bench.md).
+Each board's page has its port and what is particular to it: [CoreS3-Lite](../user/devices/Device-CoreS3-Lite.md#flashing), [Tab5](../user/devices/Device-Tab5.md#flashing), [CrowPanel](../user/devices/Device-CrowPanel-579.md#flashing). The bench build with its console on UART0, and the tools that measure the board, are in [Bench and measurement](hardware/Dev-Bench.md).
 
 ### The smoothed fonts on a board
 
 `idf.py flash` does not write the smoothed fonts. They have a flash partition
-of their own on the CoreS3-SE, the Tab5 and the CrowPanel, filled once the
+of their own on the CoreS3-Lite, the Tab5 and the CrowPanel, filled once the
 firmware is on the board, from a shell with ESP-IDF's environment:
 
 ```sh
@@ -325,4 +325,4 @@ PNG code is stb (`third_party/stb`), in the desktop build only
 - Save tests replace a file with a rename that refuses to overwrite, as
   FAT's does, stop a save at each rename, and recover each state a stopped
   save can leave, on open and in a folder listing. The same checks run on
-  the board's real FAT stack (see the CoreS3-SE storage notes).
+  the board's real FAT stack (see the CoreS3-Lite storage notes).

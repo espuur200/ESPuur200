@@ -20,7 +20,7 @@
 - [Running the Hub](user/User-Hub-Setup.md)
 
 **Boards**
-- [M5Stack CoreS3-SE](user/devices/Device-CoreS3-SE.md)
+- [M5Stack CoreS3-Lite](user/devices/Device-CoreS3-Lite.md)
 - [M5Stack Tab5](user/devices/Device-Tab5.md)
 - [CrowPanel 5.79 e-paper](user/devices/Device-CrowPanel-579.md)
 
@@ -50,7 +50,7 @@
 
 **Developing: hardware**
 - [Port layer](dev/hardware/Dev-Port-Layer.md)
-- [Port: CoreS3-SE](dev/hardware/Port-CoreS3-SE.md)
+- [Port: CoreS3-Lite](dev/hardware/Port-CoreS3-Lite.md)
 - [Port: Tab5](dev/hardware/Port-Tab5.md)
 - [Port: CrowPanel 5.79](dev/hardware/Port-CrowPanel-579.md)
 - [Port: Waveshare 5 (not developed)](dev/hardware/Port-Waveshare5.md)

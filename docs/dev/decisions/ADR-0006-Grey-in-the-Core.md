@@ -32,7 +32,7 @@ experiment decides whether it can.
    `malloc` over 2 KB goes there).
 2. **Every board being developed shows the four shades.** The CrowPanel
    and the own device show them by pushes of the project's own waveform
-   (step E9). The CoreS3-SE and the Tab5 show them as LCD greys, chosen to
+   (step E9). The CoreS3-Lite and the Tab5 show them as LCD greys, chosen to
    look like the e-paper's: about 56 L* for dark grey and 78 L* for light
    grey. The Waveshare board's RGB LCD could show them too, but its panel
    has no frame memory: an interrupt draws every frame from a copy of the
@@ -123,11 +123,11 @@ experiment decides whether it can.
    take a colour (RGB). A board's build chooses the framebuffer's format,
    a Kconfig choice:
    - **2 bits a pixel**, the four shades: always on the CrowPanel and the
-     own device, and the default on the CoreS3-SE and the Tab5, which then
+     own device, and the default on the CoreS3-Lite and the Tab5, which then
      show on a cheap LCD what the e-paper device shows.
-   - **16-bit RGB565**, full colour: an option on the CoreS3-SE (153.6 KB
+   - **16-bit RGB565**, full colour: an option on the CoreS3-Lite (153.6 KB
      of PSRAM at 320×240 against 19 KB) and the Tab5 (460.8 KB at 640×360
-     against 58 KB), the format both panels take. The CoreS3-SE's driver
+     against 58 KB), the format both panels take. The CoreS3-Lite's driver
      copies strips of rows into its DMA buffers instead of expanding
      them; the Tab5's writes its 2×2 blocks from colours instead of
      shades.
@@ -212,14 +212,14 @@ few tests, so changing what a pixel holds stays inside those.
 - The boards' drivers read shades, or colours in a colour build.
   `e200_hal_display_flush` keeps its signature, and the display profile
   gains no flag, as every board's driver handles its own format.
-- The CoreS3-SE's panel runs on its reset gamma, which has only been
+- The CoreS3-Lite's panel runs on its reset gamma, which has only been
   checked for black and white (ILI9342C and ILI9342E units differ there),
   so its greys and colours are checked by eye on both kinds of unit.
-- The CoreS3-SE and the Tab5 have two builds each where e200port changes
+- The CoreS3-Lite and the Tab5 have two builds each where e200port changes
   call for building every board, and the render tests keep a second form
   of golden image for each case that uses colour.
 - A colour build writes 8 times the bytes of a 2-bit one when it redraws
-  the screen; the cost on the CoreS3-SE is measured when it is built.
+  the screen; the cost on the CoreS3-Lite is measured when it is built.
 - Tools that read PBM change to PNG: `device_screenshot.py`, and
   `i2c_keyboard.py burst`, which compares the board's screen with the
   simulator's. So do the docs that tell people to convert screenshots.

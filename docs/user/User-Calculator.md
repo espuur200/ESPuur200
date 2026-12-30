@@ -19,7 +19,7 @@ Functions (Ctrl+M), Business Percentages (Ctrl+B), Time Value of Money
 the last five below. The status row names the one in front. All have
 the calc line at the bottom, showing X or the number being typed.
 Arithmetic and Math show the stack's T, Z and Y above it, and Arithmetic
-the registers R0 to R9 where the screen has room (on the CoreS3-SE's
+the registers R0 to R9 where the screen has room (on the CoreS3-Lite's
 320×240, with Show Stack off in Calculator Modes they show in its place); the others show their
 values, with HP Calc's long labels and dotted leaders on a wide screen. The stack lifts as on HP's RPN calculators: a number typed after
 an operation pushes the stack, one typed after Enter or a cleared X

@@ -159,7 +159,7 @@ jobs:
 
           | Board | New board (erases its settings) | Update (keeps them) |
           |---|---|---|
-          | M5Stack CoreS3-SE | `espuur200-cores3-full.bin` at `0x0` | `espuur200-cores3-update.bin` at `0x10000` |
+          | M5Stack CoreS3-Lite | `espuur200-cores3-full.bin` at `0x0` | `espuur200-cores3-update.bin` at `0x10000` |
           | M5Stack Tab5 | `espuur200-tab5-full.bin` at `0x0` | `espuur200-tab5-update.bin` at `0x10000` |
           | CrowPanel 5.79" e-paper | `espuur200-crowpanel579-full.bin` at `0x0` | `espuur200-crowpanel579-update.bin` at `0x10000` |
 

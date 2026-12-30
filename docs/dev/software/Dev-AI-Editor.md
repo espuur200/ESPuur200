@@ -53,7 +53,7 @@ Notes ─ chatpane.c ─► chat.c (worker) ── POST /v1/chat ──► Hub �
   question being typed, the conversation and the pane's place to
   `.esp200/chat-draft.txt`, which the next start takes back.
 
-Measured on the CoreS3-SE on the PPK2 bench (UART console through the
+Measured on the CoreS3-Lite on the PPK2 bench (UART console through the
 XIAO, Wi-Fi, the tailnet direct to the dev machine, the dictionary open),
 2026-12-01; times from the question being sent:
 

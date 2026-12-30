@@ -58,9 +58,9 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
 
 ## Boards
 
-- **CoreS3-SE**: waking from deep standby by the power button (the
+- **CoreS3-Lite**: waking from deep standby by the power button (the
   ULP reading the power chip), and the few keys that are still slow for no
-  known reason ([Port: CoreS3-SE](../dev/hardware/Port-CoreS3-SE.md),
+  known reason ([Port: CoreS3-Lite](../dev/hardware/Port-CoreS3-Lite.md),
   [Port layer](../dev/hardware/Dev-Port-Layer.md)).
 - **Tab5**: the power button writing the session, a real power-off, wake
   from deep sleep, battery life, SSH and Filer on the board, and the
@@ -75,9 +75,9 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   the core draws four shades into a 2-bit framebuffer, with colours in its
   drawing calls and an RGB565 format beside it, and its golden images are
   PNG, and the simulator shows them, or full colour with `--colour`; the
-  CoreS3-SE and the Tab5 show the greys or, built as an option, full
+  CoreS3-Lite and the Tab5 show the greys or, built as an option, full
   colour, and their screen dumps and the tools follow (done, still to be
-  looked at on the boards: the CoreS3-SE's greys on its reset gamma, the
+  looked at on the boards: the CoreS3-Lite's greys on its reset gamma, the
   colour build's redraw time); the CrowPanel shows the four shades
   through the scan engine the bench experiment chose, its scan size
   (crisp 8 frames by default, or a softer 4) a setting in Setup (done,

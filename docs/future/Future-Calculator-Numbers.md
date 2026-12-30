@@ -208,7 +208,7 @@ What a change from ±99 would touch, from reading the code (2026-11-29):
 | Intermediate exponent (`w_t.e`, `int`) | cannot overflow | no change |
 | Radian reduction (2/π, `decmath.c`) | 210 digits, enough for 10^99 | about 560 digits (about 350 bytes more of table), and the reduction loop over more words: sin(10^499) gets slower |
 | Typing | 2-digit exponent | 3 digits |
-| Display width | 18 cells (`-9.99999999999e-99`) | 19 cells; check the CoreS3-SE's 40-column layouts |
+| Display width | 18 cells (`-9.99999999999e-99`) | 19 cells; check the CoreS3-Lite's 40-column layouts |
 | Solver | runs off past 10^98 | past 10^498 |
 | n!, C, P | 69! is the largest | 253!; C(400,200) and similar get slower |
 | `calc.txt`, lists | text, every digit | Old files read unchanged. A number beyond e99 written by the new firmware reads as overflow on an older one |

@@ -311,7 +311,7 @@ With Wi-Fi, BLE, the tailnet and completion the internal heap stays above
 keyboard too (`E200_KEYBOARD_SOURCE=any`), `tools/load_bench.py` (SSH
 running `top` behind the editor, 6 completions, Japanese input, a Wi-Fi
 drop) met every limit: internal heap at worst 39.8 KB, largest block 31.7
-KB (the CoreS3-SE's worst under the same load was 19.3 KB), so a panel
+KB (the CoreS3-Lite's worst under the same load was 19.3 KB), so a panel
 that keeps its own image leaves room for BLE as the rule above says. A
 connected BLE keyboard was not tried. A completion arrives as one
 refresh. `top` over SSH redraws about twice a second, a 111 ms refresh

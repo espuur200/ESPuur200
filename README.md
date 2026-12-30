@@ -36,7 +36,7 @@ Pause while writing, and an LLM suggests the next words in grey; Tab accepts the
 | <img src="docs/images/readme-japanese.png" width="322" alt="A diary in Japanese, with a phrase being converted from kana to kanji and a list of candidates"><br>Japanese input, converted on the device | <img src="docs/images/readme-launcher.png" width="322" alt="The launcher, with icons for Notes, Terminal, Calc, Filer and Setup"><br>The apps |
 | <img src="docs/images/readme-plot.png" width="322" alt="A curve drawn by the calculator, with its axes"><br>The calculator's Solver, plotting an equation | <img src="docs/images/readme-filer.png" width="322" alt="A list of files with their sizes and dates"><br>Filer, the file manager |
 
-These are the simulator's screens: the wide ones at the size of the 5.79" e-paper (792×272), the small ones at the CoreS3-SE's (320×240).
+These are the simulator's screens: the wide ones at the size of the 5.79" e-paper (792×272), the small ones at the CoreS3-Lite's (320×240).
 
 ## Names
 
@@ -92,7 +92,7 @@ These are the simulator's screens: the wide ones at the size of the 5.79" e-pape
 - A demo screen that shows English and Japanese text on any supported panel
   size.
 
-It runs on three boards: the M5Stack CoreS3-SE, the M5Stack Tab5 with its
+It runs on three boards: the M5Stack CoreS3-Lite, the M5Stack Tab5 with its
 keyboard, and Elecrow's CrowPanel 5.79" e-paper board, the test bed for the
 project's own device, the ESPuur200 Palmtop. On a PC, a simulator runs the same software.
 The project is in early development.

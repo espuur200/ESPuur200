@@ -217,7 +217,7 @@ and do not promise its accuracy.
 
 ## 9. Resources
 
-Measured on the CoreS3-SE (ESP32-S3, 240 MHz, -O2), 2026-11-29, in the
+Measured on the CoreS3-Lite (ESP32-S3, 240 MHz, -O2), 2026-11-29, in the
 study's benchmark task:
 
 | Metric | Measured | Budget (preferred) |

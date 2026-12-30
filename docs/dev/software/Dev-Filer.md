@@ -55,7 +55,7 @@ jobs working to and from it (19e).
   and help toolkits. Two windows side by side where the content has 76
   columns, each the same width so that both show the same columns: name,
   size or `<DIR>`, and the date (`yy-mm-dd`) and time where a name of 10
-  cells still fits; below 76 columns (the CoreS3-SE) one window, and F7
+  cells still fits; below 76 columns (the CoreS3-Lite) one window, and F7
   shows the other in its place. Filer's `◆` tag mark and `▲View Up▲` are
   drawn as `*` and `View Up` when the font has those characters only at
   full width, as Shinonome does. Enter on a note opens it in Notes through
@@ -146,7 +146,7 @@ jobs working to and from it (19e).
   connect, across restarts. The editor shows `host:/path`, with ↑ while
   unsent and ! after a conflict, and says Sent or Conflict copy; Filer
   marks unsent notes `^` in the window on the server. Checked on the
-  CoreS3-SE (USB, the tailnet build) against a home server
+  CoreS3-Lite (USB, the tailnet build) against a home server
   2026-11-27: a note opened, a save sent at once; Wi-Fi off (bench
   command), a save kept with ↑ and the server's file unchanged; a restart
   reopened the copy with ↑, and the next connect sent it, the server's
@@ -204,7 +204,7 @@ jobs working to and from it (19e).
   connect); the terminal on the same connection goes on when only SFTP
   broke.
 
-Checked on the CoreS3-SE 2026-11-27 (PPK2 bench, the bench UART build),
+Checked on the CoreS3-Lite 2026-11-27 (PPK2 bench, the bench UART build),
 all in `/e200test` on the card. The device build logs one `[e200-filer]`
 line per reading of the windows and per job, with counts and times only
 (`E200_FILER_TRACE`). Results:
@@ -236,7 +236,7 @@ Found and fixed on the way:
 - Deleting only directories said "Deleted 0 files"; directories are now
   counted.
 
-**With the server** (step 19f), checked on the CoreS3-SE 2026-11-27 on
+**With the server** (step 19f), checked on the CoreS3-Lite 2026-11-27 on
 the PPK2 bench: the bench UART build with the tailnet
 (`build-uart-tailnet`), Wi-Fi at -69 dBm, the keyboard source `i2c`
 (the XIAO stand-in), and `tools/test_sshd.sh` as the server, a private
@@ -299,7 +299,7 @@ Found and fixed on the way:
   about 36 KB. Fixed in step 12 (2026-11-29, "The tailnet through
   MicroLink"): with BLE scanning, the tailnet and an SSH session running
   `top`, 41.6 KB stays free, 15 KB the largest block.
-- The host key box lost the fingerprint on the CoreS3-SE: a dialog's
+- The host key box lost the fingerprint on the CoreS3-Lite: a dialog's
   text rows were centred, and a row wider than the screen (the
   fingerprint is 50 characters, the screen 40) started off its left
   edge. A row too wide now wraps from the left (`dialog.c`), so the
@@ -348,4 +348,4 @@ Found and fixed on the way:
   libssh2 has it (the device); the simulator's libssh2 1.11.0 moves the
   old file aside first.
 - A name of full-width characters is cut to the window's width with its
-  extension, as `日本語メモ.m` on the CoreS3-SE.
+  extension, as `日本語メモ.m` on the CoreS3-Lite.

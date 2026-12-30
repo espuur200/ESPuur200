@@ -62,7 +62,7 @@ notes, with the cursor position in each, gives back and forward.
 
 ## Search, backlinks and headings
 
-Step 11, built 2026-11-29 and checked on the CoreS3-SE the same day on a
+Step 11, built 2026-11-29 and checked on the CoreS3-Lite the same day on a
 few test notes (a search of the card's notes came back before the next
 screenshot; not timed on a large vault).
 `notesearch.c` searches the vault; the editor shows what it finds, and its

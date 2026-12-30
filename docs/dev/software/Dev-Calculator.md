@@ -150,7 +150,7 @@ a message, in both.
 
 `CONFIG_ESP200_CALC_BENCH` times a set of the slow cases on the board at
 start-up (`calc_bench.c`), and `tools/calc_bench.py` checks that the
-board's digits are the desktop's. On the CoreS3-SE (2026-11-28) all 34
+board's digits are the desktop's. On the CoreS3-Lite (2026-11-28) all 34
 cases gave the desktop's digits; the slowest is C(400,200) at 3.5 ms, and
 every other case is under 1 ms (sin 1 0.72 ms, y^x 0.78 ms, 69! 0.72 ms).
 
@@ -187,7 +187,7 @@ Options, Calculator Modes is HP Calc's dialog: Angle Mode (Degrees,
 Radians, Grads), Show Stack, Show Registers. Its Operation Mode is a line
 of text (RPN), as there is no algebraic mode. With Show Stack off,
 Arithmetic shows the ten registers in the stack's place, as HP Calc does;
-on a screen too narrow for both (the CoreS3-SE's), that is the way to see
+on a screen too narrow for both (the CoreS3-Lite's), that is the way to see
 them. Until 9d F5 was a switch for it; it opens the Solver now.
 
 Arithmetic's key bar in HP Calc is F2 TVM, F3 CFlows, F4 Bus%, F5 Solver,
@@ -245,7 +245,7 @@ arithmetic of money and dates is in `decmath.c` at 18 digits.
 
 The screens follow HP Calc's: its long labels with dotted leaders and the
 short names where 26 cells are spare, the short names alone on the
-CoreS3-SE; the titles (`Time Value of Money - case 1`) shortened to fit
+CoreS3-Lite; the titles (`Time Value of Money - case 1`) shortened to fit
 beside the format there (`TVM - case 1`).
 
 Checked with `tools/dec_check.py` on 20,000 cases each: N, PV, PMT, FV,
@@ -278,7 +278,7 @@ The rest of the 200LX's language came with step 9j (below). An
 equation is read into a tree of nodes; the reader's nesting and the tree's
 depth are limited to 24 each for the editor's task of 16 KB, and a run of
 `+ - * /` is evaluated in a loop so long sums cost no depth. On the
-CoreS3-SE (2026-11-28) a level costs about 290 bytes while reading and
+CoreS3-Lite (2026-11-28) a level costs about 290 bytes while reading and
 about 270 while evaluating (`eval_node` and `eval_fn`; each function's
 arithmetic is in a leaf kept out of line, as it was 704 bytes a level when
 inlined). Measured with the task's stack raised to 32 KB, the deepest
@@ -410,7 +410,7 @@ equations, S's pay equation (400 and 1,100), SIGMA's 63, the leasing
 payment of $64.45, the simple interest of $1,316.52, the discounted
 note's 96.28 and 9.04%.
 
-**On the CoreS3-SE** (step 9k, 2026-11-28, the Tab5 Keyboard on Port A):
+**On the CoreS3-Lite** (step 9k, 2026-11-28, the Tab5 Keyboard on Port A):
 the Guide's examples above were typed in over the console and gave its
 answers, the same screens as the simulator's. The device build logs
 `[e200-solve]` per solve and `[e200-plot]` per curve (`E200_CALC_TRACE`).
@@ -620,7 +620,7 @@ where the rates are from (`ECB rates of 2026-11-27`, `Rates as typed`);
 the day, the time of the fetch and each currency's code, mark and fetched
 rate are kept in `calc.txt`. Checked against a stub server in the tests
 and once against the ECB from the desktop (2026-11-28: its rates of
-2026-11-27, USD 1.0957) and on the CoreS3-SE (2026-11-28, the same
+2026-11-27, USD 1.0957) and on the CoreS3-Lite (2026-11-28, the same
 rates; the handshake 2.6 s). The handshake with the ECB (ECDHE-ECDSA)
 took 6.5 KB of the worker's stack, against text completion's 4.3 KB, so
 the device build gives the worker 12 KB (`E200_FX_STACK`, only while a
@@ -689,7 +689,7 @@ centred with a title bar and a shadow: an Error Message with OK (F10 in
 the key bar), closed only by Enter, Esc or F10, and an Information
 Message that any key closes before acting. The
 registers go above the stack in two columns of five where 50 columns fit,
-in one column where 15 rows do, and otherwise (40 × 15 on the CoreS3-SE)
+in one column where 15 rows do, and otherwise (40 × 15 on the CoreS3-Lite)
 F5 shows them in place of the stack.
 
 The state is kept in a text file of its own (`e200_hal_calc_file`:
@@ -698,7 +698,7 @@ one `name value` line each with every digit, through `safefile.c`: after
 a pause of 2 s, at deep standby (the host's checkpoint) and when the app
 or the program closes.
 
-Checked on the CoreS3-SE 2026-11-26 (bench UART build, through the
+Checked on the CoreS3-Lite 2026-11-26 (bench UART build, through the
 XIAO): the 200LX's example gives 298.12, STO, the registers' view (F5),
 Sci 3 and division by zero (then on the status line) show as in the
 simulator; after a reset the

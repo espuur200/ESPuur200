@@ -306,7 +306,7 @@ port's side that keeps the set of keys down and builds boot reports: Aa as
 Shift and Sym as a layer for F1-F10 and the missing keys. The addresses
 are the firmware source's (`user_i2c_reg.h`, which also has a
 firmware-update register at 0xFD). The Tab5 Keyboard itself works on the
-CoreS3-SE (2026-11-21, below).
+CoreS3-Lite (2026-11-21, below).
 
 The project's own keyboard queues whole 8-byte boot reports in the same
 frame, which ZMK already makes for USB and BLE. It adds one mode and one
@@ -345,7 +345,7 @@ carry Shift in the report while held. The usages are US ones. Checked
 2026-11-19 with the XIAO stand-in playing the Tab5 Keyboard (`tab5 1` in
 the sketch: it ignores modes above 2 and serves single events at 0x20),
 and on 2026-11-21 with the Tab5 Keyboard itself, wired to the M-Bus as in
-docs/user/devices/Device-CoreS3-SE.md, with its own firmware: the board finds it in matrix mode and
+docs/user/devices/Device-CoreS3-Lite.md, with its own firmware: the board finds it in matrix mode and
 typing works well. The interrupt line comes in on Port B's G8
 (`CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO`): a falling edge wakes the task,
 which reads the count and the reports until the count is 0, then writes 0
@@ -402,13 +402,13 @@ Next steps, in order:
    polls at first; the interrupt goes to a Port B pin later. Done
    2026-11-17 (results above), and the interrupt the same day: XIAO D2
    to Port B's G8 (PB_IN), open drain on the XIAO's side with the
-   ESP32-S3's pull-up; G8 is free on the CoreS3-SE and can wake the chip
+   ESP32-S3's pull-up; G8 is free on the CoreS3-Lite and can wake the chip
    (an RTC GPIO), which is not used yet.
 3. The source setting and the Kconfig switches; internal heap measured
    for each configuration. Done 2026-11-17 ("Keyboard sources" below).
 4. The Tab5 Keyboard in normal mode with the key map. Built 2026-11-19
    (above) and checked with the stand-in; the keyboard itself, bought the
-   same day, tried on the CoreS3-SE 2026-11-21 and works well.
+   same day, tried on the CoreS3-Lite 2026-11-21 and works well.
 5. ZMK on the XIAO with an I2C output. Planned 2026-11-19 ("Keyboard
    firmware" below).
 6. USB host last; it may be dropped.
@@ -447,7 +447,7 @@ idf.py -C port/cores3 -B build_no_ble -D SDKCONFIG=build_no_ble/sdkconfig \
     -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.no_ble" build
 ```
 
-Measured on the CoreS3-SE (2026-11-17), with Wi-Fi joining and the
+Measured on the CoreS3-Lite (2026-11-17), with Wi-Fi joining and the
 dictionary open, internal heap free after the first flush (minimum so far,
 largest block), and the image:
 

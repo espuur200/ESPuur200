@@ -505,7 +505,7 @@ came back on its earlier profile); the fourth ZMK patch
 once, back on the new profile each time. A long press of ON to wake the
 LXM5x5 turned it off again as the key came up, the kscan reporting the
 key still held at its first scan; a press in the first second after the
-start is now let be with its release, checked with a 2 s press. Over the I2C link with the CoreS3-SE
+start is now let be with its release, checked with a 2 s press. Over the I2C link with the CoreS3-Lite
 (the same evening): the board logged the standby key and left USB a second
 later; D0 started the XIAO and its pulse woke the board 0.6 s after; and
 an ON press with the board already in deep standby turned only the XIAO

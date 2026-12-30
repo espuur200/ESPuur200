@@ -82,7 +82,7 @@ corner; its tick asks for a redraw when the second or the blocks change.
 - **Recording** (`recorder.c`): two threads. The reader only reads the
   microphone (20 ms at a time) into a ring of 4 s, in PSRAM on the device;
   the writer moves the ring to `pending/ID.wav.part` in pieces of 4096
-  samples and syncs every 2 s. On the CoreS3-SE one thread doing both lost
+  samples and syncs every 2 s. On the CoreS3-Lite one thread doing both lost
   0.4 s in 10 s to I2S DMA overflows (its 90 ms of DMA buffers do not
   cover a card sync on the shared SPI bus); split, 10.32 s gave exactly
   165,120 samples and no overflow. At the end the header gets its sizes
@@ -100,7 +100,7 @@ corner; its tick asks for a redraw when the second or the blocks change.
   from the card in 4 KB pieces, and the capture only once the Hub stored
   it; the Hub answers 424 to a voice capture whose audio it has not got.
   Moving a capture to `sent` moves its audio after it; `tidy` removes both.
-- **On the CoreS3-SE** (M5Unified's settings for the board): the ES7210 at
+- **On the CoreS3-Lite** (M5Unified's settings for the board): the ES7210 at
   0x40 on the internal bus, I2S master on MCLK G0, BCLK G34, WS G33, data
   G14, 16-bit stereo, the two microphones summed into mono; 6 DMA buffers
   of 240 frames (5.6 KB internal). Recording takes about 6 KB more internal
@@ -137,7 +137,7 @@ Step 20g (2026-11-30).
   being composed; in another note than the one dictated in, into the
   clipboard. The memo is a capture whatever happens, so a dictation that
   fails (offline) still reaches the agent later.
-- On the CoreS3-SE (2026-11-30, a quiet room): Ctrl+D, 4.3 s, Ctrl+D; the
+- On the CoreS3-Lite (2026-11-30, a quiet room): Ctrl+D, 4.3 s, Ctrl+D; the
   first ask came before the upload (404), then the audio and the capture
   were stored, two 202s, and the (empty) text about 3 s after the upload.
 - `E200_SIM_MIC=FILE.wav` makes the simulator's microphone play a file in
@@ -159,7 +159,7 @@ not a toggle, so two keys: on when on does nothing, as off when off.
   VBR, complexity 3, 20 ms frames, a page about every second. An hour is
   about 7 MB instead of WAV's 115 MB. Decoded and transcribed, the test
   speech came back word for word in English and Japanese.
-- **Cost on the CoreS3-SE** (`CONFIG_ESP200_OPUS_BENCH`, 240 MHz, encoder's
+- **Cost on the CoreS3-Lite** (`CONFIG_ESP200_OPUS_BENCH`, 240 MHz, encoder's
   stack in PSRAM): a 20 ms frame takes 7.6 ms at complexity 0, 9.9 ms at 3,
   13.1 ms at 5 and 19 ms at 8 (16 and 24 kbit/s alike): complexity 3 is
   half a core. The encoder's state is 24.5 KB (in PSRAM) and its stack

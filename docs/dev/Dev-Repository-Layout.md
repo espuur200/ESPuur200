@@ -10,7 +10,7 @@ Written for people working on ESPuur200's code or hardware.
 | `web/` | The web demo: the hardware layer for a browser (Emscripten) and its page ([README](../../web/README.md)). |
 | `port/components/e200core/` | The core as an ESP-IDF component, shared by the device ports. |
 | `port/components/e200port/` | The port code every board shares: start-up, keys, keyboards, Wi-Fi and TLS, the console uploads, the SD card, power states, the storage checks; `port.h` lists what each board provides. |
-| `port/cores3/` | ESP-IDF project for the M5Stack CoreS3-SE: its board, display and SD card files, configuration and partition table. |
+| `port/cores3/` | ESP-IDF project for the M5Stack CoreS3-Lite: its board, display and SD card files, configuration and partition table. |
 | `port/waveshare5/` | ESP-IDF project for Waveshare's ESP32-S3-Touch-LCD-5, the same for that board (kept building, no longer developed). |
 | `port/crowpanel579/` | ESP-IDF project for Elecrow's CrowPanel ESP32-S3 5.79" E-Paper, the same for that board: the test bed for the Palmtop. |
 | `cmake/e200core.cmake` | The core's source list and font generation, used by both the desktop build and the ESP-IDF component. |
