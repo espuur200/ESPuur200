@@ -2,7 +2,18 @@
 
 Written for people using an ESPuur200.
 
-M5Stack's CoreS3-SE: an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, a 320×240 LCD, an SD card slot, two microphones and a battery. The editor shows 40 × 15 cells with the 16-dot font. The port's internals are in [Port: CoreS3-SE](../../dev/hardware/Port-CoreS3-SE.md).
+M5Stack's [CoreS3-SE](https://shop.m5stack.com/products/m5stack-cores3-se-iot-controller-w-o-battery-bottom): an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, a 320×240 LCD, an SD card slot, two microphones and a battery. The editor shows 40 × 15 cells with the 16-dot font. The port's internals are in [Port: CoreS3-SE](../../dev/hardware/Port-CoreS3-SE.md).
+
+![The CoreS3-SE on a stand behind a small black keyboard, with a short note open on its screen](../../images/device-cores3-se.jpg)
+
+The board with the LXM5x5, a prototype keyboard of this project's from 2024
+that is not for sale; any Bluetooth LE keyboard can take its place
+([below](#keyboards)).
+
+![The back of the CoreS3-SE: a yellow frame with a label that says CoreS3/SE and M5Stack](../../images/device-cores3-se-back.jpg)
+
+The label on the back tells the CoreS3-SE from M5Stack's other boards of the
+same shape.
 
 ## Flashing
 

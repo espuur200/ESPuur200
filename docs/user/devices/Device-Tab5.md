@@ -2,11 +2,16 @@
 
 Written for people using an ESPuur200.
 
-M5Stack's Tab5 with M5Stack's Tab5 Keyboard: an ESP32-P4 with a 5" 1280×720
+M5Stack's [Tab5](https://shop.m5stack.com/products/m5stack-tab5-iot-development-kit-esp32-p4)
+with M5Stack's [Tab5 Keyboard](https://shop.m5stack.com/products/keyboard-for-tab5): an ESP32-P4 with a 5" 1280×720
 touch screen, an SD card slot, microphones and a battery, with Wi-Fi and
 Bluetooth through a second chip. The editor shows 80 × 22 cells (the
 screen drawn with doubled pixels). The port's internals are in
 [Port: Tab5](../../dev/hardware/Port-Tab5.md).
+
+![The Tab5 with its keyboard below the screen, and a note open: a heading, a word in bold, task boxes, links to other notes and a quotation](../../images/device-tab5.jpg)
+
+A note in the 28-dot font (View, Character Size), larger than the usual 16-dot one.
 
 ## What works
 

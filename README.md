@@ -16,6 +16,13 @@ a pocket computer with real keys could do: [what we learned from it, and what
 is new](docs/Inspiration.md). The project is not affiliated with or endorsed
 by HP.
 
+<img src="docs/images/device-tab5.jpg" width="560" alt="The editor on a small tablet with a keyboard below its screen, showing a note called A day for writing: a heading, a word in bold, three task boxes, links to two other notes and a quotation">
+
+The editor on a ready-made board, M5Stack's [Tab5](https://shop.m5stack.com/products/m5stack-tab5-iot-development-kit-esp32-p4)
+with its [keyboard](https://shop.m5stack.com/products/keyboard-for-tab5). It also
+runs on [two others](docs/user/User-Getting-Started.md#choosing-a-board); the
+project's own device is still in design.
+
 Notes are plain Markdown files, with headings, task lists and links between notes:
 
 <img src="docs/images/readme-editor.png" width="794" alt="A note about a weekend trip on a wide 792 by 272 screen, with headings, bold text, a task list, a link to another note and the key bar">

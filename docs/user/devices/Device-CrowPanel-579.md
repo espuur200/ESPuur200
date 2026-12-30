@@ -2,13 +2,20 @@
 
 Written for people using an ESPuur200.
 
-The firmware for Elecrow's CrowPanel ESP32-S3 5.79" E-Paper (792×272) is the
+The firmware for Elecrow's [CrowPanel ESP32-S3 5.79" E-Paper](https://www.elecrow.com/crowpanel-esp32-5-79-e-paper-hmi-display-with-272-792-resolution-black-white-color-driven-by-spi-interface.html) (792×272) is the
 ESP-IDF project in `port/crowpanel579`: the editor runs on its e-paper panel in
 four shades (black, two greys and white), with a waveform of its own, about
 110 ms from a key to the glass
 ([Port: CrowPanel 5.79](../../dev/hardware/Port-CrowPanel-579.md)), the notes and the dictionary on its
 SD card; its USB-C socket goes to a CH340 serial chip, so its console is
 `/dev/ttyUSB0` at 115200 baud (the tools take `-p /dev/ttyUSB0`).
+
+![The CrowPanel's wide e-paper screen on a stand behind a small black keyboard, showing a short essay called In defence of the small screen](../../images/device-crowpanel-579.jpg)
+
+The board with the LXM5x5, a prototype keyboard of this project's from 2024
+that is not for sale; any Bluetooth LE keyboard can take its place
+([Keyboards](../User-Getting-Started.md#keyboards)). The font here is the
+28-dot one (View, Character Size), which gives nine lines.
 
 ## Flashing
 
