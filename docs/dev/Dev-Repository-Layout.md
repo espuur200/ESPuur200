@@ -13,6 +13,8 @@ Written for people working on ESPuur200's code or hardware.
 | `port/cores3/` | ESP-IDF project for the M5Stack CoreS3-Lite: its board, display and SD card files, configuration and partition table. |
 | `port/waveshare5/` | ESP-IDF project for Waveshare's ESP32-S3-Touch-LCD-5, the same for that board (kept building, no longer developed). |
 | `port/crowpanel579/` | ESP-IDF project for Elecrow's CrowPanel ESP32-S3 5.79" E-Paper, the same for that board: the test bed for the Palmtop. |
+| `port/palmtop/` | ESP-IDF project for the Palmtop's own Display Board, with the CrowPanel's display driver ([Port: the Palmtop](hardware/Port-Palmtop.md)). |
+| `keyboard/zmk-e200/` | The ESPuur200 Keyboard Firmware: ZMK's module with the Keyboard Board and the two test shields ([Keyboard firmware](hardware/Dev-Keyboard-Firmware.md)). |
 | `cmake/e200core.cmake` | The core's source list and font generation, used by both the desktop build and the ESP-IDF component. |
 | `tools/build_site.py`, `tools/site/` | Builds the website from `docs/` and the web demo; `.github/workflows/site.yml` runs it on GitHub. |
 | `tools/package_firmware.py` | Makes the files people download from the boards' builds; `.github/workflows/firmware.yml` runs it on GitHub ([Releases](Dev-Building-and-Testing.md#releases)). |

@@ -554,6 +554,84 @@ came back; MENU woke the board, which found the keyboard 3 s after.
 - The key matrix and keymap wait on the key layout. The Tab5 Keyboard
   cannot run ZMK (its STM32F030 has its own firmware).
 
+## The Keyboard Board
+
+The project's own board (`e200_keyboard`; rev A, keyboard plan K8): a Raytac MDBT50Q-P1MV2
+(nRF52840) with the battery and its gauge, 82 keys in a 14 × 6 matrix, the
+ON key, a thumbwheel that pushes in, the Off/I2C/Wireless switch, a
+backlight and four indicator LEDs. It is the base of the
+[Palmtop](../../future/Future-Palmtop.md) and, by itself, the Folio.
+
+**State (2027-01-01): written and building, not yet run**; no board was on
+hand.
+
+```sh
+python3 tools/zmk.py build --board      # in keyboard/build-e200_keyboard
+python3 tools/zmk.py flash --board      # over USB, once it has its bootloader
+```
+
+`flash --board` goes only to a device named plain "ESPuur200", and `flash`
+without it never to one, as every nRF52840's bootloader takes the other's
+image. The files are in `keyboard/zmk-e200/boards/e200/e200_keyboard`.
+
+- **Keys.** The keymap is the 5×5 prototype's. The wheel is Up and Down and
+  its push Enter; with Fn they set the backlight (a push switches it on and
+  off). In I2C mode they reach the ESP32-S3 as those keys.
+- **The switch** chooses the mode as on the bench (`e200,mode-switch`). The
+  board drives the switch's line both ways, so it has no pull. The Display
+  Board is powered in I2C mode only (P0.11).
+- **Indicators** (`e200,pwm-indicators`, `src/pwm_indicators.c`): Caps Lock,
+  Shift, Fn, and a status LED lit for a second at start. Caps Lock follows
+  the computer's state over USB or BLE; in I2C mode nothing tells it, and it
+  stays dark.
+- **The battery** (`src/battery.c`): ZMK reports it over BLE, and in I2C mode
+  the ESP32-S3 reads it in register 0x71
+  ([Keyboard sources](Dev-Keyboard-Sources.md#keyboard-plan-a-keyboard-controller-on-i2c-decided-the-i2c-source-built)).
+- **The bridge** to the Display Board's console receives only while it is
+  asked for (`CONFIG_E200_BENCH_BRIDGE_ON_DEMAND`), as its receiver would
+  keep the high-frequency clock running on the battery.
+- **USB.** Unlike the bench build, in Wireless mode this one types into a
+  computer over the cable as well as over BLE.
+
+**The first flash.** A new module is empty. It needs the
+[Adafruit nRF52 UF2 bootloader](https://github.com/adafruit/Adafruit_nRF52_Bootloader)
+with Nordic's S140 7.3.0 once, over the SWD pads (a debug probe and a
+Tag-Connect TC2030-NL cable), before the board goes into its case. Its board
+definition is in `keyboard/bootloader/e200_keyboard`:
+
+```sh
+python3 tools/zmk.py bootloader         # in keyboard/build-bootloader
+pyocd erase -t nrf52840 --chip
+pyocd flash -t nrf52840 keyboard/build-bootloader/e200_keyboard_bootloader-0.11.0_s140_7.3.0.hex
+```
+
+The first command needs the bootloader's source, and says how to get it. The
+`.hex` is the whole image for SWD; `update-*.uf2` is the bootloader alone,
+for the drive of a board that has one already. Then the drive `E200-BOOT`
+appears, the status LED breathes, and `zmk.py flash --board` puts ZMK on it.
+
+- **The way back** from a firmware that does not start: hold the wheel's push
+  while switching the board on, and the drive appears. The case has no reset
+  button.
+- **The USB numbers** are pid.codes' ones for private testing (1209:0001). A
+  device given to others needs its own. The bootloader refuses an update of
+  itself over the drive when they differ, so settle them before then.
+- **SWD afterwards.** Newer nRF52840 revisions lock the debug port at a reset
+  unless the firmware opens it, which neither this bootloader nor ZMK's
+  configuration does. The probe then has to erase the whole chip first, as
+  above; the keyboard's bonds and settings go with it.
+
+Checked on the image (2027-01-01), not on a board: its addresses and the
+UICR's (bootloader at 0xF4000), that the SoftDevice in it is Nordic's file
+unchanged and puts the application at 0x27000, and that ZMK's image fits
+there.
+
+To check at bring-up: the bootloader, and the wheel's push held at start; the wheel's direction; the LEDs' levels; that the ON
+key ends System OFF; and what plugging in USB does in that state, as USB
+power also wakes an nRF52840, which would wake the ESP32-S3 with it. Open:
+what the switch's I2C position should do in the Folio, which has no Display
+Board.
+
 ## The 5×5 prototype (shield `lxm5x5`)
 
 The LXMechKey5x5 Xiao is a prototype from 2024: 82 6×6 mm tactile

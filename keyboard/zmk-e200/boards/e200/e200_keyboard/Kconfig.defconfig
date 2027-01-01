@@ -1,0 +1,35 @@
+if BOARD_E200_KEYBOARD
+
+# The same board and firmware are in the Palmtop and the Folio.
+config ZMK_KEYBOARD_NAME
+    default "ESPuur200"
+
+# The command port, for tools/zmk.py and, through the bridge, for the
+# display board's console and flashing.
+config E200_BENCH
+    default y
+
+# A keyboard in use: its keys go over USB to the computer it is plugged
+# into, and a fatal error restarts the firmware, not the UF2 bootloader.
+config E200_BENCH_NO_USB_HID
+    default n
+
+config E200_BENCH_FATAL_TO_UF2
+    default n
+
+# The receiver would keep the high-frequency clock running all the time.
+config E200_BENCH_BRIDGE_ON_DEMAND
+    default y
+
+# The ON key turns the keyboard off (src/behavior_standby.c).
+config ZMK_PM_SOFT_OFF
+    default y
+
+# The Caps LED follows the computer's Caps Lock.
+config ZMK_HID_INDICATORS
+    default y
+
+config ZMK_BACKLIGHT
+    default y
+
+endif

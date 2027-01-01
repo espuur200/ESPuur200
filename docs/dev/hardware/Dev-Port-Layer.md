@@ -19,14 +19,18 @@ is the port code every board shares (split out 2026-11-24): the start-up
 uploads over the console, the flash partition, the storage checks, power
 states and the tailnet, with the Kconfig options and the pinned registry
 components. Each board is an ESP-IDF project beside it (`port/cores3`, and
-`port/waveshare5` for the Waveshare 5 inch board) whose `main` component
+`port/waveshare5` for the Waveshare 5 inch board, and so on) whose `main` component
 holds only that board's own files: `board.c` (power and I/O start-up, and
 the I2C bus the keyboard is on), `hal_display.c` and `storage.c` (the SD
 card). `e200port/port.h` is the boundary: it lists what each board
 defines, and a board without something (a power key, a switch on the
 card's supply, a battery gauge) returns `ESP_ERR_NOT_SUPPORTED` or the
 value given there, so the shared code carries on without it. Calls between
-a board's own files are in its `board.h`. Both port components are linked
+a board's own files are in its `board.h`. The [Palmtop](Port-Palmtop.md)'s
+project compiles the CrowPanel's `hal_display.c`, as the two have the same
+panel on the same pins. A board's own buttons send keys with
+`port_keys_post_key`, and `port_wake_sources` adds lines that end deep
+standby. Both port components are linked
 as whole archives, because each calls the other and the core, which links
 after them, calls them both. The core is compiled as GNU C11
 with the desktop warnings except `-Wpedantic`, which ESP-IDF's own libc

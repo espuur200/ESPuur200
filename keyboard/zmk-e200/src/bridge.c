@@ -22,6 +22,9 @@
  * keyboard turns the display board off: src/mode.c), bytes for it are
  * dropped rather than sent, so that D6 never feeds it.
  *
+ * With E200_BENCH_BRIDGE_ON_DEMAND (the Keyboard Board) the UART receives
+ * only while the bridge is on.
+ *
  * Step K4 of the keyboard plan.
  */
 #include <errno.h>
@@ -69,6 +72,7 @@ static NRF_UARTE_Type *const tx_uarte = (NRF_UARTE_Type *)DT_REG_ADDR(TX_UARTE_N
 
 static uint32_t baud = DT_PROP(DT_PHANDLE(BRIDGE, uart), current_speed);
 static bool raw;
+static bool listening = !IS_ENABLED(CONFIG_E200_BENCH_BRIDGE_ON_DEMAND);
 static bool tx_on;
 static int64_t last_tx_ms = -QUIET_MS - 1;
 static uint32_t n_from_board, n_to_board, n_rx_errors, rx_reasons_seen;
@@ -240,6 +244,9 @@ static void rx_cb(const struct device *dev, struct uart_event *evt, void *user_d
          * while the board is in reset, in deep standby or without power:
          * over a thousand a second otherwise) wait 50 ms each time; the
          * board's first readable lines come some 300 ms after its start. */
+        if (!listening) {
+            break; /* stopped on purpose */
+        }
         static int64_t last_ms = -1000;
         int64_t now = k_uptime_get();
         bool lone = now - last_ms > 100;
@@ -260,12 +267,36 @@ static void rx_cb(const struct device *dev, struct uart_event *evt, void *user_d
 
 static void rx_start(struct k_work *work) {
     ARG_UNUSED(work);
+    if (!listening) {
+        return;
+    }
     rx_next = 1;
     int err = uart_rx_enable(rx_uart, rx_bufs[0], RX_BUF_LEN, RX_TIMEOUT_US);
     if (err < 0 && err != -EBUSY) {
         LOG_ERR("bridge RX: %d", err);
         k_work_reschedule(&rx_restart, K_MSEC(100));
     }
+}
+
+/* The bridge turned on or off at the command port. With
+ * E200_BENCH_BRIDGE_ON_DEMAND the receiver runs only meanwhile, and never
+ * from a board without its supply, whose line would be read as errors. */
+void e200_bridge_listen(bool on) {
+#if IS_ENABLED(CONFIG_E200_BENCH_BRIDGE_ON_DEMAND)
+    on = on && board_powered();
+    if (on == listening) {
+        return;
+    }
+    listening = on;
+    if (on) {
+        k_work_reschedule(&rx_restart, K_NO_WAIT);
+    } else {
+        k_work_cancel_delayable(&rx_restart);
+        (void)uart_rx_disable(rx_uart); /* -EFAULT when it was not receiving */
+    }
+#else
+    ARG_UNUSED(on);
+#endif
 }
 
 void e200_bridge_restart(bool boot) {

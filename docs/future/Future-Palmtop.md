@@ -1,6 +1,6 @@
 # The ESPuur200 Palmtop
 
-Written for anyone interested in where ESPuur200 is going; nothing here is built yet.
+Written for anyone interested in where ESPuur200 is going; the boards are designed and their firmware written, but none has been tried yet.
 
 The ESPuur200 Palmtop is a device of the project's own around the 5.79-inch 792×272 e-paper panel, with the [CrowPanel 5.79](../dev/hardware/Port-CrowPanel-579.md) as its test bed ([ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards.md)). Its boards, case and parts lists are in the project's hardware repository, which is not published yet.
 
@@ -56,6 +56,10 @@ recording LED (added 2026-12-13). A 10-wire harness
 through the hinge joins them with the I2C link and its interrupt line,
 3.3 V, a serial bridge (the ESP32-S3's console, EN and IO0, so it is
 flashed through the keyboard's USB-C) and ground.
+
+Their firmware (2027-01-01) builds and has not run:
+[the Display Board's](../dev/hardware/Port-Palmtop.md) and
+[the Keyboard Board's](../dev/hardware/Dev-Keyboard-Firmware.md#the-keyboard-board).
 
 ## Its keyboard
 

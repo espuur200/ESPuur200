@@ -94,6 +94,9 @@ from device_screenshot import SHADE_RGB, Screen, is_hex, parse_head  # noqa: E40
 FQBN = "Seeeduino:nrf52:xiaonRF52840Sense"
 UF2_FAMILY = "0xADA52840"
 BOOT_LABEL = "XIAO-BOOT"
+# The Keyboard Board's bootloader, and the USB name of its firmware, which
+# has nothing after "ESPuur200" but the serial number.
+OWN_BOOT_LABEL = "E200-BOOT"
 KEYMAP = os.path.join(HERE, "..", "keyboard", "zmk-e200", "boards", "shields", "e200_test",
                       "e200_test.keymap")
 SIM = os.path.join(HERE, "..", "build", "esp200-sim")
@@ -207,6 +210,12 @@ def zmk_ports():
     return sorted(glob.glob("/dev/serial/by-id/usb-*ESP*200*-if0[1-9]"))
 
 
+def is_own_board(path):
+    """Whether a port of zmk_ports() is the Keyboard Board's (ESPuur200), not
+    a XIAO's (ESPuur200 test, ESPuur200 LXM5x5)."""
+    return re.search(r"_ESPuur200_[0-9A-F]+-if", os.path.basename(path)) is not None
+
+
 def find_sketch_port():
     """The port of the XIAO's keyboard firmware: the sketch, or the ZMK
     firmware, which speaks the sketch's protocol (keyboard/zmk-e200,
@@ -229,15 +238,15 @@ def find_sketch_port():
     raise SystemExit("no XIAO running the I2C sketch or the ZMK firmware (run 'flash' first)")
 
 
-def boot_drive(timeout=30):
+def boot_drive(timeout=30, label=BOOT_LABEL):
     """The mounted bootloader drive, waiting for it to appear. The desktop
     usually mounts it; if it has not a few seconds after the device came,
     mount it through udisks."""
     end = time.monotonic() + timeout
-    dev = f"/dev/disk/by-label/{BOOT_LABEL}"
+    dev = f"/dev/disk/by-label/{label}"
     seen = None
     while time.monotonic() < end:
-        for d in glob.glob(f"/media/{os.environ.get('USER', '*')}/{BOOT_LABEL}*"):
+        for d in glob.glob(f"/media/{os.environ.get('USER', '*')}/{label}*"):
             if os.path.exists(os.path.join(d, "INFO_UF2.TXT")):
                 return d
         if os.path.exists(dev):
@@ -247,7 +256,25 @@ def boot_drive(timeout=30):
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 seen = time.monotonic()
         time.sleep(0.5)
-    raise SystemExit(f"no {BOOT_LABEL} drive mounted (a password prompt on the desktop?)")
+    raise SystemExit(f"no {label} drive mounted (a password prompt on the desktop?)")
+
+
+def own_board_to_bootloader():
+    """Restart the Keyboard Board into its UF2 bootloader."""
+    if glob.glob(f"/dev/disk/by-label/{OWN_BOOT_LABEL}"):
+        return boot_drive(label=OWN_BOOT_LABEL)  # there already
+    for p in filter(is_own_board, zmk_ports()):
+        try:
+            if "ok zmk" not in ask(p, b"\nst\n"):
+                continue
+        except Exception:
+            continue
+        try:
+            ask(p, b"uf2\n")
+        except Exception:
+            pass  # the port goes away as it restarts
+        return boot_drive(label=OWN_BOOT_LABEL)
+    raise SystemExit("no Keyboard Board found on USB")
 
 
 def to_bootloader():
@@ -269,6 +296,8 @@ def to_bootloader():
             return boot_drive()
     # The ZMK firmware (tools/zmk.py): its command port is named ESPuur200.
     for p in zmk_ports():
+        if is_own_board(p):
+            continue
         try:
             zmk = "ok zmk" in ask(p, b"\nst\n")
         except Exception:
@@ -290,8 +319,10 @@ def to_bootloader():
     raise SystemExit("no XIAO found on USB")
 
 
-def copy_uf2(path):
-    drive = to_bootloader()
+def copy_uf2(path, own_board=False):
+    if own_board and bridge_running():
+        raise SystemExit("stop the bridge first")
+    drive = own_board_to_bootloader() if own_board else to_bootloader()
     with open(os.path.join(drive, "INFO_UF2.TXT")) as f:
         info = f.read()
     if "SoftDevice: S140 7.3.0" not in info:
@@ -300,7 +331,7 @@ def copy_uf2(path):
     # setting the mode afterwards would fail on a file that has gone.
     shutil.copyfile(path, os.path.join(drive, os.path.basename(path)))
     os.sync()
-    print(f"copied {os.path.basename(path)}; the XIAO restarts")
+    print(f"copied {os.path.basename(path)}; the keyboard restarts")
 
 
 def cmd_flash(args):

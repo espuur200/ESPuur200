@@ -62,12 +62,21 @@ void port_mic_stop(void);
 /* Board: the battery's charge in percent, and whether it is charging; -1
  * when no battery is connected or the board cannot tell. */
 int port_battery(bool *charging);
+/* i2c_keyboard.c: the same from a keyboard controller that has the battery's
+ * gauge (register 0x71), as last read; -1 when it has none or has not
+ * answered. For a board's port_battery. */
+int port_keyboard_battery(bool *usb_power);
 /* Board: true once after each short press of the power key; false on a
  * board without one. */
 bool port_power_key_pressed(void);
 /* Board: every supply the board can switch off (backlight, LCD, SD slot
  * and the rest), before deep sleep; port_board_init puts them back. */
 esp_err_t port_rails_off(void);
+/* Board, optional: what else wakes the board from deep standby, called just
+ * before port_rails_off. It adds RTC GPIOs to *low_mask, which wake the
+ * board when any goes low, beside the keyboard's line and the wake button,
+ * and may arm EXT0 itself. The weak default adds nothing. */
+void port_wake_sources(uint64_t *low_mask);
 /* Board: everything off, until the power key starts the board again from
  * scratch. Where that is not supported, power.c goes to deep standby
  * instead. */
@@ -229,6 +238,9 @@ void port_keys_post_release(void);
 /* Bytes as a terminal would send them for a key ("\x1b[6~" for Page Down),
  * for a source with no keyboard of its own (the Tab5's touch panel). */
 void port_keys_post_text(const char *bytes);
+/* A key of the board's own (a button or a switch, not a keyboard). Any
+ * task. */
+void port_keys_post_key(e200_key key);
 void port_keys_set_layout(e200_hid_layout layout);
 
 /* keyboard.c: read the keyboard's source and layout from the settings file

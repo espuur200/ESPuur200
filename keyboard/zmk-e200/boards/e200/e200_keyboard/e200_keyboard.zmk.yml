@@ -1,0 +1,13 @@
+file_format: "1"
+id: e200_keyboard//zmk
+name: ESPuur200 Keyboard Board
+type: board
+arch: arm
+features:
+  - keys
+  - encoder
+  - backlight
+outputs:
+  - usb
+  - ble
+url: https://github.com/espuur200/ESPuur200

@@ -1,0 +1,30 @@
+description: |
+  Indicator LEDs on PWM outputs (src/pwm_indicators.c), lit while the output
+  is high. The Fn LED follows a layer, the Shift LED the Shift modifiers and
+  the Caps LED the computer's Caps Lock (with CONFIG_ZMK_HID_INDICATORS); the
+  status LED is lit for a second at start, to show that the keyboard came on.
+
+compatible: "e200,pwm-indicators"
+
+properties:
+  pwms:
+    type: phandle-array
+    required: true
+    description: One output for each LED, in the order of pwm-names.
+
+  pwm-names:
+    type: string-array
+    required: true
+    description: Exactly "caps", "shift", "fn" and "status", in this order.
+
+  levels:
+    type: array
+    required: true
+    description: |
+      Each LED's brightness when lit, in percent, in the same order, to even
+      out LEDs of different efficiency.
+
+  fn-layer:
+    type: int
+    default: 1
+    description: The layer whose state the Fn LED shows.

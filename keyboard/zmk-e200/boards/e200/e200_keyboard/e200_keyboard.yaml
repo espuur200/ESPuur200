@@ -1,0 +1,10 @@
+identifier: e200_keyboard/nrf52840/zmk
+name: ESPuur200 Keyboard Board
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+supported:
+  - ble
+  - pwm
+  - usb_device

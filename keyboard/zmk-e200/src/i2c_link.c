@@ -11,6 +11,9 @@
  *             the queue, other values are ignored
  *   0x70 R    the oldest report, 8 bytes, taken off the queue by the read;
  *             all 0xFF when there is none
+ *   0x71 R    the battery, 4 bytes: percent, flags (bit 0 the rest is
+ *             known, bit 1 USB power), millivolts, low byte first; all 0
+ *             from a keyboard with no gauge (from version 17 on)
  *   0xFE R    firmware version
  *
  * The interrupt line is low while the status has a bit that is enabled.
@@ -52,6 +55,7 @@
 #include <zmk/endpoints.h>
 #include <zmk/hid.h>
 
+#include <e200/battery.h>
 #include <e200/i2c_link.h>
 #include <e200/mode.h>
 
@@ -64,6 +68,7 @@ LOG_MODULE_REGISTER(e200_link, CONFIG_ZMK_LOG_LEVEL);
 #define REG_COUNT 0x02
 #define REG_MODE 0x10
 #define REG_REPORT 0x70
+#define REG_BATTERY 0x71
 #define REG_VERSION 0xFE
 
 #define MODE_IDLE 0
@@ -227,6 +232,13 @@ static int read_requested(struct i2c_target_config *cfg, uint8_t **ptr, uint32_t
         } else {
             memset(tx, 0xFF, REPORT_LEN);
         }
+        break;
+    case REG_BATTERY:
+        *len = E200_BATTERY_LEN;
+        memset(tx, 0, E200_BATTERY_LEN);
+#if IS_ENABLED(CONFIG_E200_BATTERY)
+        e200_battery_reg(tx);
+#endif
         break;
     default:
         tx[0] = 0xFF;

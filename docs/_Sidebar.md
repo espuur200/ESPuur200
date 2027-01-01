@@ -53,6 +53,7 @@
 - [Port: CoreS3-Lite](dev/hardware/Port-CoreS3-Lite.md)
 - [Port: Tab5](dev/hardware/Port-Tab5.md)
 - [Port: CrowPanel 5.79](dev/hardware/Port-CrowPanel-579.md)
+- [Port: the Palmtop](dev/hardware/Port-Palmtop.md)
 - [Port: Waveshare 5 (not developed)](dev/hardware/Port-Waveshare5.md)
 - [Keyboard sources](dev/hardware/Dev-Keyboard-Sources.md)
 - [Keyboard firmware](dev/hardware/Dev-Keyboard-Firmware.md)

@@ -309,8 +309,8 @@ firmware-update register at 0xFD). The Tab5 Keyboard itself works on the
 CoreS3-Lite (2026-11-21, below).
 
 The project's own keyboard queues whole 8-byte boot reports in the same
-frame, which ZMK already makes for USB and BLE. It adds one mode and one
-register:
+frame, which ZMK already makes for USB and BLE. It adds one mode and two
+registers:
 
 | Register | Access | Content |
 |---|---|---|
@@ -318,6 +318,11 @@ register:
 | 0x02 | R/W | Reports queued, 0-32 |
 | 0x10 | R/W | Mode 3: boot reports (setting it empties the queue) |
 | 0x70 | R | The oldest report, 8 bytes (modifiers, 0, six key codes), taken off the queue by the read; all 0xFF when it is empty |
+| 0x71 | R | From version 17 (0xFE) on, the battery behind the keyboard's gauge, 4 bytes: percent, flags (bit 0: the gauge answered; bit 1: USB power), millivolts, low byte first. All 0 from a keyboard without a gauge |
+
+The ESP32-S3 reads 0x71 every 30 seconds (`port_keyboard_battery`); only
+the [Palmtop](Port-Palmtop.md)'s board file uses it, for the battery in the
+status row.
 
 A read of a register is a write of its number, then a read after a
 repeated start. Empty is told by the second byte, which is 0 in every boot

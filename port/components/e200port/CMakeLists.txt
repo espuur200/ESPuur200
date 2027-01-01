@@ -6,7 +6,7 @@
 #
 # A keyboard source switched off in menuconfig is left out of the build.
 set(srcs main.c hal_audio.c hal_keys.c hal_system.c hal_tls.c
-         settings_upload.c dict_upload.c fonts.c storage_flash.c storage_sd.c storage_test.c calc_bench.c opus_bench.c keyboard.c power.c)
+         settings_upload.c dict_upload.c fonts.c storage_flash.c storage_sd.c storage_test.c calc_bench.c opus_bench.c keyboard.c power.c rx8130.c)
 if(CONFIG_ESP200_NETWORK)
   list(APPEND srcs hal_net.c)
 else()

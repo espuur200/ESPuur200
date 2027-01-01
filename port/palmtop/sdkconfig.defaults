@@ -1,0 +1,172 @@
+# ESPuur200 on the ESPuur200 Palmtop's Display Board, rev A. Taken from
+# port/crowpanel579/sdkconfig.defaults; the differences are the flash, the
+# console's speed, the slow clock, the wake button and light sleep.
+CONFIG_IDF_TARGET="esp32s3"
+
+# The module (ESP32-S3-WROOM-1-N16R8) has 16 MB of quad flash. Without this
+# the image header says 2 MB and the bootloader ignores the rest.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# 8 MB of octal PSRAM (GPIO33-37 are its), added to the heap so that large
+# buffers can go there.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+
+# The console is UART0 (G43 TX, G44 RX), which the Keyboard Board's nRF52840
+# carries to USB-C while its bridge is on (tools/i2c_keyboard.py bridge), at
+# the bridge's speed. hal_keys.c reads keys from it as from the bench UART.
+# The S3's own USB reaches only test pads: the secondary console, for
+# bring-up.
+CONFIG_ESP_CONSOLE_UART_CUSTOM=y
+CONFIG_ESP_CONSOLE_UART_CUSTOM_NUM_0=y
+CONFIG_ESP_CONSOLE_UART_TX_GPIO=43
+CONFIG_ESP_CONSOLE_UART_RX_GPIO=44
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=460800
+CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
+
+# Millisecond ticks, so that key waits and timeouts are not rounded to 10 ms.
+CONFIG_FREERTOS_HZ=1000
+
+# The app runs on the main task. Measured margin is logged at start-up.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+
+# Speed for typing: each key redraws the editor screen on the CPU. At 160 MHz
+# with -Og a key took 19-34 ms in 13d.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# FAT on the SD card and the flash partition: long names, UTF-8 at the API
+# (note names can be Japanese), the name buffer on the heap.
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_MAX_LFN=255
+CONFIG_FATFS_API_ENCODING_UTF_8=y
+
+# Wi-Fi and TLS (13f). The completion worker is a pthread made by the core
+# with the default attributes, so its stack is the pthread default; TLS
+# handshakes need far more than ESP-IDF's 3 KB. Sized from the stack margin
+# that hal_tls.c logs.
+CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=8192
+# Internal RAM is the scarce kind: mbedTLS's buffers (about 20 KB a
+# session) and Wi-Fi's and lwIP's go to PSRAM where they can.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# Wi-Fi code in flash instead of internal RAM: about 27 KB more internal
+# heap. Completion moves a few KB per request, so throughput does not matter.
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+# OpenRouter's chain ends in GTS Root R4 cross-signed by GlobalSign Root CA,
+# which the bundle no longer has; without this the bundle checks only the
+# top of the chain as sent and refuses it. With it, mbedTLS finds GTS Root
+# R4 (in the bundle) as the issuer of the intermediate.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY=y
+# Wi-Fi's static buffers are internal RAM (about 1.6 KB each): 6 of each
+# instead of 16 frees about 32 KB. Completion streams a few KB at a time.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=6
+CONFIG_ESP_WIFI_RX_BA_WIN=6
+
+# The dictionary (step 13g) is read a block or a connection row at a time,
+# each at a seek, from a 31 MB file. Without fast seek, FatFs follows the
+# file's cluster chain through the FAT to every seek's position. Read-only
+# files get a cluster link map when opened (64 words: up to about 30
+# fragments; a file in more falls back to the slow seek).
+CONFIG_FATFS_USE_FASTSEEK=y
+
+# Bluetooth LE keyboard (step 13h): ESP-IDF's HID host on NimBLE. Its
+# source is built only with NimBLE's HID service, which needs the GATT
+# server and so the peripheral role, though only the central is used.
+# Bonds persist in NVS; a keyboard that lost its bond may pair
+# again. The host's memory goes to PSRAM; the controller's stays internal.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_CONTROLLER_ENABLED=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+CONFIG_BT_NIMBLE_NVS_PERSIST=y
+CONFIG_BT_NIMBLE_MAX_BONDS=4
+CONFIG_BT_NIMBLE_HANDLE_REPEAT_PAIRING_DELETION=y
+CONFIG_BT_NIMBLE_HID_SERVICE=y
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y
+# Only scanning and one connection: no advertising, no BLE 5 extended
+# advertising, no test mode, a small duplicate filter. The controller's
+# internal RAM went from 33.5 to 28 KB, and its static RAM down 5 KB.
+CONFIG_BT_CTRL_BLE_MAX_ACT=3
+CONFIG_BT_CTRL_DTM_ENABLE=n
+CONFIG_BT_CTRL_BLE_ADV=n
+CONFIG_BT_NIMBLE_50_FEATURE_SUPPORT=n
+CONFIG_BT_CTRL_SCAN_DUPL_CACHE_SIZE=20
+CONFIG_BT_CTRL_BLE_ADV_REPORT_FLOW_CTRL_NUM=50
+
+# malloc() takes internal RAM first for anything up to this size (ESP-IDF's
+# default is 16 KB). With BLE beside Wi-Fi the editor's own small buffers
+# (64 KB of internal RAM at the default) left 57 KB free at worst; at 2 KB
+# they go to PSRAM and 106 KB stays free (13h). Drivers that need internal
+# or DMA memory ask for it by name.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048
+
+# Static data (.bss) of lwIP, Wi-Fi (net80211, pp) and Bluetooth goes to
+# PSRAM, as do variables marked EXT_RAM_BSS_ATTR (MicroLink's larger tables,
+# third_party/microlink/README.md). Internal RAM is the scarce kind with
+# Wi-Fi, BLE, the tailnet and SSH all running (step 12).
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+
+# Power (step 13j, port/components/e200port/power.c): frequency scaling between 80 and 240 MHz
+# with automatic light sleep while the editor waits for a key. The USB
+# Serial/JTAG console stops working across light sleep, so power.c keeps the
+# chip out of it while a host is connected. ESP-IDF's own option for that
+# (CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION) takes 3 ms without a frame from the
+# host as a disconnect; a flash erase or the radios hold the tick off that
+# long, and the chip then slept with the host there and dropped off the bus.
+CONFIG_PM_ENABLE=y
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+# BLE's controller holds the chip out of light sleep unless it may sleep
+# between connection events itself, timed from the main crystal, which is
+# then kept running in light sleep.
+CONFIG_BT_CTRL_MODEM_SLEEP=y
+CONFIG_BT_CTRL_MODEM_SLEEP_MODE_1=y
+CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL=y
+CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP=y
+# Wake from deep standby to the editor (target 2.5 s): the PSRAM test took
+# 0.9 s of every start and the bootloader's check of the image 0.4 s; the
+# image is still checked at every other start.
+CONFIG_SPIRAM_MEMTEST=n
+CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=y
+
+# The tailnet through MicroLink (steps 13i and 12, port/components/e200port/tailnet.c,
+# third_party/microlink). It joins only with E200_TAILNET=on in the settings;
+# with it off the build costs flash and no RAM to speak of.
+CONFIG_ESP200_TAILNET=y
+# ESP-IDF 6.1's esp_netif watches every lwIP netif's status and, unless
+# LWIP_ESP_NETIF_DATA is on, takes netif->state for its own esp_netif_t.
+# MicroLink's WireGuard netif is not one (its state is WireGuard's), so
+# bringing the tunnel up crashed in netif_callback_fn (esp_netif_lwip.c,
+# LoadProhibited). LWIP_ESP_NETIF_DATA has no option of its own: PPP or the
+# bridge turns it on, and esp_netif then keeps its pointer in lwIP's client
+# data, which a foreign netif leaves NULL. PPP itself is never started.
+CONFIG_LWIP_PPP_SUPPORT=y
+# The home DERP region is set by hand: MicroLink does not measure the
+# regions as Tailscale's own clients do, and its default is Dallas (9).
+# 7 is Tokyo; the boot log names each region of the DERP map
+# ("ml_coord: DERP region N (code)").
+CONFIG_ML_DERP_REGION=7
+# MicroLink's ml_net_io, ml_derp_tx and ml_coord tasks never touch flash, so
+# their stacks (34 KB) go to PSRAM: a local option (third_party/microlink/README.md).
+CONFIG_ML_NET_STACKS_IN_PSRAM=y
+
+# The Keyboard Board's interrupt line (G14; SDA G17, SCL G18 in board.c): an
+# RTC GPIO, so a key wakes deep standby.
+CONFIG_ESP200_I2C_KEYBOARD_INT_GPIO=14
+# The memo button (G1, low while pressed) wakes the board from deep standby.
+# The clock's alarm and the recording switch do too (main/controls.c).
+CONFIG_ESP200_WAKE_BUTTON_GPIO=1
+# The slow clock is the RX8130CE's FOUT, 32.768 kHz into G15 (XTAL_32K_P).
+# If it is not there at start-up, ESP-IDF falls back to the chip's own RC
+# oscillator and says so in the log.
+CONFIG_RTC_CLK_SRC_EXT_OSC=y

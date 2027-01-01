@@ -61,6 +61,7 @@ idf.py -C port/cores3 -p /dev/ttyACM0 flash monitor
 idf.py -C port/tab5 build                      # the Tab5
 idf.py -C port/crowpanel579 build              # the CrowPanel e-paper board
 idf.py -C port/crowpanel579 -p /dev/ttyUSB0 flash
+idf.py -C port/palmtop build                   # the Palmtop's Display Board
 ```
 
 Each board's page has its port and what is particular to it: [CoreS3-Lite](../user/devices/Device-CoreS3-Lite.md#flashing), [Tab5](../user/devices/Device-Tab5.md#flashing), [CrowPanel](../user/devices/Device-CrowPanel-579.md#flashing). The bench build with its console on UART0, and the tools that measure the board, are in [Bench and measurement](hardware/Dev-Bench.md).

@@ -17,6 +17,9 @@
  *   0x70 R    the oldest report, 8 bytes in boot format (modifiers, 0,
  *             six key codes), taken off the queue by the read; all 0xFF
  *             when the queue is empty
+ *   0x71 R    from version 17 on, the battery behind the keyboard's gauge:
+ *             percent, flags (bit 0 the gauge answered, bit 1 USB power),
+ *             millivolts, low byte first; all 0 from a keyboard without one
  *   0xFE R    firmware version
  *
  * M5Stack's Tab5 Keyboard itself has no mode 3 (it ignores the write), so
@@ -44,12 +47,15 @@
  * task like a BLE keyboard's. While no keyboard answers, the task looks
  * for one every PROBE_MS (a probe that finds nothing logs nothing). A
  * keyboard that stops answering is taken as gone: every key goes up. */
+#include <stdatomic.h>
+
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_check.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_sleep.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
@@ -88,7 +94,12 @@ static const char *TAG = "i2c-kbd";
 #define REG_LED_COLOURS 0x60
 #define REG_KEY_EVENT  0x20
 #define REG_REPORT     0x70
+#define REG_BATTERY    0x71
 #define REG_VERSION    0xFE
+#define BATTERY_VERSION 17 /* the first with REG_BATTERY */
+#define BATTERY_VALID  0x01
+#define BATTERY_USB    0x02
+#define BATTERY_EVERY_US (30 * 1000000LL)
 #define MODE_KEYS      0
 #define MODE_REPORTS   3
 #define INT_KEYS       0x01
@@ -104,6 +115,11 @@ static SemaphoreHandle_t edge;
  * so far. */
 static bool tab5;
 static e200_tab5kbd tab5_state;
+static uint8_t version;
+/* The battery as last read, for port_keyboard_battery on another task:
+ * percent, flags << 8, or -1. */
+static atomic_int battery = -1;
+static int64_t battery_due_us;
 
 #if INT_GPIO >= 0
 static void line_isr(void *arg)
@@ -163,7 +179,7 @@ static void leds_off(void)
  * Keyboard in its normal mode. */
 static bool start_keyboard(void)
 {
-    uint8_t version = 0, mode = 0;
+    uint8_t mode = 0;
     if (reg_read(REG_VERSION, &version, 1) != ESP_OK) return false;
     if (reg_write(REG_MODE, MODE_REPORTS) != ESP_OK) return false;
     if (reg_read(REG_MODE, &mode, 1) != ESP_OK) return false;
@@ -187,6 +203,7 @@ static bool start_keyboard(void)
      * queue only if it changed). */
     if (reg_write(REG_COUNT, 0) != ESP_OK) return false;
     if (reg_write(REG_INT_ENABLE, tab5 ? INT_KEYS : INT_REPORTS) != ESP_OK) return false;
+    battery_due_us = 0;
     ESP_LOGI(TAG, "%s at 0x%02x, firmware %u, %s", tab5 ? "Tab5 Keyboard (matrix mode)" : "keyboard",
              KBD_ADDR, version, INT_GPIO >= 0 ? "interrupt line" : "polled");
     return true;
@@ -239,6 +256,27 @@ static bool drain(void)
     return true;
 }
 
+/* The battery, now and then. A failure is the next drain's to notice. */
+static void read_battery(void)
+{
+    if (tab5 || version < BATTERY_VERSION || esp_timer_get_time() < battery_due_us) return;
+    uint8_t b[4];
+    if (reg_read(REG_BATTERY, b, sizeof b) != ESP_OK) return;
+    battery_due_us = esp_timer_get_time() + BATTERY_EVERY_US;
+    bool valid = (b[1] & BATTERY_VALID) && b[0] <= 100;
+    int was = atomic_exchange(&battery, valid ? b[0] | (b[1] << 8) : -1);
+    if (valid && was < 0)
+        ESP_LOGI(TAG, "battery: %u %%, %u mV%s", b[0], (unsigned)(b[2] | (b[3] << 8)),
+                 b[1] & BATTERY_USB ? ", USB power" : "");
+}
+
+int port_keyboard_battery(bool *usb_power)
+{
+    int b = atomic_load(&battery);
+    *usb_power = b >= 0 && ((b >> 8) & BATTERY_USB);
+    return b < 0 ? -1 : b & 0xFF;
+}
+
 static void keyboard_task(void *arg)
 {
     (void)arg;
@@ -248,6 +286,7 @@ static void keyboard_task(void *arg)
         int fails = 0;
         while (fails < MAX_FAILS) {
             fails = drain() ? 0 : fails + 1;
+            if (!fails) read_battery();
             if (fails) {
                 vTaskDelay(pdMS_TO_TICKS(POLL_MS));
             } else if (INT_GPIO < 0) {
@@ -261,6 +300,7 @@ static void keyboard_task(void *arg)
             }
         }
         ESP_LOGI(TAG, "keyboard gone");
+        atomic_store(&battery, -1);
         e200_tab5kbd_release_all(&tab5_state);
         port_keys_post_release();
     }

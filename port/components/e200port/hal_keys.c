@@ -4,6 +4,10 @@
  * `idf.py monitor` or any terminal program on the USB Serial/JTAG port
  * (decoded by the core's e200_keyseq), which the dev machine's tools use.
  *
+ * A board's own buttons and switches (the Palmtop's memo button) send key
+ * events as they are (port_keys_post_key), since the HID decoder holds the
+ * state of one keyboard.
+ *
  * A reader task moves the console's bytes into the same queue as the
  * reports, so that the editor's task waits on one thing. It blocks while
  * the queue is full, and the driver's ring then fills as before.
@@ -127,10 +131,13 @@ static const char *TAG = "keys";
 #define UART_WAKE_EDGES 3
 #endif
 
-enum { IN_CONSOLE, IN_REPORT, IN_RELEASE, IN_LAYOUT };
+/* A board's own keys waiting for the app. */
+#define OWN_KEYS 8
+
+enum { IN_CONSOLE, IN_REPORT, IN_RELEASE, IN_LAYOUT, IN_KEY };
 
 /* One thing for the editor's task: console bytes, a keyboard report, the
- * keyboard gone, or a new layout. */
+ * keyboard gone, a new layout, or a key event of the board's own. */
 typedef struct {
     uint8_t kind;
     uint8_t len;
@@ -144,6 +151,8 @@ static e200_keyseq seq;
 static e200_hidkbd kbd;
 static input rx; /* the console bytes being read */
 static size_t rx_pos;
+static e200_key_event own[OWN_KEYS];
+static size_t own_len;
 static int64_t key_time; /* when the key being made arrived */
 
 /* A key is ready to go to the app. The screen-off and standby keys are
@@ -199,6 +208,14 @@ void port_keys_post_release(void)
 void port_keys_set_layout(e200_hid_layout layout)
 {
     const input in = {.kind = IN_LAYOUT, .data = {(uint8_t)layout}};
+    post(&in);
+}
+
+void port_keys_post_key(e200_key key)
+{
+    const e200_key_event ev = {.key = key};
+    input in = {.kind = IN_KEY, .len = sizeof ev, .time_us = esp_timer_get_time()};
+    memcpy(in.data, &ev, sizeof ev);
     post(&in);
 }
 
@@ -367,6 +384,16 @@ static void take(const input *in)
     case IN_LAYOUT:
         kbd.layout = (e200_hid_layout)in->data[0];
         break;
+    case IN_KEY:
+        /* Kept even while a command runs, unlike a keyboard's: the memo
+         * button's press and release belong together. */
+        if (own_len == OWN_KEYS) {
+            ESP_LOGW(TAG, "a key of the board's own was lost");
+            break;
+        }
+        key_time = in->time_us;
+        memcpy(&own[own_len++], in->data, sizeof own[0]);
+        break;
     default:
         break;
     }
@@ -461,6 +488,12 @@ bool e200_hal_key_wait(e200_key_event *ev, int timeout_ms)
 
     const uint64_t deadline = e200_hal_millis() + (uint64_t)timeout_ms;
     for (;;) {
+        if (own_len > 0) {
+            *ev = own[0];
+            own_len--;
+            memmove(own, own + 1, own_len * sizeof own[0]);
+            return key_out(ev);
+        }
         while (rx_pos < rx.len) {
             uint8_t b = rx.data[rx_pos++];
             if (b == COMMAND_BYTE) {

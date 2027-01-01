@@ -142,6 +142,15 @@ static const char *wake_cause(void)
         (esp_sleep_get_ext1_wakeup_status() & (1ULL << WAKE_BUTTON)))
         return "wake button";
 #endif
+#if SOC_PM_SUPPORT_EXT0_WAKEUP
+    /* Only a board's port_wake_sources arms it. */
+    if (causes & (1u << ESP_SLEEP_WAKEUP_EXT0)) return "board's switch";
+#endif
+#if WAKE_LINE
+    if ((causes & (1u << ESP_SLEEP_WAKEUP_EXT1)) &&
+        !(esp_sleep_get_ext1_wakeup_status() & (1ULL << WAKE_GPIO)))
+        return "another of the board's lines";
+#endif
     if (causes & (1u << ESP_SLEEP_WAKEUP_EXT1)) return "keyboard line";
     if (causes & ~(1u << ESP_SLEEP_WAKEUP_UNDEFINED)) {
         snprintf(other, sizeof other, "0x%lx", (unsigned long)causes);
@@ -462,6 +471,11 @@ bool e200_hal_power_down_due(void)
     return down != DOWN_NONE;
 }
 
+__attribute__((weak)) void port_wake_sources(uint64_t *low_mask)
+{
+    (void)low_mask;
+}
+
 static void deep_sleep(void)
 {
     /* Nothing armed for light sleep (a timer among them) carries over. */
@@ -488,6 +502,7 @@ static void deep_sleep(void)
     rtc_gpio_pullup_en(WAKE_BUTTON);
     rtc_gpio_pulldown_dis(WAKE_BUTTON);
 #endif
+    port_wake_sources(&mask);
     esp_sleep_enable_ext1_wakeup_io(mask, ESP_EXT1_WAKEUP_ANY_LOW);
     esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
 #else

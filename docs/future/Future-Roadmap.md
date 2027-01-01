@@ -48,11 +48,13 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
 ## Keyboards
 
 - **ZMK firmware, K7 and K8**: sleep in I2C mode (measured before
-  deciding), a longer report queue, then the key matrix and keymap once
-  the key layout is settled ([Keyboard firmware](../dev/hardware/Dev-Keyboard-Firmware.md)).
+  deciding) and a longer report queue (K7); the Keyboard Board (K8) is
+  written and waits for the boards ([Keyboard firmware](../dev/hardware/Dev-Keyboard-Firmware.md)).
 - **The Palmtop's boards**, designed in the project's hardware repository, which is not published yet
-  ([The Palmtop](Future-Palmtop.md)): the firmware for
-  them, once they are on hand.
+  ([The Palmtop](Future-Palmtop.md)): bringing up
+  their firmware, which is written but has not run
+  ([Port: the Palmtop](../dev/hardware/Port-Palmtop.md)), and USB
+  numbers of their own before any is given away.
 - **USB keyboards**, last, and possibly dropped
   ([Keyboard sources](../dev/hardware/Dev-Keyboard-Sources.md)).
 

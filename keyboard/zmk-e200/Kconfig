@@ -33,6 +33,17 @@ config E200_BENCH_BRIDGE
       and the bytes counted by a TIMER rather than in the enhanced mode
       (CONFIG_UART_0_NRF_HW_ASYNC, also there).
 
+config E200_BENCH_BRIDGE_ON_DEMAND
+    bool "Receive from the board only while the bridge is on"
+    depends on E200_BENCH_BRIDGE
+    help
+      The receiver keeps the nRF52840's high-frequency clock running, which
+      a keyboard on a battery cannot afford. With this the UART receives
+      only between the command port's "bridge 1" and "bridge 0" (or the
+      port closing), and only while the board has its supply. Without it,
+      as on the bench, it always receives, and "st" counts what the board
+      sent before the bridge was turned on.
+
 config E200_BENCH_NO_USB_HID
     bool "Keyboard reports never go to USB"
     default y
@@ -86,10 +97,20 @@ if E200_I2C_LINK
 
 config E200_I2C_LINK_VERSION
     int "Firmware version in register 0xFE"
-    default 16
+    default 17
     help
       The stand-in sketch answers 1-3; this firmware starts at 16 so that
-      the ESPuur200's log tells them apart.
+      the ESPuur200's log tells them apart. From 17 on it has the battery
+      register, 0x71.
+
+config E200_BATTERY
+    bool "The battery's state in the link's register 0x71"
+    default y
+    depends on ZMK_BATTERY && ZMK_USB && DT_HAS_ZMK_MAXIM_MAX17048_ENABLED
+    help
+      src/battery.c: the fuel gauge's percentage and voltage and whether
+      USB power is there, for the main chip, which has no gauge of its own.
+      Without it the register says that nothing is known.
 
 endif
 
@@ -122,6 +143,15 @@ config E200_PCA9685_INDICATORS
       open-drain inverted outputs, the ON LED lit for a second at start,
       the Fn and Shift LEDs following the keyboard, the chip asleep while
       they are all dark.
+
+config E200_PWM_INDICATORS
+    bool "Indicator LEDs on PWM outputs"
+    default y
+    depends on DT_HAS_E200_PWM_INDICATORS_ENABLED
+    select PWM
+    help
+      src/pwm_indicators.c, for an e200,pwm-indicators node: the Caps,
+      Shift, Fn and status LEDs of the Keyboard Board.
 
 config E200_BEHAVIOR_STANDBY
     bool "The ON key: the ESPuur200 to deep standby, then the keyboard off"

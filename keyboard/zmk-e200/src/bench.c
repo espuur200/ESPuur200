@@ -289,6 +289,7 @@ static void dtr_check(struct k_work *work) {
     uint32_t dtr = 1;
     if (uart_line_ctrl_get(uart, UART_LINE_CTRL_DTR, &dtr) == 0 && !dtr) {
         bridge = false;
+        e200_bridge_listen(false);
         return;
     }
     if (bridge) {
@@ -630,6 +631,7 @@ static bool cmd_bridge(const char *cmd, const char *arg) {
         bool on = arg[0] == '1';
         if (cmd[0] == 'b') {
             bridge = on; /* before the answer: it goes out marked as a line */
+            e200_bridge_listen(on);
             if (on) {
                 k_work_reschedule(&dtr_work, K_MSEC(DTR_POLL_MS));
             }

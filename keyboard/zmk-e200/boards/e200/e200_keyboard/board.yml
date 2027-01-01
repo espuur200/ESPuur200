@@ -1,0 +1,7 @@
+board:
+  name: e200_keyboard
+  full_name: ESPuur200 Keyboard Board
+  socs:
+    - name: nrf52840
+      variants:
+        - name: zmk

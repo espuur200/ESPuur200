@@ -17,6 +17,11 @@ size_t e200_bridge_put(const uint8_t *data, size_t n);
 /* Room left in that queue. */
 size_t e200_bridge_room(void);
 
+/* The command port's bridge turned on or off: with
+ * CONFIG_E200_BENCH_BRIDGE_ON_DEMAND the UART from the board receives only
+ * while it is on. */
+void e200_bridge_listen(bool on);
+
 /* Restart the board: RESET low for 50 ms; with boot, G0 held low across it
  * and 100 ms after, which starts the ROM loader. Sleeps meanwhile. */
 void e200_bridge_restart(bool boot);
