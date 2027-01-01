@@ -1,5 +1,5 @@
 /* The Display Board's pins and its own calls between board.c, audio.c,
- * controls.c and storage.c. What the shared port code calls is in port.h;
+ * codec.c, controls.c and storage.c. What the shared port code calls is in port.h;
  * what the display driver, the CrowPanel's, calls is in that board's
  * board.h. */
 #ifndef PALMTOP_H
@@ -29,21 +29,35 @@
 #define PIN_MIC_DATA  6
 #define PIN_CODEC_BCLK 9
 #define PIN_CODEC_FS  21
-#define PIN_CODEC_TO  38 /* data to the codec; from it is G16 */
+#define PIN_CODEC_TO  38 /* data to the codec */
+#define PIN_CODEC_FROM 16
 #define PIN_CODEC_MCLK 41
-/* G15 is the clock's 32.768 kHz (sdkconfig.defaults), G19 the headset's
- * plug, which shares USB D-. */
+#define PIN_PLUG      19 /* high with a headset in; USB D- too (codec.c) */
+/* G15 is the clock's 32.768 kHz (sdkconfig.defaults). */
 
 /* board.c: make the pin an output at this level, kept through light sleep. */
 esp_err_t board_output(int pin, int level);
 
 /* audio.c: the microphones' and the codec's clocks low and the recording
- * LED off, at start-up; the codec powered down, once the bus is up; and
- * the same lines held low through deep standby (the codec is still
- * asleep). */
+ * LED off, at start-up; and the same lines held low through deep standby. */
 esp_err_t audio_start(void);
-esp_err_t audio_codec_off(i2c_master_bus_handle_t bus);
 void audio_standby(void);
+
+/* codec.c: the NAU88C22. codec_start silences it and gets it ready, once
+ * the bus is up (the bus is only looked at the first time); codec_off
+ * powers all of it down. */
+esp_err_t codec_start(i2c_master_bus_handle_t bus);
+esp_err_t codec_off(void);
+bool codec_plugged(void);
+/* The headset's microphone, for audio.c, which has the clocks running: on
+ * at a low gain without its supply; the supply, whose arrival shows as a
+ * step when a microphone is there; its input at rest while that step dies
+ * away; and the gain for speech. */
+esp_err_t codec_mic_on(int rate);
+esp_err_t codec_mic_bias(void);
+esp_err_t codec_mic_rest(void);
+esp_err_t codec_mic_listen(void);
+void codec_mic_off(void);
 
 /* controls.c: watch the memo button and the recording switch. */
 esp_err_t controls_start(void);

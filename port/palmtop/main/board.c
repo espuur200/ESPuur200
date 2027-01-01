@@ -92,12 +92,13 @@ esp_err_t port_board_init(void)
     /* What is on the bus is not needed to edit a note: carry on without. */
     esp_err_t err = bus_init();
     if (err == ESP_OK) {
+        /* First, as it may still be playing what a crash left in it. */
+        err = codec_start(bus);
+        if (err != ESP_OK) ESP_LOGE(TAG, "codec: %s", esp_err_to_name(err));
         err = rx8130_attach(bus);
         if (err == ESP_OK) err = rx8130_setup();
         if (err != ESP_OK) ESP_LOGE(TAG, "clock: %s", esp_err_to_name(err));
         light_off();
-        err = audio_codec_off(bus);
-        if (err != ESP_OK) ESP_LOGE(TAG, "codec: %s", esp_err_to_name(err));
     }
     err = controls_start();
     if (err != ESP_OK) ESP_LOGE(TAG, "memo button and switch: %s", esp_err_to_name(err));
@@ -159,6 +160,7 @@ esp_err_t port_rails_off(void)
     storage_standby();
     light_off();
     audio_standby();
+    codec_off();
     return ESP_OK;
 }
 

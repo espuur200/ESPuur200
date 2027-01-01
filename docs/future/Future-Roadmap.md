@@ -36,11 +36,10 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
 - Sending a long recording's segments while it runs, not only after it
   ends.
 - The memo button, the recording switch and the recording LED on the
-  Palmtop's Display Board (G1, G2, G3, drawn 2026-12-13), and its second
-  microphone, speaker and headset jack, whose codec (a NAU88C22) needs a
-  driver.
-- Reading aloud on the Palmtop, with that driver; and a choice of voices in
-  Setup rather than a name to type ([Reading aloud](../dev/software/Dev-Read-Aloud.md)).
+  Palmtop's Display Board (G1, G2, G3, drawn 2026-12-13), its two
+  microphones, its speaker and its headset jack: written, to be tried when
+  the boards are here ([Port: the Palmtop](../dev/hardware/Port-Palmtop.md#to-check-at-bring-up)).
+- A choice of voices for reading aloud in Setup rather than a name to type ([Reading aloud](../dev/software/Dev-Read-Aloud.md)).
 - The front light's driver (an LM3630A on the link's I2C bus) and a key or Setup row for its
   brightness and warmth, once a light guide is on hand.
 - Holding full speed only while a frame is encoded, for battery life

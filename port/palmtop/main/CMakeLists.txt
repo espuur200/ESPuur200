@@ -4,7 +4,7 @@
 # Everything else is in port/components/e200port.
 set(crowpanel ../../crowpanel579/main)
 idf_component_register(
-  SRCS board.c audio.c controls.c storage.c ${crowpanel}/hal_display.c
+  SRCS board.c audio.c codec.c controls.c storage.c ${crowpanel}/hal_display.c
   INCLUDE_DIRS .
   PRIV_INCLUDE_DIRS ${crowpanel}
   REQUIRES e200port e200core

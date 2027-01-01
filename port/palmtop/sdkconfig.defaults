@@ -21,7 +21,8 @@ CONFIG_SPIRAM_USE_MALLOC=y
 # carries to USB-C while its bridge is on (tools/i2c_keyboard.py bridge), at
 # the bridge's speed. hal_keys.c reads keys from it as from the bench UART.
 # The S3's own USB reaches only test pads: the secondary console, for
-# bring-up.
+# bring-up, until the first sound or recording takes G19 to sense the
+# headset's plug (main/codec.c).
 CONFIG_ESP_CONSOLE_UART_CUSTOM=y
 CONFIG_ESP_CONSOLE_UART_CUSTOM_NUM_0=y
 CONFIG_ESP_CONSOLE_UART_TX_GPIO=43

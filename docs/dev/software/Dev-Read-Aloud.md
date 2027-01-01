@@ -61,13 +61,14 @@ microphones and the speaker share. A recording takes it: the reading ends, and a
 reading cannot start while something records. The DMA holds 120 ms. While
 sound plays the board stays at full speed with Wi-Fi up. A board says what it has with
 `port_speaker` (pins), `port_speaker_on`, `_off` and `_tick` (`port.h`);
-without them there is no speaker, as on the e-paper boards. The
-Palmtop's codec has no driver yet.
+without them there is no speaker, as on the CrowPanel. The
+[Palmtop's](../hardware/Port-Palmtop.md) codec has a driver that has not run yet.
 
 The volume has ten steps of 4 dB, and off, and is kept in NVS (`e200`,
 `volume`). It is a factor on the samples (`e200_volume_gain`), except where
 the board sets it in the codec (`port_speaker_volume`): the Tab5 does, at
-the ES8388's analog outputs, in steps of 1.5 dB.
+the ES8388's analog outputs, in steps of 1.5 dB, and so does the Palmtop, at
+the NAU88C22's, in steps of 1 dB.
 Ctrl+Alt+Up and Down are taken in the run loop beside the brightness keys,
 Ctrl+Alt standing in for the HP 200LX's ON, which changes its contrast; the 200LX
 has no volume keys to follow.
@@ -85,11 +86,11 @@ code and the times say; it was not made again to prove it. Since then:
   volume when the editor starts, and `level_now` only looks at it.
 - `port_board_init` silences the speaker first: the Tab5 switches the
   amplifier off and the ES8388 down, the CoreS3-Lite puts the AW88298
-  through its reset. Between a crash and that, the amplifier can still be
+  through its reset, and the Palmtop resets the NAU88C22. Between a crash and that, the amplifier can still be
   on, for the time the boot takes.
 - `esp_restart` and deep standby silence it before they act
   (`port_speaker_quiet`).
-- On the Tab5 the loudness is set after the DAC, so noise from a fault
+- On the Tab5 and the Palmtop the loudness is set after the DAC, so noise from a fault
   before it is no louder than the volume allows.
 - The log says at each start why the chip started (`started by: CRASH`).
 
