@@ -5,8 +5,9 @@
 ESPuur200 is a pocket device for getting words down: a real keyboard, a
 screen that shows your text and little else, and on at once. AI helps where
 it is useful. It can suggest the next words, choose the right kanji, turn
-speech into text and answer questions about your notes. The writing stays
-yours, in plain Markdown files, and the editor works without a network.
+speech into text, read your notes aloud and answer questions about them. The
+writing stays yours, in plain Markdown files, and the editor works without a
+network.
 
 It writes English and Japanese, is driven entirely from the keyboard, and
 carries an RPN calculator, a file manager and an SSH terminal. It is built

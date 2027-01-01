@@ -81,7 +81,13 @@ If it cannot read, the status row says why:
 | Key refused, No credit left | The key or its account, at OpenRouter |
 | No connection, Broke off | The network, before the sound came or during it |
 | Not read (400), or another number | The server's answer: often a model or a voice it does not know |
+| No sound came | The server's answer was empty, twice |
+| Not PCM sound | The model answers in another format, such as MP3, which the device does not play: choose another `E200_TTS_MODEL` |
+| Bad TTS URL | `E200_TTS_URL` is not an address it can use |
+| Nothing to read | The text has no words in it, only marks or blank lines |
 | Speaker busy | The microphone is in use |
+| Still stopping | The readings before have not ended yet: try again in a moment |
+| No speaker | The device has none |
 
 ## Saving and the recovery copy
 

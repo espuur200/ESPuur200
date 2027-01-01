@@ -5,8 +5,9 @@
 ESPuur200 is a pocket device for getting words down: a real keyboard, a
 screen that shows your text and little else, and on at once. AI helps where
 it is useful. It can suggest the next words, choose the right kanji, turn
-speech into text and answer questions about your notes. The writing stays
-yours, in plain Markdown files, and the editor works without a network.
+speech into text, read your notes aloud and answer questions about them. The
+writing stays yours, in plain Markdown files, and the editor works without a
+network.
 
 It writes English and Japanese, is driven entirely from the keyboard, and is
 built around an ESP32-S3.
@@ -73,6 +74,9 @@ These are the simulator's screens: the wide ones at the size of the 5.79" e-pape
   kanji and kana with a dictionary on the device, and the candidates you
   choose are remembered. When online, an LLM's conversion of the whole
   sentence is offered beside the device's own, and Tab takes it.
+- Reading aloud: a key sends the marked text or the paragraph to a speech
+  model (through OpenRouter) and plays it on the device's speaker, English
+  and Japanese mixed as they come. The CoreS3-Lite and the Tab5 have one.
 - An SSH terminal: UTF-8 and double-width characters, the escape sequences
   full-screen programs use, host keys checked against the device's own
   known-hosts file, login by key file or password, scrollback, and the
