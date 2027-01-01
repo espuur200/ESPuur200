@@ -71,10 +71,14 @@ esp_err_t audio_codec_off(i2c_master_bus_handle_t bus)
     const i2c_device_config_t cfg = {.dev_addr_length = I2C_ADDR_BIT_LEN_7,
                                      .device_address = CODEC_ADDR, .scl_speed_hz = 100000};
     ESP_RETURN_ON_ERROR(i2c_master_bus_add_device(bus, &cfg, &dev), TAG, "codec");
-    /* A write has 7 bits of register and 9 of data; any write to register 0
-     * resets the chip. */
+    /* A write has 7 bits of register and 9 of data. Any write to register 0
+     * resets the chip, which stays in reset until another register is
+     * written (datasheet rev. 2.2, 6.2.3 and 6.9.11): here register 1, power
+     * management 1, with its default, all off. */
     const uint8_t reset[2] = {0x00, 0x00};
+    const uint8_t all_off[2] = {0x01 << 1, 0x00};
     esp_err_t err = i2c_master_transmit(dev, reset, sizeof reset, 100);
+    if (err == ESP_OK) err = i2c_master_transmit(dev, all_off, sizeof all_off, 100);
     i2c_master_bus_rm_device(dev);
     return err;
 }

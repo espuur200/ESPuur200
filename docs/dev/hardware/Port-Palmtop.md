@@ -59,4 +59,4 @@ Not written yet: the codec (the speaker, the headset and its microphone), which 
 - The card's removal checks (`CONFIG_ESP200_STORAGE_TEST`), which switch its supply.
 - The microphones' gain, by ear, and whether both are heard.
 - Each of the four ways out of deep standby, and its current.
-- The front light's driver and the codec, whose first commands were written without their datasheets at hand: register 0x00 to 0x80 puts the LM3630A to sleep, and a write to register 0 resets the NAU88C22. Measure their current.
+- The current of the front light's driver and the codec, both switched off at start-up. By their datasheets (TI SNVS974B, Nuvoton rev. 2.2) the LM3630A asleep draws 1 µA, 4 at most, and the NAU88C22 with all of it off about 7 µA with a 1.8 V core; here the core has 3.3 V.

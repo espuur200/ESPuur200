@@ -27,7 +27,7 @@ static const char *TAG = "board";
 
 #define LIGHT_ADDR 0x38 /* the front light's LM3630A */
 #define LIGHT_CTRL 0x00
-#define LIGHT_SLEEP 0x80 /* asleep, both strings off */
+#define LIGHT_SLEEP 0x80 /* asleep, both strings off (SNVS974B, table 4) */
 
 static i2c_master_bus_handle_t bus;
 
