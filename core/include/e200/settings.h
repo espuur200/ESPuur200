@@ -33,11 +33,17 @@ extern "C" {
 #define E200_OWNER_MAX 64
 
 #define E200_DEFAULT_MODEL   "openai/gpt-6-luna"
+#define E200_DEFAULT_TTS_URL   "https://openrouter.ai/api/v1/audio/speech"
+#define E200_DEFAULT_TTS_MODEL "google/gemini-3.8-flash-lite-tts"
+#define E200_DEFAULT_TTS_VOICE "Kore"
 #define E200_DEFAULT_API_URL "https://openrouter.ai/api/v1/chat/completions"
 
 typedef struct {
     char api_key[E200_SETTING_MAX];  /* OPENROUTER_API_KEY; empty when not set */
     char model[E200_SETTING_MAX];    /* E200_MODEL */
+    char tts_url[E200_SETTING_MAX];  /* E200_TTS_URL: reading aloud (speech.h) */
+    char tts_model[E200_SETTING_MAX]; /* E200_TTS_MODEL */
+    char tts_voice[64];              /* E200_TTS_VOICE, one of the model's */
     char api_url[E200_SETTING_MAX];  /* E200_API_URL: the chat completions endpoint */
     char fx_url[E200_SETTING_MAX];   /* E200_FX_URL: currency rates (fx.h); "off" for none */
     char reasoning[16];              /* E200_REASONING: effort asked of the model,

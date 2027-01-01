@@ -39,6 +39,8 @@ work is aimed at are in [ADR-0003](../dev/decisions/ADR-0003-Three-Target-Boards
   Palmtop's Display Board (G1, G2, G3, drawn 2026-12-13), and its second
   microphone, speaker and headset jack, whose codec (a NAU88C22) needs a
   driver.
+- Reading aloud on the Palmtop, with that driver; and a choice of voices in
+  Setup rather than a name to type ([Reading aloud](../dev/software/Dev-Read-Aloud.md)).
 - The front light's driver (an LM3630A on the link's I2C bus) and a key or Setup row for its
   brightness and warmth, once a light guide is on hand.
 - Holding full speed only while a frame is encoded, for battery life

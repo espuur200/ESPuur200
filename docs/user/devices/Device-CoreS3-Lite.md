@@ -2,7 +2,7 @@
 
 Written for people using an ESPuur200.
 
-M5Stack's [CoreS3-Lite](https://shop.m5stack.com/products/m5stack-cores3-lite-esp32s3-iot-dev-kit-v1b): an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, a 320×240 LCD, an SD card slot, two microphones and a 200 mAh battery. The editor shows 40 × 15 cells with the 16-dot font. The port's internals are in [Port: CoreS3-Lite](../../dev/hardware/Port-CoreS3-Lite.md).
+M5Stack's [CoreS3-Lite](https://shop.m5stack.com/products/m5stack-cores3-lite-esp32s3-iot-dev-kit-v1b): an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, a 320×240 LCD, an SD card slot, two microphones, a speaker (it [reads notes aloud](../User-Editor.md#reading-aloud)) and a 200 mAh battery. The editor shows 40 × 15 cells with the 16-dot font. The port's internals are in [Port: CoreS3-Lite](../../dev/hardware/Port-CoreS3-Lite.md).
 
 ![The CoreS3-Lite on a stand behind a small black keyboard, with a short note open on its screen](../../images/device-cores3-lite.jpg)
 

@@ -737,6 +737,78 @@ static void test_setup_ink(void)
     remove(FILE_NAME);
 }
 
+/* Brightness and volume: listed only where the target has them, stepped at
+ * once and not in the file; the voice comes with the volume. */
+static int bright_now = 7, volume_now = 1;
+
+static int fake_bright(int delta)
+{
+    bright_now += delta;
+    return bright_now;
+}
+
+static int fake_volume(int delta)
+{
+    volume_now += delta;
+    if (volume_now < 0) volume_now = 0;
+    return volume_now;
+}
+
+static int no_level(int delta)
+{
+    (void)delta;
+    return -1;
+}
+
+static void test_setup_levels(void)
+{
+    e200_display_profile p;
+    CHECK(e200_profile_parse("640x200", &p));
+    write_file(FILE_NAME, "# mine\n");
+    static e200_setup_app a;
+    start(&a, &p);
+    CHECK(!e200_setup_app_choose(&a, "Brightness"));
+    CHECK(!e200_setup_app_choose(&a, "Volume"));
+    CHECK(!e200_setup_app_choose(&a, "E200_TTS_VOICE"));
+    e200_setup_app_set_levels(&a, fake_bright, no_level);
+    CHECK(e200_setup_app_choose(&a, "Brightness"));
+    CHECK(!e200_setup_app_choose(&a, "Volume"));
+    CHECK(!e200_setup_app_choose(&a, "E200_TTS_MODEL"));
+    e200_setup_app_set_levels(&a, fake_bright, fake_volume);
+    CHECK(e200_setup_app_choose(&a, "Brightness"));
+    press(&a, E200_KEY_RIGHT);
+    CHECK_EQ(bright_now, 8);
+    press(&a, E200_KEY_LEFT);
+    press(&a, E200_KEY_LEFT);
+    CHECK_EQ(bright_now, 6);
+    CHECK(e200_setup_app_choose(&a, "Volume"));
+    press(&a, E200_KEY_ENTER);
+    CHECK_EQ(volume_now, 2);
+    draw(&a);
+    CHECK(strcmp(a.level_text[0], "6") == 0);
+    CHECK(strcmp(a.level_text[1], "2") == 0);
+    press(&a, E200_KEY_LEFT);
+    press(&a, E200_KEY_LEFT);
+    draw(&a);
+    CHECK(strcmp(a.level_text[1], "Off") == 0);
+    CHECK(!e200_setup_app_changed(&a));
+    CHECK(e200_setup_app_choose(&a, "E200_TTS_VOICE"));
+    press(&a, E200_KEY_ENTER);
+    type(&a, "Puck");
+    press(&a, E200_KEY_F10);
+    press(&a, E200_KEY_F10);
+    CHECK(file_is(FILE_NAME, "# mine\n"
+                             "E200_TTS_VOICE=Puck\n"));
+    e200_setup_app_close(&a);
+    e200_settings s;
+    e200_settings_defaults(&s);
+    CHECK(strcmp(s.tts_voice, E200_DEFAULT_TTS_VOICE) == 0);
+    CHECK(strcmp(s.tts_model, E200_DEFAULT_TTS_MODEL) == 0);
+    CHECK(!e200_settings_set(&s, "E200_TTS_VOICE", ""));
+    CHECK(e200_settings_set(&s, "E200_TTS_URL", "https://x.example/a"));
+    remove(FILE_NAME);
+}
+
 /* The rotation: listed only where the target can turn, used at once when
  * saved. */
 static int rotation_now, rotation_sets;
@@ -1111,6 +1183,7 @@ int main(void)
     test_lock();
     test_setup_rows();
     test_setup_ink();
+    test_setup_levels();
     test_setup_rotation();
     test_setup_firmware();
     test_setup_ble();

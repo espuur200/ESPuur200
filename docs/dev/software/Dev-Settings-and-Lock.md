@@ -22,14 +22,18 @@ number punctuation, memory and battery have nothing to set on this device.
   `E200_LOCK_AFTER`); Owner (`E200_OWNER_NAME`, `_CONTACT`, `_NOTE`);
   Completion (`E200_COMPLETE`, `OPENROUTER_API_KEY`, `E200_MODEL`); Hub
   (`E200_HUB_URL`, `E200_HUB_KEY`); Tailnet (`E200_TAILNET`,
-  `E200_TAILNET_AUTH_KEY`, `E200_TAILNET_NAME`); Display: the
+  `E200_TAILNET_AUTH_KEY`, `E200_TAILNET_NAME`); Display: Brightness,
+  only on a target whose `e200_hal_brightness(0)` is 0 or more, the
   16-dot font (`E200_FONT_SMOOTH`, applied with `e200_font_set_smooth16`),
   Rotation (`E200_ROTATION`), only on a target whose
   `e200_hal_display_rotation(-1)` is 0 or more (handed to Setup by
   `e200_setup_app_set_rotation`), and, only on a target whose
   `e200_hal_ink_style(-1)` is 0 or more (the e-paper boards), E-paper
-  (`E200_INK`), which `e200_setup_app_set_ink` hands Setup; and last
-  Firmware (below). Setup applies Display's
+  (`E200_INK`), which `e200_setup_app_set_ink` hands Setup; Sound, only on a target
+  whose `e200_hal_volume(0)` is 0 or more: Volume, `E200_TTS_MODEL` and
+  `E200_TTS_VOICE`; and last Firmware (below). Brightness and Volume
+  (`e200_setup_app_set_levels`) are not in the file: Enter, Left and Right
+  step them at once, as their keys do, and the target keeps the level. Setup applies Display's
   settings at once when saved, besides the run loop applying them at start;
   Setup's next draw clears the whole framebuffer, which is the full flush
   a driver needs to put the screen up turned. A choice steps through
@@ -200,6 +204,8 @@ described in the section given:
 | `E200_REASONING` | an effort, or `off` to leave the field out (`none`) | both | Text completion, [Request](Dev-Completion.md#request) |
 | `E200_COMPLETE` | `on`/`off`, `1`/`0`, `true`/`false` (`on`) | both | Text completion, [When a suggestion is asked for](Dev-Completion.md#when-a-suggestion-is-asked-for) |
 | `E200_COMPLETE_DELAY_MS` | 0 to 60000 (`400`) | both | Text completion, [When a suggestion is asked for](Dev-Completion.md#when-a-suggestion-is-asked-for) |
+| `E200_TTS_MODEL`, `E200_TTS_VOICE` | a speech model and its voice (`google/gemini-3.8-flash-lite-tts`, `Kore`) | both | [Reading aloud](Dev-Read-Aloud.md) |
+| `E200_TTS_URL` | an audio/speech URL (OpenRouter's) | both | [Reading aloud](Dev-Read-Aloud.md) |
 | `E200_TZ` | a POSIX `TZ` rule, checked (the desktop's; UTC on the device) | both | App launcher; Setup app, "The time zone" |
 | `E200_SSH_HOST` | `user@host[:port]` (none) | both | Terminal, [SSH client](Dev-Terminal-and-SSH.md#ssh-client) |
 | `E200_SSH_KEY` | a private key file (none) | both | Terminal, [SSH client](Dev-Terminal-and-SSH.md#ssh-client) |

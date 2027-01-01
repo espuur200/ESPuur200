@@ -13,6 +13,7 @@
 #define TAB5_X1_LCD_EN   4   /* display: input with pull-up = on, output low = off */
 #define TAB5_X1_TOUCH_EN 5
 #define TAB5_X1_CAM_EN   6
+#define TAB5_X1_HP_DET   7   /* input: high with headphones plugged in */
 /* Expander 2 (0x44) bits */
 #define TAB5_X2_WLAN_PWR 0   /* ESP32-C6 supply */
 #define TAB5_X2_USB5V    3   /* USB-A host power */

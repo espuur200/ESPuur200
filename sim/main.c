@@ -428,6 +428,7 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         e200_setup_app_set_clock(&setup_app, e200_hal_unix_time, e200_hal_set_time);
         /* Listed as in the window; the image saved is never turned. */
         e200_setup_app_set_rotation(&setup_app, e200_hal_display_rotation);
+        e200_setup_app_set_levels(&setup_app, e200_hal_brightness, e200_hal_volume);
         e200_setup_app_set_ble(&setup_app, e200_hal_ble_kbd_state, e200_hal_ble_kbd_forget,
                                e200_hal_ble_kbd_pair);
         e200_setup_app_set_firmware(&setup_app, e200_hal_firmware());
@@ -444,6 +445,11 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
                                  "", "esp200-sim");
         e200_capture_app_set_japanese(&capture_app, kkc);
         e200_host_add(&host, &e200_capture_host_app, &capture_app);
+        /* A reader with no key: its keys and labels show, nothing is sent. */
+        static e200_settings mute;
+        e200_settings_defaults(&mute);
+        e200_reader *reader = e200_reader_new(&mute, e200_hal_speaker());
+        e200_app_set_reader(&app, reader);
         /* Completion is set up only for a script that waits for it, so that
          * other screenshots never touch the network. */
         e200_complete *ai = NULL;
@@ -485,6 +491,7 @@ static int screenshot(const sim_config *cfg, bool demo, const char *file, const 
         e200_filer_app_close(&filer_app);
         e200_capture_app_close(&capture_app);
         e200_complete_free(ai);
+        e200_reader_free(reader);
         e200_kkc_free(kkc);
         e200_dict_close(dict);
     }

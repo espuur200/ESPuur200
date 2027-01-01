@@ -67,6 +67,11 @@ typedef struct {
     /* The panel's rotation (e200_hal_display_rotation), set at once when
      * saved; NULL, or a target that cannot turn, leaves Rotation out. */
     int (*rotation)(int degrees);
+    /* Brightness and volume (e200_hal_brightness, e200_hal_volume), stepped
+     * at once; NULL, or a target without one, leaves its rows out. */
+    int (*brightness)(int delta);
+    int (*volume)(int delta);
+    char level_text[2][12]; /* their rows as last drawn */
     /* The firmware running (e200_hal_firmware); NULL leaves Firmware out. */
     const e200_firmware *firmware;
     char built_text[24];       /* its Built row as last drawn */
@@ -130,6 +135,13 @@ void e200_setup_app_set_ink(e200_setup_app *a, int (*ink)(int style));
  * only when it returns 0 or more for -1, and turns the panel to a rotation
  * saved at once. */
 void e200_setup_app_set_rotation(e200_setup_app *a, int (*rotation)(int degrees));
+
+/* The target's brightness and volume (e200_hal_brightness,
+ * e200_hal_volume): Setup lists each only when it returns 0 or more for 0,
+ * and steps it at once, as their keys do. With no volume the voice's rows
+ * are left out too. */
+void e200_setup_app_set_levels(e200_setup_app *a, int (*brightness)(int delta),
+                               int (*volume)(int delta));
 
 /* The firmware running (e200_hal_firmware), shown at the end of the list;
  * NULL, for none, leaves its part out. */

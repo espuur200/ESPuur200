@@ -8,6 +8,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
@@ -41,6 +42,24 @@ static void chat_trace_extra(char *out, size_t cap)
              (unsigned)uxTaskGetStackHighWaterMark(NULL));
 }
 
+/* Why the chip started: after a crash the log before it is often lost
+ * with the USB connection, and this is all there is. */
+static const char *reset_reason(void)
+{
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power on";
+    case ESP_RST_SW: return "restart";
+    case ESP_RST_PANIC: return "CRASH";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "WATCHDOG";
+    case ESP_RST_BROWNOUT: return "BROWNOUT";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    case ESP_RST_USB: return "USB";
+    default: return "other";
+    }
+}
+
 void app_main(void)
 {
     e200_chat_trace_extra = chat_trace_extra;
@@ -48,6 +67,7 @@ void app_main(void)
      * rest of start-up logs through it. */
     esp_err_t err = port_keys_init();
     if (err != ESP_OK) ESP_LOGE(TAG, "no keys (%s)", esp_err_to_name(err));
+    ESP_LOGI(TAG, "started by: %s (%d)", reset_reason(), (int)esp_reset_reason());
     port_report_memory("start");
     err = port_board_init();
     if (err == ESP_OK) err = port_display_init();

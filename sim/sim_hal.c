@@ -8,6 +8,7 @@
 #include <time.h>
 
 #include "e200/hal.h"
+#include "e200/speech.h"
 #include "e200/utf8.h"
 
 #define QUEUE_LEN  64
@@ -384,7 +385,121 @@ static Uint64 mic_t0;
 static uint64_t mic_given;
 static int mic_rate;
 
-static bool mic_start(int rate)
+/* ---- Sound out ---- */
+
+static SDL_AudioDeviceID spk_dev, tone_dev;
+static SDL_atomic_t spk_on, mic_on, spk_taken;
+static SDL_atomic_t volume = {6};
+static int spk_rate;
+/* E200_SIM_SPEAKER=FILE: what plays goes to that file instead, as raw
+ * 16-bit samples before the volume, in real time; for checks without
+ * anyone listening. */
+static FILE *spk_file;
+static Uint64 spk_t0;
+static uint64_t spk_given;
+
+static SDL_AudioDeviceID open_out(int rate)
+{
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return 0;
+    SDL_AudioSpec want, have;
+    SDL_zero(want);
+    want.freq = rate;
+    want.format = AUDIO_S16SYS;
+    want.channels = 1;
+    want.samples = 512;
+    SDL_AudioDeviceID dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+    if (dev) SDL_PauseAudioDevice(dev, 0);
+    else fprintf(stderr, "no speaker: %s\n", SDL_GetError());
+    return dev;
+}
+
+static bool spk_start(int rate)
+{
+    if (SDL_AtomicGet(&mic_on) || !SDL_AtomicCAS(&spk_on, 0, 1)) return false;
+    SDL_AtomicSet(&spk_taken, 0);
+    const char *path = getenv("E200_SIM_SPEAKER");
+    spk_file = path && *path ? fopen(path, "wb") : NULL;
+    spk_rate = rate;
+    spk_t0 = SDL_GetTicks64();
+    spk_given = 0;
+    if (!spk_file) spk_dev = open_out(rate);
+    if (spk_file || spk_dev) return true;
+    SDL_AtomicSet(&spk_on, 0);
+    return false;
+}
+
+/* The samples not heard yet. */
+static uint64_t spk_waiting(void)
+{
+    if (!spk_file) return SDL_GetQueuedAudioSize(spk_dev) / 2;
+    uint64_t heard = (SDL_GetTicks64() - spk_t0) * (uint64_t)spk_rate / 1000u;
+    if (heard > spk_given) { /* it ran dry */
+        spk_t0 = SDL_GetTicks64();
+        spk_given = 0;
+        return 0;
+    }
+    return spk_given - heard;
+}
+
+static int spk_write(const int16_t *buf, size_t n, int timeout_ms)
+{
+    Uint64 end = SDL_GetTicks64() + (Uint64)timeout_ms;
+    while (spk_waiting() > (uint64_t)spk_rate / 8) {
+        if (SDL_AtomicGet(&spk_taken)) return -1;
+        if (SDL_GetTicks64() >= end) return 0;
+        SDL_Delay(5);
+    }
+    if (SDL_AtomicGet(&spk_taken)) return -1;
+    if (spk_file) {
+        spk_given += n;
+        fwrite(buf, 2, n, spk_file);
+        return (int)n;
+    }
+    int16_t out[256];
+    if (n > SDL_arraysize(out)) n = SDL_arraysize(out);
+    int gain = e200_volume_gain(SDL_AtomicGet(&volume));
+    for (size_t i = 0; i < n; i++) out[i] = (int16_t)(buf[i] * gain / 32768);
+    return SDL_QueueAudio(spk_dev, out, (Uint32)(n * 2)) == 0 ? (int)n : -1;
+}
+
+static void spk_stop(bool drain)
+{
+    while (drain && spk_waiting() > 0 && !SDL_AtomicGet(&spk_taken)) SDL_Delay(5);
+    if (spk_file) fclose(spk_file);
+    spk_file = NULL;
+    if (spk_dev) SDL_CloseAudioDevice(spk_dev);
+    spk_dev = 0;
+    SDL_AtomicSet(&spk_on, 0);
+}
+
+const e200_speaker_ops *e200_hal_speaker(void)
+{
+    static const e200_speaker_ops ops = {spk_start, spk_write, spk_stop};
+    return &ops;
+}
+
+/* The level lasts as long as the run. */
+int e200_hal_volume(int delta)
+{
+    int level = SDL_AtomicGet(&volume);
+    if (delta == 0) return level;
+    level += delta;
+    if (level < 0) level = 0;
+    if (level > E200_VOLUME_MAX) level = E200_VOLUME_MAX;
+    SDL_AtomicSet(&volume, level);
+    if (level > 0 && !SDL_AtomicGet(&spk_on) && !SDL_AtomicGet(&mic_on)) {
+        static int16_t tone[24000 / 10];
+        if (!tone_dev) tone_dev = open_out(24000);
+        e200_volume_tone(tone, SDL_arraysize(tone), 24000, level);
+        if (tone_dev) {
+            SDL_ClearQueuedAudio(tone_dev);
+            SDL_QueueAudio(tone_dev, tone, sizeof tone);
+        }
+    }
+    return level;
+}
+
+static bool mic_open(int rate)
 {
     const char *path = getenv("E200_SIM_MIC");
     if (path && *path) {
@@ -414,6 +529,17 @@ static bool mic_start(int rate)
     }
     SDL_PauseAudioDevice(mic_dev, 0);
     return true;
+}
+
+/* What plays gives way, as on the boards. */
+static bool mic_start(int rate)
+{
+    SDL_AtomicSet(&mic_on, 1);
+    SDL_AtomicSet(&spk_taken, 1);
+    for (int i = 0; i < 100 && SDL_AtomicGet(&spk_on); i++) SDL_Delay(5);
+    if (mic_open(rate)) return true;
+    SDL_AtomicSet(&mic_on, 0);
+    return false;
 }
 
 /* From the recorder's thread; SDL's queue is locked by SDL. */
@@ -452,6 +578,7 @@ static void mic_stop(void)
     mic_file = NULL;
     if (mic_dev) SDL_CloseAudioDevice(mic_dev);
     mic_dev = 0;
+    SDL_AtomicSet(&mic_on, 0);
 }
 
 static const e200_audio_ops sim_mic = {mic_start, mic_read, mic_stop};

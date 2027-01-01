@@ -1179,6 +1179,7 @@ bool e200_app_wants_tick(const e200_app *app)
 }
 
 static bool session_tick(e200_app *app, uint64_t now_ms);
+static bool marked_or_paragraph(e200_app *app, size_t *from, size_t *to);
 
 /* The copy's state moved (Filer sent it): say so. */
 static bool remote_tick(e200_app *app)
@@ -1297,9 +1298,63 @@ static bool dictation_tick(e200_app *app)
     return changed;
 }
 
+/* ---- Reading aloud ------------------------------------------------------ */
+
+void e200_app_set_reader(e200_app *app, e200_reader *r)
+{
+    app->reader = r;
+}
+
+#define READING_MSG "Reading..."
+
+/* Ctrl+R, and F6 while text is marked: read the marked text, or the
+ * paragraph at the cursor; while something is read, stop. */
+static void read_aloud(e200_app *app)
+{
+    if (!app->reader) {
+        set_msg(app, "No speaker");
+        return;
+    }
+    if (e200_reader_busy(app->reader)) {
+        e200_reader_stop(app->reader);
+        app->reader_seen = E200_READER_IDLE;
+        set_msg(app, "Stopped");
+        return;
+    }
+    size_t from, to;
+    if (!marked_or_paragraph(app, &from, &to)) return;
+    char *text = malloc(to - from);
+    if (!text) {
+        set_msg(app, "Out of memory");
+        return;
+    }
+    e200_buf_copy(&app->ed.buf, from, to - from, text);
+    char why[E200_APP_MSG_MAX];
+    bool ok = e200_reader_start(app->reader, text, to - from, why, sizeof why);
+    free(text);
+    set_msg(app, ok ? READING_MSG : why);
+    app->reader_seen = ok ? E200_READER_LOADING : E200_READER_IDLE;
+}
+
+static bool reader_tick(e200_app *app)
+{
+    if (!app->reader) return false;
+    char why[E200_APP_MSG_MAX];
+    int st = (int)e200_reader_poll(app->reader, why, sizeof why);
+    if (st == app->reader_seen) return false;
+    app->reader_seen = st;
+    if (st == E200_READER_FAILED) set_msg(app, why);
+    else if ((st == E200_READER_DONE || st == E200_READER_IDLE) &&
+             strcmp(app->msg, READING_MSG) == 0)
+        app->msg[0] = '\0'; /* over; any later message stays */
+    if (st == E200_READER_DONE || st == E200_READER_FAILED) app->reader_seen = E200_READER_IDLE;
+    return true;
+}
+
 bool e200_app_tick(e200_app *app, uint64_t now_ms, bool online)
 {
     bool redraw = session_tick(app, now_ms);
+    if (reader_tick(app)) redraw = true;
     if (dictation_tick(app)) redraw = true;
     if (remote_tick(app)) redraw = true;
     if (searching(app) && e200_ns_step(&app->found, SEARCH_BUDGET)) redraw = true;
@@ -1600,6 +1655,8 @@ void e200_app_close(e200_app *app)
 {
     free(app->dict_pending);
     app->dict_pending = NULL;
+    e200_reader_stop(app->reader);
+    app->reader = NULL;
     ai_reset(app);
     conv_cancel(app);
     app->ai = NULL;
@@ -1660,6 +1717,8 @@ static void read_again(e200_app *app)
 
 void e200_app_reopen(e200_app *app)
 {
+    e200_reader_stop(app->reader);
+    app->reader_seen = E200_READER_IDLE;
     ai_reset(app);
     conv_cancel(app);
     e200_ime_reset(&app->ime);
@@ -1790,6 +1849,7 @@ enum {
     CMD_BACKLINKS,
     CMD_CHECKBOX,
     CMD_DICTATE,
+    CMD_READ,
     CMD_CHAT,
     CMD_CHAT_NEW,
     CMD_CHAT_CONTINUE,
@@ -1811,6 +1871,7 @@ static const e200_menu_item edit_items[] = {
     {"&Delete", "Del", CMD_DELETE},
     {"Select &All", "Ctrl+A", CMD_SELECT_ALL},
     {"Dic&tate", "Ctrl+D", CMD_DICTATE},
+    {"Read Al&oud", "Ctrl+R", CMD_READ},
     {NULL, NULL, 0},
     {"Pro&mote", "F7", CMD_PROMOTE},
     {"D&emote", "F8", CMD_DEMOTE},
@@ -1925,6 +1986,10 @@ static unsigned menu_flags(const void *ctx, int cmd)
     case CMD_CUT:
     case CMD_COPY: off = !selected; break;
     case CMD_PASTE: off = ed->clip_len == 0; break;
+    case CMD_READ:
+        off = !app->reader;
+        on = e200_reader_busy(app->reader);
+        break;
     case CMD_BACK: off = app->back.count == 0; break;
     case CMD_FORWARD: off = app->forward.count == 0; break;
     case CMD_RESULTS: off = app->found_kind == 0; break;
@@ -3125,6 +3190,7 @@ static bool run_cmd(e200_app *app, int cmd)
     case CMD_BACKLINKS: found_start(app, FOUND_LINKS, NULL); break;
     case CMD_CHECKBOX: toggle_box(app); break;
     case CMD_DICTATE: dictate(app); break;
+    case CMD_READ: read_aloud(app); break;
     case CMD_CHAT:
         if (app->chat && app->chat_shown) {
             app->chat_shown = app->chat_focus = false;
@@ -3156,6 +3222,14 @@ static bool handle_menu(e200_app *app, const e200_key_event *ev)
     return cmd ? run_cmd(app, cmd) : true;
 }
 
+/* F6 reads the marked text instead of following a link (Ctrl+Enter still
+ * does), and stops the reading, whatever is marked. */
+static bool f6_reads(const e200_app *app)
+{
+    return app->reader &&
+           (e200_reader_busy(app->reader) || e200_editor_selection(&app->ed, NULL, NULL));
+}
+
 static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit_view *v)
 {
     e200_editor *ed = &app->ed;
@@ -3175,7 +3249,12 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
     case E200_KEY_F3: return run_cmd(app, CMD_UNDERLINE);
     case E200_KEY_F4: return run_cmd(app, shift ? CMD_FIND_AGAIN : CMD_FIND);
     case E200_KEY_F5: return run_cmd(app, CMD_REPLACE);
-    case E200_KEY_F6: return run_cmd(app, shift ? CMD_BACKLINKS : CMD_LINK);
+    case E200_KEY_F6:
+        if (!shift && !ctrl && !alt && f6_reads(app)) return run_cmd(app, CMD_READ);
+        return run_cmd(app, shift ? CMD_BACKLINKS : CMD_LINK);
+    case E200_KEY_ESC:
+        if (e200_reader_busy(app->reader)) read_aloud(app);
+        break;
     case E200_KEY_F7: return run_cmd(app, CMD_PROMOTE);
     case E200_KEY_F8: return run_cmd(app, CMD_DEMOTE);
     case E200_KEY_F9: return run_cmd(app, shift ? CMD_INSERT : CMD_OPEN);
@@ -3195,6 +3274,7 @@ static bool handle_edit(e200_app *app, const e200_key_event *ev, const e200_edit
                 break;
             case 'l': case 'L': return run_cmd(app, CMD_CHECKBOX);
             case 'd': case 'D': return run_cmd(app, CMD_DICTATE);
+            case 'r': case 'R': return run_cmd(app, CMD_READ);
             case 'z': case 'Z':
                 if (!e200_editor_undo(ed)) set_msg(app, "No more undo");
                 break;
@@ -3453,18 +3533,18 @@ static bool blank_line(const e200_buf *b, size_t ls)
     return true;
 }
 
-/* Ctrl+F2 in the note: the marked text, or the paragraph under the cursor,
- * goes to the question as a quote, and the keys go with it. */
-static void note_to_chat(e200_app *app)
+/* The marked text, or the paragraph under the cursor, without the line
+ * ends after it. False, with a message, if there is nothing. */
+static bool marked_or_paragraph(e200_app *app, size_t *pfrom, size_t *pto)
 {
-    e200_editor *ed = &app->ed;
+    const e200_editor *ed = &app->ed;
     const e200_buf *b = &ed->buf;
     size_t from, to;
     if (!e200_editor_selection(ed, &from, &to)) {
         from = e200_buf_line_start(b, ed->cursor);
         if (blank_line(b, from)) {
             set_msg(app, "Nothing marked");
-            return;
+            return false;
         }
         while (from > 0) {
             size_t prev = e200_buf_line_start(b, from - 1);
@@ -3477,8 +3557,21 @@ static void note_to_chat(e200_app *app)
     while (to > from && (e200_buf_at(b, to - 1) == '\n' || e200_buf_at(b, to - 1) == '\r')) to--;
     if (to == from) {
         set_msg(app, "Nothing marked");
-        return;
+        return false;
     }
+    *pfrom = from;
+    *pto = to;
+    return true;
+}
+
+/* Ctrl+F2 in the note: the marked text, or the paragraph under the cursor,
+ * goes to the question as a quote, and the keys go with it. */
+static void note_to_chat(e200_app *app)
+{
+    e200_editor *ed = &app->ed;
+    const e200_buf *b = &ed->buf;
+    size_t from, to;
+    if (!marked_or_paragraph(app, &from, &to)) return;
     char *text = malloc(to - from);
     e200_chatpane *p = chat_pane(app);
     if (!text || !p) {
@@ -3878,7 +3971,10 @@ static void render_editor(e200_app *app, const e200_grid *g, const e200_layout *
     static const char *const ok_keys[E200_KEYBAR_MAX_KEYS] = {
         "", "", "", "", "", "", "", "", "", "OK",
     };
-    const char *const *keys = labels;
+    const char *note_keys[E200_KEYBAR_MAX_KEYS];
+    memcpy(note_keys, labels, sizeof note_keys);
+    if (f6_reads(app)) note_keys[5] = e200_reader_busy(app->reader) ? "Stop" : "Read";
+    const char *const *keys = note_keys;
     if (app->mode == E200_APP_MENU) keys = menu_keys;
     else if (app->mode == E200_APP_DIALOG)
         keys = app->dlg_kind == DLG_FIND        ? find_keys

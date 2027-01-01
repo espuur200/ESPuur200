@@ -140,6 +140,13 @@ typedef struct {
      * Data without a name is read as before. */
     void (*on_event)(void *ctx, const char *name, const char *data, size_t len);
     void *event_ctx;
+    /* The body as it is, for an answer that is not text (speech.h): set
+     * after init, it gets the bytes of a 200 answer's body in place of
+     * all of the above, if its content type is audio/pcm: anything else
+     * played as samples is loud noise. */
+    void (*on_raw)(void *ctx, const char *data, size_t len);
+    bool audio_pcm;
+    int audio_rate; /* samples a second, from "Content-Type: audio/pcm;rate=N" */
 
     /* Private. */
     char event[40];

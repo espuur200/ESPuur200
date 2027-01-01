@@ -18,6 +18,7 @@ static const char *TAG = "tab5-board";
 #define REG_HIZ     0x07   /* 1 = output off (high impedance) */
 #define REG_PULLEN  0x0B
 #define REG_PULLSEL 0x0D   /* 1 = pull-up */
+#define REG_IN      0x0F   /* the pins as they are */
 
 static i2c_master_bus_handle_t bus;
 static i2c_master_dev_handle_t xdev[2];
@@ -79,8 +80,14 @@ esp_err_t tab5_x_release(int x, int bit)
     return e;
 }
 
+static void speaker_silence(void);
+
 esp_err_t tab5_board_init(void)
 {
+    /* The speaker's amplifier off before anything else: the expander and the
+     * ES8388 keep their state over a reset of the P4, so after a crash while
+     * something played it is still on, with no valid clocks or data. */
+    speaker_silence();
     /* The BSP's order: LCD_EN released as an input with its pull-up (M5Stack's
      * note says it is never to be driven high), the touch controller (the same
      * chip as the panel's) on, and a wait before either is used. */
@@ -306,6 +313,129 @@ void port_mic_stop(void)
         i2s_del_channel(mic_rx);
         mic_rx = NULL;
     }
+}
+
+/* ---- The speaker and the headphone jack (ES8388 on the same I2S clocks) ------ */
+
+/* The ES8388 takes its data on G26 and drives the jack; its output also
+ * feeds the speaker's amplifier, which expander 1 switches (SPK_EN) and
+ * which is off while headphones are in (HP_DET). The register values
+ * follow Espressif's codec driver: I2S slave, 16 bits, the DAC alone, its
+ * digital volume at 0 dB and the loudness set at the analog outputs, so
+ * that noise from a fault before them is held down with it. Those of M5Unified for this board were taken by the chip
+ * and gave no sound (2027-01-01). */
+#define ES8388_ADDR 0x10
+
+static i2c_master_dev_handle_t es8388;
+static int headphones = -1; /* as last seen; -1 before the first look */
+/* The analog outputs' volume, 1.5 dB a step: 0x1E is 0 dB, 0 is -45 dB. */
+#define OUT_0DB 0x1E
+static uint8_t out_volume;
+static bool es8388_on;
+
+static esp_err_t es8388_regs(const uint8_t (*regs)[2], size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        esp_err_t e = i2c_master_transmit(es8388, regs[i], 2, 100);
+        if (e != ESP_OK) {
+            ESP_LOGW(TAG, "ES8388 register 0x%02x: %s", regs[i][0], esp_err_to_name(e));
+            return e;
+        }
+    }
+    return ESP_OK;
+}
+
+const port_speaker_pins *port_speaker(void)
+{
+    static const port_speaker_pins pins = {.mclk = MIC_MCLK, .bclk = MIC_BCLK, .ws = MIC_WS,
+                                           .dout = 26};
+    return &pins;
+}
+
+static esp_err_t es8388_attach(void)
+{
+    if (es8388) return ESP_OK;
+    i2c_master_bus_handle_t b;
+    esp_err_t e = tab5_i2c(&b);
+    if (e != ESP_OK) return e;
+    const i2c_device_config_t cfg = {.dev_addr_length = I2C_ADDR_BIT_LEN_7,
+                                     .device_address = ES8388_ADDR, .scl_speed_hz = 100000};
+    return i2c_master_bus_add_device(b, &cfg, &es8388);
+}
+
+static esp_err_t write_out_volume(void)
+{
+    const uint8_t v[][2] = {{46, out_volume}, {47, out_volume}, {48, out_volume}, {49, out_volume}};
+    return es8388_regs(v, sizeof v / sizeof v[0]);
+}
+
+bool port_speaker_volume(int db)
+{
+    int steps = (-db * 2 + 1) / 3; /* to the nearest 1.5 dB */
+    out_volume = (uint8_t)(steps < 0 ? OUT_0DB : steps > OUT_0DB ? 0 : OUT_0DB - steps);
+    if (es8388_on) write_out_volume();
+    return true;
+}
+
+/* The amplifier follows the jack. */
+void port_speaker_tick(void)
+{
+    uint8_t reg = REG_IN, v;
+    if (!es8388_on) return; /* silenced meanwhile (port_speaker_quiet) */
+    if (xdevice(0) != ESP_OK ||
+        i2c_master_transmit_receive(xdev[0], &reg, 1, &v, 1, 100) != ESP_OK)
+        return;
+    int in = (v >> TAB5_X1_HP_DET) & 1;
+    if (in == headphones) return;
+    if (tab5_x_set(0, TAB5_X1_SPK_EN, !in) != ESP_OK) return;
+    headphones = in;
+    ESP_LOGI(TAG, "sound to the %s", in ? "headphones" : "speaker");
+}
+
+esp_err_t port_speaker_on(int rate)
+{
+    (void)rate; /* the ES8388 works it out from the clocks' ratio, 256 */
+    static const uint8_t on[][2] = {
+        {0, 0x80}, {0, 0x00}, {0, 0x12}, {1, 0x50}, /* reset, then the references */
+        {3, 0xFF}, {4, 0xC0}, {5, 0x00}, {6, 0x00}, /* no ADC, and the DAC not yet */
+        {7, 0x7C}, {8, 0x00},                       /* I2S slave */
+        {23, 0x18}, {24, 0x02},                     /* 16-bit I2S, MCLK 256 times the rate */
+        {26, 0x00}, {27, 0x00}, {28, 0x08}, {29, 0x00}, /* digital volume 0 dB */
+        {38, 0x00}, {39, 0x90}, {42, 0x90},         /* each DAC to its own side */
+        {43, 0x80}, {45, 0x00},                     /* one frame clock for both ways */
+        {46, 0x00}, {47, 0x00}, {48, 0x00}, {49, 0x00}, /* the outputs at -45 dB */
+        {2, 0xF0}, {2, 0x00},                       /* the state machines anew: no sound without */
+        {4, 0x3C}, {25, 0x20},                      /* the DAC and all outputs on, unmuted */
+    };
+    esp_err_t e = es8388_attach();
+    if (e == ESP_OK) e = es8388_regs(on, sizeof on / sizeof on[0]);
+    if (e == ESP_OK) e = write_out_volume();
+    es8388_on = e == ESP_OK;
+    headphones = -1;
+    if (e == ESP_OK) e = rmw(0, REG_PULLEN, 1u << TAB5_X1_HP_DET, false); /* as M5Stack's BSP */
+    if (e == ESP_OK) port_speaker_tick();
+    return e;
+}
+
+void port_speaker_off(void)
+{
+    static const uint8_t off[][2] = {
+        {25, 0x24}, /* muted */
+        {4, 0xC0},  /* the DAC and the outputs off */
+        {2, 0xFF},  /* and the rest */
+    };
+    es8388_on = false;
+    esp_err_t e = ESP_FAIL;
+    for (int i = 0; i < 3 && e != ESP_OK; i++) e = tab5_x_set(0, TAB5_X1_SPK_EN, false);
+    if (e != ESP_OK) ESP_LOGE(TAG, "amplifier not off: %s", esp_err_to_name(e));
+    headphones = -1;
+    if (es8388) es8388_regs(off, sizeof off / sizeof off[0]);
+}
+
+static void speaker_silence(void)
+{
+    if (es8388_attach() != ESP_OK) ESP_LOGW(TAG, "ES8388 not attached");
+    port_speaker_off();
 }
 
 /* The INA226 at 0x41 measures the battery: bus voltage (register 2, 1.25 mV

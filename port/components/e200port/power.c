@@ -367,6 +367,10 @@ static void mic_check(void)
     for (int half = 0; half < 8; half++) {
         int64_t sum = 0;
         int peak = 0, n = 0;
+        /* The part of it at 1 kHz (Goertzel, 16 samples a turn): another
+         * board's port_speaker_test, told from the room's noise. */
+        const float two_cos = 1.847759f; /* 2 cos(2 pi / 16) */
+        float s1 = 0, s2 = 0;
         while (n < 8000) {
             int got = port_mic_read(buf, 320, 100);
             if (got < 0) break;
@@ -374,11 +378,16 @@ static void mic_check(void)
                 int v = buf[i] < 0 ? -buf[i] : buf[i];
                 if (v > peak) peak = v;
                 sum += (int64_t)buf[i] * buf[i];
+                float s0 = (float)buf[i] + two_cos * s1 - s2;
+                s2 = s1;
+                s1 = s0;
             }
             n += got;
         }
-        printf("[e200-mic %d.%d s: %d samples, peak %d, rms %d]\n", half / 2, (half % 2) * 5, n, peak,
-               n ? (int)__builtin_sqrt((double)sum / n) : 0);
+        float tone = s1 * s1 + s2 * s2 - two_cos * s1 * s2; /* (n A / 2) squared */
+        printf("[e200-mic %d.%d s: %d samples, peak %d, rms %d, 1 kHz %d]\n", half / 2,
+               (half % 2) * 5, n, peak, n ? (int)__builtin_sqrt((double)sum / n) : 0,
+               n ? (int)(__builtin_sqrt(tone < 0 ? 0 : tone) * 1.41421 / n) : 0);
         if (n == 0) break;
     }
     port_mic_stop();
@@ -438,6 +447,11 @@ void port_power_command(int c)
         break;
     case 'r':
         mic_check();
+        break;
+    case 't':
+        /* The speaker: 3 s of 1 kHz at the volume set, for another board's
+         * microphone ('r') or an ear. */
+        port_speaker_test(3000);
         break;
     case 'g':
         /* The 16-dot font the other way, smoothed or bitmap, until the
@@ -508,6 +522,7 @@ static void deep_sleep(void)
 #else
     ESP_LOGW(TAG, "no keyboard line in this build: only the reset button wakes the board");
 #endif
+    port_speaker_quiet();
     port_rails_off();
     esp_deep_sleep_start();
 }

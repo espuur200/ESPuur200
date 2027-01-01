@@ -21,6 +21,7 @@
 #include "e200/menu.h"
 #include "e200/notesearch.h"
 #include "e200/profile.h"
+#include "e200/speech.h"
 #include "e200/vault.h"
 
 #ifdef __cplusplus
@@ -229,6 +230,10 @@ typedef struct {
     char dict_note[E200_PATH_MAX];       /* the note it was started in */
     char *dict_pending;                  /* text waiting for the input method to finish */
 
+    /* Reading aloud (speech.h). */
+    e200_reader *reader; /* NULL for none (no speaker); not owned */
+    int reader_seen;     /* its state at the last tick */
+
     /* The conversation with Hermes beside the note (chatpane.h): shown or
      * not, and whether it has the keys. Side by side on a wide screen, in
      * place of the note on a narrow one. */
@@ -262,6 +267,10 @@ void e200_app_set_remote(e200_app *app, const e200_app_remote *remote);
 
 /* Dictation for Ctrl+D (NULL: Ctrl+D says there is none). */
 void e200_app_set_dictation(e200_app *app, const e200_app_dictation *d);
+
+/* The reader for Ctrl+R (NULL: Ctrl+R says there is no speaker). The app
+ * does not own it: free it after e200_app_close. */
+void e200_app_set_reader(e200_app *app, e200_reader *r);
 
 /* True if `path` is the note open and it has unsaved changes. */
 bool e200_app_editing(const e200_app *app, const char *path);

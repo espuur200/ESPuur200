@@ -417,6 +417,10 @@ static void on_line(e200_stream *st)
 static void on_body(e200_stream *st, const char *data, size_t n)
 {
     if (st->http_status != 200) return; /* an error page: the status says enough */
+    if (st->on_raw) {
+        if (st->audio_pcm) st->on_raw(st->event_ctx, data, n);
+        return;
+    }
     for (size_t i = 0; i < n; i++) {
         if (data[i] == '\n') {
             if (!st->skip_line && st->line) on_line(st);
@@ -467,6 +471,11 @@ static void on_header(e200_stream *st, const char *line)
         st->until_close = false;
     } else if ((v = header_value(line, "connection:")) != NULL) {
         if (contains_nocase(v, "close")) st->keep_alive = false;
+    } else if ((v = header_value(line, "content-type:")) != NULL) {
+        st->audio_pcm = contains_nocase(v, "audio/pcm");
+        const char *rate = strstr(v, "rate=");
+        long n = rate ? strtol(rate + 5, NULL, 10) : 0;
+        if (n >= 8000 && n <= 48000) st->audio_rate = (int)n;
     }
 }
 

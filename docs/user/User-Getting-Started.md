@@ -116,6 +116,9 @@ ESP-IDF's bundle of root certificates.
 | `E200_REASONING` | Reasoning effort asked of the model; `off` leaves the field out of the request | `none` |
 | `E200_FX_URL` | Where Currency conversions fetch their rates: a file of the European Central Bank's daily reference rates' form. `off` for none. | The ECB's `eurofxref-daily.xml` |
 | `E200_API_URL` | Chat completions endpoint. An `http://` URL sends the key unencrypted, so use one only on a network you trust. | OpenRouter |
+| `E200_TTS_MODEL` | The speech model that [reads aloud](User-Editor.md#reading-aloud), as OpenRouter lists it; it must answer with raw PCM | `google/gemini-3.8-flash-lite-tts` |
+| `E200_TTS_VOICE` | One of that model's voices | `Kore` |
+| `E200_TTS_URL` | Its audio/speech endpoint, with the same caution about `http://` | OpenRouter |
 | `E200_WIFI_SSID` | Device only: the 2.4 GHz Wi-Fi network to join, 1 to 32 bytes. Without it the device stays offline. | none |
 | `E200_WIFI_PASSWORD` | Device only: its password, 8 to 63 characters (or the key as 64 hex digits); empty for an open network | empty |
 | `E200_WIFI_SSID_2` … `_4`, `E200_WIFI_PASSWORD_2` … `_4` | Device only: more networks, tried after the first in this order (see above) | none |
@@ -196,7 +199,8 @@ file, comments and blank lines are kept as they are.
 | Completion | On or off (`E200_COMPLETE`), the OpenRouter API key, the model |
 | Hub | Its URL and key |
 | Tailnet | On or off, its auth key, the device's name |
-| Display | 16-dot font, Smoothed or Bitmap (`E200_FONT_SMOOTH`): the smoothed Noto Sans Mono CJK JP Bold or the bitmap Shinonome wherever text is 16 dots, when the device has the smoothed fonts; Rotation, Normal or Upside down (`E200_ROTATION`), on the boards that can turn the picture; on e-paper boards also E-paper, Crisp or Soft (`E200_INK`); all used at once when saved |
+| Display | Brightness, where the device can change it (not in the file: Left and Right step it at once); 16-dot font, Smoothed or Bitmap (`E200_FONT_SMOOTH`): the smoothed Noto Sans Mono CJK JP Bold or the bitmap Shinonome wherever text is 16 dots, when the device has the smoothed fonts; Rotation, Normal or Upside down (`E200_ROTATION`), on the boards that can turn the picture; on e-paper boards also E-paper, Crisp or Soft (`E200_INK`); all used at once when saved |
+| Sound | On a device with a speaker: Volume (not in the file, stepped at once); the voice model and the voice for reading aloud (`E200_TTS_MODEL`, `E200_TTS_VOICE`), used after a restart |
 | Firmware | Version and Built (not in the file, and only shown): the firmware running and the day it was built |
 
 The date and time formats are how the launcher's clock, Filer's file times

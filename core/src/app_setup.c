@@ -25,6 +25,7 @@ typedef enum {
     I_TEXT,   /* a line of text */
     I_SECRET, /* a key: never shown, only replaced or cleared */
     I_CLOCK,  /* the clock itself, set at once: not in the file */
+    I_LEVEL,  /* brightness or volume, stepped at once: not in the file */
     I_BLE,    /* the Bluetooth keyboard, acted on at once: not in the file */
     I_VERSION, /* the firmware's version, only shown */
     I_BUILT    /* the day it was built, only shown */
@@ -101,11 +102,19 @@ static const item items[] = {
     {I_SECRET, "Auth key", "E200_TAILNET_AUTH_KEY", NULL, NULL, NULL, "key"},
     {I_TEXT, "Name", "E200_TAILNET_NAME", NULL, NULL, "esp200", "Letters, digits and -"},
     {I_HEAD, "Display", NULL, NULL, NULL, NULL, NULL},
+    /* Listed only on a target that can change it. */
+    {I_LEVEL, "Brightness", NULL, NULL, NULL, NULL, NULL},
     {I_CHOICE, "16-dot font", "E200_FONT_SMOOTH", switch_values, smooth_names, NULL, NULL},
     /* Listed only on a target that can turn its picture. */
     {I_CHOICE, "Rotation", "E200_ROTATION", rotation_values, rotation_names, NULL, NULL},
     /* Listed only on an e-paper target. */
     {I_CHOICE, "E-paper", "E200_INK", ink_values, ink_names, NULL, NULL},
+    /* Listed, heading and all, only on a target with a speaker. */
+    {I_HEAD, "Sound", NULL, NULL, NULL, NULL, NULL},
+    {I_LEVEL, "Volume", NULL, NULL, NULL, NULL, NULL},
+    {I_TEXT, "Voice model", "E200_TTS_MODEL", NULL, NULL, E200_DEFAULT_TTS_MODEL,
+     "Not a model name"},
+    {I_TEXT, "Voice", "E200_TTS_VOICE", NULL, NULL, E200_DEFAULT_TTS_VOICE, "Not a voice"},
     /* Listed, heading and all, only on a target that is a firmware. */
     {I_HEAD, "Firmware", NULL, NULL, NULL, NULL, NULL},
     {I_VERSION, "Version", NULL, NULL, NULL, NULL, NULL},
@@ -159,6 +168,20 @@ void e200_setup_app_init(e200_setup_app *a, const e200_display_profile *profile,
 void e200_setup_app_set_ink(e200_setup_app *a, int (*ink)(int style))
 {
     a->ink = ink;
+}
+
+void e200_setup_app_set_levels(e200_setup_app *a, int (*brightness)(int delta),
+                               int (*volume)(int delta))
+{
+    a->brightness = brightness;
+    a->volume = volume;
+}
+
+/* What steps an I_LEVEL row, or NULL where the target has no such thing. */
+static int (*level_of(const e200_setup_app *a, const item *it))(int)
+{
+    int (*f)(int) = strcmp(it->label, "Volume") == 0 ? a->volume : a->brightness;
+    return f && f(0) >= 0 ? f : NULL;
 }
 
 void e200_setup_app_set_rotation(e200_setup_app *a, int (*rotation)(int degrees))
@@ -300,6 +323,7 @@ static bool load(e200_setup_app *a)
         switch (it->kind) {
         case I_HEAD:
         case I_CLOCK:
+        case I_LEVEL:
         case I_BLE:
         case I_VERSION:
         case I_BUILT: break;
@@ -328,6 +352,8 @@ static bool load(e200_setup_app *a)
             break;
         case I_TEXT:
             if (strcmp(k, "E200_MODEL") == 0) copy(sl->value, s->model);
+            if (strcmp(k, "E200_TTS_MODEL") == 0) copy(sl->value, s->tts_model);
+            if (strcmp(k, "E200_TTS_VOICE") == 0) copy(sl->value, s->tts_voice);
             if (strcmp(k, "E200_HUB_URL") == 0) copy(sl->value, s->hub_url);
             if (strcmp(k, "E200_TAILNET_NAME") == 0) copy(sl->value, s->tailnet_name);
             if (strcmp(k, "E200_TZ") == 0) copy(sl->value, s->tz);
@@ -444,6 +470,10 @@ static bool listed(const e200_setup_app *a, int i)
     if (i < 0 || i >= N_ITEMS) return false;
     const item *it = &items[i];
     if (it->kind == I_BLE) return a->ble_on;
+    if (it->kind == I_LEVEL) return level_of(a, it) != NULL;
+    if ((it->kind == I_HEAD && items[i + 1].kind == I_LEVEL && strcmp(it->label, "Sound") == 0) ||
+        (it->key && strncmp(it->key, "E200_TTS_", 9) == 0))
+        return a->volume && a->volume(0) >= 0;
     if (it->kind == I_VERSION || it->kind == I_BUILT ||
         (it->kind == I_HEAD && items[i + 1].kind == I_VERSION))
         return a->firmware != NULL;
@@ -616,6 +646,11 @@ static void edit(e200_setup_app *a, int step)
     a->msg[0] = '\0';
     switch (it->kind) {
     case I_HEAD: break;
+    case I_LEVEL: {
+        int (*f)(int) = level_of(a, it);
+        if (f) f(step);
+        break;
+    }
     case I_BLE: ble_box(a); break;
     case I_VERSION:
     case I_BUILT: set_msg(a, "Not a setting"); break;
@@ -1071,7 +1106,8 @@ static e200_host_result key(void *self, const e200_key_event *ev)
         break;
     case E200_KEY_RIGHT:
     case E200_KEY_LEFT:
-        if (plain && choosable(a, a->sel) && items[a->sel].kind == I_CHOICE)
+        if (plain && choosable(a, a->sel) &&
+            (items[a->sel].kind == I_CHOICE || items[a->sel].kind == I_LEVEL))
             edit(a, ev->key == E200_KEY_LEFT ? -1 : 1);
         break;
     case E200_KEY_F1:
@@ -1124,6 +1160,7 @@ static const char *shown_value(const e200_setup_app *a, int i)
         return it->dflt ? it->dflt : "Not set";
     case I_SECRET: return sl->set ? "Set (hidden)" : "Not set";
     case I_CLOCK: return a->clock_text;
+    case I_LEVEL: return a->level_text[strcmp(it->label, "Volume") == 0];
     case I_BLE: return a->ble_text;
     case I_VERSION: return a->firmware ? a->firmware->version : "";
     case I_BUILT: return a->built_text;
@@ -1170,6 +1207,13 @@ static void render(void *self, e200_fb *fb)
     else
         snprintf(a->clock_text, sizeof a->clock_text, "Not known");
     a->shown_minute = now / 60;
+    /* The levels, which their keys change too. */
+    if (a->brightness) snprintf(a->level_text[0], sizeof a->level_text[0], "%d", a->brightness(0));
+    if (a->volume) {
+        int level = a->volume(0);
+        if (level == 0) snprintf(a->level_text[1], sizeof a->level_text[1], "Off");
+        else snprintf(a->level_text[1], sizeof a->level_text[1], "%d", level);
+    }
     /* The Bluetooth keyboard's row, as it is now. */
     ble_read(a);
     bool ble_dim = ble_row(a, a->ble_text, sizeof a->ble_text);
@@ -1218,7 +1262,7 @@ static void render(void *self, e200_fb *fb)
             e200_grid_put(&g, 3, row, it->label, label_cols - 1, attrs);
             bool plain_value = (it->kind == I_TEXT && sl->value[0]) ||
                                (it->kind == I_WIFI && sl->value[0]) || it->kind == I_CHOICE ||
-                               (it->kind == I_CLOCK && a->clock_known) ||
+                               (it->kind == I_CLOCK && a->clock_known) || it->kind == I_LEVEL ||
                                (it->kind == I_BLE && !ble_dim) || it->kind == I_VERSION ||
                                it->kind == I_BUILT;
             e200_grid_put(&g, 3 + label_cols, row, shown_value(a, i), g.cols - 4 - label_cols,

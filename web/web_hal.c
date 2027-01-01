@@ -332,6 +332,12 @@ bool e200_hal_can_restart(void) { return false; }
 void e200_hal_restart(void) {}
 
 const e200_audio_ops *e200_hal_audio(void) { return NULL; }
+const e200_speaker_ops *e200_hal_speaker(void) { return NULL; }
+int e200_hal_volume(int delta)
+{
+    (void)delta;
+    return -1;
+}
 void e200_hal_slow_stacks(bool slow) { (void)slow; }
 
 e200_net_state e200_hal_net_state(void) { return E200_NET_DOWN; }

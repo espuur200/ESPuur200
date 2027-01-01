@@ -43,6 +43,7 @@
 - [Filer](dev/software/Dev-Filer.md)
 - [Terminal and SSH](dev/software/Dev-Terminal-and-SSH.md)
 - [Capture and audio](dev/software/Dev-Capture-and-Audio.md)
+- [Reading aloud](dev/software/Dev-Read-Aloud.md)
 - [AI Editor](dev/software/Dev-AI-Editor.md)
 - [Settings, keys and lock](dev/software/Dev-Settings-and-Lock.md)
 - [Networking and the tailnet](dev/software/Dev-Networking-and-Tailnet.md)

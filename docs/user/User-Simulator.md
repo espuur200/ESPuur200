@@ -68,6 +68,11 @@ two-minute window that no keyboard comes into, the one paired coming back
 after it (`E200_SIM_BLE='ZMK Keyboard' ./build/esp200-sim --screenshot
 shot.png --keys 'Apps s Down*10 Enter' notes.md` shows its box).
 
+Reading aloud plays on the desktop's speakers, in the windowed mode only.
+With `E200_SIM_SPEAKER=FILE` in the environment the samples go to that file
+instead, as raw 16-bit mono at the rate the server gave (24 kHz for
+Gemini), before the volume, and at the speed they would be heard.
+
 It is no firmware either, so Setup has no Firmware part, unless
 `E200_SIM_FIRMWARE=VERSION` in the environment gives it a version to show;
 the day is the one the simulator was built.

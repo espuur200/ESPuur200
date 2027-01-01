@@ -619,6 +619,11 @@ e200_dictation_state e200_capture_app_dictation(e200_capture_app *a, char **text
     return st;
 }
 
+void e200_capture_app_badge(e200_capture_app *a, const char *text)
+{
+    set_badge(a, text);
+}
+
 /* ---- Long recordings ---------------------------------------------------------- */
 
 bool e200_capture_app_long_recording(const e200_capture_app *a)

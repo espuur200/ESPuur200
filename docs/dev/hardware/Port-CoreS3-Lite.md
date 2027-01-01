@@ -30,6 +30,15 @@ transactions at once, so the bus is set up with G35 as MISO and nothing
 else is needed. The card's CS is driven high before the bus starts, so the
 card never takes LCD traffic for commands.
 
+## The speaker
+
+An AW88298 amplifier (I2C 0x36, 16-bit registers, reset on the AW9523B's
+P0_2) drives the speaker. Its I2S shares MCLK G0, BCLK G34 and WS G33
+with the microphones, with the data on G13, so the board plays or records, never both.
+It is powered down whenever nothing plays, and goes through its reset at
+each start, as it keeps its state over a reset of the ESP32-S3. See
+[Reading aloud](../software/Dev-Read-Aloud.md).
+
 ## The display
 
 The CoreS3-Lite's display path (`port/cores3/main`): `board.c` opens the

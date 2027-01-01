@@ -169,6 +169,11 @@ kernels ThreadSanitizer otherwise sometimes stops at start-up with
   cancel), the conversation saved as a note and taken up again, and the
   pane in Notes (asking, stopping, marking and copying an answer into the
   note, Continue, Fn+5).
+- `speech` checks reading aloud: what is left of Markdown, where a text is
+  cut, the volume's steps, and whole readings against a stand-in server and
+  speaker (several pieces joined without a seam, a sound that runs dry,
+  each refusal, one retry, stopping, the microphone taking the speaker),
+  then the editor's keys for it.
 - `settings` checks the Setup app and the settings file it writes:
   changed lines replaced and others kept, quoting, a file made with mode
   600, a line break refused; editing, saving, Clear, Forget, Revert,

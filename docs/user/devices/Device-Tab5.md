@@ -4,7 +4,7 @@ Written for people using an ESPuur200.
 
 M5Stack's [Tab5](https://shop.m5stack.com/products/m5stack-tab5-iot-development-kit-esp32-p4)
 with M5Stack's [Tab5 Keyboard](https://shop.m5stack.com/products/keyboard-for-tab5): an ESP32-P4 with a 5" 1280×720
-touch screen, an SD card slot, microphones and a battery, with Wi-Fi and
+touch screen, an SD card slot, microphones, a speaker, a headphone jack and a battery, with Wi-Fi and
 Bluetooth through a second chip. The editor shows 80 × 22 cells (the
 screen drawn with doubled pixels). The port's internals are in
 [Port: Tab5](../../dev/hardware/Port-Tab5.md).
@@ -17,8 +17,9 @@ A note in the 28-dot font (View, Character Size), larger than the usual 16-dot o
 
 The editor and every app, notes and the dictionary on the SD card,
 Japanese input offline, Wi-Fi with completion, the tailnet, a Bluetooth LE
-keyboard, the clock, the microphone (voice memos and dictation) and the
-touch screen. Not yet: SSH from the terminal and Filer has not been tried
+keyboard, the clock, the microphone (voice memos and dictation),
+[reading aloud](../User-Editor.md#reading-aloud) through the speaker or
+headphones, and the touch screen. Not yet: SSH from the terminal and Filer has not been tried
 on this board, the power button does not save the session, and there is
 no deep standby.
 

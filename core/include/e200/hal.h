@@ -334,6 +334,35 @@ typedef struct {
 /* The target's microphone, or NULL if it has none. */
 const e200_audio_ops *e200_hal_audio(void);
 
+/* ---- Sound out --------------------------------------------------------- */
+
+/* A speaker: mono 16-bit samples. One user at a time, and the microphone
+ * comes first: starting it ends what plays, as the two share their wiring
+ * on the boards. */
+typedef struct {
+    /* Start playing at `rate` samples a second. False while the speaker or
+     * the microphone is in use, or if it cannot start. */
+    bool (*start)(int rate);
+    /* Up to n samples to play, waiting at most timeout_ms for room.
+     * Returns how many were taken, or -1 when the speaker was taken away
+     * (then only stop is left to call). */
+    int (*write)(const int16_t *buf, size_t n, int timeout_ms);
+    /* End; with `drain`, after what was written has been heard. */
+    void (*stop)(bool drain);
+} e200_speaker_ops;
+
+/* The target's speaker, or NULL if it has none. */
+const e200_speaker_ops *e200_hal_speaker(void);
+
+/* Step the volume by `delta` levels (0 only reads it), staying within
+ * 0 (silent) to E200_VOLUME_MAX, and keep the level for the next start.
+ * While nothing plays, a step sounds a short tone at the new level. Returns
+ * the level now, or -1 when the target has no speaker. The run loop calls
+ * it for Ctrl+Alt+Up and Ctrl+Alt+Down. */
+#define E200_VOLUME_MAX 10
+#define E200_VOLUME_DB  4 /* a step; the highest is 0 dB */
+int e200_hal_volume(int delta);
+
 /* Threads the calling thread makes from now on get their stacks in the
  * target's slower, larger memory (true; PSRAM on the device), or back in
  * the usual place (false). Only for threads that never write internal

@@ -20,6 +20,9 @@ void e200_settings_defaults(e200_settings *s)
 {
     memset(s, 0, sizeof *s);
     strcpy(s->model, E200_DEFAULT_MODEL);
+    strcpy(s->tts_url, E200_DEFAULT_TTS_URL);
+    strcpy(s->tts_model, E200_DEFAULT_TTS_MODEL);
+    strcpy(s->tts_voice, E200_DEFAULT_TTS_VOICE);
     strcpy(s->api_url, E200_DEFAULT_API_URL);
     snprintf(s->fx_url, sizeof s->fx_url, "%s", E200_FX_DEFAULT_URL);
     strcpy(s->reasoning, "none");
@@ -106,6 +109,12 @@ bool e200_settings_set(e200_settings *s, const char *key, const char *value)
 {
     if (strcmp(key, "OPENROUTER_API_KEY") == 0)
         return set_text(s->api_key, sizeof s->api_key, value);
+    if (strcmp(key, "E200_TTS_URL") == 0)
+        return value[0] && set_text(s->tts_url, sizeof s->tts_url, value);
+    if (strcmp(key, "E200_TTS_MODEL") == 0)
+        return value[0] && set_text(s->tts_model, sizeof s->tts_model, value);
+    if (strcmp(key, "E200_TTS_VOICE") == 0)
+        return value[0] && set_text(s->tts_voice, sizeof s->tts_voice, value);
     if (strcmp(key, "E200_MODEL") == 0)
         return value[0] && set_text(s->model, sizeof s->model, value);
     if (strcmp(key, "E200_API_URL") == 0)

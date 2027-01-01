@@ -30,6 +30,7 @@ static const char *TAG = "board";
 #define AW9523B_ADDR  0x58
 #define BM8563_ADDR   0x51 /* the RTC, PCF8563's registers */
 #define ES7210_ADDR   0x40 /* the microphones' ADC */
+#define AW88298_ADDR  0x36 /* the speaker's amplifier */
 #define TOUCH_ADDR    0x38 /* FT6336U */
 #define TOUCH_POWER   0xA5 /* power mode: 3 hibernate, left only by its reset */
 #define TOUCH_HIBERNATE 0x03
@@ -67,7 +68,7 @@ static const char *TAG = "board";
 #define PORTA_SCL     1
 
 static i2c_master_bus_handle_t bus, porta;
-static i2c_master_dev_handle_t axp, aw, rtc, es7210;
+static i2c_master_dev_handle_t axp, aw, rtc, es7210, aw88298;
 
 static esp_err_t reg_write(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t value)
 {
@@ -120,6 +121,12 @@ esp_err_t port_board_init(void)
     ESP_RETURN_ON_ERROR(reg_read(axp, AXP_CHIP_ID, &axp_id), TAG, "AXP2101 does not answer");
     ESP_RETURN_ON_ERROR(reg_read(aw, AW_ID, &aw_id), TAG, "AW9523B does not answer");
     ESP_LOGI(TAG, "AXP2101 id 0x%02x, AW9523B id 0x%02x", axp_id, aw_id);
+
+    /* The speaker's amplifier through its reset (P0_2, released below), off
+     * as after power-on: it keeps its state over a reset of the ESP32, so
+     * after a crash while something played it is still on. */
+    ESP_RETURN_ON_ERROR(reg_update(aw, AW_OUT_P0, 0, 0x04), TAG, "AW P0");
+    vTaskDelay(pdMS_TO_TICKS(2) + 1);
 
     /* A dip on a DCDC rail must not latch the PMIC off. */
     ESP_RETURN_ON_ERROR(reg_update(axp, AXP_DCDC_PROTECT, 0, 0x1F), TAG, "AXP protect");
@@ -323,6 +330,54 @@ void port_mic_stop(void)
         i2s_del_channel(mic_rx);
         mic_rx = NULL;
     }
+}
+
+/* ---- The speaker (AW88298 on the same I2S clocks) ---------------------------- */
+
+/* The amplifier takes its data on G13. Its registers are 16 bits wide, the
+ * high byte first; the values are those M5Unified and Espressif's codec
+ * driver use for this board: the boost converter off, so the amplifier runs
+ * from the board's 5 V, the digital volume at 0 dB (the volume is set in
+ * the samples, hal_audio.c), 16-bit I2S with 32 bit clocks a frame. Its
+ * reset (AW9523B P0_2) is released at start-up. */
+#define AMP_SYSCTRL  0x04 /* bit 6 I2S on, bit 1 amplifier off, bit 0 all off */
+#define AMP_SYSCTRL2 0x05
+#define AMP_I2SCTRL  0x06 /* low four bits: the sample rate */
+#define AMP_VOLUME   0x0C
+#define AMP_BOOST    0x61
+#define AMP_ON       0x4040
+#define AMP_OFF      0x4003
+
+static esp_err_t amp_write(uint8_t reg, uint16_t v)
+{
+    const uint8_t b[3] = {reg, (uint8_t)(v >> 8), (uint8_t)v};
+    return i2c_master_transmit(aw88298, b, sizeof b, I2C_TIMEOUT);
+}
+
+const port_speaker_pins *port_speaker(void)
+{
+    static const port_speaker_pins pins = {.mclk = MIC_MCLK, .bclk = MIC_BCLK, .ws = MIC_WS,
+                                           .dout = 13};
+    return &pins;
+}
+
+esp_err_t port_speaker_on(int rate)
+{
+    static const int rates[] = {8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000};
+    uint16_t idx = 0;
+    while (idx < 8 && rates[idx] < rate) idx++;
+    if (!aw88298) ESP_RETURN_ON_ERROR(add_device(AW88298_ADDR, &aw88298), TAG, "AW88298");
+    ESP_RETURN_ON_ERROR(amp_write(AMP_BOOST, 0x0673), TAG, "AW88298 boost");
+    ESP_RETURN_ON_ERROR(amp_write(AMP_I2SCTRL, (uint16_t)(0x14C0 | idx)), TAG, "AW88298 I2S");
+    ESP_RETURN_ON_ERROR(amp_write(AMP_VOLUME, 0x0064), TAG, "AW88298 volume");
+    ESP_RETURN_ON_ERROR(amp_write(AMP_SYSCTRL2, 0x0008), TAG, "AW88298 unmute");
+    return amp_write(AMP_SYSCTRL, AMP_ON);
+}
+
+void port_speaker_off(void)
+{
+    if (aw88298 && amp_write(AMP_SYSCTRL, AMP_OFF) != ESP_OK)
+        ESP_LOGW(TAG, "AW88298: not switched off");
 }
 
 int port_battery(bool *charging)

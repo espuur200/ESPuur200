@@ -43,6 +43,7 @@ set(E200_CORE_FILES
   chatlog.c
   chatpane.c
   complete.c
+  speech.c
   editor.c
   demo_render.c
   demo_run.c

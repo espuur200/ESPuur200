@@ -50,7 +50,7 @@ Panel bring-up follows Espressif's `m5stack_tab5` board support package
   looked into.
 - Grove Port A is G53/G54 with 5 V from EXT5V_EN; the M-Bus carries G31/G32
   (the internal bus), G5/G18/G19 (SPI) and G37/G38 (UART0). RS-485
-  (G20/G21/G34), the camera (MCLK G36) and the speaker are not used.
+  (G20/G21/G34) and the camera (MCLK G36) are not used.
 
 ## Differences from the ESP32-S3 boards
 
@@ -160,6 +160,20 @@ Wi-Fi. `0x1D P r` records 4 s and logs the peak and RMS of each half second
 (`[e200-mic ...]`): speech comes out at about 1,700-1,900 RMS and an empty
 room at about 200; the first half second always has a start-up spike.
 Dictation and memos work as on the CoreS3-Lite.
+
+The speaker and the headphone jack are on the ES8388, which shares the
+microphones' clocks (MCLK G30, BCLK G27, WS G29) and takes its data on G26.
+Its output goes to the jack and to the speaker's amplifier, which
+expander 0x43 switches (P1, on at 1); P7 is 1 while headphones are in, and
+the amplifier is then off. The jack is looked at four times a second while
+sound plays. The register values follow Espressif's codec driver; those
+M5Unified uses for this board were taken by the chip and gave no sound
+(2027-01-01), which the log does not show, so check a change there with a
+microphone (`0x1D P t` plays 3 s of 1 kHz; another board's `0x1D P r` logs
+the level it hears at 1 kHz). The expander and the ES8388 keep their state
+over a reset of the P4, so `tab5_board_init` switches the amplifier off
+first. [Reading aloud](../software/Dev-Read-Aloud.md)
+has the rest.
 
 ## Touch
 

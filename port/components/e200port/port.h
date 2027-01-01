@@ -59,6 +59,34 @@ esp_err_t port_mic_start(int rate);
 int port_mic_read(int16_t *buf, size_t n, int timeout_ms);
 void port_mic_stop(void);
 
+/* Board, optional: the speaker. hal_audio.c sends it mono 16-bit samples
+ * over I2S in Philips format, the same in both slots, on the pins that
+ * port_speaker gives (mclk may be -1); a board without one returns NULL, as
+ * the weak default does. port_speaker_on sets up the codec or amplifier,
+ * called once the clocks run, and port_speaker_off silences it while they
+ * still do. port_speaker_tick is called a few times a second while
+ * something plays, for a board that switches to headphones plugged in.
+ * port_speaker_volume sets the loudness in the codec, db at most 0, before
+ * port_speaker_on and while it plays; false (the weak default) where the
+ * samples are to carry it. In the codec it also holds down whatever noise
+ * comes from a fault before it. A codec or amplifier that keeps its state
+ * over a reset of the chip must be silenced first thing in
+ * port_board_init: a crash while something plays leaves it on. */
+typedef struct {
+    int mclk, bclk, ws, dout;
+} port_speaker_pins;
+const port_speaker_pins *port_speaker(void);
+esp_err_t port_speaker_on(int rate);
+void port_speaker_off(void);
+void port_speaker_tick(void);
+bool port_speaker_volume(int db);
+/* hal_audio.c: the speaker off at once if it plays, before the chip sleeps
+ * or the power goes (esp_restart does it by itself). */
+void port_speaker_quiet(void);
+/* hal_audio.c: a steady 1 kHz tone for `ms` at the volume set, for the
+ * bench (0x1D P t). */
+void port_speaker_test(int ms);
+
 /* Board: the battery's charge in percent, and whether it is charging; -1
  * when no battery is connected or the board cannot tell. */
 int port_battery(bool *charging);

@@ -190,6 +190,9 @@ void e200_capture_app_set_audio(e200_capture_app *a, const e200_audio_ops *mic);
 /* True while a memo or a long recording is being recorded. */
 bool e200_capture_app_recording(const e200_capture_app *a);
 
+/* Say `text` in the corner of whatever app is in front, for a moment. */
+void e200_capture_app_badge(e200_capture_app *a, const char *text);
+
 /* True while a long recording runs. */
 bool e200_capture_app_long_recording(const e200_capture_app *a);
 

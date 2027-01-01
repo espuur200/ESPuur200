@@ -23,6 +23,7 @@
 #include "e200/net.h"
 #include "e200/settings.h"
 #include "e200/setup_app.h"
+#include "e200/speech.h"
 #include "e200/term_app.h"
 
 /* The longest the screen waits while keys are taken. */
@@ -41,6 +42,7 @@ static char owner_line[2 * E200_OWNER_MAX + 4];
 static e200_fb fb; /* the panel's size, taken once for a whole run */
 static uint8_t *fb_storage;
 static e200_complete *ai;
+static e200_reader *reader;
 static e200_dict *dict;
 static e200_kkc *kkc;
 /* A panel that keeps its picture while the device sleeps (e-paper)
@@ -83,6 +85,22 @@ static bool brightness_key(const e200_key_event *ev)
     if (ev->ch == '-' || ev->ch == '_') delta = -1;
     if (delta == 0) return false;
     e200_hal_brightness(delta);
+    return true;
+}
+
+/* Ctrl+Alt+Up and Ctrl+Alt+Down make the sound louder and softer, beside
+ * the brightness keys. The badge in the corner says the level, and a short
+ * tone sounds at it (e200_hal_volume). True if `ev` was one. */
+static bool volume_key(const e200_key_event *ev)
+{
+    const uint8_t both = E200_MOD_CTRL | E200_MOD_ALT;
+    if ((ev->key != E200_KEY_UP && ev->key != E200_KEY_DOWN) || (ev->mods & both) != both)
+        return false;
+    int level = e200_hal_volume(ev->key == E200_KEY_UP ? 1 : -1);
+    char text[24];
+    if (level > 0) snprintf(text, sizeof text, "Volume %d/%d", level, E200_VOLUME_MAX);
+    else snprintf(text, sizeof text, "%s", level == 0 ? "Sound off" : "No speaker");
+    e200_capture_app_badge(&capture_app, text);
     return true;
 }
 
@@ -232,6 +250,7 @@ bool e200_app_start(const char *path)
     e200_setup_app_set_clock(&setup_app, e200_hal_unix_time, e200_hal_set_time);
     e200_setup_app_set_ink(&setup_app, e200_hal_ink_style);
     e200_setup_app_set_rotation(&setup_app, e200_hal_display_rotation);
+    e200_setup_app_set_levels(&setup_app, e200_hal_brightness, e200_hal_volume);
     e200_setup_app_set_ble(&setup_app, e200_hal_ble_kbd_state, e200_hal_ble_kbd_forget,
                            e200_hal_ble_kbd_pair);
     e200_setup_app_set_firmware(&setup_app, e200_hal_firmware());
@@ -249,6 +268,10 @@ bool e200_app_start(const char *path)
     e200_host_add(&host, &e200_capture_host_app, &capture_app);
     static const e200_app_dictation dictation = {&capture_app, dict_start, dict_stop, dict_poll};
     e200_app_set_dictation(&app, &dictation);
+    /* Reading aloud, where there is a speaker. */
+    reader = e200_reader_new(&settings, e200_hal_speaker());
+    e200_speech_stack_hint = e200_hal_slow_stacks;
+    e200_app_set_reader(&app, reader);
     /* The conversation with Hermes beside the note, through the Hub. */
     e200_app_set_chat(&app, settings.hub_url, settings.hub_key, e200_hal_unix_time,
                       e200_hal_random);
@@ -313,7 +336,7 @@ bool e200_app_step(void)
          * keeps the screen moving through a long run of keys. */
         uint64_t until = e200_hal_millis() + BATCH_MS;
         do {
-            if (brightness_key(&ev)) continue;
+            if (brightness_key(&ev) || volume_key(&ev)) continue;
             if (refresh_key(&ev)) {
                 refresh = true;
                 continue;
@@ -330,6 +353,8 @@ bool e200_app_step(void)
     if (e200_host_tick(&host, e200_hal_millis(), e200_hal_net_state() == E200_NET_UP))
         redraw = true;
     if (e200_lock_tick(&lock, e200_hal_millis())) redraw = true;
+    /* A locked device keeps quiet about the note. */
+    if (reader && e200_lock_locked(&lock)) e200_reader_stop(reader);
     /* The status row's network icons (indicator.h). */
     e200_net_status net;
     e200_ble_kbd_state kbd;
@@ -347,6 +372,7 @@ bool e200_app_step(void)
      * the target stays on (the write failed), the editor goes on and
      * says why. */
     if (e200_hal_power_down_due()) {
+        e200_reader_stop(reader);
         const bool saved = e200_host_checkpoint(&host);
         if (saved && keeps_picture && e200_indicator_power(E200_POWER_STANDBY)) draw();
         e200_hal_power_down(saved);
@@ -370,10 +396,12 @@ void e200_app_stop(void)
     e200_setup_app_close(&setup_app);
     e200_lock_wipe(&lock);
     e200_complete_free(ai);
+    e200_reader_free(reader);
     e200_kkc_free(kkc);
     e200_dict_close(dict);
     free(fb_storage);
     ai = NULL;
+    reader = NULL;
     kkc = NULL;
     dict = NULL;
     fb_storage = NULL;

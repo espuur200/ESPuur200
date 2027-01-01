@@ -37,7 +37,8 @@ Notes (Fn+1, or N in Applications) is the editor, where the writing happens: pla
 | Shift+F10 | Save As: the note under another name in the vault, then edited there; a name in use asks first |
 | File, Files in the menus | File browser. Enter or F10 opens, Backspace or F7 goes up a folder, F9 or Esc closes, N or F2 makes a new note; a name like `trip/Day 1` puts it in a folder, created after a Y/N question if it is missing. File, New goes straight to the new note's name; the last two notes visited are at the foot of File, chosen with 1 and 2. |
 | Options in the menus | Text completion on or off; Japanese input on or off |
-| Ctrl+Enter or F6 | Follow the link under the cursor (Links in the menus); in typeover Ctrl+Enter breaks the line instead, as in Memo |
+| Ctrl+R | Read the marked text aloud, or the paragraph at the cursor; again, or Esc, stops ([below](#reading-aloud); Edit, Read Aloud in the menus). With text marked, F6 does the same |
+| Ctrl+Enter or F6 | Follow the link under the cursor (Links in the menus); with text marked, or while something is read aloud, F6 is Read or Stop instead; in typeover Ctrl+Enter breaks the line instead, as in Memo |
 | Alt+Left, Alt+Right | Back and forward through the notes you visited (Links in the menus) |
 | Ctrl+Q | Close: back to Applications (the launcher; see [Keys](User-Keys.md#applications)); also Quit on the menu bar and File, Exit. Asks first if there are unsaved changes, in Memo's box: Yes (F3 or Y) saves, No (F6 or N) leaves without saving, Cancel (F9 or Esc) stays; changes you choose not to save are dropped, and the note opens as last saved next time. |
 | Ctrl+O or F9 | Quick switcher: type part of a note's name, Enter or F10 opens it |
@@ -49,6 +50,38 @@ Notes (Fn+1, or N in Applications) is the editor, where the writing happens: pla
 | Ctrl+F10 | The app used last (from the editor, usually the SSH terminal; see [SSH terminal](User-Terminal.md)) |
 
 The keys that work in every app are in [Keys](User-Keys.md).
+
+## Reading aloud
+
+On a device with a speaker (the CoreS3-Lite and the Tab5; on the Tab5
+through headphones when they are plugged in) and in the simulator, Ctrl+R
+reads the marked text aloud, or with nothing marked the paragraph at the
+cursor. While text is marked the key bar's F6 says Read and does the same;
+while something is read it says Stop. Ctrl+R again, F6 or Esc stops. You can go
+on writing meanwhile. Dictating, a voice memo, a long recording, the lock
+and closing the note stop it too.
+
+The text is sent to OpenRouter for a speech model, with the API key that
+[text completion](User-Text-Completion.md) uses, so it needs the network
+and each reading is paid for. Markdown's marks are left out, a link is read
+by its text, and an address on the web by its host. The sound starts after
+some 2 to 3 seconds; a long text is asked for in pieces while it is read,
+and only what has been asked for is paid when you stop.
+
+Ctrl+Alt+Up and Ctrl+Alt+Down change the volume in any app. Setup's Sound
+part has the volume, the model (`E200_TTS_MODEL`, Gemini 3.8 Flash Lite TTS
+by default, which reads Japanese and English mixed) and the voice
+(`E200_TTS_VOICE`, `Kore`); a new model or voice is used after a restart.
+
+If it cannot read, the status row says why:
+
+| Message | Meaning |
+|---|---|
+| No API key | `OPENROUTER_API_KEY` is not set |
+| Key refused, No credit left | The key or its account, at OpenRouter |
+| No connection, Broke off | The network, before the sound came or during it |
+| Not read (400), or another number | The server's answer: often a model or a voice it does not know |
+| Speaker busy | The microphone is in use |
 
 ## Saving and the recovery copy
 

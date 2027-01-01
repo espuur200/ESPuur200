@@ -327,6 +327,14 @@ if(E200_BUILD_TESTS)
   add_test(NAME chat COMMAND test_chat)
   set_tests_properties(chat PROPERTIES TIMEOUT 60)
 
+  add_executable(test_speech tests/test_speech.c)
+  target_link_libraries(test_speech PRIVATE e200core)
+  target_compile_options(test_speech PRIVATE ${E200_WARNINGS})
+  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/run-speech)
+  add_test(NAME speech COMMAND test_speech
+           WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/run-speech)
+  set_tests_properties(speech PROPERTIES TIMEOUT 60)
+
   add_executable(test_ssh tests/test_ssh.c)
   target_link_libraries(test_ssh PRIVATE e200core)
   target_compile_options(test_ssh PRIVATE ${E200_WARNINGS})

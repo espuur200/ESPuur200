@@ -21,6 +21,7 @@
     "Fn+1 to 4   Notes, Terminal, Calc, Filer\n"                                           \
     "Ctrl+F10    The app used last\n"                                                      \
     "Ctrl+Alt++  The display brighter (Ctrl+Alt+- dimmer)\n"                               \
+    "Ctrl+Alt+Up  The sound louder (Ctrl+Alt+Down quieter)\n"                              \
     "Fn+Space    Clear an e-paper screen (or Ctrl+Alt+R)\n"
 
 /* The smoothed fonts' licence (ADR-0007): About says where the text comes
@@ -55,7 +56,7 @@ static const e200_help_page notes_pages[] = {
      "The screen: {View and margins|view}.\n"
      "\n"
      "Help from the machine: {Text completion|completion}, {Japanese input|japanese}, "
-     "{Asking Hermes|conversation}.\n"
+     "{Reading aloud|aloud}, {Asking Hermes|conversation}.\n"
      "\n"
      "{How to use help|help}. {About Notes|about}."},
     {"keys", "Keys",
@@ -63,7 +64,7 @@ static const e200_help_page notes_pages[] = {
      "F2, F3      Bold, underline ({more|style})\n"
      "F4          Find; Shift+F4 again ({more|find})\n"
      "F5          Find and replace\n"
-     "F6          Follow the link ({more|vault})\n"
+     "F6          Follow the link ({more|vault}); with text marked, read it aloud\n"
      "Shift+F6    The notes that link here ({more|backlinks})\n"
      "F7, F8      Promote, demote ({more|outline})\n"
      "F9          Open a note (Ctrl+O)\n"
@@ -81,6 +82,7 @@ static const e200_help_page notes_pages[] = {
      "Ctrl+X, C, V  Cut, copy, paste\n"
      "Ctrl+A      Select all\n"
      "Ctrl+L      Tick a task ({more|lists})\n"
+     "Ctrl+R      Read aloud, and stop ({more|aloud})\n"
      "Ctrl+Shift+O  Go to a heading ({more|goto})\n"
      "Ctrl+Shift+F  Search the notes ({more|search})\n"
      "Shift+arrows  Select\n"
@@ -98,7 +100,8 @@ static const e200_help_page notes_pages[] = {
      "Esc, F9     Back, then close\n"
      "\n"
      "File: New, Open, Insert, Files, Save, Save As, Exit, and the last two notes.\n"
-     "Edit: Undo, Redo, Cut, Copy, Paste, Delete, Select All, Promote, Demote.\n"
+     "Edit: Undo, Redo, Cut, Copy, Paste, Delete, Select All, Dictate, Read Aloud, "
+     "Promote, Demote.\n"
      "View: Character Size, Ctrl Characters, Ruler, Status ({more|view}).\n"
      "Format: Bold, Underline, Toggle Checkbox, Margins.\n"
      "Search: Goto Line, Goto Heading, Find, Find/Replace, Repeat Last Find, Search Notes, "
@@ -205,6 +208,18 @@ static const e200_help_page notes_pages[] = {
      "A link with #Heading goes to that heading; with #^id, to the line that ends in ^id.\n"
      "\n"
      "Moving to another note saves this one first."},
+    {"aloud", "Reading Aloud",
+     "Ctrl+R (Edit, Read Aloud) reads the marked text aloud, or the paragraph at the cursor. "
+     "With text marked F6 says Read and does the same.\n"
+     "\n"
+     "Ctrl+R again, F6 (Stop) or Esc stops it. Writing goes on meanwhile; dictating, a memo, "
+     "a recording or closing the note stops it.\n"
+     "\n"
+     "Ctrl+Alt+Up, Ctrl+Alt+Down  The volume, in any app\n"
+     "\n"
+     "The text goes to a speech model over the network, with the API key that text completion "
+     "uses, and each reading is paid for. Setup's Sound part has the volume, the model and "
+     "the voice."},
     {"files", "Save As and Insert",
      "Shift+F10 saves the note under another name in the vault and goes on with it there. A "
      "name in use asks first; No is chosen unless you choose Yes.\n"
@@ -702,7 +717,7 @@ const e200_help_book e200_launcher_help = {
 static const e200_help_page setup_pages[] = {
     {"index", "Setup",
      "The settings file: Wi-Fi, the clock and its formats, the keyboard, power, the lock, "
-     "the owner's card, completion, the Hub, the tailnet and the display. Firmware, at the end, "
+     "the owner's card, completion, the Hub, the tailnet, the display and the sound. Firmware, at the end, "
      "shows the version running and the day it was built.\n"
      "\n"
      "Up, Down    Choose (PgUp, PgDn, Home, End)\n"
@@ -717,7 +732,7 @@ static const e200_help_page setup_pages[] = {
      "change is used after a restart.\n"
      "\n"
      "{Keys and passwords|secret}. {Wi-Fi|wifi}. {The clock|clock}. {The keyboard|keyboard}. "
-     "{Power|power}. {The lock|lock}.\n" SHARED_KEYS "\n"
+     "{Power|power}. {The lock|lock}. {Sound|sound}.\n" SHARED_KEYS "\n"
      "{How to use help|help}."},
     {"secret", "Keys and Passwords",
      "The lock's password, the API key, the Hub's key, the tailnet's auth key and the Wi-Fi "
@@ -764,6 +779,15 @@ static const e200_help_page setup_pages[] = {
      "Forget: the keyboard is forgotten and let go, and none is paired until Pair new or the "
      "next start. Clear the pairing on the keyboard too, or it may pair again in the first "
      "two minutes after a start.\n"
+     "\n"
+     "{Back to the index|index}."},
+    {"sound", "Sound",
+     "Brightness (under Display) and Volume: Left and Right, or Enter, step them at once, "
+     "without saving. Ctrl+Alt with + and -, and with Up and Down, do the same in any app.\n"
+     "\n"
+     "Voice model and Voice are for reading aloud in Notes: a speech model as OpenRouter "
+     "names it, and one of that model's voices. An empty field is the default. They are used "
+     "after a restart.\n"
      "\n"
      "{Back to the index|index}."},
     {"power", "Power",

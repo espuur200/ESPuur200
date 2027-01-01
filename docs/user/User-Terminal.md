@@ -24,6 +24,7 @@ key bar:
 | Ctrl+F8 | End the session |
 | Ctrl+F10 | The app used last, usually the editor. The session goes on. |
 | Ctrl+Alt++, Ctrl+Alt+- | The display brighter, dimmer, as in the editor; not sent to the remote program |
+| Ctrl+Alt+Up, Ctrl+Alt+Down | The sound louder, quieter, as in the editor; not sent to the remote program |
 | Fn+Space, Ctrl+Alt+R | A full refresh of an e-paper screen, as in the editor; not sent to the remote program, on any device |
 | Ctrl+Space | Japanese input on or off (so does the Kana key). Settled text is sent as if typed. Ctrl+\ goes to the remote program, and Ctrl+@ sends the NUL that Ctrl+Space would. |
 | Shift+PgUp, Shift+PgDn | Scroll back through older lines |
